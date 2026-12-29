@@ -85,6 +85,7 @@ WContextMenu {
             root.line,
             { id: "displaySettings", label: root.tr("Display settings"), icon: "display-settings" },
             { id: "personalize", label: root.tr("Personalize"), icon: "personalize" },
+            { id: "editDesktop", label: root.tr("Edit desktop widgets"), icon: "widgets", enabled: Boolean(root.services?.widgets?.engine) },
             root.line,
             { id: "openTerminal", label: root.tr("Open in Terminal"), image: root.terminalPicture() },
             root.line,

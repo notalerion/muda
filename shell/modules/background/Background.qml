@@ -10,6 +10,7 @@ import qs.components
 import qs.components.containers
 import qs.components.widgets
 import qs.services
+import qs.modules.nexus
 
 Variants {
     id: bgRoot
@@ -41,6 +42,14 @@ Variants {
             component: win
         }
 
+        // Our styles have a desktop of their own with a menu; here a right click edits the widgets
+        MouseArea {
+            anchors.fill: parent
+            enabled: !bgRoot.wallpaperOnly
+            acceptedButtons: Qt.RightButton
+            onClicked: SettingsKit.services?.widgets?.engine?.arrange(true)
+        }
+
         Item {
             id: behindClock
 
@@ -65,8 +74,7 @@ Variants {
                         if (SessionManager.locked)
                             return false;
 
-                        const mon = Hypr.monitorFor(win.screen);
-                        return !Hypr.hasFullscreenWindowOnWs(mon?.activeWorkspace) && !Hypr.hasFullscreenWindowOnWs(Hypr.specialWorkspaceFor(mon));
+                        return !Hypr.isCovered(Hypr.monitorFor(win.screen));
                     }
                 }
             }

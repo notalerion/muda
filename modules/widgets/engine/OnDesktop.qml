@@ -11,7 +11,7 @@ Variants {
 
     required property var engine
 
-    model: root.engine.ready && !root.engine.locked ? root.engine.desktopKeys : []
+    model: root.engine.ready && !root.engine.locked && !root.engine.arranging ? root.engine.desktopKeys : []
 
     delegate: PanelWindow {
         id: win
@@ -32,8 +32,8 @@ Variants {
         }
 
         function settle(): void {
-            win.x = Math.max(0, Math.min(win.spot.x, (win.own?.width ?? 1920) - card.width));
-            win.y = Math.max(0, Math.min(win.spot.y, (win.own?.height ?? 1080) - card.height));
+            win.x = Math.max(0, Math.min(win.spot.x, (win.own?.width ?? 1920) - card.shownWidth));
+            win.y = Math.max(0, Math.min(win.spot.y, (win.own?.height ?? 1080) - card.shownHeight));
         }
 
         onSpotChanged: win.settle()
@@ -42,8 +42,8 @@ Variants {
 
         screen: win.own
         color: "transparent"
-        implicitWidth: card.width
-        implicitHeight: card.height
+        implicitWidth: card.shownWidth
+        implicitHeight: card.shownHeight
         anchors {
             left: true
             top: true
@@ -53,7 +53,8 @@ Variants {
             top: win.y
         }
         exclusionMode: ExclusionMode.Ignore
-        WlrLayershell.namespace: "muda-widget"
+        // The one that is glass is blurred (hypr/hyprland/rules.lua); a new window each time it is dressed
+        WlrLayershell.namespace: root.engine.item(win.modelData)?.desktop?.dress === "glass" ? "muda-widget-glass" : "muda-widget"
         WlrLayershell.layer: WlrLayer.Bottom
         WlrLayershell.keyboardFocus: WlrKeyboardFocus.OnDemand
 
@@ -68,6 +69,8 @@ Variants {
             screen: win.own?.name ?? ""
             onDesktop: true
             live: !win.hidden
+            dress: win.spot.dress ?? "card"
+            zoom: win.spot.zoom ?? 1
 
             Connections {
                 target: card.grip
@@ -80,12 +83,12 @@ Variants {
                 function onPositionChanged(event: var): void {
                     if (!card.grip.pressed || !(event.buttons & Qt.LeftButton))
                         return;
-                    const dx = event.x - card.from.x, dy = event.y - card.from.y;
+                    const dx = (event.x - card.from.x) * card.zoom, dy = (event.y - card.from.y) * card.zoom;
                     if (!card.held && Math.hypot(dx, dy) < 8)
                         return;
                     card.held = true;
-                    win.x = Math.max(0, Math.min(win.x + dx, win.own.width - card.width));
-                    win.y = Math.max(0, Math.min(win.y + dy, win.own.height - card.height));
+                    win.x = Math.max(0, Math.min(win.x + dx, win.own.width - card.shownWidth));
+                    win.y = Math.max(0, Math.min(win.y + dy, win.own.height - card.shownHeight));
                 }
 
                 function onReleased(): void {

@@ -1,0 +1,6 @@
+{ "name": "Big clock", "description": "Only the time, for the desktop", "symbol": "schedule", "sizes": ["small", "medium"],
+  "settings": [
+    { "key": "face", "type": "choice", "default": "line", "label": "Face", "choices": [{ "value": "line", "label": "Line" }, { "value": "stack", "label": "Stacked" }, { "value": "hands", "label": "Hands" }] },
+    { "key": "twelve", "type": "bool", "default": false, "label": "12 hours" },
+    { "key": "date", "type": "bool", "default": true, "label": "Date" }
+  ] }

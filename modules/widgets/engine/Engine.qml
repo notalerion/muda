@@ -31,7 +31,7 @@ Scope {
     readonly property bool ready: root.loaded && root.catalog.length > 0
 
     property int boards: 0 // open ones
-    readonly property bool wanted: root.boards > 0 || root.desktopKeys.length > 0
+    readonly property bool wanted: root.boards > 0 || root.arranging || root.desktopKeys.length > 0
     readonly property var boardKeys: root.items.filter(i => i.board && root.info(i.id)).map(i => i.key)
     readonly property var desktopKeys: root.items.filter(i => i.desktop && root.info(i.id)).map(i => i.key)
 
@@ -46,6 +46,12 @@ Scope {
 
     function info(id: string): var {
         return root.catalog.find(w => w.id === id) ?? null;
+    }
+
+    // Free ones have measures of their own
+    function measure(id: string, size: string): size {
+        const w = root.info(id);
+        return w?.free ? Qt.size(w.width, w.height) : Qt.size(root.look.cardWidth, root.look.heightOf(size));
     }
 
     function item(key: string): var {
@@ -112,6 +118,58 @@ Scope {
     function pin(key: string, screen: string): void {
         const others = root.items.filter(i => i.desktop?.screen === screen).length;
         root.change(key, { desktop: { screen, x: 760 + others % 3 * 312, y: 80 + Math.floor(others / 3) * 158 } });
+    }
+
+    // --- Arranging the desktop (Arrange.qml) ---
+
+    property bool arranging: false
+    property var before: [] // what the desktop was, for Undo
+    readonly property bool zoomed: root.items.some(i => (i.desktop?.zoom ?? 1) !== 1)
+
+    function arrange(on: bool): void {
+        root.before = [];
+        root.arranging = on && root.ready && !root.locked;
+    }
+
+    function remember(): void {
+        root.before = [...root.before.slice(-29), root.items];
+    }
+
+    function undo(): void {
+        if (root.before.length === 0)
+            return;
+        root.items = root.before[root.before.length - 1];
+        root.before = root.before.slice(0, -1);
+        root.write();
+    }
+
+    // On the desktop only: { x, y, dress, zoom }
+    function addToDesktop(id: string, size: string, screen: string, at: var): string {
+        const w = root.info(id);
+        if (!w)
+            return "";
+        const key = `${id}-${Date.now().toString(36)}${root.items.length}`;
+        root.items = [...root.items, { key, id, size: w.sizes.includes(size) ? size : w.sizes[0], settings: at.settings ?? {}, board: false,
+            desktop: { screen, x: at.x, y: at.y, dress: at.dress ?? "card", zoom: at.zoom ?? 1 } }];
+        root.write();
+        return key;
+    }
+
+    // dress ("card", "glass", "bare"), zoom, screen
+    function wear(key: string, what: var): void {
+        const i = root.item(key);
+        if (i?.desktop)
+            root.change(key, { desktop: Object.assign({}, i.desktop, what) });
+    }
+
+    function clearDesktop(screen: string): void {
+        root.items = root.items.filter(i => i.board || i.desktop?.screen !== screen).map(i => i.desktop?.screen === screen ? Object.assign({}, i, { desktop: null }) : i);
+        root.write();
+    }
+
+    onLockedChanged: {
+        if (root.locked)
+            root.arrange(false);
     }
 
     function unpin(key: string): void {
@@ -262,6 +320,7 @@ Scope {
 
     Component.onCompleted: {
         Kit.Kit.look = root.look;
+        root.look.zoomed = Qt.binding(() => root.zoomed);
         root.reloadCatalog();
     }
     Component.onDestruction: root.flush()
@@ -282,5 +341,22 @@ Scope {
 
     OnDesktop {
         engine: root
+    }
+
+    LazyLoader {
+        active: root.arranging
+
+        Arrange {
+            engine: root
+        }
+    }
+
+    // muda widgets arrange
+    IpcHandler {
+        target: "widgets"
+
+        function arrange(): void {
+            root.arrange(!root.arranging);
+        }
     }
 }

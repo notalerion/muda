@@ -1,0 +1,5 @@
+{ "name": "Sound bars", "description": "The music that plays, as bars. Needs cava", "symbol": "graphic_eq", "free": true, "width": 760, "height": 180,
+  "settings": [
+    { "key": "tone", "type": "choice", "default": "white", "label": "Colour", "choices": [{ "value": "white", "label": "White" }, { "value": "black", "label": "Black" }, { "value": "rose", "label": "Rose" }, { "value": "sky", "label": "Sky" }, { "value": "gold", "label": "Gold" }, { "value": "lime", "label": "Lime" }] },
+    { "key": "shape", "type": "choice", "default": "up", "label": "Shape", "choices": [{ "value": "up", "label": "Up" }, { "value": "both", "label": "Mirror" }, { "value": "dots", "label": "Dots" }] }
+  ] }

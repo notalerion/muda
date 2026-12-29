@@ -1,0 +1,4 @@
+{ "name": "Rings", "description": "Processor, memory and disk as thin rings", "symbol": "donut_large", "free": true, "width": 480, "height": 182,
+  "settings": [
+    { "key": "tone", "type": "choice", "default": "white", "label": "Colour", "choices": [{ "value": "white", "label": "White" }, { "value": "black", "label": "Black" }, { "value": "rose", "label": "Rose" }, { "value": "sky", "label": "Sky" }, { "value": "gold", "label": "Gold" }, { "value": "lime", "label": "Lime" }] }
+  ] }

@@ -254,10 +254,8 @@ _muda_detect_profile() {
     if [[ -z "$p" && -r "$_MUDA_CFG_DIR/active-profile" ]]; then
         IFS= read -r p < "$_MUDA_CFG_DIR/active-profile" 2>/dev/null || p=""
     fi
-    case "$p" in
-        windows|nothing|default) REPLY="$p" ;;
-        *) REPLY="default" ;;
-    esac
+    # A style is known by its file in prompts/
+    if [[ "$p" =~ '^[a-z0-9_-]+$' && -r "$_MUDA_ZSH_DIR/prompts/$p.zsh" ]]; then REPLY="$p"; else REPLY="default"; fi
 }
 
 _muda_preexec() {
@@ -293,6 +291,7 @@ _muda_precmd() {
     if [[ "$REPLY" != "$_MUDA_LOADED_PROMPT" ]]; then
         local pfile="$_MUDA_ZSH_DIR/prompts/${REPLY}.zsh"
         [[ -r "$pfile" ]] || pfile="$_MUDA_ZSH_DIR/prompts/default.zsh"
+        (( $+functions[_muda_prompt_leave] )) && _muda_prompt_leave
         source "$pfile"
         _MUDA_LOADED_PROMPT="$REPLY"
     fi
@@ -302,6 +301,8 @@ _muda_precmd() {
 autoload -Uz add-zsh-hook
 add-zsh-hook preexec _muda_preexec
 add-zsh-hook precmd _muda_precmd
+# Once now, so that a prompt with hooks of its own is there for the first line
+_muda_precmd
 
 # Syntax highlighting MUST be sourced last among zsh plugins (requires ZLE)
 if [[ -t 0 && -o zle ]]; then

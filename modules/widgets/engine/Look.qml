@@ -70,6 +70,7 @@ QtObject {
     readonly property int strong: root.nothing ? Font.Medium : Font.DemiBold
     readonly property int numberWeight: root.nothing ? Font.Black : root.windows ? Font.DemiBold : Font.Medium
     readonly property int px: 12
+    property bool zoomed: false // some card is larger or smaller: letters that can be scaled
     // Titles in the style nothing are small capitals
     readonly property bool capitals: root.nothing
 

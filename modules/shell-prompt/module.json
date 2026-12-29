@@ -12,6 +12,14 @@
   ],
   "settings": [
     {
+      "key": "powerlevel10k",
+      "type": "bool",
+      "default": true,
+      "label": "Use Powerlevel10k",
+      "description": "In the default style, when it is installed and ~/.p10k.zsh is there",
+      "profileOverride": false
+    },
+    {
       "key": "asciiPrompt",
       "type": "bool",
       "default": false,

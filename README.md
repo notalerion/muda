@@ -17,6 +17,7 @@ You can also mix parts of them into a style of your own.
 - Settings with real pages: display, sound, network, Bluetooth, power, apps, colours, taskbar.
 - Several screens, also upright ones.
 - Parts that do not depend on each other: a new part is a new folder (`docs/SLOTS.md`), a new function is a module you can switch off (`docs/MODULES.md`).
+- The system and its looks are two things: make a whole theme of your own (`docs/THEMES.md`), or a widget (`docs/WIDGETS.md`).
 - Updates that can be taken back (`docs/LTS.md`).
 
 ## Try it

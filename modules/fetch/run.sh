@@ -17,10 +17,7 @@ profile="${MUDA_PROFILE:-}"
 if [[ -z "$profile" && -r "$cfg_dir/active-profile" ]]; then
     IFS= read -r profile < "$cfg_dir/active-profile" || profile=""
 fi
-case "$profile" in
-    windows|nothing|default) ;;
-    *) profile="default" ;;
-esac
+[[ $profile =~ ^[a-z0-9_-]+$ && -f "$here/configs/$profile.json" ]] || profile="default"
 
 base_cfg="$here/configs/${profile}.json"
 settings_file="$cfg_dir/fetch/settings.json"

@@ -97,6 +97,16 @@ Singleton {
         return ws?.toplevels.values.some(t => ipc(t)?.fullscreen > 1) ?? false;
     }
 
+    // Hardly any wallpaper is left to see: a film there would play for nobody. Windows do not count twice only while they tile
+    function isCovered(mon: HyprlandMonitor): bool {
+        const seen = [mon?.activeWorkspace, specialWorkspaceFor(mon)].reduce((all, ws) => all.concat(ws?.toplevels.values.map(t => ipc(t)) ?? []), []);
+        if (seen.some(w => w?.fullscreen > 0))
+            return true;
+        const room = mon ? mon.width * mon.height / (mon.scale * mon.scale) : 0;
+        const taken = seen.reduce((sum, w) => sum + (w?.floating ? 0 : (w?.size?.[0] ?? 0) * (w?.size?.[1] ?? 0)), 0);
+        return room > 0 && taken / room > 0.85;
+    }
+
     function hasFullscreenWindow(mon: HyprlandMonitor): bool {
         const special = specialWorkspaceFor(mon);
         return special ? hasFullscreenWindowOnWs(special) : hasFullscreenWindowOnWs(mon?.activeWorkspace);

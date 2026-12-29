@@ -4,6 +4,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import QtQuick.Effects
 import "../kit"
 
 Item {
@@ -20,9 +21,19 @@ Item {
     readonly property Item widget: loader.item
     property string page: "" // "", "menu" or "settings"
     property alias grip: grip
+    property string dress: "card" // or "glass" (lets the wallpaper through) or "bare" (no ground, no title)
+    property real zoom: 1
+    // The same in every style: neither ground nor title, and measures of its own
+    readonly property bool free: context.info?.free === true
+    readonly property bool bare: (root.free || root.dress === "bare") && root.page === ""
+    readonly property size full: root.engine.measure(context.id, context.size)
+    readonly property real shownWidth: Math.round(root.width * root.zoom)
+    readonly property real shownHeight: Math.round(root.height * root.zoom)
 
-    width: root.look.cardWidth
-    height: root.look.heightOf(context.size)
+    width: root.free && root.page !== "" ? Math.max(300, root.full.width) : root.full.width
+    height: root.free && root.page !== "" ? Math.max(304, root.full.height) : root.full.height
+    transformOrigin: Item.TopLeft
+    scale: root.zoom
 
     Context {
         id: context
@@ -38,6 +49,8 @@ Item {
         readonly property var own: root.widget?.ground ?? null
 
         anchors.fill: parent
+        visible: !root.bare
+        opacity: root.dress === "glass" && root.page === "" ? 0.55 : 1
         radius: root.look.radius
         color: root.look.card
         gradient: own ? sky : null
@@ -77,6 +90,7 @@ Item {
         y: 10
         width: parent.width - 2 * x
         height: 24
+        visible: !root.bare
 
         Image {
             id: colourful
@@ -128,9 +142,19 @@ Item {
         id: body
 
         anchors.fill: parent
-        anchors.margins: root.look.margin
-        anchors.topMargin: 40
+        anchors.margins: root.free && root.bare ? 0 : root.look.margin
+        anchors.topMargin: root.free && root.bare ? 0 : root.bare ? root.look.margin : 40
         visible: root.page !== "settings"
+        // Without a ground the letters need an edge on any wallpaper
+        layer.enabled: root.bare
+        layer.textureSize: Qt.size(Math.ceil(width * root.zoom), Math.ceil(height * root.zoom))
+        layer.effect: MultiEffect {
+            shadowEnabled: true
+            shadowColor: (root.free ? context.settings.tone !== "black" : root.look.fg.hslLightness > 0.5) ? "#000000" : "#ffffff"
+            shadowOpacity: 0.7
+            shadowBlur: 0.5
+            shadowVerticalOffset: 1
+        }
 
         Loader {
             id: loader

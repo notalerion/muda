@@ -200,10 +200,10 @@ def cmd_undo(payload: dict) -> int:
 
     cache_base = pathlib.Path(os.environ.get("XDG_CACHE_HOME") or (pathlib.Path.home() / ".cache"))
     fetch_cache = cache_base / "muda" / "fetch"
-    for prof in ("default", "nothing", "windows"):
-        for ext in (".json", ".stamp"):
+    for ext in ("*.json", "*.stamp"):
+        for file in fetch_cache.glob(ext):
             with contextlib.suppress(OSError):
-                (fetch_cache / f"{prof}{ext}").unlink()
+                file.unlink()
     with contextlib.suppress(OSError):
         fetch_cache.rmdir()
 

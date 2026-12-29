@@ -8,7 +8,7 @@ Text {
     property bool title: false
 
     textFormat: Text.PlainText
-    renderType: Text.NativeRendering
+    renderType: Kit.look.zoomed ? Text.QtRendering : Text.NativeRendering
     elide: Text.ElideRight
     verticalAlignment: Text.AlignVCenter
     color: sub ? Kit.look.sub : Kit.look.fg

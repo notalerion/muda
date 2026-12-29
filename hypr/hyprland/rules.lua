@@ -221,4 +221,5 @@ hl.layer_rule({ match = { namespace = "muda-color-picker" }, animation = "fade" 
 hl.layer_rule({ match = { namespace = "logout_dialog" }, animation = "fade" })              -- wlogout
 hl.layer_rule({ match = { namespace = "selection" }, animation = "fade" })                  -- slurp
 hl.layer_rule({ match = { namespace = "wayfreeze" }, animation = "fade" })                  -- wayfreeze
+hl.layer_rule({ match = { namespace = "muda-widget-glass" }, blur = true, ignore_alpha = 0.2 })    -- Widgets of glass
 hl.layer_rule({ match = { namespace = "launcher" }, animation = "popin 80%", blur = true }) -- Fuzzel

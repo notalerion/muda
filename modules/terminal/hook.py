@@ -266,7 +266,7 @@ def cmd_apply(payload: dict) -> int:
         if ap.is_file():
             with contextlib.suppress(OSError):
                 profile = ap.read_text(encoding="utf-8").strip()
-    if profile not in ("default", "nothing", "windows"):
+    if not re.fullmatch(r"[a-z0-9_-]+", profile) or not (module_dir / "kitty" / "themes" / f"{profile}.conf").is_file():
         profile = "default"
 
     mode = str(payload.get("mode") or "dark").strip()

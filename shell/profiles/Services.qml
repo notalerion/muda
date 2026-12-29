@@ -511,8 +511,8 @@ Scope {
     FileDialog {
         id: wallpaperPicker
 
-        title: Tr.tr("Choose a picture")
-        filters: FileSystemModel.Images
+        title: Tr.tr("Choose a picture or a video")
+        filters: FileSystemModel.Images | FileSystemModel.Videos
         onAccepted: path => wallpaperService.setWallpaper(path, wallpaperService.browsedFor)
     }
 

@@ -187,6 +187,7 @@ def cmd_apply(payload: dict) -> int:
 
     ascii_opt = 1 if settings.get("asciiPrompt", False) is True else 0
     dur_min = clamp_int(settings.get("durationThreshold"), 0, 60, 2)
+    p10k = 0 if settings.get("powerlevel10k", True) is False else 1
     show_git = 1 if settings.get("showGitBranch", True) is not False else 0
     hist_size = clamp_int(settings.get("historySize"), 1000, 200000, 50000)
     win_user_q = zsh_single_quote(settings.get("windowsPromptUser", ""))
@@ -196,6 +197,7 @@ def cmd_apply(payload: dict) -> int:
         f"typeset -gi _MUDA_OPT_ASCII={ascii_opt}",
         f"typeset -gi _MUDA_OPT_DURATION_MIN={dur_min}",
         f"typeset -gi _MUDA_OPT_SHOW_GIT={show_git}",
+        f"typeset -gi _MUDA_OPT_P10K={p10k}",
         f"typeset -gi _MUDA_OPT_HISTSIZE={hist_size}",
         f"typeset -g _MUDA_OPT_WIN_USER={win_user_q}",
     ]) + "\n"

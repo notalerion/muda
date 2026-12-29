@@ -495,6 +495,8 @@ Scope {
                 root.bus.emit("desktop.displaySettings", root.screenName, null);
             if (root.services?.session && typeof root.services.session.openSettings === "function")
                 root.services.session.openSettings("display");
+        } else if (actionId === "editDesktop") {
+            root.services?.widgets?.engine?.arrange(true);
         } else if (actionId === "personalize") {
             if (root.bus)
                 root.bus.emit("desktop.personalize", root.screenName, null);

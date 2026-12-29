@@ -1,0 +1,5 @@
+{ "name": "Horizon", "description": "The day in wide letters, date and time below", "symbol": "horizontal_rule", "free": true, "width": 860, "height": 190,
+  "settings": [
+    { "key": "tone", "type": "choice", "default": "white", "label": "Colour", "choices": [{ "value": "white", "label": "White" }, { "value": "black", "label": "Black" }, { "value": "rose", "label": "Rose" }, { "value": "sky", "label": "Sky" }, { "value": "gold", "label": "Gold" }, { "value": "lime", "label": "Lime" }] },
+    { "key": "twelve", "type": "bool", "default": false, "label": "12 hours" }
+  ] }

@@ -92,6 +92,12 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
 
             Btn {
+                icon: "dashboard_customize"
+                hint: root.engine.tr("Edit desktop")
+                onClicked: root.engine.arrange(true)
+            }
+
+            Btn {
                 text: root.engine.tr("Add widgets")
                 icon: "add"
                 flat: true

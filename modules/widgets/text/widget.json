@@ -1,0 +1,7 @@
+{ "name": "Text", "description": "Your own words on the desktop", "symbol": "title", "sizes": ["small", "medium"],
+  "settings": [
+    { "key": "words", "type": "text", "default": "", "label": "Words", "hint": "Write something" },
+    { "key": "px", "type": "choice", "default": 28, "label": "Letters", "choices": [{ "value": 16, "label": "Small" }, { "value": 28, "label": "Medium" }, { "value": 48, "label": "Large" }] },
+    { "key": "side", "type": "choice", "default": "middle", "label": "Side", "choices": [{ "value": "left", "label": "Left" }, { "value": "middle", "label": "Middle" }, { "value": "right", "label": "Right" }] },
+    { "key": "accent", "type": "bool", "default": false, "label": "In the accent colour" }
+  ] }
