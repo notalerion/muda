@@ -6,6 +6,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Effects
 import Quickshell
+import Quickshell.Io
 import "../kit"
 
 Item {
@@ -14,7 +15,8 @@ Item {
     property var w
     readonly property var system: root.w.services.system
     readonly property var apps: root.w.services.apps
-    // Pinned to the bar, else to Start, else one of each everyday kind: of several, the one opened most
+    // Pinned to the bar, else to Start, else one of each everyday kind: the default one,
+    // else the one opened most, else by name, so that they stay the same
     readonly property var programs: {
         const own = [root.apps?.pinnedBar, root.apps?.favourites].find(l => l?.length > 0);
         if (own)
@@ -22,7 +24,7 @@ Item {
         const used = {};
         for (const a of root.apps?.entries ?? [])
             used[a.id] = a.frequency || 0;
-        const all = DesktopEntries.applications.values.slice().sort((a, b) => (used[b.id] ?? 0) - (used[a.id] ?? 0));
+        const all = DesktopEntries.applications.values.slice().sort((a, b) => defaults.includes(b.id) - defaults.includes(a.id) || (used[b.id] ?? 0) - (used[a.id] ?? 0) || (a.id < b.id ? -1 : 1));
         const kinds = ["WebBrowser", "FileManager", "TerminalEmulator", "TextEditor", "Calculator", "Player", "Viewer", "Email", "Game"];
         return kinds.map(k => all.find(a => a.categories.includes(k))?.id ?? "").filter((id, i, l) => id !== "" && l.indexOf(id) === i);
     }
@@ -32,7 +34,17 @@ Item {
             return root.w.services.power.batteryPercent / 100;
         return 1 - (Number(what === "disk" ? root.system?.storagePercent : root.system?.memPercent) || 0);
     }
+    property list<string> defaults: []
     property bool holding: false
+
+    Process {
+        running: true
+        command: ["sh", "-c", "xdg-settings get default-web-browser; for t in inode/directory text/plain video/mp4 image/png x-scheme-handler/mailto; do xdg-mime query default $t; done"]
+
+        stdout: StdioCollector {
+            onStreamFinished: root.defaults = text.trim().split("\n").map(l => l.replace(/\.desktop$/, ""))
+        }
+    }
 
     function hold(on: bool): void {
         if (on === root.holding)

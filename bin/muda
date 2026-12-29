@@ -504,7 +504,7 @@ tell_safe() { # level
     esac
     if ! command -v notify-send >/dev/null; then tell 0 "$text. Everything again: muda shell retry"; return; fi
     # The shell shows it, and needs a moment before it can
-    setsid bash -c 'gdbus wait --session --timeout 20 org.freedesktop.Notifications; notify-send -p -a muda -u critical -A retry="Try again with everything" "Safe mode" "$1: $2." | { read -r id; echo "$id" >"$3"; read -r answer; [[ $answer != retry ]] || exec "$0" shell retry; }' \
+    setsid bash -c 'gdbus wait --session --timeout 20 org.freedesktop.Notifications; notify-send -e -p -a muda -u critical -A retry="Try again with everything" "Safe mode" "$1: $2." | { read -r id; echo "$id" >"$3"; read -r answer; [[ $answer != retry ]] || exec "$0" shell retry; }' \
         "$tree/bin/muda" "$text" "$(tail -n 1 "$state/safe")" "$runtime/muda-safe.note" >/dev/null 2>&1 </dev/null &
 }
 

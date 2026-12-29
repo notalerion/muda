@@ -69,7 +69,7 @@ Item {
         text: nonAnimPlaceholder.text
 
         animate: true
-        color: root.pam.passwd.active ? Colours.palette.secondary : Colours.palette.outline
+        color: root.pam.passwd.active ? Colours.palette.secondary : Colours.palette.onSurfaceVariant
         font: Tokens.font.body.builders.medium.scale(root.centerScale).width(110).build()
 
         opacity: root.buffer ? 0 : 1

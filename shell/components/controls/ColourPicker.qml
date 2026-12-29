@@ -274,7 +274,7 @@ RowLayout {
             StyledText {
                 anchors.centerIn: parent
                 text: Tr.tr("No recent colours")
-                color: Colours.palette.outline
+                color: Colours.palette.onSurfaceVariant
 
                 opacity: recentRepeater.count === 0 ? 1 : 0
 

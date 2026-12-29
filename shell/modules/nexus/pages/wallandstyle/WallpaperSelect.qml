@@ -169,14 +169,14 @@ PageBase {
                     MaterialIcon {
                         Layout.alignment: Qt.AlignHCenter
                         text: "hide_image"
-                        color: Colours.palette.outline
+                        color: Colours.palette.onSurfaceVariant
                         fontStyle: Tokens.font.icon.extraLarge
                     }
 
                     StyledText {
                         Layout.alignment: Qt.AlignHCenter
                         text: Tr.tr("No local wallpapers found")
-                        color: Colours.palette.outline
+                        color: Colours.palette.onSurfaceVariant
                         font: Tokens.font.title.small
                     }
                 }

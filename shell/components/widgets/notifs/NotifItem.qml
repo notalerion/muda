@@ -132,7 +132,7 @@ StyledRect {
             animate: root.ready
             textFormat: Text.RichText
             text: CUtils.elideMarkdown(root.modelData.body, font, root.width - root.compactBodyOffset)
-            color: root.critical ? Colours.palette.secondary : root.low ? Colours.palette.outline : Colours.palette.onSurfaceVariant
+            color: root.critical ? Colours.palette.secondary : root.low ? Colours.palette.onSurfaceVariant : Colours.palette.onSurfaceVariant
         }
 
         Behavior on anchors.leftMargin {
@@ -181,7 +181,7 @@ StyledRect {
         sourceComponent: StyledText {
             animate: true
             text: Tr.trMarked(root.modelData.timeStr)
-            color: root.critical ? Colours.palette.secondary : Colours.palette.outline
+            color: root.critical ? Colours.palette.secondary : Colours.palette.onSurfaceVariant
             font: Tokens.font.body.small
         }
 
@@ -223,7 +223,7 @@ StyledRect {
             animate: root.ready
             textFormat: Text.MarkdownText
             text: root.modelData.body.replace(/(.)\n(?!\n)/g, "$1\n\n") || Tr.tr("No body here! :/")
-            color: root.critical ? Colours.palette.secondary : root.low ? Colours.palette.outline : Colours.palette.onSurfaceVariant
+            color: root.critical ? Colours.palette.secondary : root.low ? Colours.palette.onSurfaceVariant : Colours.palette.onSurfaceVariant
             wrapMode: Text.WrapAtWordBoundaryOrAnywhere
 
             onLinkActivated: link => {

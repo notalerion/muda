@@ -40,7 +40,7 @@ ConnectedRect {
             MaterialIcon {
                 Layout.alignment: Qt.AlignHCenter
                 text: root.placeholderIcon
-                color: root.kitStyled ? SettingsKit.colorValue("subfg", Colours.palette.outline) : Colours.palette.outline
+                color: root.kitStyled ? SettingsKit.colorValue("subfg", Colours.palette.onSurfaceVariant) : Colours.palette.onSurfaceVariant
                 fontStyle: Tokens.font.icon.large
                 animate: true
             }
@@ -48,7 +48,7 @@ ConnectedRect {
             StyledText {
                 Layout.alignment: Qt.AlignHCenter
                 text: root.placeholderText
-                color: root.kitStyled ? SettingsKit.colorValue("subfg", Colours.palette.outline) : Colours.palette.outline
+                color: root.kitStyled ? SettingsKit.colorValue("subfg", Colours.palette.onSurfaceVariant) : Colours.palette.onSurfaceVariant
                 font: Tokens.font.body.large
                 animate: true
             }

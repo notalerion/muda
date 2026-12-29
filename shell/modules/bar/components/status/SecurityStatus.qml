@@ -20,6 +20,7 @@ Column {
         model: root.kinds
 
         MaterialIcon {
+            fontStyle: Tokens.font.icon.medium
             required property string modelData
 
             anchors.horizontalCenter: parent.horizontalCenter
@@ -37,6 +38,7 @@ Column {
     }
 
     MaterialIcon {
+        fontStyle: Tokens.font.icon.medium
         anchors.horizontalCenter: parent.horizontalCenter
         animate: true
         visible: (root.security?.level ?? "none") !== "none"

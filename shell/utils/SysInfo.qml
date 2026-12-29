@@ -180,7 +180,9 @@ Singleton {
                 parts.push(Tr.trN("%n minute", "%n minutes", minutes));
 
             root.uptime = parts.join(sep);
-            root.uptimeShort = parts.slice(0, 2).join(sep);
+            // TRANSLATORS: short for days, hours and minutes, e.g. "11h 36m"
+            const short = [[days, Tr.trCtx("%1d", "short days")], [hours, Tr.trCtx("%1h", "short hours")], [minutes, Tr.trCtx("%1m", "short minutes")]].filter(p => p[0] > 0);
+            root.uptimeShort = short.slice(0, 2).map(p => p[1].arg(p[0])).join(" ") || Tr.trCtx("%1m", "short minutes").arg(0);
         }
     }
 }

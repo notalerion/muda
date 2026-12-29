@@ -20,6 +20,7 @@ Item {
         return active?.length ? (active.position % active.length) / active.length : 0;
     }
 
+    readonly property bool playing: Players.active !== null
     readonly property real arcCoverGap: Tokens.spacing.extraSmall
 
     anchors.top: parent.top
@@ -29,6 +30,30 @@ Item {
     Behavior on playerProgress {
         Anim {
             type: Anim.StandardLarge
+        }
+    }
+
+    // Nothing plays: one line, in the middle
+    Column {
+        anchors.centerIn: parent
+        width: parent.width - Tokens.padding.large * 2
+        visible: !root.playing
+        spacing: Tokens.spacing.medium
+
+        MaterialIcon {
+            anchors.horizontalCenter: parent.horizontalCenter
+            text: "music_note"
+            color: Colours.palette.onSurfaceVariant
+            fontStyle: Tokens.font.icon.extraLarge
+        }
+
+        StyledText {
+            width: parent.width
+            horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.WordWrap
+            text: Tr.tr("Nothing is playing")
+            color: Colours.palette.onSurfaceVariant
+            font: Tokens.font.body.medium
         }
     }
 
@@ -47,6 +72,7 @@ Item {
     CircularProgress {
         id: prog
 
+        visible: root.playing
         anchors.centerIn: cover
         implicitSize: cover.width + root.arcCoverGap + thickness * 2
 
@@ -65,6 +91,7 @@ Item {
     CoverArt {
         id: cover
 
+        visible: root.playing
         anchors.top: parent.top
         anchors.left: parent.left
         anchors.right: parent.right
@@ -75,13 +102,14 @@ Item {
     StyledText {
         id: title
 
+        visible: root.playing
         anchors.top: cover.bottom
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.topMargin: Tokens.spacing.medium
 
         animate: true
         horizontalAlignment: Text.AlignHCenter
-        text: (Players.active?.trackTitle ?? Tr.tr("No media")) || Tr.tr("Unknown title")
+        text: (Players.active?.trackTitle ?? "") || Tr.tr("Unknown title")
         color: Colours.palette.primary
         font: Tokens.font.title.small
 
@@ -92,14 +120,15 @@ Item {
     StyledText {
         id: album
 
+        visible: root.playing
         anchors.top: title.bottom
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.topMargin: Tokens.spacing.small
 
         animate: true
         horizontalAlignment: Text.AlignHCenter
-        text: (Players.active?.trackAlbum ?? Tr.tr("No media")) || Tr.tr("Unknown album")
-        color: Colours.palette.outline
+        text: Players.active?.trackAlbum ?? ""
+        color: Colours.palette.onSurfaceVariant
         font: Tokens.font.body.small
 
         width: parent.implicitWidth - Tokens.padding.extraLargeIncreased
@@ -109,13 +138,14 @@ Item {
     StyledText {
         id: artist
 
+        visible: root.playing
         anchors.top: album.bottom
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.topMargin: Tokens.spacing.small
 
         animate: true
         horizontalAlignment: Text.AlignHCenter
-        text: (Players.active?.trackArtist ?? Tr.tr("No media")) || Tr.tr("Unknown artist")
+        text: Players.active?.trackArtist ?? ""
         color: Colours.palette.secondary
 
         width: parent.implicitWidth - Tokens.padding.extraLargeIncreased
@@ -125,6 +155,7 @@ Item {
     ButtonRow {
         id: controls
 
+        visible: root.playing
         anchors.top: artist.bottom
         anchors.left: parent.left
         anchors.right: parent.right
@@ -165,6 +196,7 @@ Item {
     AnimatedImage {
         id: bongocat
 
+        visible: root.playing && source.toString() !== ""
         anchors.top: controls.bottom
         anchors.bottom: parent.bottom
         anchors.left: parent.left
@@ -175,7 +207,7 @@ Item {
 
         playing: Players.active?.isPlaying ?? false
         speed: Audio.beatTracker.bpm / Config.general.mediaGifSpeedAdjustment
-        source: Paths.absolutePath(Config.paths.mediaGif)
+        source: Config.paths.mediaGif.trim() !== "" ? Paths.absolutePath(Config.paths.mediaGif) : ""
         asynchronous: true
         fillMode: AnimatedImage.PreserveAspectFit
     }

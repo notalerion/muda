@@ -74,6 +74,13 @@ PageBase {
         }
 
         NavRow {
+            icon: "terminal"
+            text: Tr.tr("Terminal")
+            subtext: Tr.tr("Text size, transparency and margins")
+            onClicked: root.nState.openSubPage(4)
+        }
+
+        NavRow {
             last: true
             icon: "rocket_launch"
             text: Tr.tr("Startup apps")
@@ -161,7 +168,7 @@ PageBase {
                                 Layout.fillWidth: true
                                 visible: text
                                 text: (appItem.modelData.comment || appItem.modelData.genericName) ?? ""
-                                color: Colours.palette.outline
+                                color: Colours.palette.onSurfaceVariant
                                 font: Tokens.font.label.small
                                 elide: Text.ElideRight
                             }

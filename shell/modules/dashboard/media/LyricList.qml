@@ -208,12 +208,12 @@ Item {
                 Layout.alignment: Qt.AlignHCenter
                 text: "sentiment_sad"
                 fontStyle: Tokens.font.icon.builders.large.scale(2).build()
-                color: Colours.palette.outline
+                color: Colours.palette.onSurfaceVariant
             }
 
             StyledText {
                 text: Tr.tr("No lyrics found")
-                color: Colours.palette.outline
+                color: Colours.palette.onSurfaceVariant
                 font: Tokens.font.title.medium
             }
         }
@@ -260,7 +260,7 @@ Item {
             anchors.right: lyrics.contentItem.right
 
             text: modelData || ". . ."
-            color: ListView.isCurrentItem ? Colours.palette.primary : mouse.containsMouse ? Colours.palette.onSurface : Colours.palette.outline
+            color: ListView.isCurrentItem ? Colours.palette.primary : mouse.containsMouse ? Colours.palette.onSurface : Colours.palette.onSurfaceVariant
             font: Tokens.font.body.medium
             wrapMode: Text.WrapAtWordBoundaryOrAnywhere
 

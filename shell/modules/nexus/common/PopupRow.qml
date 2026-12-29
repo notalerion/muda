@@ -64,7 +64,7 @@ ConnectedRect {
 
                 Layout.fillWidth: true
                 visible: text
-                color: root.kitStyled ? SettingsKit.colorValue("subfg", Colours.palette.outline) : Colours.palette.outline
+                color: root.kitStyled ? SettingsKit.colorValue("subfg", Colours.palette.onSurfaceVariant) : Colours.palette.onSurfaceVariant
                 font: Tokens.font.label.small
                 elide: Text.ElideRight
                 animate: true

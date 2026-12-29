@@ -4,6 +4,7 @@ import QtQuick
 import Quickshell
 import Caelestia
 import Caelestia.Config
+import Caelestia.I18n
 import Caelestia.Scheme
 import Caelestia.Services
 import qs.components
@@ -18,13 +19,25 @@ Column {
 
     padding: Tokens.padding.large
     rightPadding: CUtils.clamp(padding - Config.border.thickness, 0, padding)
-    spacing: Tokens.spacing.large
+    bottomPadding: padding + labelSpace
+    spacing: Tokens.spacing.large + labelSpace
+
+    readonly property real labelSpace: labelMetrics.height
+
+    TextMetrics {
+        id: labelMetrics
+
+        font: Tokens.font.body.small
+        text: "Ag"
+    }
 
     SessionButton {
         id: logout
 
         icon: Config.session.icons.logout
         command: Config.session.commands.logout
+        name: Tr.tr("Sign out")
+        asks: true
 
         KeyNavigation.down: shutdown
 
@@ -45,6 +58,8 @@ Column {
 
         icon: Config.session.icons.shutdown
         command: Config.session.commands.shutdown
+        name: Tr.tr("Shut down")
+        asks: true
 
         KeyNavigation.up: logout
         KeyNavigation.down: hibernate
@@ -71,6 +86,7 @@ Column {
 
         icon: Config.session.icons.hibernate
         command: Config.session.commands.hibernate
+        name: Tr.tr("Hibernate")
 
         KeyNavigation.up: shutdown
         KeyNavigation.down: reboot
@@ -81,6 +97,8 @@ Column {
 
         icon: Config.session.icons.reboot
         command: Config.session.commands.reboot
+        name: Tr.tr("Restart")
+        asks: true
 
         KeyNavigation.up: hibernate
     }
@@ -89,8 +107,17 @@ Column {
         id: button
 
         required property list<string> command
+        required property string name
+        property bool asks: false // ends work: a second press does it
+        property bool armed: false
 
         function exec(): void {
+            if (asks && !armed) {
+                forceActiveFocus();
+                armed = true;
+                return;
+            }
+            armed = false;
             if (!Power.exec(command))
                 Quickshell.execDetached(command);
         }
@@ -98,8 +125,28 @@ Column {
         implicitWidth: Tokens.sizes.session.button
         implicitHeight: Tokens.sizes.session.button
 
-        inactiveColour: activeFocus ? Colours.palette.secondaryContainer : Colours.tPalette.surfaceContainer
-        inactiveOnColour: activeFocus ? Colours.palette.onSecondaryContainer : Colours.palette.onSurface
+        onActiveFocusChanged: if (!activeFocus)
+            armed = false
+
+        Timer {
+            running: button.armed
+            interval: 4000
+            onTriggered: button.armed = false
+        }
+
+        StyledText {
+            anchors.top: parent.bottom
+            anchors.topMargin: Tokens.spacing.extraSmall
+            anchors.horizontalCenter: parent.horizontalCenter
+            width: Math.min(implicitWidth, button.width + root.leftPadding + root.rightPadding)
+            text: button.armed ? Tr.tr("Press again") : button.name
+            color: button.armed ? Colours.palette.error : Colours.palette.onSurfaceVariant
+            font: Tokens.font.body.small
+            elide: Text.ElideRight
+        }
+
+        inactiveColour: armed ? Colours.palette.errorContainer : activeFocus ? Colours.palette.secondaryContainer : Colours.tPalette.surfaceContainer
+        inactiveOnColour: armed ? Colours.palette.onErrorContainer : activeFocus ? Colours.palette.onSecondaryContainer : Colours.palette.onSurface
         radius: pressed ? Tokens.rounding.medium : activeFocus ? Tokens.rounding.extraLarge : Tokens.rounding.largeIncreased
         font: Tokens.font.icon.builders.large.scale(1.3).build()
         onClicked: exec()

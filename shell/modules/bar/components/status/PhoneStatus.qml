@@ -18,6 +18,7 @@ Column {
     spacing: 0
 
     MaterialIcon {
+        fontStyle: Tokens.font.icon.medium
         anchors.horizontalCenter: parent.horizontalCenter
         text: root.near?.allUntil > 0 ? "wifi_tethering" : "smartphone"
         color: root.colour

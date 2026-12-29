@@ -205,7 +205,7 @@ ColumnLayout {
                     }
                     return Tr.tr("Unknown network");
                 }
-                color: Colours.palette.outline
+                color: Colours.palette.onSurfaceVariant
                 font: Tokens.font.body.small
             }
 
@@ -378,7 +378,7 @@ ColumnLayout {
 
                     anchors.centerIn: parent
                     text: Tr.tr("Password")
-                    color: Colours.palette.outline
+                    color: Colours.palette.onSurfaceVariant
                     font: Tokens.font.mono.medium
                     opacity: passwordContainer.passwordBuffer ? 0 : 1
 

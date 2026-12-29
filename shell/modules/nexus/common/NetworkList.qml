@@ -140,7 +140,7 @@ ItemList {
                             return Tr.trCtx("Security: %1 • %2", "network security and status").arg(net.security).arg(status);
                         return Tr.trCtx("Security: %1", "network security").arg(net.security);
                     }
-                    color: Colours.palette.outline
+                    color: Colours.palette.onSurfaceVariant
                     font: Tokens.font.label.small
                     elide: Text.ElideRight
                 }

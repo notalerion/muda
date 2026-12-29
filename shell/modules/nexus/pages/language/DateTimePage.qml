@@ -53,7 +53,7 @@ PageBase {
             Layout.alignment: Qt.AlignHCenter
             Layout.bottomMargin: Tokens.spacing.medium
             text: Time.date.toLocaleDateString(Tr.locale, Locale.LongFormat)
-            color: Colours.palette.outline
+            color: Colours.palette.onSurfaceVariant
         }
 
         NoteText {

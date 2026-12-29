@@ -49,7 +49,7 @@ PageBase {
             Layout.topMargin: Tokens.spacing.small
             Layout.bottomMargin: Tokens.spacing.medium
             text: root.user?.name ?? ""
-            color: Colours.palette.outline
+            color: Colours.palette.onSurfaceVariant
         }
 
         ToggleRow {

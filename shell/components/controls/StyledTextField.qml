@@ -99,7 +99,7 @@ TextFieldBase {
             renderType: Text.QtRendering
 
             text: root.placeholderText
-            color: root.isError ? Colours.palette.error : (root.activeFocus ? Colours.palette.primary : root.text ? Colours.palette.outline : root.placeholderTextColor)
+            color: root.isError ? Colours.palette.error : (root.activeFocus ? Colours.palette.primary : root.text ? Colours.palette.onSurfaceVariant : root.placeholderTextColor)
 
             states: [
                 State {

@@ -126,7 +126,7 @@ PageBase {
 
         StyledText {
             text: trigger.name
-            color: Colours.palette.outline
+            color: Colours.palette.onSurfaceVariant
             font: Tokens.font.label.small
         }
 
@@ -194,7 +194,7 @@ PageBase {
                 StyledText {
                     Layout.fillWidth: true
                     text: root.pad?.usable === false ? Tr.tr("This account may not read the controller.") : Tr.tr("Move the sticks and press the buttons: each one lights up here.")
-                    color: Colours.palette.outline
+                    color: Colours.palette.onSurfaceVariant
                     wrapMode: Text.WordWrap
                 }
 

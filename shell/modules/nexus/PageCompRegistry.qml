@@ -101,7 +101,8 @@ QtObject {
                     Qt.resolvedUrl("pages/AppsPage.qml"),
                     Qt.resolvedUrl("pages/apps/AllApps.qml"),
                     Qt.resolvedUrl("pages/apps/AppInfo.qml"),
-                    Qt.resolvedUrl("pages/apps/StartupApps.qml")
+                    Qt.resolvedUrl("pages/apps/StartupApps.qml"),
+                    Qt.resolvedUrl("pages/apps/TerminalPage.qml")
                 ]
             }
         },

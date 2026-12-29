@@ -125,6 +125,7 @@ StyledRect {
                             animate: true
                             text: Nmcli.activeEthernet ? "cable" : Nmcli.active ? Icons.getNetworkIcon(Nmcli.active.strength ?? 0) : "wifi_off"
                             color: root.colour
+                            fontStyle: Tokens.font.icon.medium
                         }
                     }
                 }

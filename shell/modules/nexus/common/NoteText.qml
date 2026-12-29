@@ -17,6 +17,6 @@ StyledText {
     Layout.topMargin: Tokens.spacing.extraSmall
     Layout.bottomMargin: Tokens.spacing.small
     visible: text !== ""
-    color: bad ? Colours.palette.error : Colours.palette.outline
+    color: bad ? Colours.palette.error : Colours.palette.onSurfaceVariant
     wrapMode: Text.WordWrap
 }

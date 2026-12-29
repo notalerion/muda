@@ -16,6 +16,7 @@ import qs.services
 MaterialIcon {
     id: root
 
+    fontStyle: Tokens.font.icon.medium
     required property color colour
 
     readonly property var services: SettingsKit.services

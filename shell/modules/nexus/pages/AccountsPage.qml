@@ -70,7 +70,7 @@ PageBase {
             Layout.alignment: Qt.AlignHCenter
             Layout.bottomMargin: Tokens.spacing.medium
             text: [root.me?.name, root.me?.admin ? Tr.tr("Administrator") : Tr.tr("Local account")].filter(Boolean).join(" • ")
-            color: Colours.palette.outline
+            color: Colours.palette.onSurfaceVariant
         }
 
         ButtonRow {

@@ -67,7 +67,7 @@ StyledRect {
 
                 StyledText {
                     Layout.fillWidth: true
-                    text: Tr.tr("Screen recorder")
+                    text: Tr.tr("Recorder")
                     font: Tokens.font.body.medium
                     elide: Text.ElideRight
                 }

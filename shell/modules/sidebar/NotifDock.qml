@@ -44,7 +44,7 @@ Item {
             opacity: root.notifCount > 0 ? 1 : 0
 
             text: root.notifCount
-            color: Colours.palette.outline
+            color: Colours.palette.onSurfaceVariant
             font: Tokens.font.label.large
 
             Behavior on anchors.leftMargin {
@@ -68,7 +68,7 @@ Item {
 
             // TRANSLATORS: the count itself is rendered separately, immediately to the left
             text: root.notifCount > 0 ? Tr.trCtxN("notification", "notifications", root.notifCount, "notification count label, number shown separately") : Tr.tr("Notifications")
-            color: Colours.palette.outline
+            color: Colours.palette.onSurfaceVariant
             font: Tokens.font.label.large
             elide: Text.ElideRight
         }

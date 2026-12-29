@@ -83,7 +83,7 @@ Item {
             StyledText {
                 text: root.modelData?.name ?? ""
                 font: Tokens.font.body.small
-                color: Colours.palette.outline
+                color: Colours.palette.onSurfaceVariant
 
                 elide: Text.ElideRight
                 anchors.left: parent.left

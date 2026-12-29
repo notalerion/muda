@@ -104,7 +104,7 @@ ConnectedRect {
                 Layout.fillWidth: true
                 visible: root.subtext
                 text: input.isError && root.errorText ? root.errorText : root.subtext
-                color: input.isError && root.errorText ? Colours.palette.error : Colours.palette.outline
+                color: input.isError && root.errorText ? Colours.palette.error : Colours.palette.onSurfaceVariant
                 font: Tokens.font.label.small
                 elide: Text.ElideRight
                 animate: root.errorText

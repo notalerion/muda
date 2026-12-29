@@ -101,7 +101,7 @@ PageBase {
                                     return Tr.trCtx("Connected • %1", "network connected with security").arg(security);
                                 return security;
                             }
-                            color: saved.isActive ? Colours.palette.primary : Colours.palette.outline
+                            color: saved.isActive ? Colours.palette.primary : Colours.palette.onSurfaceVariant
                             font: Tokens.font.label.small
                             elide: Text.ElideRight
                         }

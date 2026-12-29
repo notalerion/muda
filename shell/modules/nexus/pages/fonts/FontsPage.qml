@@ -133,7 +133,7 @@ PageBase {
                         StyledText {
                             Layout.fillWidth: true
                             text: row.modelData.faces > 1 ? `${row.modelData.family} • ${Tr.tr("%1 styles").arg(row.modelData.faces)}` : row.modelData.family
-                            color: Colours.palette.outline
+                            color: Colours.palette.onSurfaceVariant
                             font: Tokens.font.label.small
                             elide: Text.ElideRight
                         }

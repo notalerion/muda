@@ -29,6 +29,7 @@ Item {
 
         // Bluetooth icon
         MaterialIcon {
+            fontStyle: Tokens.font.icon.medium
             animate: true
             text: {
                 if (!Bluetooth.defaultAdapter?.enabled)
@@ -49,6 +50,7 @@ Item {
             MaterialIcon {
                 id: device
 
+                fontStyle: Tokens.font.icon.medium
                 required property BluetoothDevice modelData
 
                 animate: true

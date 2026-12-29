@@ -59,7 +59,7 @@ Item {
                 width: parent.width
                 text: root.hit?.line || (root.finder?.place(root.hit) ?? "")
                 font: Tokens.font.body.small
-                color: Colours.palette.outline
+                color: Colours.palette.onSurfaceVariant
                 elide: Text.ElideRight
             }
         }

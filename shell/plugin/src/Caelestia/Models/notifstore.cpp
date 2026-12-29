@@ -166,6 +166,8 @@ NotifData* NotifStore::add(QObject* backer, bool popup) {
     }
 
     auto* const notif = new NotifData(backer, this);
+    // "transient" in the specification: it does not outlive this session
+    notif->setProperty("transient", backer->property("transient"));
     m_notifs.prepend(notif);
     track(notif);
     if (m_groups.add(notif))
@@ -303,6 +305,9 @@ void NotifStore::flush() {
 }
 
 void NotifStore::save(const NotifData* notif) {
+    if (notif->property("transient").toBool())
+        return;
+
     QSqlQuery query(QSqlDatabase::database(m_connectionName));
     query.prepare(k_upsert.toString());
     query.bindValue(u":id"_s, notif->m_id);

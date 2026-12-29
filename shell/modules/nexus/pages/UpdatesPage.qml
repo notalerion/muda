@@ -68,7 +68,7 @@ PageBase {
                             Layout.fillWidth: true
                             visible: text !== ""
                             text: root.updates?.sentence ?? ""
-                            color: Colours.palette.outline
+                            color: Colours.palette.onSurfaceVariant
                             wrapMode: Text.WordWrap
                             textFormat: Text.PlainText
                         }
@@ -186,7 +186,7 @@ PageBase {
 
                         StyledText {
                             text: root.updates.dayText(item.modelData.at)
-                            color: Colours.palette.outline
+                            color: Colours.palette.onSurfaceVariant
                             font: Tokens.font.label.small
                         }
                     }

@@ -16,7 +16,7 @@ done
 t=build/obj/tree/shell
 for r in "$HOME"/.local/share/muda/releases/*/; do
     o=$r/build/prefix/lib/qt6/qml/Caelestia
-    for m in Scheme I18n Services; do
+    for m in Blobs Components Config I18n Models Multimedia Scheme Services Settings Shaders State; do # all: each has parts of the others inside
         l=${m,,}
         for f in "$t/plugin/src/Caelestia/$m/libcaelestia-$l.so:$o/lib" "$t/qml/Caelestia/$m/libcaelestia-${l}plugin.so:$o/$m"; do
             s=${f%%:*} d=${f#*:}/$(basename "${f%%:*}")

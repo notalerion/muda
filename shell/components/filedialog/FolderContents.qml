@@ -213,7 +213,7 @@ Item {
                             return Tr.tr("Hey. There really is nothing here...");
                         return Tr.tr("Nothing to see here... I mean it, really.");
                     }
-                    color: Colours.palette.outline
+                    color: Colours.palette.onSurfaceVariant
                     font: Tokens.font.body.medium
                     animate: true
                 }

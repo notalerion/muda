@@ -14,6 +14,7 @@ Column {
     spacing: 0
 
     MaterialIcon {
+        fontStyle: Tokens.font.icon.medium
         anchors.horizontalCenter: parent.horizontalCenter
         text: "coffee"
         color: root.colour

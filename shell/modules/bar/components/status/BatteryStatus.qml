@@ -1,10 +1,12 @@
 import QtQuick
 import Quickshell.Services.UPower
+import Caelestia.Config
 import Caelestia.Scheme
 import qs.components
 import qs.utils
 
 MaterialIcon {
+    fontStyle: Tokens.font.icon.medium
     required property color colour
 
     animate: true

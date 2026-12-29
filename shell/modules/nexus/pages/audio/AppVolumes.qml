@@ -34,7 +34,7 @@ PageBase {
             Layout.leftMargin: Tokens.padding.small
             Layout.bottomMargin: Tokens.spacing.medium
             text: Tr.tr("Adjust the volume of individual apps currently playing audio.")
-            color: Colours.palette.outline
+            color: Colours.palette.onSurfaceVariant
             font: Tokens.font.body.small
             wrapMode: Text.WordWrap
         }

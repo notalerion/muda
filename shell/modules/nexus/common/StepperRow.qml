@@ -82,7 +82,7 @@ ConnectedRect {
                 Layout.fillWidth: true
                 visible: root.subtext
                 text: root.subtext
-                color: Colours.palette.outline
+                color: Colours.palette.onSurfaceVariant
                 font: Tokens.font.label.small
                 elide: Text.ElideRight
             }

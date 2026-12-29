@@ -111,6 +111,22 @@ Item {
             }
         }
 
+        // What the icons without a panel of their own are
+        Repeater {
+            model: ["logo", "clock", "power"]
+
+            Popout {
+                id: hint
+
+                required property string modelData
+
+                name: `hint-${modelData}`
+                sourceComponent: StyledText {
+                    text: hint.modelData === "clock" ? Time.format("dddd, d MMMM") : hint.modelData === "power" ? Tr.tr("Power") : Tr.tr("Programs")
+                }
+            }
+        }
+
         Popout {
             name: "phone"
             sourceComponent: Phone {

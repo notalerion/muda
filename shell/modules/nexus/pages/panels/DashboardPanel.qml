@@ -39,11 +39,21 @@ PageBase {
         }
 
         ToggleRow {
-            last: true
             text: Tr.tr("Show clock seconds")
             subtext: Tr.tr("Display seconds for the clock in the main panel")
             checked: Config.dashboard.showClockSeconds
             onToggled: GlobalConfig.dashboard.showClockSeconds = checked
+        }
+
+        ToggleRow {
+            last: true
+            text: Tr.tr("Animated characters")
+            subtext: Tr.tr("A cat that plays along with the music, and a figure beside the power buttons")
+            checked: Config.paths.mediaGif !== "" || Config.paths.sessionGif !== ""
+            onToggled: {
+                GlobalConfig.paths.mediaGif = checked ? "root:/assets/bongocat.gif" : "";
+                GlobalConfig.paths.sessionGif = checked ? "root:/assets/kurukuru.gif" : "";
+            }
         }
 
         // Tabs
