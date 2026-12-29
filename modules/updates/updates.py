@@ -47,7 +47,7 @@ FOUND, RUN, AFTER = STATE / "found.json", STATE / "run.json", STATE / "after"
 SYSTEM = HERE / "system" / "muda-update"
 NEWS = "https://archlinux.org/feeds/news/"
 START = {"format": 1, "every": 0, "quiet": False, "quietFrom": 9, "quietTo": 18, "pausedUntil": 0, "aur": True, "flatpak": True,
-         "point": True, "autoMuda": False, "read": []}
+         "point": True, "autoMuda": True, "read": []}
 KERNEL = re.compile(r"linux(-(lts|zen|hardened|rt|rt-lts|cachyos.*))?|nvidia.*|amd-ucode|intel-ucode|linux-firmware.*|systemd|glibc|dbus(-broker)?|cryptsetup|btrfs-progs")
 DRIVER = re.compile(r"nvidia.*|mesa|lib32-mesa|vulkan-.*|xf86-video.*|.*-ucode|linux-firmware.*|sof-firmware")
 DESKTOP = re.compile(r"hyprland|hypr.*|quickshell.*|qt6-.*|mesa|vulkan-.*|wayland|pipewire.*|wireplumber|kwin|xdg-desktop-portal.*")

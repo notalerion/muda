@@ -317,10 +317,12 @@ Scope {
         root.askSlow(["muda-back"]);
     }
 
-    function askSlow(args: var): void {
+    function askSlow(args: var, then: var): void {
         root.error = "";
         slow.call(args, said => {
             root.error = said.ok ? "" : root.explain(said.error, said.detail ?? "");
+            if (said.ok)
+                then?.();
             root.load();
         }, null);
     }
@@ -372,11 +374,14 @@ Scope {
         return until;
     }
 
+    // Days between two looks. Muda that keeps itself new needs one a day, also when nobody wants to hear of the rest
+    readonly property real every: root.settings.every > 0 ? root.settings.every : root.settings.autoMuda && root.muda.release ? 1 : 0
+
     function plan(): void {
         next.stop();
-        if (!(root.settings.every > 0))
+        if (!(root.every > 0))
             return;
-        const due = Math.max(((root.found.at ?? 0) + root.settings.every * 86400) * 1000, root.triedAt + 3600000, root.quietUntil(new Date()));
+        const due = Math.max(((root.found.at ?? 0) + root.every * 86400) * 1000, root.triedAt + 3600000, root.quietUntil(new Date()));
         // Five minutes after the start at the soonest; a timer cannot wait longer than 24 days
         next.interval = Math.min(Math.max(due - Date.now(), 300000), 86400000);
         next.start();
@@ -386,7 +391,7 @@ Scope {
 
     function byItself(): void {
         const now = new Date();
-        const due = ((root.found.at ?? 0) + root.settings.every * 86400) * 1000;
+        const due = ((root.found.at ?? 0) + root.every * 86400) * 1000;
         if (root.busy || due > now.getTime() || root.quietUntil(now) > now.getTime()) {
             root.plan();
             return;
@@ -399,10 +404,10 @@ Scope {
                     return;
                 root.state = said;
                 root.plan();
-                if (root.count > 0 && root.count !== before || root.warnings.length > 0)
+                if (root.settings.every > 0 && root.count > 0 && root.count !== before || root.warnings.length > 0)
                     notice.tell(root.headline, root.sentence, root.tr("Show"), "show");
                 if (root.settings.autoMuda && root.newMuda && root.newMuda.signed !== "no" && !said.low)
-                    root.updateMuda();
+                    root.askSlow(["muda"], () => notice.tell(root.tr("Muda was updated"), root.tr("The new version is used after the next sign in. You can go back to the one before."), root.tr("Show"), "show"));
             }, null);
         }, null);
     }

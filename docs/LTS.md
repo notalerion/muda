@@ -55,7 +55,7 @@ Only two places, shown first and changed only with `--yes`:
 No packages, no root, no services: `vgem` (see Checks) is for the owner to switch on. Login screens stay a manual step (`login/README.md`).
 
 ## Channels
-- `stable`: branch `stable`. Only fixes, each with the test that would have caught it.
+- `stable`: branch `stable`, what is installed without asking for more. A state of `main` that was built, checked and used on a real PC, then only fixes.
 - `dev`: branch `main`.
 
 ## Promises
