@@ -22,6 +22,8 @@ AppButton {
     readonly property bool own: root.picture === "apps" || (root.picture === "dots" ? dots.status === Loader.Ready : root.file !== "" && ownPicture.status === Image.Ready)
 
     iconName: root.own ? "" : "start-here"
+    // Blue as shipped, else in the shades of the accent
+    shade: root.own || Qt.colorEqual(Looks.accentBase, "#0078D4") ? "transparent" : Looks.accentBase
 
     Item {
         anchors.centerIn: parent

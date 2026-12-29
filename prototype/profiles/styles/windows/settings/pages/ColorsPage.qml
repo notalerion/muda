@@ -202,6 +202,7 @@ Page {
         }
         InnerSlider {
             page: root
+            visible: Boolean(root.service?.onSurfaces)
             title: root.tr("Tint of windows and panels")
             value: root.service?.tint ?? 0
             unit: "%"
@@ -250,6 +251,13 @@ Page {
     }
     SwitchRow {
         page: root
+        title: root.tr("Color windows and panels too")
+        sub: root.tr("Off: only buttons, selections and the Start logo take the accent color")
+        on: Boolean(root.service?.onSurfaces)
+        onMoved: v => root.service.setOnSurfaces(v)
+    }
+    SwitchRow {
+        page: root
         title: root.tr("Show accent color on Start and taskbar")
         sub: root.kit?.dark ? "" : root.tr("This option is available in dark mode")
         enabled: Boolean(root.kit?.dark)
@@ -264,7 +272,8 @@ Page {
     }
     SwitchRow {
         page: root
-        title: root.tr("Colour programs too")
+        visible: Boolean(root.service?.onSurfaces)
+        title: root.tr("Color apps too")
         sub: root.tr("The tint also in apps and the terminal")
         on: Boolean(root.service?.programs)
         onMoved: v => root.service.setPrograms(v)

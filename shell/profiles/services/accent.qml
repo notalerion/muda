@@ -25,7 +25,9 @@ QtObject {
     readonly property bool onBars: root.entry.bars === true
     readonly property bool onFrames: root.entry.frames === true
     // How far the greys of surfaces go towards the accent, 0 (as shipped) to 100
-    readonly property int tint: root.generated ? 0 : Math.max(0, Math.min(100, Math.round(Number(root.entry.tint) || 0)))
+    // Off: the colour is an accent only and the greys stay grey
+    readonly property bool onSurfaces: !root.generated && root.entry.surfaces === true
+    readonly property int tint: root.onSurfaces ? Math.max(0, Math.min(100, Math.round(Number(root.entry.tint) || 0))) : 0
     // The same colours for other programs too (GTK, Qt, the terminal)
     readonly property bool programs: root.entry.programs !== false
 
@@ -41,7 +43,7 @@ QtObject {
         return Qt.hsla(Math.max(0, best.hslHue), best.hslSaturation, Math.max(0.32, Math.min(0.6, best.hslLightness)), 1).toString();
     }
 
-    // { style: { accent, automatic, recent, bars, frames, tint, programs, before } }
+    // { style: { accent, automatic, recent, bars, frames, surfaces, tint, programs, before } }
     property var stored: ({})
 
     signal edited
@@ -79,27 +81,31 @@ QtObject {
 
     function previewTint(amount: real): void {
         root.stored = Object.assign({}, root.stored, {
-            [root.style]: Object.assign({}, root.entry, { tint: Math.round(amount) })
+            [root.style]: Object.assign({}, root.entry, { tint: Math.round(amount), surfaces: true })
         });
         root.previewed();
     }
 
     function setTint(amount: real): void {
-        root.change({ tint: Math.round(amount) });
+        root.change({ tint: Math.round(amount), surfaces: true });
+    }
+
+    function setOnSurfaces(on: bool): void {
+        root.change({ surfaces: on, tint: Number(root.entry.tint) || 40 });
     }
 
     function setPrograms(on: bool): void {
         root.change({ programs: on });
     }
 
-    // A ready set: accent and tint together
+    // A ready set: the accent, and its tint for when surfaces are coloured
     function preset(colour: string, amount: int): void {
         root.change({ accent: colour, automatic: false, tint: amount });
     }
 
     // The colour the style ships with; the recent ones stay
     function reset(): void {
-        root.change({ accent: "", automatic: false, tint: 0 });
+        root.change({ accent: "", automatic: false, tint: 0, surfaces: false });
     }
 
     function change(part: var): void {
@@ -122,7 +128,7 @@ QtObject {
             out.accentBars = true;
         if (own.frames === true)
             out.accentFrames = true;
-        if (Number(own.tint) > 0)
+        if (own.surfaces === true && Number(own.tint) > 0)
             out.tint = Number(own.tint);
         return out;
     }

@@ -3,6 +3,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import QtQuick.Effects
 import "../../../styles/windows"
 
 BarButton {
@@ -11,6 +12,8 @@ BarButton {
     required property string iconName
     property bool multiple: false
     property bool separateLightDark: false
+    // The picture in shades of this colour; transparent: as it is
+    property color shade: "transparent"
     property alias tryCustomIcon: iconWidget.tryCustomIcon
     property real pressedScale: 5 / 6
     property bool springBack: false
@@ -94,6 +97,14 @@ BarButton {
             implicitSize: root.iconSize
             dark: root.dark
             color: root.fg
+            layer.enabled: root.shade.a > 0
+            layer.smooth: true
+            layer.effect: MultiEffect {
+                autoPaddingEnabled: false
+                brightness: 0.45 // its darkest blue would come out nearly black
+                colorization: 1
+                colorizationColor: root.shade
+            }
             transform: Translate {
                 id: lift
             }

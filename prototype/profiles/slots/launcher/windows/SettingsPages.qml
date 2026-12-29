@@ -39,7 +39,27 @@ QtObject {
         { page: "accessibility", name: tr("Accessibility"), words: "text size animation transparency accesibilidad acessibilidade" },
         { page: "privacy", name: tr("Privacy & security"), words: "privacidad seguridad privacidade seguranca" },
         { page: "updates", name: tr("Windows Update"), words: "upgrade actualizar actualizaciones atualizar atualizacoes" },
-        { page: "about", name: tr("About"), words: "system info computer name acerca sistema sobre" }
+        { page: "credentials", name: tr("Credential Manager"), words: "password keyring wallet saved contrasenas guardadas credenciales administrador senhas credenciais gestor" },
+        { page: "activity", name: tr("Activity history"), words: "recent files history archivos recientes historial actividad ficheiros recentes historico atividade" },
+        { page: "app-access", name: tr("App permissions"), words: "camera microphone screen permission camara microfono permisos aplicaciones permissoes microfone" },
+        { page: "date-time", name: tr("Date & time"), words: "clock zone sync hora fecha zona horaria reloj data fuso horario relogio" },
+        { page: "mouse", name: tr("Mouse"), words: "pointer speed raton puntero rato ponteiro" },
+        { page: "touchpad", name: tr("Touchpad"), words: "gestures panel tactil gestos" },
+        { page: "typing", name: tr("Typing"), words: "keyboard repeat teclado escritura" },
+        { page: "pen", name: tr("Pen"), words: "tablet lapiz caneta" },
+        { page: "printers", name: tr("Printers & scanners"), words: "printer scanner impresora escaner impressora" },
+        { page: "autoplay", name: tr("AutoPlay"), words: "usb drive reproduccion automatica" },
+        { page: "device-manager", name: tr("Device Manager"), words: "drivers hardware administrador de dispositivos controladores gestor" },
+        { page: "temporary", name: tr("Temporary files"), words: "clean cache temporales limpiar temporarios limpar" },
+        { page: "sign-in-options", name: tr("Sign-in options"), words: "password lock fingerprint inicio de sesion contrasena huella palavra-passe" },
+        { page: "your-info", name: tr("Your info"), words: "picture photo name foto nombre informacion nome" },
+        { page: "other-users", name: tr("Other users"), words: "account family add usuarios cuenta familia utilizadores conta" },
+        { page: "focus", name: tr("Focus"), words: "concentration concentracion concentracao" },
+        { page: "shared-desk", name: tr("Shared desk"), words: "mouse keyboard computers escritorio compartido partilhado" },
+        { page: "known", name: tr("Known screens and places"), words: "monitor projector places pantallas lugares ecras" },
+        { page: "controllers", name: tr("Game controllers"), words: "gamepad joystick mando comando" },
+        { page: "gaming", name: tr("Gaming"), words: "game mode juegos modo juego jogos" },
+        { page: "about", name: tr("About"), words: "system info computer name properties propiedades acerca sistema sobre" }
     ]
 
     function tr(text: string): string {

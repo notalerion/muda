@@ -335,18 +335,7 @@ Singleton {
         }
     }
 
-    // Tools of the system: a row that needs one is there only with it
-
-    property var tools: []
-
-    function hasTool(name: string): bool {
-        return tools.includes(name);
-    }
-
-    function openTool(name: string): void {
-        if (hasTool(name))
-            AppRun.start(name.startsWith("kcm_") ? ["kcmshell6", name] : [name], "");
-    }
+    // Can it look for updates, and when were the last ones
 
     Process {
         running: true
@@ -354,9 +343,8 @@ Singleton {
                 LC_ALL: "C"
             })
         command: ["sh", "-c", `
-            for t in checkupdates pavucontrol; do command -v "$t" >/dev/null && echo "$t"; done
+            command -v checkupdates >/dev/null && echo checkupdates
             [ -d /var/lib/pacman/local ] && echo "updated $(stat -c %Y /var/lib/pacman/local)"
-            command -v kcmshell6 >/dev/null && kcmshell6 --list 2>/dev/null | sed -n 's/^\\(kcm_[a-z0-9_-]*\\) .*/\\1/p'
             true`]
         stdout: StdioCollector {
             onStreamFinished: {
@@ -364,8 +352,7 @@ Singleton {
                 const stamp = lines.find(l => l.startsWith("updated "));
                 if (stamp)
                     root.lastUpdate = new Date(Number(stamp.split(" ")[1]) * 1000);
-                root.tools = lines.filter(l => !l.startsWith("updated "));
-                root.canUpdate = root.tools.includes("checkupdates");
+                root.canUpdate = lines.includes("checkupdates");
             }
         }
     }
