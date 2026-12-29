@@ -198,6 +198,8 @@ Scope {
             }
             if (task.accent)
                 cmd.push("--accent", task.accent);
+            if (task.tint > 0)
+                cmd.push("--tint", String(task.tint), "--hue", task.hue);
         }
         themeProc.command = cmd;
         themeProc.running = true;
@@ -258,14 +260,16 @@ Scope {
         const mode = shellServices.profile.mode;
         const accent = shellServices.accent;
         moduleManager.reapplyAll(name, mode, manager.currentSpec?.tokens ?? ({}));
-        const look = `{ mode = ${Hypr.luaString(mode)}, accent = ${Hypr.luaString(accent.value)}, accent_frame = ${accent.onFrames} }`;
+        const look = `{ mode = ${Hypr.luaString(mode)}, accent = ${Hypr.luaString(accent.value)}, accent_frame = ${accent.onFrames}, tint = ${accent.tint} }`;
         Hypr.extras.message(`eval require("hyprland.profiles").apply(${Hypr.luaString(name)}, ${fallback ? Hypr.luaString(fallback) : "nil"}, ${look})`);
         root.enqueueThemeTask({
             action: "apply",
             name: name,
             mode: mode,
             fallback: fallback,
-            accent: accent.changed ? accent.value : ""
+            accent: accent.changed ? accent.value : "",
+            tint: accent.programs ? accent.tint : 0,
+            hue: accent.value
         });
     }
 
@@ -279,6 +283,24 @@ Scope {
             SettingsKit.updateTokens(Object.assign({}, manager.currentSpec?.tokens ?? ({}), {
                 mode: shellServices.profile.mode
             }));
+            outside.restart();
+        }
+
+        function onPreviewed(): void {
+            if (!manager.active)
+                return;
+            manager.refreshTokens();
+            SettingsKit.updateTokens(Object.assign({}, manager.currentSpec?.tokens ?? ({}), {
+                mode: shellServices.profile.mode
+            }));
+        }
+    }
+
+    // The fonts of programs are part of their theme
+    Connections {
+        target: shellServices.access
+
+        function onFontsEdited(): void {
             outside.restart();
         }
     }
@@ -500,6 +522,12 @@ Scope {
             else
                 shellServices.accent.pick(colour);
             return shellServices.accent.value;
+        }
+
+        // 0-100: how far the greys of surfaces go towards the accent
+        function setTint(amount: int): int {
+            shellServices.accent.setTint(Math.max(0, Math.min(100, amount)));
+            return shellServices.accent.tint;
         }
 
         function setMode(mode: string): string {

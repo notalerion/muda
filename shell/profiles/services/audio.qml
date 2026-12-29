@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import Caelestia.Config
 import qs.services
 
 QtObject {
@@ -64,6 +65,21 @@ QtObject {
         const target = Audio.sources.find(n => n.name === id);
         if (target)
             Audio.setAudioSource(target);
+    }
+
+    // Any device, not only the default one
+    function setDeviceVolume(id, v) {
+        const audio = [...Audio.sinks, ...Audio.sources].find(n => n.name === id)?.audio;
+        if (!audio)
+            return;
+        audio.muted = false;
+        audio.volume = Math.max(0, Math.min(GlobalConfig.services.maxVolume, Number(v) || 0));
+    }
+
+    function toggleDeviceMute(id) {
+        const audio = [...Audio.sinks, ...Audio.sources].find(n => n.name === id)?.audio;
+        if (audio)
+            audio.muted = !audio.muted;
     }
 
     function setStreamVolume(id, v) {

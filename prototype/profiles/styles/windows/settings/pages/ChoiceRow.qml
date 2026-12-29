@@ -10,7 +10,11 @@ InnerRow {
     property string picture: ""
     property bool chosen: false
 
+    // The arrow at the right leads to the page of the device
+    property bool leads: false
+
     signal picked
+    signal opened
 
     height: 60
     title: ""
@@ -53,7 +57,7 @@ InnerRow {
     Label {
         x: root.picture !== "" ? 104 : 58
         anchors.verticalCenter: parent.verticalCenter
-        width: parent.width - x - 16
+        width: parent.width - x - (root.leads ? 64 : 16)
         page: root.page
         text: root.name
     }
@@ -63,6 +67,14 @@ InnerRow {
         anchors.fill: parent
         hoverEnabled: true
         onClicked: root.picked()
+    }
+    MenuButton {
+        visible: root.leads
+        x: parent.width - 48
+        anchors.verticalCenter: parent.verticalCenter
+        page: root.page
+        icon: "chevron_right"
+        onPicked: root.opened()
     }
 
     property string name: ""

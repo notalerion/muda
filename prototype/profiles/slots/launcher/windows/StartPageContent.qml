@@ -383,7 +383,7 @@ WPanelPageColumn {
 
                 WText {
                     Layout.fillWidth: true
-                    text: String(root.services.system.user || "user")
+                    text: String(root.services.system.displayName || root.services.system.user || "user")
                 }
             }
 

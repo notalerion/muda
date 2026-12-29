@@ -2,6 +2,7 @@
 import QtQuick
 import Quickshell
 import "pages"
+import "../Tint.js" as Tint
 
 QtObject {
     id: root
@@ -32,13 +33,13 @@ QtObject {
     }
     readonly property color accentHover: root.dark ? Qt.lighter(root.accent, 1.08) : Qt.darker(root.accent, 1.08)
     readonly property color accentPressed: root.dark ? Qt.darker(root.accent, 1.12) : Qt.darker(root.accent, 1.18)
-    readonly property color accentFg: {
-        const l = 0.2126 * root.accent.r + 0.7152 * root.accent.g + 0.0722 * root.accent.b;
-        return l > 0.55 ? "#000000" : "#ffffff";
+    readonly property color accentFg: Tint.textOn(root.accent)
+    function tinted(grey) {
+        return Tint.tinted(grey, root.accentBase, Number(root.tokens?.tint ?? 0));
     }
 
     // Fluent 2 fills. They are see-through, because Mica lies below; bg is what Mica falls back to
-    readonly property color bg: root.dark ? "#202020" : "#f3f3f3"
+    readonly property color bg: root.tinted(root.dark ? "#202020" : "#f3f3f3")
     readonly property color navBg: "transparent"
     readonly property color navHover: root.dark ? "#0fffffff" : "#09000000"
     readonly property color navActive: root.dark ? "#0cffffff" : "#09000000"
@@ -48,25 +49,25 @@ QtObject {
     // On top of a card that is already drawn
     readonly property color rowHover: root.dark ? "#08ffffff" : "#06000000"
     readonly property color cardBorderColor: root.dark ? "#19000000" : "#0f000000"
-    readonly property color windowBorder: root.dark ? "#3d3d3d" : "#d1d1d1"
+    readonly property color windowBorder: root.tinted(root.dark ? "#3d3d3d" : "#d1d1d1")
     readonly property color dividerColor: root.dark ? "#15ffffff" : "#0f000000"
     readonly property color searchBg: root.dark ? "#0fffffff" : "#b3ffffff"
     // Menus float over other things and must hide them
-    readonly property color flyoutBg: root.dark ? "#2c2c2c" : "#fcfcfc"
+    readonly property color flyoutBg: root.tinted(root.dark ? "#2c2c2c" : "#fcfcfc")
 
     readonly property color fg: root.dark ? "#ffffff" : "#1a1a1a"
     readonly property color subfg: root.dark ? "#c5c5c5" : "#5f5f5f"
     readonly property color mutedFg: root.dark ? "#9a9a9a" : "#707070"
     readonly property color sectionColor: root.dark ? "#ffffff" : "#1a1a1a"
 
-    readonly property color inputBg: root.dark ? "#2a2a2a" : "#ffffff"
-    readonly property color inputBorder: root.dark ? "#3d3d3d" : "#d6d6d6"
+    readonly property color inputBg: root.tinted(root.dark ? "#2a2a2a" : "#ffffff")
+    readonly property color inputBorder: root.tinted(root.dark ? "#3d3d3d" : "#d6d6d6")
     readonly property color inputBottomBorder: root.dark ? "#9a9a9a" : "#868686"
 
-    readonly property color trackBg: root.dark ? "#545454" : "#8a8a8a"
-    readonly property color thumbOuter: root.dark ? "#454545" : "#ffffff"
-    readonly property color thumbBorder: root.dark ? "#5e5e5e" : "#cccccc"
-    readonly property color switchOffBg: root.dark ? "#202020" : "#f3f3f3"
+    readonly property color trackBg: root.tinted(root.dark ? "#545454" : "#8a8a8a")
+    readonly property color thumbOuter: root.tinted(root.dark ? "#454545" : "#ffffff")
+    readonly property color thumbBorder: root.tinted(root.dark ? "#5e5e5e" : "#cccccc")
+    readonly property color switchOffBg: root.tinted(root.dark ? "#202020" : "#f3f3f3")
     readonly property color switchOffBorder: root.dark ? "#9e9e9e" : "#6e6e6e"
     readonly property color switchOffKnob: root.dark ? "#d0d0d0" : "#5f5f5f"
     readonly property color closeHover: "#c42b1c"

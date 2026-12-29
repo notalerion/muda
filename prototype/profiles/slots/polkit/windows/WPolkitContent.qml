@@ -143,7 +143,7 @@ Rectangle {
                     Layout.preferredWidth: dialog.dialogWidth
                     implicitWidth: dialog.dialogWidth
                     implicitHeight: headerContent.implicitHeight
-                    color: Looks.dark ? "#202020" : "#E6E6E6"
+                    color: Looks.tinted(Looks.dark ? "#202020" : "#E6E6E6")
 
                     // Windows 11 caption close button: 46x32 flush top-right, 10px 1px-stroke glyph,
                     // no colour at rest, #C42B1C hover with white glyph, clipped to 8px dialog corner.
@@ -487,7 +487,7 @@ Rectangle {
                     Layout.preferredWidth: dialog.dialogWidth
                     implicitWidth: dialog.dialogWidth
                     implicitHeight: 80
-                    color: Looks.dark ? "#202020" : "#F3F3F3"
+                    color: Looks.tinted(Looks.dark ? "#202020" : "#F3F3F3")
 
                     RowLayout {
                         anchors {

@@ -16,7 +16,7 @@ Rectangle {
     radius: Looks.radius.medium
     opacity: root.enabled ? 1 : 0.4
     activeFocusOnTab: true
-    color: area.pressed ? Looks.colors.bg2Active : area.containsMouse ? Looks.colors.bg2Hover : Looks.dark ? "#333333" : "#FDFDFD"
+    color: area.pressed ? Looks.colors.bg2Active : area.containsMouse ? Looks.colors.bg2Hover : Looks.tinted(Looks.dark ? "#333333" : "#FDFDFD")
     border.width: root.primary || root.activeFocus ? 2 : 1
     border.color: root.primary || root.activeFocus ? Looks.colors.accent : Looks.dark ? "#9B9B9B" : "#D0D0D0"
 

@@ -184,6 +184,7 @@ ShellRoot {
 
     readonly property var fakeServices: ({
             apps: root.apps,
+            accounts: theAccounts,
             profile: { mode: root.now.mode },
             system: { user: "user", displayName: "A User", avatar: "", gameMode: true, idleInhibit: false },
             notifications: { dnd: false },
@@ -202,6 +203,26 @@ ShellRoot {
                 { id: "alsa_output.hdmi", name: "Example 27 (HDMI)", isDefault: false }
             ] : [], sources: root.full ? [{ id: "alsa_input.usb", name: "USB Microphone", isDefault: true }] : [], streams: root.full ? [{ id: "7", name: "Firefox", volume: 0.5, muted: false }] : [] }
         })
+
+    QtObject {
+        id: theAccounts
+
+        readonly property string state: root.full ? "on" : "missing"
+        readonly property var me: root.full ? ({ uid: 1000, name: "user", fullName: "A User", email: "user@example.com", picture: "", admin: true, locked: false, here: true }) : null
+        readonly property var others: root.full ? [{ uid: 1001, name: "bob", fullName: "Bob", email: "", picture: "", admin: false, locked: false, here: false }, { uid: 1002, name: "dave", fullName: "", email: "", picture: "", admin: true, locked: false, here: true }] : []
+        readonly property var login: ({ can: root.full, on: false, why: "" })
+        readonly property string camera: root.full ? "snapshot" : ""
+        readonly property var fingers: root.full ? ["right-index-finger"] : null
+        readonly property int touches: 0
+        readonly property bool learning: false
+        readonly property bool busy: false
+        readonly property string error: ""
+        readonly property string cropper: ""
+
+        signal chosen(path: string)
+
+        function refresh(): void {}
+    }
 
     FloatingWindow {
         id: win

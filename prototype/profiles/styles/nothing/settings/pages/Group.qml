@@ -11,6 +11,8 @@ Column {
     default property alias rows: body.data
 
     width: parent?.width ?? 0
+    // An open list lies over the next card
+    z: body.children.some(c => c.expanded === true) ? 10 : 0
     spacing: 6
 
     SectionHeader {

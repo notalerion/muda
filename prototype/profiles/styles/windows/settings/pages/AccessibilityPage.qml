@@ -25,14 +25,71 @@ Page {
         otherText: `${Math.round((root.access?.textScale ?? 1) * 100)}%`
         onPicked: v => root.access.setTextScale(v)
     }
-    LinkRow {
+    Expander {
         page: root
-        visible: Boolean(root.sys?.hasTool("kcm_fonts"))
-        external: true
-        icon: "text_size"
-        title: root.tr("Fonts")
-        sub: root.tr("Text size and fonts of your apps")
-        onOpened: root.sys.openTool("kcm_fonts")
+        visible: Boolean(root.access?.fonts)
+        icon: "rename"
+        title: root.tr("Fonts of programs")
+        sub: root.tr("The letters in menus, buttons and lists; a program shows them when it is opened again")
+        value: `${root.access?.fonts.font ?? ""} ${root.access?.fonts.font_size ?? ""}`
+
+        Repeater {
+            model: [
+                { title: root.tr("Text"), key: "font" },
+                { title: root.tr("Code and terminals"), key: "mono_font" }
+            ]
+
+            InnerRow {
+                id: letters
+
+                required property var modelData
+
+                page: root
+                title: letters.modelData.title
+
+                Row {
+                    anchors.right: parent.right
+                    anchors.rightMargin: 16
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 8
+
+                    PickBox {
+                        page: root
+                        width: 190
+                        choices: Qt.fontFamilies().map(f => ({ text: f, value: f }))
+                        value: root.access?.fonts[letters.modelData.key]
+                        otherText: root.access?.fonts[letters.modelData.key] ?? ""
+                        onPicked: v => root.access.setFonts({ [letters.modelData.key]: v })
+                    }
+                    PickBox {
+                        page: root
+                        width: 70
+                        implicitWidth: 70
+                        choices: [8, 9, 10, 11, 12, 13, 14, 16, 18, 20].map(n => ({ text: String(n), value: n }))
+                        value: root.access?.fonts[`${letters.modelData.key}_size`]
+                        otherText: String(root.access?.fonts[`${letters.modelData.key}_size`] ?? "")
+                        onPicked: v => root.access.setFonts({ [`${letters.modelData.key}_size`]: v })
+                    }
+                }
+            }
+        }
+        InnerRow {
+            page: root
+            title: root.tr("As the style has them")
+
+            PushButton {
+                anchors.right: parent.right
+                anchors.rightMargin: 16
+                anchors.verticalCenter: parent.verticalCenter
+                page: root
+                enabled: Object.keys(root.access?.ownFonts ?? {}).length > 0
+                text: root.tr("Reset")
+                onClicked: {
+                    if (enabled)
+                        root.access.setFonts(null);
+                }
+            }
+        }
     }
     SwitchRow {
         page: root

@@ -259,6 +259,7 @@ Scope {
             onCancelled: root.picking = false
             onPicked: colour => {
                 root.capture.copyText(colour);
+                root.capture.colorPicked(colour);
                 root.picking = false;
                 Quickshell.execDetached(["notify-send", "-a", Tr.tr("Color picker"), Tr.tr("Color copied"), colour]);
             }

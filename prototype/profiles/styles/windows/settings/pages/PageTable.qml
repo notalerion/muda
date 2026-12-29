@@ -46,6 +46,8 @@ QtObject {
         { index: 1042, name: "default-apps", file: "DefaultAppsPage.qml", label: tr("Default apps"), parent: 1005 },
         { index: 1043, name: "startup", file: "StartupPage.qml", label: tr("Startup"), parent: 1005 },
         { index: 1044, name: "volume-mixer", file: "MixerPage.qml", label: tr("Volume mixer"), parent: 1024 },
+        { index: 1047, name: "sound-device", file: "SoundDevicePage.qml", label: tr("Properties"), parent: 1024 },
+        { index: 1048, name: "controllers", file: "ControllerPage.qml", label: tr("Game controllers"), parent: 1008, words: "gamepad joystick controller test vibration battery" },
         { index: 1045, name: "app-defaults", file: "AppDefaultsPage.qml", label: tr("App defaults"), parent: 1042 },
         { index: 1046, name: "app-role", file: "AppRolePage.qml", label: tr("Default app"), parent: 1042 },
         { index: 1050, name: "background", file: "BackgroundPage.qml", label: tr("Background"), parent: 1004 },
@@ -56,7 +58,9 @@ QtObject {
         { index: 1055, name: "fonts", file: "FontsPage.qml", label: tr("Fonts"), parent: 1004 },
         { index: 1056, name: "language", file: "LanguagePage.qml", label: tr("Language & region"), parent: 1007 },
         { index: 1057, name: "shared-desk", file: "SharedDeskPage.qml", label: tr("Shared desk"), parent: 1001 },
-        { index: 1058, name: "sign-in-options", file: "SignInPage.qml", label: tr("Sign-in options"), parent: 1006, words: "password lock" },
+        { index: 1058, name: "sign-in-options", file: "SignInPage.qml", label: tr("Sign-in options"), parent: 1006, words: "password lock automatic fingerprint" },
+        { index: 1065, name: "your-info", file: "YourInfoPage.qml", label: tr("Your info"), parent: 1006, words: "photo picture camera name email" },
+        { index: 1066, name: "other-users", file: "OtherUsersPage.qml", label: tr("Other users"), parent: 1006, words: "add account family administrator remove" },
         { index: 1070, name: "printers", file: "PrintersPage.qml", label: tr("Printers & scanners"), parent: 1002, words: "printer scanner queue test page" },
         { index: 1071, name: "mouse", file: "MousePage.qml", label: tr("Mouse"), parent: 1002, words: "pointer speed double click button scroll" },
         { index: 1072, name: "touchpad", file: "TouchpadPage.qml", label: tr("Touchpad"), parent: 1002, words: "gestures tap scroll" },
@@ -66,6 +70,11 @@ QtObject {
         { index: 1076, name: "device-manager", file: "DeviceManagerPage.qml", label: tr("Device Manager"), parent: 1002, words: "driver hardware" },
         { index: 1077, name: "computer-management", file: "ComputerPage.qml", label: tr("Computer Management"), parent: 1001, words: "" },
         { index: 1079, name: "known", file: "KnownPage.qml", label: tr("Known screens and places"), parent: 1001, words: "monitor projector tv home school work dock place sound device export" },
+        { index: 1090, name: "date-time", file: "DateTimePage.qml", label: tr("Date & time"), parent: 1007, words: "clock time zone sync ntp calendar seconds" },
+        { index: 1091, name: "font", file: "FontPage.qml", label: tr("Font"), parent: 1055, words: "" },
+        { index: 1092, name: "activity", file: "ActivityPage.qml", label: tr("Activity history"), parent: 1010, words: "recent files opened clear" },
+        { index: 1093, name: "app-access", file: "AppAccessPage.qml", label: tr("App permissions"), parent: 1010, words: "camera microphone screen recording permission" },
+        { index: 1094, name: "credentials", file: "CredentialsPage.qml", label: tr("Credential Manager"), parent: 1010, words: "passwords keyring wallet secrets" },
         { index: 1078, name: "temporary", file: "TemporaryPage.qml", label: tr("Temporary files"), parent: 1023, words: "clean cache" }
     ]
 

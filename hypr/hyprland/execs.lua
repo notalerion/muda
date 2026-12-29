@@ -35,9 +35,7 @@ hl.on("hyprland.start", function()
     hl.exec_cmd("gsettings set org.gnome.desktop.interface cursor-theme " .. theme)
     hl.exec_cmd("gsettings set org.gnome.desktop.interface cursor-size " .. size)
 
-    -- Location provider and night light
-    hl.exec_cmd("/usr/lib/geoclue-2.0/demos/agent")
-    hl.exec_cmd("sleep 1 && gammastep")
+    -- The night light belongs to the shell, which runs hyprsunset while it is on (profiles/services/system.qml)
 
     -- Forward bluetooth media commands to MPRIS
     hl.exec_cmd("mpris-proxy")

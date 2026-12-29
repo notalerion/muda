@@ -1085,7 +1085,7 @@ Scope {
                 width: renameWin.boxW
                 height: 26
                 radius: 4
-                color: Looks.dark ? "#2C2C2C" : "#F9F9F9"
+                color: Looks.tinted(Looks.dark ? "#2C2C2C" : "#F9F9F9")
                 border {
                     width: 1
                     color: Looks.dark ? "#5A5A5A" : "#C8C8C8"
@@ -1278,7 +1278,7 @@ Scope {
                 width: Math.min(440, parent.width - 32)
                 height: trustCol.implicitHeight + 36
                 radius: 8
-                color: Looks.dark ? "#2C2C2C" : "#F9F9F9"
+                color: Looks.tinted(Looks.dark ? "#2C2C2C" : "#F9F9F9")
                 border {
                     width: 1
                     color: Looks.dark ? "#424242" : "#DCDCDC"
@@ -1330,7 +1330,7 @@ Scope {
                         width: parent.width
                         height: metaCol.implicitHeight + 16
                         radius: 4
-                        color: Looks.dark ? "#202020" : "#EFEFEF"
+                        color: Looks.tinted(Looks.dark ? "#202020" : "#EFEFEF")
                         border {
                             width: 1
                             color: Looks.dark ? "#3A3A3A" : "#DCDCDC"

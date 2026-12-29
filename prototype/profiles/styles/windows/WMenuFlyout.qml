@@ -130,7 +130,7 @@ Item {
         width: root.width
         height: Math.round(root.height * (0.5 + 0.5 * root.reveal))
         radius: root.skin?.radius ?? Looks.radius.large
-        color: root.skin ? root.skin.pane : ColorUtils.applyAlpha(Looks.dark ? "#2C2C2C" : "#F9F9F9", !Looks.effectiveTransparency ? 1 : (Looks.dark ? 0.82 : 0.80))
+        color: root.skin ? root.skin.pane : ColorUtils.applyAlpha(Looks.tinted(Looks.dark ? "#2C2C2C" : "#F9F9F9"), !Looks.effectiveTransparency ? 1 : (Looks.dark ? 0.82 : 0.80))
         border.width: 1
         border.color: root.skin ? root.skin.border : Looks.dark ? "#59000000" : "#24000000"
 

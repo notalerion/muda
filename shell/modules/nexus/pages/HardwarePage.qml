@@ -91,11 +91,25 @@ PageBase {
         }
 
         NavRow {
-            last: true
-            icon: "hard_drive"
+            icon: "sports_esports"
+            text: Tr.tr("Game controllers")
+            subtext: Tr.tr("Battery, test of sticks, buttons and vibration")
+            onClicked: root.nState.openSubPage(5)
+        }
+
+        NavRow {
+            icon: "pie_chart"
             text: Tr.tr("Storage")
             subtext: Tr.tr("What takes the space, temporary files")
             onClicked: root.nState.openSubPage(4)
+        }
+
+        NavRow {
+            last: true
+            icon: "hard_drive"
+            text: Tr.tr("Disks")
+            subtext: Tr.tr("Volumes: open, close, name, at every start")
+            onClicked: root.nState.openSubPage(6)
         }
     }
 }

@@ -20,7 +20,9 @@ QtObject {
                     Qt.resolvedUrl("pages/WallpaperAndStyle.qml"),
                     Qt.resolvedUrl("pages/wallandstyle/WallpaperSelect.qml"),
                     Qt.resolvedUrl("pages/wallandstyle/WallpaperCategory.qml"),
-                    Qt.resolvedUrl("pages/wallandstyle/ColourSelect.qml")
+                    Qt.resolvedUrl("pages/wallandstyle/ColourSelect.qml"),
+                    Qt.resolvedUrl("pages/fonts/FontsPage.qml"),
+                    Qt.resolvedUrl("pages/fonts/FontPage.qml")
                 ]
             }
         },
@@ -52,7 +54,8 @@ QtObject {
             StackPage {
                 pageUrls: [
                     Qt.resolvedUrl("pages/AudioPage.qml"),
-                    Qt.resolvedUrl("pages/audio/AppVolumes.qml")
+                    Qt.resolvedUrl("pages/audio/AppVolumes.qml"),
+                    Qt.resolvedUrl("pages/audio/DevicePage.qml")
                 ]
             }
         },
@@ -89,7 +92,8 @@ QtObject {
                 pageUrls: [
                     Qt.resolvedUrl("pages/AppsPage.qml"),
                     Qt.resolvedUrl("pages/apps/AllApps.qml"),
-                    Qt.resolvedUrl("pages/apps/AppInfo.qml")
+                    Qt.resolvedUrl("pages/apps/AppInfo.qml"),
+                    Qt.resolvedUrl("pages/apps/StartupApps.qml")
                 ]
             }
         },
@@ -105,7 +109,8 @@ QtObject {
         Component {
             StackPage {
                 pageUrls: [
-                    Qt.resolvedUrl("pages/LanguageAndRegion.qml")
+                    Qt.resolvedUrl("pages/LanguageAndRegion.qml"),
+                    Qt.resolvedUrl("pages/language/DateTimePage.qml")
                 ]
             }
         },
@@ -145,7 +150,35 @@ QtObject {
                     Qt.resolvedUrl("pages/hardware/PrintersPage.qml"),
                     Qt.resolvedUrl("pages/hardware/InputPage.qml"),
                     Qt.resolvedUrl("pages/hardware/DeviceTreePage.qml"),
-                    Qt.resolvedUrl("pages/hardware/StoragePage.qml")
+                    Qt.resolvedUrl("pages/hardware/StoragePage.qml"),
+                    Qt.resolvedUrl("pages/hardware/ControllersPage.qml"),
+                    Qt.resolvedUrl("pages/hardware/DisksPage.qml"),
+                    Qt.resolvedUrl("pages/hardware/VolumePage.qml")
+                ]
+            }
+        },
+
+        // Accounts
+        Component {
+            StackPage {
+                pageUrls: [
+                    Qt.resolvedUrl("pages/AccountsPage.qml"),
+                    Qt.resolvedUrl("pages/accounts/PicturePage.qml"),
+                    Qt.resolvedUrl("pages/accounts/PasswordPage.qml"),
+                    Qt.resolvedUrl("pages/accounts/UserPage.qml"),
+                    Qt.resolvedUrl("pages/accounts/AddUserPage.qml")
+                ]
+            }
+        },
+
+        // Privacy
+        Component {
+            StackPage {
+                pageUrls: [
+                    Qt.resolvedUrl("pages/PrivacyPage.qml"),
+                    Qt.resolvedUrl("pages/privacy/AppAccessPage.qml"),
+                    Qt.resolvedUrl("pages/privacy/CredentialsPage.qml"),
+                    Qt.resolvedUrl("pages/privacy/CredentialPage.qml")
                 ]
             }
         }

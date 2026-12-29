@@ -6,6 +6,7 @@ import Caelestia.I18n
 import Caelestia.Scheme
 import qs.components
 import qs.components.controls
+import qs.services
 import qs.modules.nexus
 import qs.modules.nexus.common
 
@@ -64,8 +65,32 @@ PageBase {
     property string wantedLayout: ""
     readonly property var foundLayouts: root.wantedLayout.length < 2 || root.board?.full ? [] : (root.board?.all ?? []).filter(l => `${l.name} ${l.layout}`.toLowerCase().includes(root.wantedLayout)).slice(0, 6)
 
+    // Languages and formats of the programs; the shell has its own language
+    readonly property var lang: SettingsKit.services?.timelang ?? null
+    readonly property bool canSpeak: Boolean(root.lang?.localeService) && root.lang?.busy !== "set-locale"
+    readonly property var form: Qt.locale((root.lang?.formats ?? "C").split(/[.@]/)[0])
+    readonly property var everyLocale: [...new Set([...(root.lang?.installed ?? []), ...(root.lang?.available ?? [])])]
+    readonly property var countries: {
+        // One entry for each, in the language of the user where the country has it
+        const best = {};
+        const mine = String(root.lang?.locale.LANG ?? "").split("_")[0];
+        for (const l of root.everyLocale) {
+            const land = l.slice(l.indexOf("_") + 1, l.indexOf("_") + 3);
+            if (!best[land] || (l.split("_")[0] === mine && best[land].split("_")[0] !== mine))
+                best[land] = l;
+        }
+        return Object.values(best).map(l => ({ text: root.lang.countryName(l), value: l })).sort((a, b) => a.text.localeCompare(b.text));
+    }
+
+    function named(ids: var): var {
+        return ids.map(l => ({ text: root.lang.languageName(l), value: l })).sort((a, b) => a.text.localeCompare(b.text));
+    }
+
     title: Tr.tr("Language & region")
-    Component.onCompleted: root.board?.load()
+    Component.onCompleted: {
+        root.board?.load();
+        root.lang?.loadLanguages();
+    }
 
     ColumnLayout {
         anchors.horizontalCenter: parent.horizontalCenter
@@ -81,7 +106,6 @@ PageBase {
 
         SelectRow {
             first: true
-            last: true
             label: Tr.tr("UI language")
             subtext: Tr.tr("The language used in the shell UI")
             active: menuItems.find(i => i.modelData === Tr.language) ?? autoLang
@@ -111,6 +135,76 @@ PageBase {
                     }
                 }
             }
+        }
+
+        PickRow {
+            page: root
+            enabled: root.canSpeak
+            icon: "translate"
+            label: Tr.tr("Language of programs")
+            choices: root.named(root.lang?.installed ?? [])
+            value: root.lang?.locale.LANG ?? ""
+            fallbackText: root.lang?.languageName(root.lang.locale.LANG ?? "C") ?? ""
+            onPicked: value => root.lang.setLanguage(value, null)
+        }
+
+        PickRow {
+            last: true
+            page: root
+            enabled: root.canSpeak && root.lang.available.length > 0
+            icon: "add"
+            label: Tr.tr("Add a language")
+            fallbackText: root.lang?.busy === "set-locale" ? Tr.tr("Setting up the language. This can take a minute...") : Tr.tr("It is set up and becomes the language of programs")
+            choices: root.named((root.lang?.available ?? []).filter(l => !root.lang.installed.includes(l)))
+            onPicked: value => root.lang.setLanguage(value, null)
+        }
+
+        NoteText {
+            text: root.lang?.localeService === false ? Tr.tr("The language of programs can be changed here only with the language service of systemd, which does not answer.") : root.lang?.signInAgain ? Tr.tr("Your programs use the new language and formats after you sign in again.") : ""
+        }
+
+        NoteText {
+            bad: true
+            text: root.lang?.error ?? ""
+        }
+
+        // Region
+        SectionHeader {
+            text: Tr.tr("Region")
+        }
+
+        PickRow {
+            first: true
+            page: root
+            enabled: root.canSpeak
+            icon: "public"
+            label: Tr.tr("Country")
+            choices: root.countries
+            value: root.lang?.country ?? ""
+            fallbackText: root.lang?.countryName(root.lang.country) ?? ""
+            onPicked: value => root.lang.setCountry(value)
+        }
+
+        PickRow {
+            page: root
+            enabled: root.canSpeak
+            icon: "calendar_month"
+            label: Tr.tr("Format of dates and numbers")
+            choices: root.named(root.everyLocale)
+            value: root.lang?.formats ?? ""
+            fallbackText: root.lang?.languageName(root.lang.formats) ?? ""
+            onPicked: value => root.lang.setFormats(value)
+        }
+
+        InfoRow {
+            label: Tr.tr("Date and time")
+            value: Time.date.toLocaleString(root.form, Locale.ShortFormat)
+        }
+
+        InfoRow {
+            last: true
+            label: Tr.tr("Number and currency")
+            value: `${(1234567.89).toLocaleString(root.form, "f", 2)}   ${(1234.5).toLocaleCurrencyString(root.form)}`
         }
 
         // Keyboards: a click on one takes it away, typing finds others
@@ -258,8 +352,15 @@ PageBase {
             text: Tr.tr("Time & date")
         }
 
-        SelectRow {
+        NavRow {
             first: true
+            icon: "schedule"
+            text: Tr.tr("Date & time")
+            subtext: Tr.tr("Time zone, setting the clock, other places")
+            onClicked: root.nState.openSubPage(1)
+        }
+
+        SelectRow {
             last: true
             label: Tr.tr("Clock format")
             subtext: Tr.tr("How times are shown across the shell")

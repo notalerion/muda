@@ -36,6 +36,7 @@ local function normalize_look(look)
         mode         = DEFAULT_LOOK.mode,
         accent       = DEFAULT_LOOK.accent,
         accent_frame = false,
+        tint         = 0,
     }
     if type(look) == "table" then
         if look.mode == "light" or look.mode == "dark" then
@@ -46,6 +47,9 @@ local function normalize_look(look)
         end
         if look.accent_frame == true then
             out.accent_frame = true
+        end
+        if type(look.tint) == "number" then
+            out.tint = math.max(0, math.min(100, math.floor(look.tint)))
         end
     end
     return out
@@ -61,6 +65,7 @@ local function look_equal(a, b)
     return a.mode == b.mode
         and a.accent == b.accent
         and (a.accent_frame == true) == (b.accent_frame == true)
+        and (a.tint or 0) == (b.tint or 0)
 end
 
 -- Reuse rule handles per (resolved_file, kind, key) so repeated switches
@@ -145,6 +150,7 @@ local function save_state()
             mode         = active.look.mode,
             accent       = active.look.accent,
             accent_frame = active.look.accent_frame == true,
+            tint         = active.look.tint,
         }
     end
 

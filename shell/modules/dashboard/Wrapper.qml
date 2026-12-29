@@ -8,6 +8,7 @@ import Caelestia.I18n
 import Caelestia.Models
 import qs.components
 import qs.components.filedialog
+import qs.services
 import qs.utils
 
 Item {
@@ -18,12 +19,14 @@ Item {
         title: Tr.tr("Select a profile picture")
         filters: FileSystemModel.Images | FileSystemModel.Videos
         onAccepted: path => {
-            if (CUtils.copyFile(Qt.resolvedUrl(path), Qt.resolvedUrl(`${Paths.home}/.face`)))
+            if (CUtils.copyFile(Qt.resolvedUrl(path), Qt.resolvedUrl(`${Paths.home}/.face`))) {
+                UserPicture.choose(path);
                 // TRANSLATORS: %1 = a file path
                 Quickshell.execDetached(["notify-send", "-a", "caelestia-shell", "-u", "low", "-h", `STRING:image-path:${path}`, Tr.tr("Profile picture changed"), Tr.tr("Profile picture changed to %1").arg(Paths.shortenHome(path))]);
-            else
+            } else {
                 // TRANSLATORS: %1 = a file path
                 Quickshell.execDetached(["notify-send", "-a", "caelestia-shell", "-u", "critical", Tr.tr("Unable to change profile picture"), Tr.tr("Failed to change profile picture to %1").arg(Paths.shortenHome(path))]);
+            }
         }
     }
 

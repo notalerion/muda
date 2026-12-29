@@ -24,6 +24,10 @@ QtObject {
     readonly property var recent: root.entry.recent ?? []
     readonly property bool onBars: root.entry.bars === true
     readonly property bool onFrames: root.entry.frames === true
+    // How far the greys of surfaces go towards the accent, 0 (as shipped) to 100
+    readonly property int tint: root.generated ? 0 : Math.max(0, Math.min(100, Math.round(Number(root.entry.tint) || 0)))
+    // The same colours for other programs too (GTK, Qt, the terminal)
+    readonly property bool programs: root.entry.programs !== false
 
     // The strongest of the wallpaper's main colours, not too dark and not too light to be an accent
     readonly property string fromWallpaper: {
@@ -37,10 +41,12 @@ QtObject {
         return Qt.hsla(Math.max(0, best.hslHue), best.hslSaturation, Math.max(0.32, Math.min(0.6, best.hslLightness)), 1).toString();
     }
 
-    // { style: { accent, automatic, recent, bars, frames, before } }
+    // { style: { accent, automatic, recent, bars, frames, tint, programs, before } }
     property var stored: ({})
 
     signal edited
+    // Shown at once, not written: a slider that is still being moved
+    signal previewed
 
     function pick(colour: string): void {
         const hex = String(colour).toLowerCase();
@@ -71,9 +77,29 @@ QtObject {
         root.change({ frames: on });
     }
 
+    function previewTint(amount: real): void {
+        root.stored = Object.assign({}, root.stored, {
+            [root.style]: Object.assign({}, root.entry, { tint: Math.round(amount) })
+        });
+        root.previewed();
+    }
+
+    function setTint(amount: real): void {
+        root.change({ tint: Math.round(amount) });
+    }
+
+    function setPrograms(on: bool): void {
+        root.change({ programs: on });
+    }
+
+    // A ready set: accent and tint together
+    function preset(colour: string, amount: int): void {
+        root.change({ accent: colour, automatic: false, tint: amount });
+    }
+
     // The colour the style ships with; the recent ones stay
     function reset(): void {
-        root.change({ accent: "", automatic: false });
+        root.change({ accent: "", automatic: false, tint: 0 });
     }
 
     function change(part: var): void {
@@ -96,6 +122,8 @@ QtObject {
             out.accentBars = true;
         if (own.frames === true)
             out.accentFrames = true;
+        if (Number(own.tint) > 0)
+            out.tint = Number(own.tint);
         return out;
     }
 

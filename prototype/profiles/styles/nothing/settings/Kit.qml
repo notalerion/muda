@@ -2,6 +2,7 @@
 // Nothing/Glyph Settings kit palette, typography, metrics, and icon aliases.
 import QtQuick
 import "pages"
+import "../../windows/Tint.js" as Tint
 
 QtObject {
     id: root
@@ -29,23 +30,24 @@ QtObject {
 
     // One red accent (Nothing signature red; respects user accent token override)
     readonly property color accent: root.tokens?.accent ?? "#d71921"
-    readonly property color accentFg: {
-        const l = 0.2126 * root.accent.r + 0.7152 * root.accent.g + 0.7152 * root.accent.b;
-        return l > 0.55 ? "#000000" : "#ffffff";
+    readonly property color accentFg: Tint.textOn(root.accent)
+    // Plates and lines only: black stays black
+    function tinted(grey) {
+        return Tint.tinted(grey, root.accent, Number(root.tokens?.tint ?? 0));
     }
     readonly property color danger: "#d71921"
 
     // 7-step Nothing monochrome ramp (black, white, neutral greys)
     readonly property color bg: root.dark ? "#000000" : "#e9e9e9"
     readonly property color navBg: root.dark ? "#000000" : "#e9e9e9"
-    readonly property color navHover: root.dark ? "#141414" : "#dedede"
-    readonly property color navActive: root.dark ? "#1a1a1a" : "#ffffff"
-    readonly property color cardColor: root.dark ? "#0e0e0e" : "#ffffff"
-    readonly property color cardHover: root.dark ? "#1a1a1a" : "#f4f4f4"
-    readonly property color cardPressed: root.dark ? "#222222" : "#e6e6e6"
-    readonly property color cardBorderColor: root.dark ? "#262626" : "#d4d4d4"
-    readonly property color windowBorder: root.dark ? "#2a2a2a" : "#c8c8c8"
-    readonly property color dividerColor: root.dark ? "#1f1f1f" : "#d8d8d8"
+    readonly property color navHover: root.tinted(root.dark ? "#141414" : "#dedede")
+    readonly property color navActive: root.tinted(root.dark ? "#1a1a1a" : "#ffffff")
+    readonly property color cardColor: root.tinted(root.dark ? "#0e0e0e" : "#ffffff")
+    readonly property color cardHover: root.tinted(root.dark ? "#1a1a1a" : "#f4f4f4")
+    readonly property color cardPressed: root.tinted(root.dark ? "#222222" : "#e6e6e6")
+    readonly property color cardBorderColor: root.tinted(root.dark ? "#262626" : "#d4d4d4")
+    readonly property color windowBorder: root.tinted(root.dark ? "#2a2a2a" : "#c8c8c8")
+    readonly property color dividerColor: root.tinted(root.dark ? "#1f1f1f" : "#d8d8d8")
 
     readonly property color fg: root.dark ? "#f2f2f2" : "#0b0b0b"
     readonly property color ink: root.dark ? "#000000" : "#ffffff"
@@ -53,17 +55,17 @@ QtObject {
     readonly property color mutedFg: root.dark ? "#5c5c5c" : "#848484"
     readonly property color sectionColor: root.dark ? "#8c8c8c" : "#5c5c5c"
 
-    readonly property color inputBg: root.dark ? "#0a0a0a" : "#ffffff"
-    readonly property color inputBorder: root.dark ? "#2a2a2a" : "#cfcfcf"
+    readonly property color inputBg: root.tinted(root.dark ? "#0a0a0a" : "#ffffff")
+    readonly property color inputBorder: root.tinted(root.dark ? "#2a2a2a" : "#cfcfcf")
     readonly property color inputFocusBorder: root.dark ? "#f2f2f2" : "#0b0b0b"
 
-    readonly property color trackBg: root.dark ? "#262626" : "#d4d4d4"
+    readonly property color trackBg: root.tinted(root.dark ? "#262626" : "#d4d4d4")
     readonly property color trackFill: root.dark ? "#f2f2f2" : "#0b0b0b"
     readonly property color thumbOuter: root.dark ? "#f2f2f2" : "#0b0b0b"
     readonly property color thumbInner: root.dark ? "#000000" : "#ffffff"
     readonly property color switchOnBg: root.dark ? "#f2f2f2" : "#0b0b0b"
     readonly property color switchOnKnob: root.dark ? "#000000" : "#ffffff"
-    readonly property color switchOffBg: root.dark ? "#0e0e0e" : "#e9e9e9"
+    readonly property color switchOffBg: root.tinted(root.dark ? "#0e0e0e" : "#e9e9e9")
     readonly property color switchOffBorder: root.dark ? "#5c5c5c" : "#848484"
     readonly property color switchOffKnob: root.dark ? "#8c8c8c" : "#5c5c5c"
     readonly property color closeHover: root.accent
@@ -141,6 +143,7 @@ QtObject {
             bluetooth_searching: "bluetooth",
             bookmark: "bookmark",
             build: "build",
+            camera: "camera",
             check: "check",
             chevron_down: "chevron_down",
             chevron_right: "chevron_right",
@@ -159,8 +162,12 @@ QtObject {
             expand_content: "expand_content",
             extension: "extension",
             folder: "folder",
+            font: "font",
+            games: "games",
             globe: "globe",
             graphic_eq: "graphic_eq",
+            hard_drive: "hard_drive",
+            history: "history",
             headphones: "speaker",
             info: "info",
             lan: "lan",
@@ -190,6 +197,7 @@ QtObject {
             router: "router",
             schedule: "schedule",
             search: "search",
+            security: "security",
             settings: "settings",
             settings_ethernet: "lan",
             shuffle: "shuffle",
@@ -198,6 +206,7 @@ QtObject {
             speaker: "speaker",
             speed: "speed",
             terminal: "terminal",
+            text_size: "text_size",
             tune: "tune",
             update: "update",
             volume_down: "volume_down",

@@ -4,8 +4,10 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Caelestia.I18n
+import Caelestia.Models
 import Caelestia.Services
 import qs.services as Live
+import qs.components.filedialog
 import qs.utils
 import "services"
 
@@ -54,11 +56,18 @@ Scope {
     readonly property alias shortcuts: shortcutsService
     readonly property alias magnifier: magnifierService
     readonly property alias access: accessService
+    readonly property alias timelang: timelangService
+    readonly property alias fonts: fontsService
+    readonly property alias privacy: privacyService
     readonly property alias devices: devicesService
     readonly property alias printers: printersService
     readonly property alias inputs: inputsService
     readonly property alias storage: storageService
+    readonly property alias sound: soundService
+    readonly property alias disks: disksService
+    readonly property alias gamepads: gamepadsService
     readonly property alias known: knownService
+    readonly property alias accounts: accountsService
 
     // Persistent storage for bar/tray pins and the taskbar options. Without a profile too: the clipboard button is one of them.
     FileView {
@@ -335,13 +344,40 @@ Scope {
 
     StorageService {
         id: storageService
+    }
 
-        terminal: args => AppRun.role("terminal", args)
+    DisksService {
+        id: disksService
+    }
+
+    SoundService {
+        id: soundService
+
+        audio: audioService
+    }
+
+    GamepadsService {
+        id: gamepadsService
     }
 
     OpenersService {
         tr: Tr.tr
         onChoose: sessionService.openSettings("default-apps")
+    }
+
+    AccountsService {
+        id: accountsService
+
+        chooser: () => facePicker.open()
+        onPictureChanged: Live.UserPicture.refresh()
+    }
+
+    FileDialog {
+        id: facePicker
+
+        title: Tr.tr("Choose a picture")
+        filters: FileSystemModel.Images
+        onAccepted: path => accountsService.chosen(path)
     }
 
     MagnifierService {
@@ -350,6 +386,28 @@ Scope {
 
     AccessService {
         id: accessService
+    }
+
+    TimeLanguageService {
+        id: timelangService
+
+        tr: Tr.tr
+        place: networkService.internet === "full" ? networkService.ssid || "cable" : ""
+    }
+
+    FontsService {
+        id: fontsService
+
+        tr: Tr.tr
+        // The file dialog of the sign-in window
+        picker: (title, filters, done) => Live.NetworkSignIn.picking = { title, filters, done }
+    }
+
+    PrivacyService {
+        id: privacyService
+
+        tr: Tr.tr
+        pamDir: Quickshell.shellPath("assets/pam.d")
     }
 
     // Every style, also without a profile: what goes with each screen, place and device

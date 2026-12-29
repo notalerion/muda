@@ -10,6 +10,8 @@ Rectangle {
 
     property var page: null
     property string icon: ""
+    // A coloured picture instead of the icon
+    property string picture: ""
     property string title: ""
     property string sub: ""
     property string value: ""
@@ -32,9 +34,21 @@ Rectangle {
         color: area.pressed ? (root.page?.kit?.cardPressed ?? "#08ffffff") : area.containsMouse ? (root.page?.kit?.rowHover ?? "#08ffffff") : "transparent"
     }
 
+    Image {
+        x: 16
+        y: 22
+        width: 24
+        height: 24
+        visible: root.picture !== ""
+        source: root.picture
+        sourceSize: Qt.size(48, 48)
+        fillMode: Image.PreserveAspectFit
+    }
+
     SettingsIcon {
         x: 18
         y: 24
+        visible: root.picture === ""
         size: 20
         name: root.page?.kit?.icon(root.icon) ?? ""
         color: root.page?.kit?.fg ?? "#ffffff"

@@ -3,6 +3,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import "../windows/Tint.js" as Tint
 
 QtObject {
     id: root
@@ -28,14 +29,18 @@ QtObject {
 
     // 7-step monochrome ramp (black, white and one red accent)
     readonly property color bg: root.tokensMatchMode ? root.tokens.bg : (root.light ? "#e9e9e9" : "#000000")
-    readonly property color s1: (root.tokensMatchMode && root.tokens?.surface !== undefined)
+    // "Tint": plates and lines go towards the accent; black stays black
+    function tinted(colour: color): color {
+        return Tint.tinted(colour, root.accent, Number(root.tokens?.tint ?? 0));
+    }
+    readonly property color s1: root.tinted((root.tokensMatchMode && root.tokens?.surface !== undefined)
         ? root.tokens.surface
-        : (root.light ? "#ffffff" : "#0e0e0e")
-    readonly property color s2: root.tokensMatchMode && root.tokens?.raised !== undefined ? root.tokens.raised : root.light ? "#f1f1f1" : "#1a1a1a"
-    readonly property color s3: (root.tokensMatchMode && root.tokens?.border !== undefined)
+        : (root.light ? "#ffffff" : "#0e0e0e"))
+    readonly property color s2: root.tinted(root.tokensMatchMode && root.tokens?.raised !== undefined ? root.tokens.raised : root.light ? "#f1f1f1" : "#1a1a1a")
+    readonly property color s3: root.tinted((root.tokensMatchMode && root.tokens?.border !== undefined)
         ? root.tokens.border
-        : (root.light ? "#d9d9d9" : "#2a2a2a")
-    readonly property color mute: root.light ? "#b8b8b8" : "#4a4a4a"
+        : (root.light ? "#d9d9d9" : "#2a2a2a"))
+    readonly property color mute: root.tinted(root.light ? "#b8b8b8" : "#4a4a4a")
     readonly property color grey: (root.tokensMatchMode && root.tokens?.muted !== undefined)
         ? root.tokens.muted
         : (root.light ? "#6e6e6e" : "#8c8c8c")

@@ -94,6 +94,9 @@ Scope {
         Quickshell.clipboardText = text;
     }
 
+    // The colour the picker took, for whoever asked for it
+    signal colorPicked(colour: string)
+
     function colorPicker() {
         root.asked("color", false);
     }

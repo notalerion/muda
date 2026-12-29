@@ -5,11 +5,12 @@
   storage.py usage              a line each: { ok, total, free }, then { kind, size, path } as they are known, then { done }
   storage.py temporary          { ok, items: [{ id, size, safe }], bin, binToken, packages, canClean }
   storage.py clean ID...        deletes these folders of ~/.cache: { ok, freed, errors }
+  storage.py clean-packages     removes old packages, all but the last three versions: { ok, error }
   storage.py empty-bin TOKEN    the token of `temporary`: what the question was about
 
 `clean` takes only names that are direct folders of the user's cache folder: no path, no link, no other
-disk or mount anywhere inside, nothing of the desktop itself. Programs make these files again. Old packages are not touched here:
-that is the job of paccache, which the user starts and confirms in a terminal.
+disk or mount anywhere inside, nothing of the desktop itself. Programs make these files again. Old packages are the job of
+paccache (pacman-contrib); pkexec asks for the password in the desktop's own prompt.
 Same file in shell/profiles/services and prototype/profiles/services.
 """
 
@@ -109,7 +110,7 @@ def temporary():
     items = sorted((i for i in items if i["size"] >= 1 << 20), key=lambda i: -i["size"])
     count, token = bin_now()
     return {"ok": True, "items": items, "bin": count, "binSize": sizes(trash()).get(str(trash()), 0), "binToken": token,
-            "packages": sizes(PACKAGES).get(PACKAGES, 0), "canClean": shutil.which("paccache") is not None}
+            "packages": sizes(PACKAGES).get(PACKAGES, 0), "canClean": os.access("/usr/bin/paccache", os.X_OK) and shutil.which("pkexec") is not None}
 
 
 def clean(*names):
@@ -130,6 +131,12 @@ def clean(*names):
     return {"ok": not errors, "freed": freed, "errors": errors, "error": "" if not errors else "In use: " + ", ".join(errors)}
 
 
+def clean_packages():
+    done = subprocess.run(["pkexec", "/usr/bin/paccache", "-r"], capture_output=True, text=True)
+    # 126: the question was closed
+    return {"ok": done.returncode in (0, 126), "error": "" if done.returncode in (0, 126) else done.stderr.strip() or "paccache failed"}
+
+
 def empty_bin(token):
     count, now = bin_now()
     if not count:
@@ -142,7 +149,7 @@ def empty_bin(token):
 
 if __name__ == "__main__":
     try:
-        said = {"usage": usage, "temporary": temporary, "clean": clean, "empty-bin": empty_bin}[sys.argv[1]](*sys.argv[2:])
+        said = {"usage": usage, "temporary": temporary, "clean": clean, "clean-packages": clean_packages, "empty-bin": empty_bin}[sys.argv[1]](*sys.argv[2:])
     except (OSError, ValueError, KeyError, TypeError, IndexError) as error:
         said = {"ok": False, "error": str(error)}
     print(json.dumps(said))

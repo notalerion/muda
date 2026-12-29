@@ -34,7 +34,14 @@ DevicesService 1.0 devices.qml
 PrintersService 1.0 printers.qml
 InputsService 1.0 inputs.qml
 StorageService 1.0 storage.qml
+SoundService 1.0 sound.qml
+DisksService 1.0 disks.qml
+GamepadsService 1.0 gamepads.qml
 OpenersService 1.0 openers.qml
 MagnifierService 1.0 magnifier.qml
 AccessService 1.0 access.qml
 KnownService 1.0 known.qml
+AccountsService 1.0 accounts.qml
+TimeLanguageService 1.0 timelang.qml
+FontsService 1.0 fonts.qml
+PrivacyService 1.0 privacy.qml

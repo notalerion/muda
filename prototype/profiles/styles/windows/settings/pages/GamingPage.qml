@@ -24,11 +24,9 @@ Page {
     }
     LinkRow {
         page: root
-        visible: Boolean(root.sys?.hasTool("kcm_gamecontroller"))
-        external: true
         icon: "gaming"
         title: root.tr("Game controllers")
-        sub: root.tr("Test and calibrate")
-        onOpened: root.sys.openTool("kcm_gamecontroller")
+        sub: root.tr("Battery, test sticks and buttons")
+        onOpened: root.go(1048, -1)
     }
 }

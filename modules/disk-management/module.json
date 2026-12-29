@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "name": "disk-management",
+  "description": "Disks and partitions with the layout of the Windows tool",
+  "provides": "disk-management",
+  "needs": ["qs", "python3", "busctl"],
+  "settings": [],
+  "hooks": {}
+}

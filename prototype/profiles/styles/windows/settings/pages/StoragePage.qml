@@ -132,18 +132,31 @@ Page {
     }
     LinkRow {
         page: root
-        external: true
+        arrow: false
         visible: (root.st?.temporary?.packages ?? 0) > 0
-        enabled: Boolean(root.st?.temporary?.canClean)
+        enabled: Boolean(root.st?.temporary?.canClean) && !root.st.cleaning
         icon: "update"
         title: root.tr("Old versions of installed packages")
-        sub: root.st?.temporary?.canClean ? root.tr("%1. A terminal opens and asks for your password; the last three versions stay").arg(root.st.size(root.st.temporary.packages)) : root.tr("%1. Cleaning them needs the package pacman-contrib").arg(root.st?.size(root.st?.temporary?.packages ?? 0) ?? "")
+        sub: root.st?.temporary?.canClean ? root.tr("%1. Press to remove them; the last three versions stay").arg(root.st.size(root.st.temporary.packages)) : root.tr("%1. Cleaning them needs the package pacman-contrib").arg(root.st?.size(root.st?.temporary?.packages ?? 0) ?? "")
         onOpened: root.st.cleanPackages()
+    }
+
+    ErrorLabel {
+        page: root
+        text: root.st?.error ?? ""
     }
 
     Heading {
         page: root
         text: root.tr("Drives")
+    }
+    LinkRow {
+        page: root
+        external: true
+        icon: "storage"
+        title: root.tr("Disk Management")
+        sub: root.tr("Drives and partitions")
+        onOpened: root.services.session.execApp("diskManagement")
     }
 
     Label {

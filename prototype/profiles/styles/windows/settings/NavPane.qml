@@ -131,6 +131,10 @@ Item {
 
                 anchors.fill: parent
                 hoverEnabled: true
+                onClicked: {
+                    root.nState?.go(1006);
+                    root.pageSelected(1006);
+                }
             }
         }
 

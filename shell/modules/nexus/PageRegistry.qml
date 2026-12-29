@@ -117,5 +117,23 @@ QtObject {
             description: Tr.tr("Drives, printers, mouse, touchpad, storage"),
             category: "system"
         },
+
+        // The user's account and the others
+        {
+            id: "accounts",
+            label: Tr.tr("Accounts"),
+            icon: "account_circle",
+            description: Tr.tr("Picture, name, password, other users"),
+            category: "system"
+        },
+
+        // What is kept about the user, and what apps may use
+        {
+            id: "privacy",
+            label: Tr.tr("Privacy"),
+            icon: "shield",
+            description: Tr.tr("Recent files, camera, microphone, saved passwords"),
+            category: "system"
+        },
     ]
 }

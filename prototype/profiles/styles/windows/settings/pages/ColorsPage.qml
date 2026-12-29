@@ -9,6 +9,38 @@ Page {
     readonly property var service: root.services?.accent ?? null
     readonly property string accent: String(root.service?.value ?? "#0078d4").toLowerCase()
 
+    // Accent and tint together
+    readonly property var sets: [
+        { name: root.tr("Red"), accent: "#e81123", tint: 45 },
+        { name: root.tr("Forest"), accent: "#10893e", tint: 35 },
+        { name: root.tr("Ocean"), accent: "#0063b1", tint: 45 },
+        { name: root.tr("Violet"), accent: "#744da9", tint: 40 },
+        { name: root.tr("Sunset"), accent: "#ca5010", tint: 40 },
+        { name: root.tr("Graphite"), accent: "#68768a", tint: 30 }
+    ]
+    // Three lighter and three darker, as Windows makes them of an accent
+    readonly property var shades: [0.6, 0.4, 0.2, 0, -0.2, -0.4, -0.6].map(step => {
+        const c = Qt.color(root.accent);
+        const to = step > 0 ? 1 : 0;
+        const k = Math.abs(step);
+        return Qt.rgba(c.r + (to - c.r) * k, c.g + (to - c.g) * k, c.b + (to - c.b) * k, 1).toString().toLowerCase();
+    })
+
+    // The slider shows each step at once and writes when it rests
+    property int wanted: 0
+    Timer {
+        id: settle
+
+        interval: 500
+        onTriggered: root.service.setTint(root.wanted)
+    }
+    AccentDialog {
+        id: custom
+
+        page: root
+        onPicked: colour => root.service.pick(colour)
+    }
+
     component Swatch: Rectangle {
         id: swatch
 
@@ -138,39 +170,79 @@ Page {
                         Swatch {}
                     }
                 }
+                Label {
+                    page: root
+                    text: root.tr("Shades of your color")
+                }
+                Row {
+                    spacing: 2
+
+                    Repeater {
+                        model: root.shades
+
+                        Swatch {}
+                    }
+                }
                 Row {
                     spacing: 8
 
-                    Label {
-                        page: root
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: root.tr("Custom color")
-                    }
-                    TextBox {
-                        id: hex
-
-                        readonly property bool valid: /^#[0-9a-f]{6}$/i.test(hex.text)
-
-                        page: root
-                        width: 110
-                        text: root.accent
-                        wrong: !hex.valid
-                        onAccepted: {
-                            if (hex.valid)
-                                root.service.pick(hex.text);
-                        }
-                    }
                     PushButton {
                         page: root
-                        text: root.tr("Apply")
-                        enabled: hex.valid && hex.text.toLowerCase() !== root.accent
-                        onClicked: hex.accepted()
+                        text: root.tr("View colors")
+                        onClicked: custom.start(root.accent)
                     }
                     PushButton {
                         page: root
                         text: root.tr("Reset")
-                        enabled: Boolean(root.service?.changed)
+                        enabled: Boolean(root.service?.changed) || (root.service?.tint ?? 0) > 0
                         onClicked: root.service.reset()
+                    }
+                }
+            }
+        }
+        InnerSlider {
+            page: root
+            title: root.tr("Tint of windows and panels")
+            value: root.service?.tint ?? 0
+            unit: "%"
+            onPicked: v => {
+                root.wanted = v;
+                root.service.previewTint(v);
+                settle.restart();
+            }
+        }
+        Item {
+            width: root.width
+            height: sets.height + 28
+
+            Flow {
+                id: sets
+
+                x: 58
+                y: 14
+                width: root.width - 74
+                spacing: 8
+
+                Repeater {
+                    model: root.sets
+
+                    PushButton {
+                        id: set
+
+                        required property var modelData
+
+                        page: root
+                        text: set.modelData.name
+                        onClicked: root.service.preset(set.modelData.accent, set.modelData.tint)
+
+                        Rectangle {
+                            anchors.bottom: parent.bottom
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            width: parent.width - 16
+                            height: 3
+                            radius: 1.5
+                            color: set.modelData.accent
+                        }
                     }
                 }
             }
@@ -189,5 +261,12 @@ Page {
         title: root.tr("Show accent color on title bars and window borders")
         on: Boolean(root.service?.onFrames)
         onMoved: v => root.service.setOnFrames(v)
+    }
+    SwitchRow {
+        page: root
+        title: root.tr("Colour programs too")
+        sub: root.tr("The tint also in apps and the terminal")
+        on: Boolean(root.service?.programs)
+        onMoved: v => root.service.setPrograms(v)
     }
 }

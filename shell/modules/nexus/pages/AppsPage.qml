@@ -67,11 +67,18 @@ PageBase {
 
         NavRow {
             first: true
-            last: true
             icon: "apps"
             text: Tr.tr("All apps")
             subtext: Tr.tr("Browse installed apps, set favourites and hidden")
             onClicked: root.nState.openSubPage(1)
+        }
+
+        NavRow {
+            last: true
+            icon: "rocket_launch"
+            text: Tr.tr("Startup apps")
+            subtext: Tr.tr("What starts by itself when you sign in")
+            onClicked: root.nState.openSubPage(3)
         }
     }
 

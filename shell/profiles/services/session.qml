@@ -70,9 +70,9 @@ QtObject {
             root.lock();
     }
 
-    // passwd asks for the old and the new one itself; the shell never sees them
+    // The page of the style, else ours
     function changePassword() {
-        AppRun.role("terminal", ["-e", "sh", "-c", 'passwd; printf "\\n%s" "$1"; read -r _', "sh", Tr.tr("Press Enter to close")]);
+        root.openSettings(SettingsKit.pageIndex("sign-in-options") >= 0 ? "sign-in-options" : "accounts");
     }
 
     function logout() {
@@ -108,7 +108,8 @@ QtObject {
             return;
         }
         if (role === "diskManagement") {
-            AppRun.start(["sh", "-c", 'for p in partitionmanager gnome-disks gparted; do command -v $p >/dev/null && exec $p; done; exec notify-send "$1" "$2"', "sh", Tr.tr("Disk Management"), Tr.tr("This needs one of these programs: partitionmanager, gnome-disk-utility or gparted")], "");
+            const modules = String(Quickshell.env("MUDA_MODULES_ROOT") || "") || Quickshell.shellPath("../modules");
+            Quickshell.execDetached([`${modules}/disk-management/open`]);
             return;
         }
         if (role === "settings") {
@@ -154,6 +155,10 @@ QtObject {
             display: "build", // Services has the displays in Caelestia's own settings
             "volume-mixer": "volume_up",
             region: "globe",
+            "sign-in-options": "account_circle",
+            "your-info": "account_circle",
+            gaming: "hard_drive",
+            storage: "hard_drive",
             about: "info",
             system: "info"
         };

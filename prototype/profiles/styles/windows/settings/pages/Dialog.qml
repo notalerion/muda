@@ -13,6 +13,8 @@ Controls.Popup {
     property string accept: ""
     property string refuse: root.page?.tr("Cancel") ?? ""
     property bool ready: true
+    // The first button does not close it: whoever uses it does, when the answer is good
+    property bool stays: false
     default property alias content: body.data
     property bool agreed: false
 
@@ -92,7 +94,8 @@ Controls.Popup {
                         if (!enabled)
                             return;
                         root.agreed = true;
-                        root.close();
+                        if (!root.stays)
+                            root.close();
                         root.accepted();
                     }
                 }

@@ -1,0 +1,71 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+pragma ComponentBehavior: Bound
+
+import QtQuick
+import QtQuick.Layouts
+import Caelestia.Config
+import Caelestia.I18n
+import Caelestia.Scheme
+import qs.components
+import qs.components.controls
+import qs.services
+import qs.modules.nexus
+import qs.modules.nexus.common
+
+PageBase {
+    id: root
+
+    readonly property var apps: [...(SettingsData.startupApps ?? [])].sort((a, b) => a.name.localeCompare(b.name))
+    property bool waited: false
+
+    title: Tr.tr("Startup apps")
+    isSubPage: true
+    Component.onCompleted: SettingsData.readStartup()
+
+    ColumnLayout {
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.top: parent.top
+        width: root.cappedWidth
+        spacing: Tokens.spacing.extraSmall / 2
+
+        NoteText {
+            text: Tr.tr("These start by themselves when you sign in. Turning one off does not remove it.")
+        }
+
+        NoteText {
+            bad: true
+            text: SettingsData.appsError
+        }
+
+        InfoRow {
+            visible: root.apps.length === 0
+            first: true
+            last: true
+            // The list is the work of modules/task-manager
+            label: SettingsData.startupApps ? Tr.tr("No app starts by itself") : root.waited ? Tr.tr("This list needs the module Task Manager, which is not there") : Tr.tr("One moment...")
+            value: ""
+        }
+
+        Repeater {
+            model: root.apps
+
+            ToggleRow {
+                required property var modelData
+                required property int index
+
+                first: index === 0
+                last: index === root.apps.length - 1
+                text: modelData.name
+                subtext: modelData.comment !== modelData.name ? modelData.comment : ""
+                checked: modelData.on
+                onToggled: SettingsData.setStartup(modelData.id, checked)
+            }
+        }
+
+        Timer {
+            running: true
+            interval: 2000
+            onTriggered: root.waited = true
+        }
+    }
+}

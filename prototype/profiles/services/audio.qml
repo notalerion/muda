@@ -29,6 +29,8 @@ QtObject {
 
     function setSink(id) {}
     function setSource(id) {}
+    function setDeviceVolume(id, v) {}
+    function toggleDeviceMute(id) {}
     function setStreamVolume(id, v) {}
     function toggleStreamMute(id) {}
 }

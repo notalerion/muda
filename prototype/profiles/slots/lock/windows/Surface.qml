@@ -492,7 +492,7 @@ Item {
                     visible: !root.authBusy && !root.errorShown
                     Layout.topMargin: 10
                     Layout.alignment: Qt.AlignHCenter
-                    color: passwordInput.activeFocus ? "#D91C1C1C" : "#B31F1F1F"
+                    color: Looks.tinted(passwordInput.activeFocus ? "#D91C1C1C" : "#B31F1F1F")
                     implicitWidth: Math.min(296, passwordGroup.width)
                     implicitHeight: 32
                     clip: true
@@ -596,7 +596,7 @@ Item {
                         }
                         height: passwordInput.activeFocus ? 2 : 1
                         color: passwordInput.activeFocus
-                            ? "#4CC2FF"
+                            ? Looks.colors.accent
                             : "#8BFFFFFF"
                     }
                 }
@@ -1002,7 +1002,7 @@ Item {
         width: Math.min(300, (root.width - 48) / 2)
         height: 146
         radius: Looks.radius.large
-        color: "#F2373737"
+        color: Looks.tinted("#F2373737")
 
         Row {
             x: 16

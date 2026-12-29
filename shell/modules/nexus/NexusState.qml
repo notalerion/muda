@@ -19,6 +19,10 @@ QtObject {
     property string selectedNetworkSsid
     property string selectedEthernetInterface
     property bool networkDetailsFromSaved
+    property int selectedUser: -1
+    property string newPicture
+    property string selectedSecret
+    property string selectedVolume
 
     signal close
     signal subPageOpened(idx: int)

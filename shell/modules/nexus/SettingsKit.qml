@@ -5,6 +5,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Caelestia.I18n
+import qs.services
 
 QtObject {
     id: root
@@ -15,7 +16,7 @@ QtObject {
     property var kit: null
     property string lastError: ""
     property string appIcon: Quickshell.iconPath("preferences-system", true)
-    property string userAvatar: ""
+    readonly property string userAvatar: UserPicture.source
 
     // The services every style gets, set by the profile host
     property var services: null
@@ -41,32 +42,10 @@ QtObject {
 
     readonly property bool active: root.kit !== null
     readonly property string userName: {
-        const u = String(Quickshell.env("USER") || "").trim();
+        const u = String(root.services?.system?.displayName || Quickshell.env("USER") || "").trim();
         return u !== "" ? u : Tr.tr("User");
     }
 
-    readonly property FileView avatarProbe: FileView {
-        preload: false
-        blockLoading: true
-        blockAllReads: true
-        printErrors: false
-    }
-
-    Component.onCompleted: {
-        const explicit = String(Quickshell.env("MUDA_USER_AVATAR") || "").trim();
-        const home = String(Quickshell.env("HOME") || "").trim();
-        const candidate = explicit !== "" ? explicit : (home !== "" ? `${home}/.face` : "");
-        if (candidate === "")
-            return;
-        let failed = false;
-        const onFail = () => { failed = true; };
-        avatarProbe.loadFailed.connect(onFail);
-        avatarProbe.path = candidate;
-        avatarProbe.reload();
-        avatarProbe.loadFailed.disconnect(onFail);
-        if (!failed && avatarProbe.loaded)
-            root.userAvatar = candidate.startsWith("file://") ? candidate : `file://${candidate}`;
-    }
     readonly property var strings: ({
         appTitle: Tr.tr("Settings"),
         searchPlaceholder: Tr.tr("Find a setting"),

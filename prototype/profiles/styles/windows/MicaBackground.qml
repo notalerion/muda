@@ -59,4 +59,11 @@ Rectangle {
         asynchronous: true
         cache: true
     }
+    // "Tint of windows and panels": the baked picture is grey, so the tint goes over it
+    Rectangle {
+        anchors.fill: parent
+        visible: root.activeMica && Looks.tint > 0
+        color: root.fallbackColor
+        opacity: 0.85 * Looks.tint / 100
+    }
 }

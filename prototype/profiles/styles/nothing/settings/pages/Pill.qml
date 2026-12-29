@@ -9,6 +9,11 @@ Rectangle {
 
     property var kit: null
     property string text: ""
+    // Red: this cannot be taken back
+    property bool bad: false
+    readonly property color ink: (root.bad ? root.kit?.danger : root.kit?.fg) ?? "#f2f2f2"
+
+    readonly property bool over: root.enabled && area.containsMouse
 
     signal clicked
 
@@ -16,16 +21,16 @@ Rectangle {
     height: 30
     radius: 15
     opacity: root.enabled ? 1 : 0.4
-    color: area.containsMouse ? (root.kit?.fg ?? "#f2f2f2") : "transparent"
+    color: root.over ? root.ink : "transparent"
     border.width: 1
-    border.color: root.kit?.inputBorder ?? "#2a2a2a"
+    border.color: (root.bad ? root.kit?.danger : root.kit?.inputBorder) ?? "#2a2a2a"
 
     Text {
         id: label
 
         anchors.centerIn: parent
         text: root.text
-        color: (area.containsMouse ? root.kit?.cardColor : root.kit?.fg) ?? "#f2f2f2"
+        color: !root.over ? root.ink : root.bad ? "#ffffff" : (root.kit?.cardColor ?? "#0e0e0e")
         font.family: root.kit?.monoFont ?? "Space Mono"
         font.pixelSize: 11
     }
@@ -34,7 +39,7 @@ Rectangle {
         id: area
 
         anchors.fill: parent
-        hoverEnabled: true
+        hoverEnabled: root.enabled
         cursorShape: Qt.PointingHandCursor
         onClicked: root.clicked()
     }

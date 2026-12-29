@@ -7,9 +7,6 @@ import Quickshell
 Scope {
     id: root
 
-    // How the shell opens a terminal: arguments of the program inside
-    property var terminal: args => Quickshell.execDetached(["xterm", ...args])
-
     property real total: 0
     property real free: 0
     // [{ kind, size, path }], largest first. kind: documents, pictures, music, videos, downloads, desktop, temporary, bin, apps, other
@@ -17,7 +14,7 @@ Scope {
     readonly property bool measuring: usage.busy
     // { items: [{ id, size, safe }], bin, binSize, binToken, packages, canClean }
     property var temporary: null
-    readonly property bool cleaning: helper.running === "clean" || helper.running === "empty-bin"
+    readonly property bool cleaning: helper.running === "clean" || helper.running === "clean-packages" || helper.running === "empty-bin"
     property string error: ""
     property real freed: 0
 
@@ -64,9 +61,13 @@ Scope {
         }, null);
     }
 
-    // The system's own tool, in a terminal: it shows what it does and asks for the password
+    // The system's own tool; the password is asked by the desktop's prompt
     function cleanPackages(): void {
-        root.terminal(["-e", "sh", "-c", "sudo paccache -r; read -r _"]);
+        root.error = "";
+        helper.call(["clean-packages"], said => {
+            root.error = said.error ?? "";
+            root.look();
+        }, null);
     }
 
     function size(bytes: real): string {

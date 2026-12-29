@@ -39,10 +39,12 @@ DEFAULT_PROFILES_DIR = THEMES_ROOT / "profiles"
 
 BACKUP_FILENAME = "theme-backup.json"
 STATE_FILENAME = "theme-state.json"
+FONTS_FILENAME = "program-fonts.json"
 LOCK_FILENAME = "theme.lock"
 
 ABSENT = {"__muda_absent__": True}
 OWN_SCHEME = "qtengine/muda.colors"
+TERMINAL_TINT = "muda/terminal/tint.conf"
 MANAGED_CSS_HEADER = "/* Managed by muda themes/apply.py */\n"
 
 CmdRunner = Callable[[Sequence[str], float], tuple[int, str]]
@@ -541,6 +543,21 @@ def resolve_profile(
     }
 
 
+def own_fonts(resolved: dict[str, Any], state_dir: Path, paths: SearchPaths, run_cmd: CmdRunner) -> None:
+    """The fonts of programs the user chose in the settings go before those of the style."""
+    try:
+        chosen = json.loads((state_dir / FONTS_FILENAME).read_text(encoding="utf-8"))
+        fonts = detect_installed_fonts(paths, run_cmd)
+        for key in ("font", "mono_font"):
+            if chosen.get(key) in fonts:
+                resolved[key] = chosen[key]
+                resolved["installed"][key] = True
+            if chosen.get(f"{key}_size"):
+                resolved[f"{key}_size"] = max(6, min(32, int(chosen[f"{key}_size"])))
+    except (OSError, ValueError, TypeError, AttributeError):
+        pass
+
+
 def empty_backup(config_dir: Path) -> dict[str, Any]:
     return {
         "version": 2,
@@ -1029,6 +1046,67 @@ def tint_scheme(text: str, accent: str, dark: bool) -> str:
     return "\n".join(out) + "\n"
 
 
+def tint_rgb(rgb: Sequence[int], hue_of: str, amount: int) -> tuple[int, int, int]:
+    """A grey towards the hue of the accent, lightness kept (as styles/windows/Tint.js)."""
+    accent_hls = colorsys.rgb_to_hls(*(int(hue_of[i : i + 2], 16) / 255 for i in (1, 3, 5)))
+    hue, saturation = accent_hls[0], amount / 100 * min(1.0, accent_hls[2] * 3)
+    light = colorsys.rgb_to_hls(*(c / 255 for c in rgb))[1]
+    red, green, blue = (round(c * 255) for c in colorsys.hls_to_rgb(hue, light, saturation))
+    return red, green, blue
+
+
+def tint_greys(text: str, hue_of: str, amount: int) -> str:
+    """The grey backgrounds of a KDE colour scheme, tinted. Text and the selection stay."""
+    out, section = [], ""
+    for line in text.splitlines():
+        section = parse_section_name(line) or section
+        match = re.fullmatch(r"(\w+)=(\d+),(\d+),(\d+)", line.strip())
+        surface = section == "WM" or (section.startswith("Colors:") and section != "Colors:Selection")
+        if match and surface and "foreground" not in match[1].lower():
+            rgb = [int(v) for v in match.groups()[1:]]
+            if max(rgb) - min(rgb) <= 16:
+                line = f"{match[1]}={','.join(map(str, tint_rgb(rgb, hue_of, amount)))}"
+        out.append(line)
+    return "\n".join(out) + "\n"
+
+
+def tint_css(hue_of: str, amount: int, dark: bool) -> str:
+    """The surfaces GTK themes and libadwaita name."""
+    greys = {
+        "window_bg_color": (32, 243),
+        "theme_bg_color": (32, 243),
+        "view_bg_color": (39, 252),
+        "theme_base_color": (39, 252),
+        "headerbar_bg_color": (32, 243),
+        "sidebar_bg_color": (32, 243),
+        "card_bg_color": (44, 251),
+        "popover_bg_color": (44, 249),
+        "dialog_bg_color": (44, 243),
+    }
+    values = {
+        name: "#%02x%02x%02x" % tint_rgb((pair[not dark],) * 3, hue_of, amount) for name, pair in greys.items()
+    }
+    return (
+        "".join(f"@define-color {name} {value};\n" for name, value in values.items())
+        + f"window, .background {{ background-color: {values['window_bg_color']}; }}\n"
+        + f"headerbar {{ background-color: {values['headerbar_bg_color']}; background-image: none; }}\n"
+    )
+
+
+def terminal_tint(resolved: dict[str, Any], profile: str) -> str | None:
+    """A kitty include with the background of the style's theme, tinted."""
+    name = profile + ("-light" if resolved["mode"] == "light" else "")
+    theme = THEMES_ROOT.parent / "modules" / "terminal" / "kitty" / "themes" / f"{name}.conf"
+    try:
+        found = re.search(r"^background\s+#([0-9a-fA-F]{6})", theme.read_text(encoding="utf-8"), re.M)
+    except OSError:
+        return None
+    if not found:
+        return None
+    rgb = [int(found[1][i : i + 2], 16) for i in (0, 2, 4)]
+    return "background #%02x%02x%02x\n" % tint_rgb(rgb, resolved["hue"], resolved["tint"])
+
+
 def accent_css(accent: str, dark: bool, gtk4: bool) -> str:
     """Accent for GTK: the names themes and libadwaita use, and the controls that have it built in."""
     line_colour = "#%02x%02x%02x" % shade(accent, dark)
@@ -1111,6 +1189,9 @@ def build_desired_targets(
         name = str(resolved["kde_color_scheme"]).removesuffix(".colors")
         if cs_text and cs_path.parent == DEFAULT_PROFILES_DIR:
             # Ours: a copy, so that no path of a release gets into the user's files
+            if resolved.get("tint"):
+                cs_text = tint_greys(cs_text, resolved["hue"], resolved["tint"])
+                cs_sections = read_ini_keys(cs_text)
             if resolved.get("accent"):
                 cs_text = tint_scheme(cs_text, resolved["accent"], resolved["mode"] == "dark")
                 cs_sections = read_ini_keys(cs_text)
@@ -1182,6 +1263,13 @@ def build_desired_targets(
         for name in ("gtk-3.0/gtk.css", "gtk-4.0/gtk.css", "gtk-4.0/gtk-dark.css"):
             if css_targets[name]:
                 css_targets[name] += accent_css(resolved["accent"], resolved["mode"] == "dark", "4.0" in name)
+
+    css_targets[TERMINAL_TINT] = None
+    if resolved.get("tint"):
+        for name in ("gtk-3.0/gtk.css", "gtk-4.0/gtk.css", "gtk-4.0/gtk-dark.css"):
+            if css_targets[name]:
+                css_targets[name] += tint_css(resolved["hue"], resolved["tint"], resolved["mode"] == "dark")
+        css_targets[TERMINAL_TINT] = terminal_tint(resolved, resolved["profile"])
 
     return ini_targets, json_targets, css_targets
 
@@ -1336,6 +1424,8 @@ def apply_profile(
     mode: str = "dark",
     fallback: str | None = None,
     accent: str | None = None,
+    tint: int = 0,
+    hue: str | None = None,
     config_dir: Path,
     state_dir: Path,
     profiles_dir: Path = DEFAULT_PROFILES_DIR,
@@ -1362,6 +1452,10 @@ def apply_profile(
     resolved = resolve_profile(spec, mode=mode, paths=paths, run_cmd=run_cmd)
     if accent:
         resolved["accent"] = accent.lower()
+    hue = hue or accent
+    if tint > 0 and hue and re.fullmatch(r"#[0-9a-fA-F]{6}", hue):
+        resolved.update(tint=min(tint, 100), hue=hue.lower(), profile=profile)
+    own_fonts(resolved, state_dir, paths, run_cmd)
 
     with state_lock(state_dir):
         backup_path = state_dir / BACKUP_FILENAME
@@ -1511,6 +1605,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_apply.add_argument("--mode", choices=VALID_MODES, default="dark")
     p_apply.add_argument("--fallback", default=None, help="Parent profile name if <profile>.json is absent")
     p_apply.add_argument("--accent", default=None, help="Accent colour #rrggbb in place of the profile's own")
+    p_apply.add_argument("--tint", type=int, default=0, help="0-100: how far greys go towards --hue")
+    p_apply.add_argument("--hue", default=None, help="Accent colour the tint takes its hue from")
     p_apply.add_argument("--config-dir", type=Path, default=None)
     p_apply.add_argument("--state-dir", type=Path, default=None)
     p_apply.add_argument("--profiles-dir", type=Path, default=DEFAULT_PROFILES_DIR)
@@ -1542,6 +1638,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 mode=args.mode,
                 fallback=args.fallback,
                 accent=args.accent,
+                tint=args.tint,
+                hue=args.hue,
                 config_dir=args.config_dir or default_config_dir(),
                 state_dir=args.state_dir or default_state_dir(),
                 profiles_dir=args.profiles_dir,

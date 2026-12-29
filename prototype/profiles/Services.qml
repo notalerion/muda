@@ -39,11 +39,18 @@ Scope {
     readonly property alias shortcuts: shortcutsService
     readonly property alias magnifier: magnifierService
     readonly property alias access: accessService
+    readonly property alias timelang: timelangService
+    readonly property alias fonts: fontsService
+    readonly property alias privacy: privacyService
     readonly property alias devices: devicesService
     readonly property alias printers: printersService
     readonly property alias inputs: inputsService
     readonly property alias storage: storageService
+    readonly property alias sound: soundService
+    readonly property alias disks: disksService
+    readonly property alias gamepads: gamepadsService
     readonly property alias known: knownService
+    readonly property alias accounts: accountsService
 
     ProfileService { id: profileService }
     ClockService { id: clockService }
@@ -90,7 +97,12 @@ Scope {
     PrintersService { id: printersService }
     InputsService { id: inputsService }
     StorageService { id: storageService }
+    DisksService { id: disksService }
+    SoundService { id: soundService; audio: audioService }
+    GamepadsService { id: gamepadsService }
     KnownService { id: knownService; displays: displaysService; system: systemService; taskbar: taskbarService; wallpaper: wallpaperService; inputs: inputsService }
+
+    AccountsService { id: accountsService }
 
     MagnifierService {
         id: magnifierService
@@ -99,4 +111,8 @@ Scope {
     AccessService {
         id: accessService
     }
+
+    TimeLanguageService { id: timelangService }
+    FontsService { id: fontsService }
+    PrivacyService { id: privacyService }
 }

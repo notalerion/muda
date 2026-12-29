@@ -10,6 +10,8 @@ Rectangle {
 
     property var page: null
     property string picture: ""
+    // A card without a picture
+    property bool bare: false
     property string title: ""
     property string sub: ""
     property string value: ""
@@ -50,7 +52,7 @@ Rectangle {
     }
 
     Column {
-        x: 64
+        x: root.bare ? 16 : 64
         anchors.verticalCenter: parent.verticalCenter
         width: ending.x - x - 16
         spacing: 2

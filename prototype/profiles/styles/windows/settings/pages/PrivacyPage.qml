@@ -6,38 +6,81 @@ import QtQuick
 Page {
     id: root
 
+    readonly property var privacy: root.services?.privacy ?? null
+
+    function open(kind: string): void {
+        root.privacy.opened = kind;
+        root.go(1093, -1);
+    }
+
+    function useOf(kind: string, other: string): string {
+        const now = (root.privacy?.using ?? []).filter(u => u.kind === kind).map(u => u.app);
+        return now.length > 0 ? root.tr("In use by %1").arg(now.join(", ")) : other;
+    }
+
+    Component.onCompleted: root.privacy?.look()
+
     Heading {
         page: root
         topPadding: 0
-        text: root.tr("Lock screen")
+        text: root.tr("Security")
     }
-    LockRows { page: root }
+    LinkRow {
+        page: root
+        icon: "key"
+        title: root.tr("Credential Manager")
+        sub: root.tr("The passwords that your apps keep")
+        onOpened: root.go(1094, -1)
+    }
+    LinkRow {
+        page: root
+        icon: "lock"
+        title: root.tr("Sign-in options")
+        sub: root.tr("Password, when to lock")
+        onOpened: root.go(1058, -1)
+    }
 
     Heading {
         page: root
-        visible: files.visible || wallet.visible
-        text: root.tr("Privacy")
+        text: root.tr("Windows permissions")
     }
     LinkRow {
-        id: files
-
         page: root
-        visible: Boolean(root.sys?.hasTool("kcm_recentFiles"))
-        external: true
         icon: "history"
         title: root.tr("Activity history")
-        sub: root.tr("Which apps remember opened files")
-        onOpened: root.sys.openTool("kcm_recentFiles")
+        sub: root.tr("Which files you opened, and for how long that is kept")
+        onOpened: root.go(1092, -1)
+    }
+
+    Heading {
+        page: root
+        text: root.tr("App permissions")
     }
     LinkRow {
-        id: wallet
-
         page: root
-        visible: Boolean(root.sys?.hasTool("kcm_wallet5") || root.sys?.hasTool("kcm_wallet"))
-        external: true
-        icon: "key"
-        title: root.tr("Saved passwords")
-        sub: root.tr("Where apps keep their passwords")
-        onOpened: root.sys.openTool(root.sys.hasTool("kcm_wallet5") ? "kcm_wallet5" : "kcm_wallet")
+        icon: "camera"
+        title: root.tr("Camera")
+        sub: root.useOf("camera", root.tr("Which apps may use it, and who did"))
+        onOpened: root.open("camera")
     }
+    LinkRow {
+        page: root
+        icon: "mic"
+        title: root.tr("Microphone")
+        sub: root.useOf("microphone", root.tr("Which apps may use it, and who did"))
+        onOpened: root.open("microphone")
+    }
+    LinkRow {
+        page: root
+        icon: "monitor"
+        title: root.tr("Screenshots and screen recording")
+        sub: root.useOf("screen", root.tr("Which apps may see your screen, and who did"))
+        onOpened: root.open("screen")
+    }
+
+    Heading {
+        page: root
+        text: root.tr("Lock screen")
+    }
+    LockRows { page: root }
 }

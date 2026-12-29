@@ -10,13 +10,18 @@ import Caelestia.Scheme
 import qs.components
 import qs.services
 import qs.utils
+import qs.modules.nexus
 import qs.modules.nexus.common
 
 PageBase {
     id: root
 
+    readonly property var sound: SettingsKit.services?.sound ?? null
+
     title: Tr.tr("App volumes")
     isSubPage: true
+    Component.onCompleted: root.sound?.hold(true)
+    Component.onDestruction: root.sound?.hold(false)
 
     ColumnLayout {
         anchors.horizontalCenter: parent.horizontalCenter
@@ -35,38 +40,101 @@ PageBase {
         }
 
         ItemList {
-            id: streamList
-
+            visible: Audio.streams.length === 0
             first: true
             last: true
-            showList: true
             placeholderIcon: "music_off"
             placeholderText: Tr.tr("No apps playing audio")
-            color: list.count === 0 ? Colours.tPalette.surfaceContainer : "transparent"
-            list.spacing: Tokens.spacing.extraSmall / 2
+        }
 
+        Repeater {
             model: ScriptModel {
                 values: [...Audio.streams]
             }
 
-            delegate: SliderRow {
+            ColumnLayout {
                 id: stream
 
                 required property PwNode modelData
                 required property int index
+                readonly property var route: root.sound?.stream(String(stream.modelData?.id ?? "")) ?? null
+                readonly property bool records: stream.route?.kind === "in"
 
-                anchors.left: streamList.list.contentItem.left
-                anchors.right: streamList.list.contentItem.right
-                first: index === 0
-                last: index === streamList.list.count - 1
+                Layout.fillWidth: true
+                Layout.topMargin: stream.index > 0 ? Tokens.spacing.medium : 0
+                spacing: Tokens.spacing.extraSmall / 2
 
-                icon: Icons.getVolumeIcon(stream.modelData?.audio?.volume ?? 0, stream.modelData?.audio?.muted ?? false)
-                label: Audio.getStreamName(stream.modelData)
-                valueLabel: Strings.percentOne(value)
-                value: stream.modelData?.audio?.volume ?? 0
-                enabled: !stream.modelData?.audio?.muted
-                onMoved: v => Audio.setStreamVolume(stream.modelData, v)
+                SliderRow {
+                    first: true
+                    icon: Icons.getVolumeIcon(stream.modelData?.audio?.volume ?? 0, stream.modelData?.audio?.muted ?? false)
+                    label: Audio.getStreamName(stream.modelData)
+                    valueLabel: Strings.percentOne(value)
+                    value: stream.modelData?.audio?.volume ?? 0
+                    enabled: !stream.modelData?.audio?.muted
+                    onMoved: v => Audio.setStreamVolume(stream.modelData, v)
+                }
+
+                ToggleRow {
+                    last: !device.visible
+                    text: Tr.trCtx("Muted", "audio output muted")
+                    checked: stream.modelData?.audio?.muted ?? false
+                    onToggled: Audio.setStreamMuted(stream.modelData, checked)
+                }
+
+                PickRow {
+                    id: device
+
+                    visible: stream.route !== null
+                    last: true
+                    page: root
+                    icon: stream.records ? "mic" : "speaker"
+                    label: stream.records ? Tr.tr("Input device") : Tr.tr("Output device")
+                    choices: [{ text: Tr.tr("The default one"), value: "" }, ...(stream.records ? Audio.sources : Audio.sinks).map(n => ({ text: n.description || n.name, value: n.name }))]
+                    value: stream.route?.pinned ? stream.route.device : ""
+                    onPicked: value => root.sound.move(String(stream.modelData.id), value)
+                }
             }
+        }
+
+        SectionHeader {
+            visible: events.visible
+            text: Tr.tr("System")
+        }
+
+        SliderRow {
+            id: events
+
+            visible: Boolean(root.sound?.events)
+            first: true
+            icon: "notifications"
+            label: Tr.tr("System sounds")
+            valueLabel: Strings.percentOne(value)
+            value: root.sound?.events?.volume ?? 1
+            enabled: !root.sound?.events?.muted
+            onMoved: v => root.sound.setEvents(v, false)
+        }
+
+        ToggleRow {
+            visible: events.visible
+            last: true
+            text: Tr.trCtx("Muted", "audio output muted")
+            checked: root.sound?.events?.muted ?? false
+            onToggled: root.sound.setEvents(root.sound.events.volume, checked)
+        }
+
+        RowButton {
+            Layout.topMargin: Tokens.spacing.large - parent.spacing
+            first: true
+            last: true
+            icon: "restart_alt"
+            text: Tr.tr("Reset")
+            subtext: Tr.tr("Default device and full volume for all apps")
+            onClicked: root.sound?.reset()
+        }
+
+        NoteText {
+            bad: true
+            text: root.sound?.error ?? ""
         }
     }
 }

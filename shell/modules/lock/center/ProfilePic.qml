@@ -8,6 +8,7 @@ import Caelestia.Multimedia
 import Caelestia.Scheme
 import qs.components
 import qs.components.effects
+import qs.services
 import qs.utils
 
 Item {
@@ -47,7 +48,7 @@ Item {
         id: pfp
 
         anchors.fill: shape
-        source: `${Paths.home}/.face`
+        source: UserPicture.source
         playing: true
 
         layer.enabled: true

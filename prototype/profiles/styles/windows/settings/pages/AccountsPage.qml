@@ -6,40 +6,9 @@ import QtQuick
 Page {
     id: root
 
-    readonly property var user: root.services?.system ?? null
+    Component.onCompleted: root.services?.accounts?.refresh()
 
-    Item {
-        width: root.width
-        height: 122
-
-        Face {
-            id: face
-
-            picture: root.sys?.avatar ?? ""
-        }
-        Column {
-            x: 116
-            width: parent.width - x
-            anchors.verticalCenter: face.verticalCenter
-            spacing: 2
-
-            Label {
-                page: root
-                width: parent.width
-                text: root.user?.displayName || root.user?.user || ""
-                font.pixelSize: 18
-            }
-            Label {
-                page: root
-                text: root.tr("Local account")
-            }
-            Label {
-                page: root
-                text: root.user?.user ?? ""
-                soft: true
-            }
-        }
-    }
+    AccountHeader { page: root }
 
     Heading {
         page: root
@@ -48,19 +17,24 @@ Page {
     }
     LinkRow {
         page: root
-        visible: Boolean(root.sys?.hasTool("kcm_users"))
-        external: true
-        icon: "person"
+        icon: "contact_card"
         title: root.tr("Your info")
-        sub: root.tr("Picture, name, password")
-        onOpened: root.sys.openTool("kcm_users")
+        sub: root.tr("Picture, name, email")
+        onOpened: root.go(1065, -1)
     }
     LinkRow {
         page: root
         icon: "key"
         title: root.tr("Sign-in options")
-        sub: root.tr("Password, when to lock")
+        sub: root.tr("Password, automatic sign-in, when to lock")
         onOpened: root.go(1058, -1)
+    }
+    LinkRow {
+        page: root
+        icon: "people_add"
+        title: root.tr("Other users")
+        sub: root.tr("Add, change and remove accounts of this device")
+        onOpened: root.go(1066, -1)
     }
     LinkRow {
         page: root

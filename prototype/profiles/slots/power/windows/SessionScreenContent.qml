@@ -240,12 +240,12 @@ FocusScope {
         background: Rectangle {
             radius: Looks.radius.medium
             color: cancelBtn.down
-                ? "#242424"
+                ? Looks.tinted("#242424")
                 : cancelBtn.hovered
-                    ? "#383838"
-                    : "#2C2C2C"
+                    ? Looks.tinted("#383838")
+                    : Looks.tinted("#2C2C2C")
             border.width: 1
-            border.color: "#454545"
+            border.color: Looks.tinted("#454545")
 
             Rectangle {
                 visible: cancelBtn.focused || cancelBtn.activeFocus

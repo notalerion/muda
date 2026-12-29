@@ -102,7 +102,7 @@ PanelWindow {
                 width: parent.width - 2
                 height: 72
                 radius: Looks.radius.large
-                color: Looks.dark ? "#202020" : "#F3F3F3"
+                color: Looks.tinted(Looks.dark ? "#202020" : "#F3F3F3")
 
                 Row {
                     anchors.fill: parent

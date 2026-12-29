@@ -146,5 +146,14 @@ PageBase {
             checked: Colours.mode === ColoursImpl.Dark
             onToggled: Colours.setMode(checked ? ColoursImpl.Dark : ColoursImpl.Light)
         }
+
+        NavRow {
+            first: true
+            last: true
+            icon: "text_fields"
+            text: Tr.tr("Fonts")
+            subtext: Tr.tr("See, install and remove them")
+            onClicked: root.nState.openSubPage(4)
+        }
     }
 }

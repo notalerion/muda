@@ -12,6 +12,7 @@ QtObject {
     function newTextFile() { return ""; }
     function readText(file, x, y, w, h) {}
     function copyText(text) {}
+    signal colorPicked(colour: string)
     function colorPicker() {}
     property bool startWithVideo: false
     property bool startWithSound: false

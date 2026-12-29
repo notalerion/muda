@@ -4,7 +4,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import ".."
 
-// Picture, two lines and words at the right that do something. actions: [{ text, run, off }]
+// Picture, two lines and words at the right that do something. actions: [{ text, run, off, bad }]
 Rectangle {
     id: root
 
@@ -103,6 +103,7 @@ Rectangle {
                 kit: root.kit
                 text: modelData.text
                 enabled: !modelData.off
+                bad: Boolean(modelData.bad)
                 onClicked: modelData.run()
             }
         }

@@ -7,6 +7,21 @@ Page {
     id: root
 
     readonly property var audio: root.services?.audio ?? null
+    readonly property var sound: root.services?.sound ?? null
+    property var held: null
+
+    onSoundChanged: {
+        if (root.sound && !root.held) {
+            root.held = root.sound;
+            root.held.hold(true);
+        }
+    }
+    Component.onDestruction: root.held?.hold(false)
+
+    function properties(id: string): void {
+        root.sound.shown = id;
+        root.go(1047, -1);
+    }
 
     Heading {
         page: root
@@ -30,8 +45,15 @@ Page {
                 name: modelData.name
                 chosen: modelData.isDefault
                 picture: root.devicePicture(`${modelData.id} ${modelData.name}`, "speaker")
+                leads: true
                 onPicked: root.audio.setSink(modelData.id)
+                onOpened: root.properties(modelData.id)
             }
+        }
+        Repeater {
+            model: (root.sound?.off ?? []).filter(d => d.kind === "out")
+
+            OffRow {}
         }
     }
     LevelRow {
@@ -72,8 +94,15 @@ Page {
                 name: modelData.name
                 chosen: modelData.isDefault
                 picture: root.devicePicture(`${modelData.id} ${modelData.name}`, "microphone")
+                leads: true
                 onPicked: root.audio.setSource(modelData.id)
+                onOpened: root.properties(modelData.id)
             }
+        }
+        Repeater {
+            model: (root.sound?.off ?? []).filter(d => d.kind === "in")
+
+            OffRow {}
         }
     }
     LevelRow {
@@ -112,12 +141,30 @@ Page {
         on: (root.sys?.maxVolume ?? 1) > 1
         onMoved: v => root.sys.setMaxVolume(v ? 1.5 : 1)
     }
-    LinkRow {
+
+    ErrorLabel {
         page: root
-        visible: Boolean(root.sys?.hasTool("pavucontrol"))
-        external: true
-        icon: "settings"
-        title: root.tr("More sound settings")
-        onOpened: root.sys.openTool("pavucontrol")
+        text: root.sound?.error ?? ""
+    }
+
+    // A device that is switched off: only its name and the way back
+    component OffRow: InnerRow {
+        id: offRow
+
+        required property var modelData
+
+        page: root
+        height: 60
+        title: offRow.modelData.name
+        sub: root.tr("Not allowed")
+
+        PushButton {
+            page: root
+            anchors.right: parent.right
+            anchors.rightMargin: 16
+            anchors.verticalCenter: parent.verticalCenter
+            text: root.tr("Allow")
+            onClicked: root.sound.allow(offRow.modelData.card, offRow.modelData.kind, true)
+        }
     }
 }

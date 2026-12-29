@@ -18,6 +18,15 @@ Column {
 
     spacing: 18
 
+    // The slider shows each step at once and writes when it rests
+    property int wanted: 0
+    Timer {
+        id: settle
+
+        interval: 500
+        onTriggered: root.service.setTint(root.wanted)
+    }
+
     function tr(text: string): string {
         return root.kit ? root.kit.tr(text) : text;
     }
@@ -77,6 +86,17 @@ Column {
             sub: root.tr("The strongest color of the picture")
             on: Boolean(root.service?.automatic)
             onMoved: v => root.service.setAutomatic(v)
+        }
+        Level {
+            kit: root.kit
+            icon: "palette"
+            title: root.tr("Tint")
+            level: (root.service?.tint ?? 0) / 100
+            onMoved: v => {
+                root.wanted = Math.round(v * 100);
+                root.service.previewTint(root.wanted);
+                settle.restart();
+            }
         }
         Item {
             width: parent?.width ?? 0
@@ -149,7 +169,7 @@ Column {
             actions: [
                 {
                     text: root.tr("Reset"),
-                    off: !root.service?.changed,
+                    off: !root.service?.changed && !(root.service?.tint > 0),
                     run: () => root.service.reset()
                 }
             ]

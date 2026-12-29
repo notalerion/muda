@@ -4,6 +4,7 @@ pragma Singleton
 
 import QtQuick
 import Quickshell
+import "Tint.js" as Tint
 
 Singleton {
     id: root
@@ -29,6 +30,11 @@ Singleton {
         return m !== "light";
     }
     readonly property color accentBase: root.tokens?.accent ?? "#0078D4"
+    // "Tint of windows and panels": how far the greys below go towards the accent, 0 to 100
+    readonly property real tint: Number(root.tokens?.tint ?? 0)
+    function tinted(grey) {
+        return Tint.tinted(grey, root.accentBase, root.tint);
+    }
     // Windows shows a lighter shade of the accent on dark and a darker one on light
     property color accentColor: {
         if (Qt.colorEqual(root.accentBase, "#0078D4"))
@@ -65,26 +71,26 @@ Singleton {
     readonly property var lightColors: QtObject {
         id: lightPalette
 
-        property color bgPanelBody: "#F2F2F2"
-        property color bgPanelSeparator: "#E0E0E0"
-        property color bg0: "#F3F3F3"
-        property color bg1Base: "#F9F9F9"
-        property color bg1: "#F9F9F9"
-        property color bg1Hover: "#F7F7F7"
-        property color bg1Active: "#EFEFEF"
-        property color bg1Border: "#E9E9E9"
-        property color bg2: "#FBFBFB"
-        property color bg2Base: "#FBFBFB"
-        property color bg2Hover: "#FFFFFF"
-        property color bg2Active: "#EEEEEE"
-        property color bg2Border: "#E0E0E0"
+        property color bgPanelBody: root.tinted("#F2F2F2")
+        property color bgPanelSeparator: root.tinted("#E0E0E0")
+        property color bg0: root.tinted("#F3F3F3")
+        property color bg1Base: root.tinted("#F9F9F9")
+        property color bg1: root.tinted("#F9F9F9")
+        property color bg1Hover: root.tinted("#F7F7F7")
+        property color bg1Active: root.tinted("#EFEFEF")
+        property color bg1Border: root.tinted("#E9E9E9")
+        property color bg2: root.tinted("#FBFBFB")
+        property color bg2Base: root.tinted("#FBFBFB")
+        property color bg2Hover: root.tinted("#FFFFFF")
+        property color bg2Active: root.tinted("#EEEEEE")
+        property color bg2Border: root.tinted("#E0E0E0")
         property color subfg: "#5C5C5C"
         property color fg: "#000000"
         property color fg1: "#626262"
-        property color inactiveIcon: "#C4C4C4"
-        property color controlBgInactive: "#555458"
-        property color controlBg: "#807F85"
-        property color controlBgHover: "#57575B"
+        property color inactiveIcon: root.tinted("#C4C4C4")
+        property color controlBgInactive: root.tinted("#555458")
+        property color controlBg: root.tinted("#807F85")
+        property color controlBgHover: root.tinted("#57575B")
         property color controlFg: "#FFFFFF"
         property color accentUnfocused: "#72000000"
         property color link: "#235CCF"
@@ -94,26 +100,26 @@ Singleton {
     readonly property var darkColors: QtObject {
         id: darkPalette
 
-        property color bgPanelBody: "#242424"
-        property color bgPanelSeparator: "#191919"
-        property color bg0: "#202020"
-        property color bg1Base: "#2C2C2C"
-        property color bg1: "#2C2C2C"
-        property color bg1Hover: "#292929"
-        property color bg1Active: "#252525"
-        property color bg1Border: "#BEBEBE"
-        property color bg2Base: "#313131"
-        property color bg2: "#313131"
-        property color bg2Hover: "#363636"
-        property color bg2Active: "#2B2B2B"
-        property color bg2Border: "#404040"
+        property color bgPanelBody: root.tinted("#242424")
+        property color bgPanelSeparator: root.tinted("#191919")
+        property color bg0: root.tinted("#202020")
+        property color bg1Base: root.tinted("#2C2C2C")
+        property color bg1: root.tinted("#2C2C2C")
+        property color bg1Hover: root.tinted("#292929")
+        property color bg1Active: root.tinted("#252525")
+        property color bg1Border: root.tinted("#BEBEBE")
+        property color bg2Base: root.tinted("#313131")
+        property color bg2: root.tinted("#313131")
+        property color bg2Hover: root.tinted("#363636")
+        property color bg2Active: root.tinted("#2B2B2B")
+        property color bg2Border: root.tinted("#404040")
         property color subfg: "#CED1D7"
         property color fg: "#FFFFFF"
         property color fg1: "#D1D1D1"
-        property color inactiveIcon: "#494949"
-        property color controlBgInactive: "#CDCECF"
-        property color controlBg: "#9B9B9B"
-        property color controlBgHover: "#CFCED1"
+        property color inactiveIcon: root.tinted("#494949")
+        property color controlBgInactive: root.tinted("#CDCECF")
+        property color controlBg: root.tinted("#9B9B9B")
+        property color controlBgHover: root.tinted("#CFCED1")
         property color controlFg: "#454545"
         property color accentUnfocused: "#8BFFFFFF"
         property color link: "#A7C9FC"
@@ -128,12 +134,12 @@ Singleton {
         // Exact WinUI 3 "Without blur" fallbacks when transparency is off or battery saver is active
         property color bgPanelFooterBase: root.accentBars ? root.accentBase0 : root.effectiveTransparency
             ? (root.dark ? darkPalette.bg0 : lightPalette.bg0)
-            : (root.dark ? "#1C1C1C" : "#EEEEEE")
+            : root.tinted(root.dark ? "#1C1C1C" : "#EEEEEE")
         property color bgPanelFooterBackground: ColorUtils.transparentize(activeColors.bgPanelFooterBase, root.panelBackgroundTransparency)
         property color bgPanelFooter: ColorUtils.transparentize(activeColors.bgPanelFooterBackground, root.panelLayerTransparency)
         property color bgPanelBodyBase: root.accentBars ? root.accentBase1 : root.effectiveTransparency
             ? (root.dark ? darkPalette.bgPanelBody : lightPalette.bgPanelBody)
-            : (root.dark ? "#2C2C2C" : "#F9F9F9")
+            : root.tinted(root.dark ? "#2C2C2C" : "#F9F9F9")
         property color bgPanelBody: root.effectiveTransparency
             ? ColorUtils.solveOverlayColor(activeColors.bgPanelFooterBackground, activeColors.bgPanelBodyBase, 1 - root.panelLayerTransparency)
             : activeColors.bgPanelBodyBase
@@ -141,11 +147,11 @@ Singleton {
 
         property color bg0Base: root.accentBars ? root.accentBase0 : root.effectiveTransparency
             ? (root.dark ? darkPalette.bg0 : lightPalette.bg0)
-            : (root.dark ? "#1C1C1C" : "#EEEEEE")
+            : root.tinted(root.dark ? "#1C1C1C" : "#EEEEEE")
         property color bg0: ColorUtils.transparentize(activeColors.bg0Base, root.backgroundTransparency)
-        property color bg0Border: "#66757575"
-        property color micaBaseFallback: root.dark ? "#202020" : "#F3F3F3"
-        property color micaAltFallback: root.dark ? "#202020" : "#E8E8E8"
+        property color bg0Border: root.tinted("#66757575")
+        property color micaBaseFallback: root.tinted(root.dark ? "#202020" : "#F3F3F3")
+        property color micaAltFallback: root.tinted(root.dark ? "#202020" : "#E8E8E8")
 
         property color bg1Base: root.dark ? darkPalette.bg1 : lightPalette.bg1
         property color bg1: ColorUtils.solveOverlayColor(activeColors.bg0Base, activeColors.bg1Base, 1 - root.contentTransparency)
@@ -183,7 +189,7 @@ Singleton {
         property color barButtonActive: root.dark ? "#0AFFFFFF" : "#4DFFFFFF"
         property color barButtonBorder: root.dark ? "#18FFFFFF" : "#0F000000"
         property color accentUnfocused: root.dark ? darkPalette.accentUnfocused : lightPalette.accentUnfocused
-        property color accentFg: ColorUtils.isDark(activeColors.accent) ? "#FFFFFF" : "#000000"
+        property color accentFg: Tint.textOn(activeColors.accent)
         property color selection: ColorUtils.applyAlpha(root.accentColor, 0.35)
         property color selectionFg: root.dark ? "#FFFFFF" : "#000000"
     }

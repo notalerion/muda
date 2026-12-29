@@ -2,6 +2,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import QtQuick.Effects
 import QtQuick.Layouts
 
 Item {
@@ -145,6 +146,34 @@ Item {
                             weight: Font.Black
                             variableAxes: ({ "ROND": 100, "wght": 900 })
                         }
+
+                    // The user's own picture lies over the letter
+                    Image {
+                        id: photo
+
+                        anchors.fill: parent
+                        anchors.margins: 2
+                        source: root.userAvatar
+                        sourceSize: Qt.size(80, 80)
+                        fillMode: Image.PreserveAspectCrop
+                        visible: false
+                    }
+                    Rectangle {
+                        id: circle
+
+                        anchors.fill: photo
+                        radius: width / 2
+                        color: root.inputBg
+                        layer.enabled: true
+                        visible: photo.status === Image.Ready
+                    }
+                    MultiEffect {
+                        anchors.fill: photo
+                        visible: photo.status === Image.Ready
+                        source: photo
+                        maskEnabled: true
+                        maskSource: circle
+                    }
                     }
                 }
 

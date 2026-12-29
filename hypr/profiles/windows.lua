@@ -134,6 +134,32 @@ end
 local BORDER = "rgba(75757566)"
 local NO_SHADOW = "rgba(00000000)"
 
+-- A grey "rgb(rrggbb)" or "rgba(rrggbbaa)" towards the hue of the accent, lightness kept (styles/windows/Tint.js)
+local function tinted(colour, accent, amount)
+    local head, grey, alpha = colour:match("^(rgba?%()(%x%x)%x%x%x%x(%x*%))$")
+    local r, g, b = tostring(accent):match("^#(%x%x)(%x%x)(%x%x)$")
+    if not head or not r or (amount or 0) <= 0 then
+        return colour
+    end
+    r, g, b = tonumber(r, 16) / 255, tonumber(g, 16) / 255, tonumber(b, 16) / 255
+    local max, min = math.max(r, g, b), math.min(r, g, b)
+    local d = max - min
+    local h = 0
+    if d > 0 then
+        h = max == r and ((g - b) / d) % 6 or max == g and (b - r) / d + 2 or (r - g) / d + 4
+    end
+    local s = d == 0 and 0 or d / (1 - math.abs(max + min - 1))
+    local light = tonumber(grey, 16) / 255
+    local c = (1 - math.abs(2 * light - 1)) * (amount / 100) * math.min(1, s * 3)
+    local x = c * (1 - math.abs(h % 2 - 1))
+    local rgb = ({ { c, x, 0 }, { x, c, 0 }, { 0, c, x }, { 0, x, c }, { x, 0, c }, { c, 0, x } })[math.floor(h) % 6 + 1]
+    local m = light - c / 2
+    local function byte(v)
+        return math.floor((v + m) * 255 + 0.5)
+    end
+    return head .. string.format("%02x%02x%02x", byte(rgb[1]), byte(rgb[2]), byte(rgb[3])) .. alpha
+end
+
 -- Colours of borders, title bars, blur and shadows. Alone when only the look changes: windows stay where they are.
 -- true when the title bars are there
 local function paint(ctx)
@@ -142,8 +168,11 @@ local function paint(ctx)
     -- Windows setting "Show accent colour on title bars and window borders", off by default
     local accent  = ctx.look and ctx.look.accent_frame and ctx.look.accent or nil
     local fill    = accent and "rgb(" .. accent:sub(2) .. ")"
+    local function surface(colour)
+        return tinted(colour, ctx.look and ctx.look.accent, ctx.look and ctx.look.tint)
+    end
     pcall(ctx.set_config, {
-        general = { col = { active_border = fill or BORDER } },
+        general = { col = { active_border = fill or surface(BORDER) } },
         decoration = {
             blur = {
                 enabled = not reduced,
@@ -173,8 +202,8 @@ local function paint(ctx)
         enabled                    = true,
         fluent                     = true,
         bar_height                 = TITLEBAR_HEIGHT,
-        bar_color                  = look.bar,
-        bar_color_inactive         = look.bar,
+        bar_color                  = surface(look.bar),
+        bar_color_inactive         = surface(look.bar),
         col                        = {
             text            = look.text,
             text_inactive   = look.text_inactive,
@@ -196,8 +225,12 @@ local function paint(ctx)
         config.bar_color = fill
         -- Black or white text, whichever can be read on it
         local r, g, b = accent:match("^#(%x%x)(%x%x)(%x%x)$")
-        local light = 0.299 * tonumber(r, 16) + 0.587 * tonumber(g, 16) + 0.114 * tonumber(b, 16)
-        config.col.text = light > 150 and "rgb(000000)" or "rgb(ffffff)"
+        local function lin(v)
+            v = tonumber(v, 16) / 255
+            return v <= 0.04045 and v / 12.92 or ((v + 0.055) / 1.055) ^ 2.4
+        end
+        local light = 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
+        config.col.text = light > 0.179 and "rgb(000000)" or "rgb(ffffff)"
     end
     return (pcall(ctx.set_config, { plugin = { hyprbars = config } }))
 end

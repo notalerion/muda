@@ -94,9 +94,18 @@ PageBase {
             visible: (root.temp?.packages ?? 0) > 0
             icon: "update"
             text: Tr.tr("Old versions of installed packages")
-            subtext: root.temp?.canClean ? Tr.tr("%1. A terminal opens and asks for your password; the last three versions stay").arg(root.st.size(root.temp.packages)) : Tr.tr("Cleaning them needs the package pacman-contrib")
+            subtext: root.temp?.canClean ? Tr.tr("%1. It asks for your password; the last three versions stay").arg(root.st.size(root.temp.packages)) : Tr.tr("Cleaning them needs the package pacman-contrib")
             disabled: !root.temp?.canClean
             onClicked: root.st.cleanPackages()
+        }
+
+        ConfirmRow {
+            visible: (root.temp?.bin ?? 0) > 0
+            action: Tr.tr("Empty the bin")
+            question: Tr.tr("Press again to delete what is in it for good")
+            subtext: root.st?.size(root.temp?.binSize ?? 0) ?? ""
+            disabled: Boolean(root.st?.cleaning)
+            onConfirmed: root.st.emptyBin()
         }
 
         Repeater {

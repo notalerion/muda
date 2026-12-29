@@ -27,7 +27,7 @@ Item {
 
         anchors.fill: parent
         radius: Looks.radius.large
-        color: Looks.dark ? "#202020" : "#F0F0F0"
+        color: Looks.tinted(Looks.dark ? "#202020" : "#F0F0F0")
         border.width: 1
         border.color: Looks.dark ? "#4A4A4A" : "#B8B8B8"
 

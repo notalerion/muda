@@ -7,6 +7,7 @@ Page {
     id: root
 
     property string order: "name"
+    property bool waited: false
     readonly property var items: [...(root.sys?.startupApps ?? [])].sort((a, b) => (root.order === "state" ? b.on - a.on : 0) || a.name.localeCompare(b.name))
 
     Component.onCompleted: root.sys?.readStartup?.()
@@ -79,13 +80,17 @@ Page {
         width: root.width
         text: root.sys?.appsError ?? ""
     }
-    // Without the task manager module there is no list of our own
-    LinkRow {
+    // The list is the work of modules/task-manager
+    Label {
         page: root
-        visible: !root.sys?.startupApps && Boolean(root.sys?.hasTool("kcm_autostart"))
-        external: true
-        icon: "startup"
-        title: root.tr("Startup")
-        onOpened: root.sys.openTool("kcm_autostart")
+        width: root.width
+        visible: root.waited && !root.sys?.startupApps
+        wrapMode: Text.Wrap
+        text: root.tr("The list of these apps comes from the module Task Manager, which is not installed.")
+    }
+    Timer {
+        running: true
+        interval: 2000
+        onTriggered: root.waited = true
     }
 }

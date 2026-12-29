@@ -24,6 +24,8 @@ Scope {
 
         path: root.active ? "/etc/passwd" : ""
         printErrors: false
+        watchChanges: true
+        onFileChanged: reload()
         onLoaded: {
             const target = SysInfo.user;
             if (!target)
@@ -70,7 +72,7 @@ Scope {
 
     readonly property string user: root.active ? SysInfo.user : ""
     readonly property string displayName: root.active ? (root.gecosName || SysInfo.user) : ""
-    readonly property string avatar: root.active && Paths.home ? `file://${Paths.home}/.face` : ""
+    readonly property string avatar: root.active ? UserPicture.source : ""
     readonly property string uptime: root.active ? SysInfo.uptimeShort : ""
     readonly property real cpuPercent: (root.active && statsHolders > 0) ? Cpu.percentage : 0
     readonly property real cpuTemp: (root.active && statsHolders > 0) ? Cpu.temperature : 0
