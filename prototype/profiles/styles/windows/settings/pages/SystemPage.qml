@@ -96,7 +96,7 @@ Page {
         page: root
         icon: "build"
         title: root.tr("Properties")
-        sub: root.tr("Computer name, hardware, advanced system settings")
-        onOpened: root.sys?.systemProperties("name")
+        sub: root.tr("Processor, memory, Windows version")
+        onOpened: root.go(1025, -1)
     }
 }
