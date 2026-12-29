@@ -41,11 +41,11 @@ Item {
         if (svc && scr !== "" && typeof svc.forScreen === "function") {
             const perScreen = String(svc.forScreen(scr) ?? "");
             if (perScreen.length > 0)
-                return perScreen;
+                return svc.stillOf?.(perScreen) ?? perScreen;
         }
         const cur = String(svc?.current ?? "");
         if (cur.length > 0)
-            return cur;
+            return svc.stillOf?.(cur) ?? cur;
         return String(root.tokens?.background ?? "");
     }
     readonly property bool hasWallpaper: root.wallpaperSource.length > 0

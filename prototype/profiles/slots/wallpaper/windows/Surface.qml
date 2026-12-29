@@ -155,6 +155,10 @@ PanelWindow {
         return root.services?.i18n ? root.services.i18n.tr(text) : text;
     }
 
+    function still(path: string): string {
+        return root.fileUrl(root.services?.wallpaper?.stillOf?.(path) ?? path);
+    }
+
     function fileUrl(path: string): string {
         if (path === "")
             return "";
@@ -451,8 +455,8 @@ PanelWindow {
                                 margins: 2
                             }
                             source: (root.visible && root.currentItem)
-                                ? root.fileUrl(root.currentItem.path)
-                                : (root.visible ? root.fileUrl(root.activeScreenPath) : "")
+                                ? root.still(root.currentItem.path)
+                                : (root.visible ? root.still(root.activeScreenPath) : "")
                             sourceSize: Qt.size(132, 80)
                             fillMode: Image.PreserveAspectCrop
                             asynchronous: true
@@ -775,10 +779,17 @@ PanelWindow {
                                         bottom: winThumbFooter.top
                                         margins: 2
                                     }
-                                    source: root.visible ? root.fileUrl(String(winThumb.modelData.path)) : ""
+                                    source: root.visible ? root.still(String(winThumb.modelData.path)) : ""
                                     sourceSize: Qt.size(winGridRow.cellW, 84)
                                     fillMode: Image.PreserveAspectCrop
                                     asynchronous: true
+
+                                    Loader {
+                                        anchors.fill: parent
+                                        active: thumbHover.containsMouse && Boolean(root.services?.wallpaper?.isFilm?.(winThumb.modelData.path))
+                                        sourceComponent: root.services?.wallpaper?.film ?? null
+                                        onLoaded: item.source = winThumb.modelData.path
+                                    }
                                 }
 
                                 // Active checkmark badge (4 px square corner badge, 16 px box)

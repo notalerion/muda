@@ -155,6 +155,10 @@ PanelWindow {
         return root.services?.i18n ? root.services.i18n.tr(text) : text;
     }
 
+    function still(path: string): string {
+        return root.fileUrl(root.services?.wallpaper?.stillOf?.(path) ?? path);
+    }
+
     function fileUrl(path: string): string {
         if (path === "")
             return "";
@@ -538,7 +542,7 @@ PanelWindow {
                                         bottom: labelBar.top
                                         margins: 3
                                     }
-                                    source: root.visible ? root.fileUrl(String(tile.modelData.path)) : ""
+                                    source: root.visible ? root.still(String(tile.modelData.path)) : ""
                                     sourceSize: Qt.size(gridRow.cellW, 96)
                                     fillMode: Image.PreserveAspectCrop
                                     asynchronous: true

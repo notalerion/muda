@@ -3,10 +3,12 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Caelestia.Multimedia
 import Caelestia.Scheme
 import qs.components.widgets
 import qs.modules.launcher.services
 import qs.services as Shell
+import qs.utils
 
 QtObject {
     id: root
@@ -107,6 +109,61 @@ QtObject {
     // The wallpaper of a screen (screenName) as it is seen there, and which part of it that is
     readonly property Component picture: FittedVisual {}
 
+    // A picture (Image) cannot show a film: this is the path of a still of it, "" until it is made. Pictures stay as they are
+    readonly property string currentStill: root.stillOf(root.current)
+    readonly property Component film: Visual { // for while the pointer is on it
+        playing: true
+    }
+    property var stills: ({})
+    property var wantedStills: []
+
+    function isFilm(path: string): bool {
+        return /\.(mp4|webm|mkv|mov|avi|m4v|gif)$/i.test(path);
+    }
+
+    function stillOf(path: string): string {
+        const p = String(path ?? "").replace(/^file:\/\//, "");
+        if (!root.isFilm(p))
+            return p;
+        const made = root.stills[p];
+        if (made === undefined)
+            Qt.callLater(root.wantStill, p);
+        return made ?? "";
+    }
+
+    function wantStill(path: string): void {
+        if (root.stills[path] !== undefined || root.wantedStills.includes(path))
+            return;
+        root.wantedStills.push(path);
+        root.makeStills();
+    }
+
+    function makeStills(): void {
+        if (stillMaker.running || root.wantedStills.length === 0)
+            return;
+        stillMaker.asked = root.wantedStills.splice(0);
+        stillMaker.command = ["sh", "-c", `d=$1; shift; mkdir -p "$d"
+            while [ $# -gt 0 ]; do
+                o=$d/$2.jpg
+                [ "$o" -nt "$1" ] || { nice ffmpeg -v error -nostdin -y -ss 1 -i "$1" -frames:v 1 -vf "scale='min(1920,iw)':-2" -q:v 3 "$o.new.jpg" && [ -s "$o.new.jpg" ] || nice ffmpeg -v error -nostdin -y -i "$1" -frames:v 1 -q:v 3 "$o.new.jpg"; } && [ ! -s "$o.new.jpg" ] || mv "$o.new.jpg" "$o"
+                [ -s "$o" ] && echo "$1"
+                shift 2
+            done`, "sh", root.stillFolder].concat(...stillMaker.asked.map(p => [p, Qt.md5(p)]));
+        stillMaker.running = true;
+    }
+
+    readonly property string stillFolder: `${Paths.cache}/stills`
+    readonly property Process _stillMaker: Process {
+        id: stillMaker
+
+        property var asked: []
+
+        stdout: SplitParser {
+            onRead: line => root.stills = Object.assign({}, root.stills, { [line]: `${root.stillFolder}/${Qt.md5(line)}.jpg` })
+        }
+        onExited: root.makeStills()
+    }
+
     function fitOf(screenName: string, path: string): var {
         return Shell.WallpaperFit.read(screenName, path);
     }
@@ -184,7 +241,7 @@ QtObject {
             return String(root.micaTextures[key]);
         if (root.micaTextures && root.micaTextures[`${m}|${k}`])
             return String(root.micaTextures[`${m}|${k}`]);
-        const wp = root.forScreen(scr);
+        const wp = root.stillOf(root.forScreen(scr));
         if (root.active && wp !== "")
             root.requestMica(scr, m, k, 1920, 1080);
         return "";
@@ -194,7 +251,7 @@ QtObject {
         if (!root.active || micaProc.running)
             return;
         const scr = String(screenName ?? "");
-        const wp = root.forScreen(scr);
+        const wp = root.stillOf(root.forScreen(scr));
         if (wp === "")
             return;
         const m = mode === "light" ? "light" : "dark";

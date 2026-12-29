@@ -11,7 +11,7 @@ Item {
     required property var page
 
     readonly property var net: root.page.services?.network ?? null
-    readonly property string wall: root.page.services?.wallpaper?.current ?? ""
+    readonly property string wall: root.page.services?.wallpaper?.currentStill ?? ""
     property bool editing: false
 
     width: root.page.width

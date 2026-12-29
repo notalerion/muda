@@ -79,7 +79,7 @@ Page {
 
                             Image {
                                 anchors.fill: parent
-                                source: root.services?.wallpaper?.current ? "file://" + root.services.wallpaper.current : ""
+                                source: root.services?.wallpaper?.currentStill ? "file://" + root.services.wallpaper.currentStill : ""
                                 sourceSize.width: 320
                                 fillMode: Image.PreserveAspectCrop
                                 asynchronous: true

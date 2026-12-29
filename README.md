@@ -10,6 +10,10 @@ One Hyprland desktop, several looks. Change the whole desktop live, from a menu:
 
 You can also mix parts of them into a style of your own.
 
+| `windows` | `nothing` |
+|---|---|
+| ![The windows style with Start open](pictures/windows.jpg) | ![The nothing style with its quick settings open](pictures/nothing.jpg) |
+
 > **In development.** It runs as the daily session of one PC with two screens. Laptops and other graphics cards have not been tried yet, so keep another session to log in to.
 
 ## What is in it
@@ -22,6 +26,8 @@ You can also mix parts of them into a style of your own.
 
 ## Try it
 Needs Arch Linux, Hyprland 0.57 and Quickshell. `bin/muda install` only shows what it would do; `bin/muda install --yes` does it. `bin/muda doctor` says what is missing, `bin/muda uninstall` takes it away.
+
+It keeps itself new: once a day it looks for a new version, builds and checks it in the background, and uses it after the next sign in. The one before stays (`muda rollback`). Settings > Updates switches this off.
 
 A complete system on an ISO, with this desktop, is planned. The desktop will stay usable without it.
 

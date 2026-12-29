@@ -35,7 +35,7 @@ Rectangle {
     }
     readonly property bool darkBar: root.options?.darkOn(root.options.mainScreen, root.look, root.page?.kit?.dark !== false) ?? true
     readonly property color ink: root.darkBar ? "#ffffff" : "#000000"
-    readonly property string wall: String(root.page?.services?.wallpaper?.current ?? "").replace(/^file:\/\//, "")
+    readonly property string wall: String(root.page?.services?.wallpaper?.currentStill ?? "").replace(/^file:\/\//, "")
 
     width: root.page?.width ?? 0
     height: 190

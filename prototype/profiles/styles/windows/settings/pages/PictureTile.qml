@@ -19,13 +19,23 @@ Rectangle {
     border.width: root.selected || area.containsMouse ? 2 : 0
     border.color: (root.selected ? root.page?.kit?.accent : root.page?.kit?.mutedFg) ?? "#4cc2ff"
 
+    readonly property var wall: root.page?.services?.wallpaper ?? null
+    readonly property string still: root.wall?.stillOf?.(root.path) ?? root.path
+
     Image {
         anchors.fill: parent
         anchors.margins: 4
-        source: root.path !== "" ? "file://" + root.path : ""
+        source: root.still !== "" ? "file://" + root.still : ""
         sourceSize.width: 320
         fillMode: Image.PreserveAspectCrop
         asynchronous: true
+    }
+    Loader {
+        anchors.fill: parent
+        anchors.margins: 4
+        active: area.containsMouse && Boolean(root.wall?.isFilm?.(root.path))
+        sourceComponent: root.wall?.film ?? null
+        onLoaded: item.source = root.path
     }
     MouseArea {
         id: area

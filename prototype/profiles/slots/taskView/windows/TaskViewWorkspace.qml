@@ -42,7 +42,7 @@ WMouseAreaButton {
     }
 
     readonly property real safeScreenHeight: Math.max(1, wsCard.screenHeight)
-    readonly property string wallpaperSource: String(wsCard.services?.wallpaper?.current ?? "")
+    readonly property string wallpaperSource: String(wsCard.services?.wallpaper?.currentStill ?? wsCard.services?.wallpaper?.current ?? "")
 
     height: ListView.view ? ListView.view.height : 164
     implicitWidth: wsCard.cardWidth

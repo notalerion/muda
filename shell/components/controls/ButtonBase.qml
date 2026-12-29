@@ -48,7 +48,19 @@ StyledRect {
     property real checkedRadius: Tokens.rounding.medium
     property real defaultRadius: Tokens.rounding.large
 
+    // For screen readers. Without words the name of the picture says what it does ("skip_next")
+    property string description: root["text"] || String(root["icon"] ?? "").replace(/_/g, " ")
+
     signal clicked
+
+    Accessible.role: root.isToggle ? Accessible.CheckBox : Accessible.Button
+    Accessible.name: root.description
+    Accessible.checkable: root.isToggle
+    Accessible.checked: root.internalChecked
+    Accessible.onPressAction: {
+        if (!root.disabled)
+            root.clicked();
+    }
 
     onCheckedChanged: internalChecked = checked
 

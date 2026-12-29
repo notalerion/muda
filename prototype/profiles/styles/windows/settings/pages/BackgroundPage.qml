@@ -29,7 +29,7 @@ Page {
             Rectangle {
                 id: shot
 
-                readonly property var one: root.screens.find(s => s.name === root.screen) ?? root.screens[0] ?? null
+                readonly property var one: root.screens.find(s => s.name === (root.screen || root.services?.displays?.main)) ?? root.screens[0] ?? null
                 readonly property real shape: shot.one ? shot.one.shownWidth / shot.one.shownHeight : 16 / 9
 
                 height: 170
@@ -40,7 +40,7 @@ Page {
                 Image {
                     anchors.fill: parent
                     anchors.margins: 4
-                    source: root.now !== "" ? "file://" + root.now : ""
+                    source: root.now !== "" ? "file://" + root.wall.stillOf(root.now) : ""
                     sourceSize.height: 340
                     fillMode: Image.PreserveAspectCrop
                     asynchronous: true

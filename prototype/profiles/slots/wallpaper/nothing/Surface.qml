@@ -143,6 +143,10 @@ PanelWindow {
         return root.services?.i18n ? root.services.i18n.tr(text) : text;
     }
 
+    function still(path: string): string {
+        return root.fileUrl(root.services?.wallpaper?.stillOf?.(path) ?? path);
+    }
+
     function fileUrl(path: string): string {
         if (path === "")
             return "";
@@ -343,11 +347,18 @@ PanelWindow {
             Image {
                 anchors.fill: parent
                 visible: status === Image.Ready
-                source: (root.visible && root.currentItem) ? root.fileUrl(root.currentItem.path) : ""
+                source: (root.visible && root.currentItem) ? root.still(root.currentItem.path) : ""
                 sourceSize: Qt.size(Math.max(1, root.effWidth), Math.max(1, root.effHeight))
                 fillMode: Image.PreserveAspectCrop
                 asynchronous: true
                 cache: true
+            }
+
+            Loader {
+                anchors.fill: parent
+                active: root.visible && Boolean(root.services?.wallpaper?.isFilm?.(root.currentItem?.path ?? ""))
+                sourceComponent: root.services?.wallpaper?.film ?? null
+                onLoaded: item.source = Qt.binding(() => root.currentItem?.path ?? "")
             }
 
             // Subtle dot-matrix grid when no image is loaded
@@ -765,7 +776,7 @@ PanelWindow {
                                     margins: thumbCell.isCurrent ? 2 : 1
                                 }
                                 visible: false
-                                source: root.visible ? root.fileUrl(String(thumbCell.modelData.path)) : ""
+                                source: root.visible ? root.still(String(thumbCell.modelData.path)) : ""
                                 sourceSize: Qt.size(stripArea.thumbD, stripArea.thumbD)
                                 fillMode: Image.PreserveAspectCrop
                                 asynchronous: true

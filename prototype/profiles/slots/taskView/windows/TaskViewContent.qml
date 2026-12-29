@@ -219,7 +219,7 @@ Rectangle {
                 visible: false
                 asynchronous: true
                 cache: true
-                source: contentRoot.panelVisible ? String(contentRoot.services?.wallpaper?.current ?? "") : ""
+                source: contentRoot.panelVisible ? String(contentRoot.services?.wallpaper?.currentStill ?? contentRoot.services?.wallpaper?.current ?? "") : ""
                 sourceSize.height: 240
                 fillMode: Image.PreserveAspectCrop
             }
