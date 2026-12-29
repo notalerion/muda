@@ -43,6 +43,9 @@ Newer versions are not refused: they count as supported on a machine once the bu
 - `current` and the two releases before it are kept. `muda rollback` goes back one.
 - At login, if Hyprland's ABI changed, no compositor plugin is loaded: a wrong one could take the whole session down. The shell is a separate program, so it is tried first and replaced only if it dies. In both cases a message says so, and the rebuild runs in the background for the next login.
 
+## Beside another desktop
+`muda install --beside` leaves `~/.config/hypr` alone. Hyprland is started with `~/.local/share/muda/start.lua`, and "Muda" becomes a choice of the login screen with one command as root, which install prints. Its own files for Hyprland, such as `machine.local.lua`, go in `~/.config/muda/hypr`. The look of GTK and Qt programs is shared by both desktops, so it stays as it is until `~/.config/muda/app-themes` exists.
+
 ## Outside our own folders
 Only two places, shown first and changed only with `--yes`:
 - `~/.config/hypr`: what is there is moved whole to `~/.config/hypr.before-muda`, and a folder with one small start file takes its place. `uninstall` moves it back.

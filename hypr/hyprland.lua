@@ -1,5 +1,6 @@
 local home       = os.getenv("HOME") or ""
-local hypr       = home .. "/.config/hypr"
+-- Beside another desktop (`muda install --beside`) that folder is the other one's
+local hypr       = _G.MUDA_HYPR_DIR or home .. "/.config/hypr"
 local script_dir = debug.getinfo(1, "S").source:match("^@(.+)/[^/]+$") or hypr
 package.path     = script_dir .. "/?.lua;" .. package.path .. ";" .. hypr .. "/?.lua;" .. home .. "/.config/caelestia/?.lua"
 

@@ -9,7 +9,7 @@ return {
     terminal                   = "caelestia app terminal",
     browser                    = "caelestia app browser",
     editor                     = "caelestia app editor",
-    fileExplorer               = "caelestia app fileExplorer",
+    fileExplorer               = '"${XDG_DATA_HOME:-$HOME/.local/share}/muda/current/modules/files/open"', -- the one way folders open
     audioSettings              = "caelestia app audioSettings",
 
     -- Touchpad

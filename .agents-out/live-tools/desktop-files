@@ -2,7 +2,7 @@
 import json, pathlib, sys
 OK = {"list", "save-layout", "new-folder", "new-text", "new-zip", "new-template", "new-shortcut", "rename", "trash", "trash-info", "empty-trash", "undo",
       "check-clipboard", "copy-clipboard", "cut-clipboard", "copy-path", "paste", "paste-links", "drop", "link", "compress", "share", "properties",
-      "open", "open-text", "open-trash", "open-terminal", "open-with-list", "open-with", "trust-and-open"}
+      "open", "open-text", "open-trash", "open-computer", "open-terminal", "open-with-list", "open-with", "trust-and-open"}
 if __name__ == "__main__" and (len(sys.argv) < 2 or sys.argv[1] not in OK):
     print(json.dumps({"ok": False, "error": "This action is not switched on yet"})); sys.exit(0)
 # In this same namespace: modules/twins/properties/facts.py loads the helper for its functions

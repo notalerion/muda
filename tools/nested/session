@@ -68,6 +68,7 @@ done
 [[ $place ]] || { echo "session: no free place or memory for ten minutes" >&2; exit 1; }
 
 limit=${MUDA_SESSION_LIMIT:-0}
+dir=$PWD; [[ $dir/ == "$root"/* ]] || dir=$root # called from elsewhere, as by `muda update`: that folder is not in there
 [[ $limit =~ ^[0-9]+$ ]] || { echo "session: MUDA_SESSION_LIMIT is not a number" >&2; exit 2; }
 exec timeout --kill-after=5 "$limit" bwrap \
     --unshare-user --unshare-pid --unshare-net --unshare-ipc --unshare-uts \
@@ -77,7 +78,7 @@ exec timeout --kill-after=5 "$limit" bwrap \
     --perms 0700 --dir /run/nested --perms 0700 --dir /run/kwin --file 3 /run/muda-nested \
     --dir /home/user --ro-bind-data 4 /etc/passwd \
     --ro-bind "$root" "$root" --bind "$root/build" "$root/build" \
-    --chdir "$PWD" \
+    --chdir "$dir" \
     --clearenv --setenv LIBGL_ALWAYS_SOFTWARE 1 --setenv VK_LOADER_DRIVERS_SELECT '*lvp*' \
     --setenv PATH "$here/bin:/usr/bin" --setenv HOME /home/user --setenv USER user --setenv SHELL /bin/bash \
     --setenv LANG C.UTF-8 --setenv XDG_RUNTIME_DIR /run/nested --setenv MUDA_NESTED 1 \

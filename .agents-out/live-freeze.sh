@@ -4,7 +4,7 @@ set -e;  cd ~/Projectos/muda; L=${LIVE:-build/live}; mkdir -p $L; rm -f $L/ok
 rsync -a --delete --exclude plugin --exclude nix shell/ $L/shell/
 rsync -a --delete prototype/profiles/ $L/profiles/
 rsync -a --delete build/prefix/lib/qt6/qml/ $L/qml/
-rsync -a --delete modules/ $L/modules/
+rsync -a --delete modules/ $L/modules/; [ ! -e build/plugins/muda-explorer.so ] || cp build/plugins/muda-explorer.so $L/modules/files/ # the look of Explorer, see modules/files/open
 mkdir -p $L/tools; cp .agents-out/live-tools/desktop-files tools/mica-bake tools/clipboard-files $L/tools/; cp tools/desktop-files $L/tools/desktop-files.py
 python3 - <<'E'
 import re

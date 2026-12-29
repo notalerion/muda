@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Install, update and repair the desktop. How it works and why: docs/LTS.md.
 #
-#   muda install [--channel stable|dev] [--from REPO] [--yes]
+#   muda install [--channel stable|dev] [--from REPO] [--beside] [--yes]
+#                         --beside: a session of its own; ~/.config/hypr and the look of your programs stay
 #   muda update [--channel stable|dev] [--yes] [--look]   --look: only what is new, as JSON
 #   muda rollback           use the release before this one
 #   muda doctor             what is installed, what is missing, what does not fit
@@ -37,6 +38,7 @@ config=${XDG_CONFIG_HOME:-$HOME/.config}
 user=${MUDA_USER_DIR:-$config/muda}
 hypr=$config/hypr
 command_link=$HOME/.local/bin/muda
+entry=/usr/share/wayland-sessions/muda.desktop # only with --beside, and only root can write it
 runtime=${XDG_RUNTIME_DIR:-/run/user/$UID}
 keep=3 # current and the two before it
 need_gb=6
@@ -156,6 +158,7 @@ build() { # commit
 
 start_file() { # share folder
     printf -- '-- muda start file, written by `muda install`. Your settings go in ~/.config/caelestia/hypr-user.lua.\nlocal share = %s\n' "[==[$1]==]"
+    [[ ! -e $1/beside ]] || printf '_G.MUDA_HYPR_DIR = %s\n' "[==[$user/hypr]==]"
     cat <<'LUA'
 
 local quoted = "'" .. share:gsub("'", "'\\''") .. "'"
@@ -207,7 +210,13 @@ hyprland_runs() { compgen -G "$runtime/hypr/*/.socket.sock" >/dev/null; }
 # Shows what has to change outside; does it when $yes is set
 outside() {
     local move='' write='' link=''
-    if ! is_ours; then
+    if [[ -e $share/beside ]]; then
+        mkdir -p "$user/hypr/scheme"
+        start_file "$share" >"$share/start.lua.new" && mv "$share/start.lua.new" "$share/start.lua"
+        printf '[Desktop Entry]\nName=Muda\nComment=Muda desktop on Hyprland\nExec=/usr/bin/start-hyprland -- --config %s\nType=Application\nDesktopNames=Hyprland\n' \
+            "$share/start.lua" >"$share/muda.desktop"
+        cmp -s "$share/muda.desktop" "$entry" || say "to choose Muda at login, once: sudo install -m644 $share/muda.desktop $entry"
+    elif ! is_ours; then
         write=1
         [[ ! -e $hypr && ! -L $hypr ]] || move=1
     elif ! cmp -s "$hypr/hyprland.lua" <(start_file "$share"); then
@@ -246,12 +255,13 @@ outside() {
 
 # --- Commands ---
 
-yes='' channel='' from='' look=''
+yes='' channel='' from='' look='' beside=''
 options() {
     while (($#)); do
         case $1 in
             --yes) yes=1; shift ;;
             --look) look=1; shift ;;
+            --beside) beside=1; shift ;;
             --channel) channel=${2:-}; [[ $channel == stable || $channel == dev ]] || die "--channel is stable or dev"; shift 2 ;;
             --from) from=${2:?--from needs a repository}; shift 2 ;;
             *) die "unknown option: $1" ;;
@@ -329,6 +339,7 @@ update() { # both install and update
     fi
     build "$wanted"
     echo "$channel" >"$share/channel"
+    [[ ! $beside ]] || touch "$share/beside"
     if [[ $built == "$old" ]]; then
         say "nothing new on $channel"
     else
@@ -444,7 +455,8 @@ uninstall() {
         [[ ! $yes ]] || "$tree/modules/near/menu" off >/dev/null
     fi
     # By name: other things may live there too, such as private icons
-    for name in current releases repo src twindesk history channel lock; do
+    [[ ! -e $share/beside || ! -e $entry ]] || echo "  left   $entry; remove it with: sudo rm $entry"
+    for name in current releases repo src twindesk history channel lock beside start.lua muda.desktop; do
         [[ -e $share/$name || -L $share/$name ]] || continue
         echo "  remove $share/$name"
         [[ ! $yes ]] || rm -rf "${share:?}/$name"
@@ -584,6 +596,8 @@ start_shell() { # release; true once it shows
         export QML_IMPORT_PATH=$qml${QML_IMPORT_PATH:+:$QML_IMPORT_PATH}
         export QML2_IMPORT_PATH=$QML_IMPORT_PATH
         export MUDA_THEMES_SCRIPT=$r/themes/apply.py
+        # Beside another desktop the look of GTK and Qt programs belongs to both: only when asked for
+        [[ ! -e $share/beside || -e $user/app-themes ]] || export MUDA_THEMES_SCRIPT=$r/themes/keep.py
         export MUDA_MODULES_ROOT=$r/modules MUDA_RELEASE=$r
         [[ ! -d $r/prototype/profiles ]] || export MUDA_PROFILES_ROOT=$r/prototype/profiles
         export MUDA_SAFE=$level
@@ -760,7 +774,7 @@ LIST
             [[ -e $release/plugins/$name ]] || echo "  without plugin $(basename "$name" .so)"
         done
         echo "  kept: $(tac "$share/history" | tail -n +2 | tr '\n' ' ')"
-        is_ours || { echo "  NOT USED $hypr/hyprland.lua is not ours; run 'muda install'"; bad=1; }
+        [[ -e $share/beside ]] || is_ours || { echo "  NOT USED $hypr/hyprland.lua is not ours; run 'muda install'"; bad=1; }
         [[ ! -e $config/quickshell/caelestia ]] || echo "  $config/quickshell/caelestia hides our shell from the caelestia command"
     else
         echo "  nothing installed"
@@ -819,7 +833,7 @@ awake() {
     [[ $what =~ ^(off|status|while|screen|lid)$ ]] || jq -e .awake <<<"$answer" >/dev/null
 }
 
-usage() { sed -n '4,13s/^# *//p' "${BASH_SOURCE[0]}"; }
+usage() { sed -n '4,14s/^# *//p' "${BASH_SOURCE[0]}"; }
 
 action=${1:-help}
 (($# == 0)) || shift
