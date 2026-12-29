@@ -17,7 +17,12 @@ end
 
 hl.on("hyprland.start", function()
     -- Keyring and auth
-    hl.exec_cmd("gnome-keyring-daemon --start --components=secrets")
+    -- One keyring, never both: they answer to the same name
+    if _G.MUDA_KWALLET then
+        hl.exec_cmd("/usr/lib/pam_kwallet_init")
+    else
+        hl.exec_cmd("gnome-keyring-daemon --start --components=secrets")
+    end
     -- Our shell shows the password prompt itself or starts an agent (profiles/services/polkit.qml).
     -- One started here would be first, and the prompt of the style would never show
     if (os.getenv("MUDA_RELEASE") or "") == "" then

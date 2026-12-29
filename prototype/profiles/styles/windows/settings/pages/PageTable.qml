@@ -48,6 +48,7 @@ QtObject {
         { index: 1044, name: "volume-mixer", file: "MixerPage.qml", label: tr("Volume mixer"), parent: 1024 },
         { index: 1047, name: "sound-device", file: "SoundDevicePage.qml", label: tr("Properties"), parent: 1024 },
         { index: 1048, name: "controllers", file: "ControllerPage.qml", label: tr("Game controllers"), parent: 1008, words: "gamepad joystick controller test vibration battery" },
+        { index: 1133, name: "terminal", file: "TerminalPage.qml", label: tr("Terminal"), parent: 1005, words: "kitty powershell font size opacity transparency cursor console" },
         { index: 1045, name: "app-defaults", file: "AppDefaultsPage.qml", label: tr("App defaults"), parent: 1042 },
         { index: 1046, name: "app-role", file: "AppRolePage.qml", label: tr("Default app"), parent: 1042 },
         { index: 1050, name: "background", file: "BackgroundPage.qml", label: tr("Background"), parent: 1004 },

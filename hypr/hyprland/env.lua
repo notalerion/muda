@@ -100,7 +100,11 @@ hl.env("CLUTTER_BACKEND", "wayland")
 hl.env("ELECTRON_OZONE_PLATFORM_HINT", "auto")
 
 -- XDG specifications
-hl.env("XDG_CURRENT_DESKTOP", "Hyprland")
+-- The login opened KWallet (pam_kwallet): programs keep their passwords there. Browsers choose where to look
+-- by the name of the desktop, and in the wrong place every site is signed out
+_G.MUDA_KWALLET = (os.getenv("PAM_KWALLET5_LOGIN") or "") ~= ""
+hl.env("XDG_CURRENT_DESKTOP", _G.MUDA_KWALLET and "Hyprland:KDE" or "Hyprland")
+if _G.MUDA_KWALLET then hl.env("KDE_SESSION_VERSION", "6") end
 hl.env("XDG_SESSION_TYPE", "wayland")
 hl.env("XDG_SESSION_DESKTOP", "Hyprland")
 

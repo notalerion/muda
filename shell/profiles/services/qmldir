@@ -67,3 +67,4 @@ WidgetsService 1.0 widgets.qml
 OpenAgainService 1.0 openAgain.qml
 TouchService 1.0 touch.qml
 GamesService 1.0 games.qml
+TerminalService 1.0 terminal.qml

@@ -343,11 +343,10 @@ def cmd_apply(payload: dict) -> int:
     remote_control = settings.get("remoteControl", False) is True
     live_reload = settings.get("liveReload", True) is not False
 
-    # Windows Terminal: Cascadia, opaque, 8 px. Only for what still has the default of module.json
+    # Windows Terminal: Cascadia, 8 px. Only for what still has the default of module.json
     if profile == "windows":
         if font_family == DEFAULT_FONT:
             font_family = next((f for f in ("Cascadia Mono NF", "Cascadia Mono") if font_installed(f)), font_family)
-        bg_opacity = 1.0 if bg_opacity == 0.88 else bg_opacity
         padding = 8 if padding == 10 else padding
 
     settings_conf = "\n".join([

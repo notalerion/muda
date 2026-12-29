@@ -6,11 +6,11 @@ return {
     ------------------
 
     -- Apps (deprecated in favour of config.json)
-    terminal                   = "caelestia app terminal",
-    browser                    = "caelestia app browser",
-    editor                     = "caelestia app editor",
+    terminal                   = "muda app terminal",
+    browser                    = "muda app browser",
+    editor                     = "muda app editor",
     fileExplorer               = '"${XDG_DATA_HOME:-$HOME/.local/share}/muda/current/modules/files/open"', -- the one way folders open
-    audioSettings              = "caelestia app audioSettings",
+    audioSettings              = "muda app audio",
 
     -- Touchpad
     touchpadDisableTyping      = true,

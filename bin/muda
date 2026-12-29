@@ -148,6 +148,7 @@ build() { # commit
     done
     find "$dir/build/prefix" -name '*.so*' -type f -exec strip -g {} + 2>>"$log" || true
     rm -rf "$dir/build/obj" "$dir/build/tmp"
+    helpers "$dir"
 
     say "checking it in the sandbox"
     "$dir/tools/check-all" --release 9>&- || die "the checks failed, nothing changed"
@@ -713,6 +714,30 @@ shell() {
     [[ $started ]]
 }
 
+# A program for the keys of Hyprland, also while the shell is in trouble
+app() { # terminal|audio|explorer|browser|editor
+    local id='' set=$config/caelestia/config.json
+    local -a chosen=() others=()
+    case ${1:-} in
+        browser) id=$(xdg-settings get default-web-browser 2>/dev/null) || true ;;
+        editor) id=$(xdg-mime query default text/plain 2>/dev/null) || true ;;
+        explorer) exec "$tree/modules/files/open" ;;
+        terminal | audio)
+            mapfile -t chosen < <(jq -r --arg k "$1" '.general.apps[$k] // [] | .[]' "$set" 2>/dev/null)
+            mapfile -t others < <(jq -r --arg k "$1" '.roles[] | select(.kind == $k) | .programs[].run // empty' "$tree/shell/assets/programs.json" 2>/dev/null)
+            exec "$tree/shell/assets/run-role.sh" "${chosen[@]}" -- "${others[@]}" -- ;;
+        *) die "app terminal, audio, explorer, browser or editor" ;;
+    esac
+    [[ $id ]] || die "no $1 is chosen; choose one in Settings > Apps > Default apps"
+    exec gtk-launch "${id%.desktop}"
+}
+
+# The shell looks for its helpers beside its own folder, as in the source tree
+helpers() { # release
+    local name
+    for name in tools modules hypr themes plugins prototype; do ln -sfn "$1/$name" "$1/build/prefix/etc/xdg/quickshell/$name"; done
+}
+
 doctor() {
     local bad=0 now release name what
     need() { # program what-for
@@ -849,6 +874,7 @@ case $action in
     shell) shell "$@" ;;
     awake) awake "$@" ;;
     first-start) first_start ;;
+    app) app "$@" ;;
     device) exec python3 "$tree/modules/devices/devices.py" "${1:-help}" "${@:2}" ;;
     updates) exec python3 "$tree/modules/updates/updates.py" "${@:-status}" ;;
     security) exec python3 "$tree/modules/security/security.py" "$@" ;;

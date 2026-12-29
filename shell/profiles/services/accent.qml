@@ -44,7 +44,19 @@ QtObject {
     }
 
     // { style: { accent, automatic, recent, bars, frames, surfaces, tint, programs, before } }
-    property var stored: ({})
+    // Read when first asked for: the style takes its colours before this service is completed
+    property var stored: root.read()
+
+    function read(): var {
+        try {
+            const parsed = JSON.parse(root.store.text() || "{}");
+            if (parsed && typeof parsed === "object" && !Array.isArray(parsed))
+                return parsed;
+        } catch (e) {
+            console.warn("[profiles] accents.json cannot be read:", e);
+        }
+        return {};
+    }
 
     signal edited
     // Shown at once, not written: a slider that is still being moved
@@ -155,14 +167,5 @@ QtObject {
         printErrors: false
     }
 
-    Component.onCompleted: {
-        try {
-            const parsed = JSON.parse(root.store.text() || "{}");
-            if (parsed && typeof parsed === "object" && !Array.isArray(parsed))
-                root.stored = parsed;
-        } catch (e) {
-            console.warn("[profiles] accents.json cannot be read:", e);
-        }
-        root.seed(null);
-    }
+    Component.onCompleted: root.seed(null)
 }

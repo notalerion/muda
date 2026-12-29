@@ -229,6 +229,8 @@ Scope {
         active: manager.active
         hasPolkitSlot: manager.active && manager.activeSlotNames.includes("polkit")
         lockHost: lockHostLoader.item
+        modules: moduleManager
+        tokens: manager.currentSpec?.tokens ?? ({})
     }
 
     Binding {

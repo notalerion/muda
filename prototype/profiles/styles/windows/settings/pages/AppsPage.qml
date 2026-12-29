@@ -27,4 +27,11 @@ Page {
         sub: root.tr("Apps that start automatically when you sign in")
         onOpened: root.go(1043, -1)
     }
+    LinkRow {
+        page: root
+        icon: "terminal"
+        title: root.tr("Terminal")
+        sub: root.tr("Text size, transparency, cursor")
+        onOpened: root.go(1133, -1)
+    }
 }

@@ -281,6 +281,7 @@ ACTIONS = {
     "split": "launch --location=split --cwd=current --env MUDA_NO_AUTO_FETCH=1 --env MUDA_KITTY_SPLIT=1",
     "window": "new_os_window_with_cwd",
     "find": "show_scrollback",
+    "settings": """launch --type=background hyprctl eval 'hl.dispatch(hl.dsp.event("muda-shell>>settings>>terminal"))'""",
 }
 
 

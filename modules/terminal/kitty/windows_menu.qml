@@ -17,7 +17,8 @@ ShellRoot {
         { text: qsTr("Split pane"), key: "Alt+Shift+D", id: "split" },
         { text: qsTr("New window"), key: "Ctrl+Shift+N", id: "window" },
         null,
-        { text: qsTr("Find"), key: "Ctrl+Shift+F", id: "find" }
+        { text: qsTr("Find"), key: "Ctrl+Shift+F", id: "find" },
+        { text: qsTr("Settings"), key: "", id: "settings" }
     ]
 
     function end(choice: string): void {

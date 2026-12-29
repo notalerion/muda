@@ -23,6 +23,8 @@ Scope {
     property alias polkitDisabled: polkitService.polkitDisabled
     property alias polkitHostUrl: polkitService.polkitHostUrl
     property var lockHost: null
+    property var modules: null
+    property var tokens: ({})
     readonly property bool wantsUptime: systemService.wantsUptime
 
     readonly property alias profile: profileService
@@ -60,6 +62,7 @@ Scope {
     readonly property alias access: accessService
     readonly property alias timelang: timelangService
     readonly property alias fonts: fontsService
+    readonly property alias terminal: terminalService
     readonly property alias privacy: privacyService
     readonly property alias security: securityService
     readonly property alias near: nearService
@@ -150,6 +153,15 @@ Scope {
 
     ProfileService {
         id: profileService
+    }
+
+    TerminalService {
+        id: terminalService
+
+        modules: root.modules
+        style: root.active ? profileService.name : "default"
+        mode: profileService.mode
+        tokens: root.tokens
     }
 
     AccentService {
