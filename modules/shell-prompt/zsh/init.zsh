@@ -320,4 +320,30 @@ fi
 _muda_maybe_auto_fetch
 unset -f _muda_maybe_auto_fetch
 
+# A terminal nobody has typed a command in follows the style: another style, another picture. It is on a
+# list until its first command; modules/terminal/hook.py tells those on the list (SIGUSR1), no others.
+if [[ -n "${MUDA_FETCH_SHOWN:-}" && -o zle && -d "${XDG_RUNTIME_DIR:-}" ]] && (( SHLVL <= 1 && ! $+functions[TRAPUSR1] )); then
+    typeset -g _MUDA_UNUSED="$XDG_RUNTIME_DIR/muda-unused-shells/$$"
+    _muda_restyle() {
+        local REPLY
+        _muda_detect_profile
+        [[ -e "$_MUDA_UNUSED" && "$REPLY" != "$_MUDA_LOADED_PROMPT" ]] || return 0
+        zle -I
+        print -n '\e[H\e[2J\e[3J'
+        fastfetch
+        _muda_precmd
+        zle reset-prompt
+    }
+    zle -N _muda_restyle
+    TRAPUSR1() { zle && zle _muda_restyle; return 0 }
+    _muda_used() {
+        rm -f -- "$_MUDA_UNUSED"
+        add-zsh-hook -d preexec _muda_used
+        add-zsh-hook -d zshexit _muda_used
+    }
+    add-zsh-hook preexec _muda_used
+    add-zsh-hook zshexit _muda_used
+    mkdir -p -m 700 -- "${_MUDA_UNUSED:h}" && : >| "$_MUDA_UNUSED"
+fi
+
 return 0

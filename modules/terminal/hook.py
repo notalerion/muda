@@ -175,6 +175,21 @@ def process_catches_sigusr1(pid: int) -> bool:
     return False
 
 
+def restyle_unused_shells() -> None:
+    """Terminals without a command yet draw their picture again in the new style (shell-prompt/zsh/init.zsh)."""
+    folder = pathlib.Path(os.environ.get("XDG_RUNTIME_DIR") or "/nonexistent") / "muda-unused-shells"
+    for entry in folder.glob("[0-9]*"):
+        pid = int(entry.name)
+        try:
+            same = pathlib.Path(f"/proc/{pid}/comm").read_text().strip() == "zsh" and os.stat(f"/proc/{pid}").st_uid == os.getuid()
+        except OSError:
+            same = False
+        if not same:
+            entry.unlink(missing_ok=True)  # closed without a word
+        elif process_catches_sigusr1(pid):
+            os.kill(pid, signal.SIGUSR1)
+
+
 def reload_open_kitty(theme_path: str) -> None:
     runtime_dir = os.environ.get("XDG_RUNTIME_DIR", "").strip()
     wayland_display = os.environ.get("WAYLAND_DISPLAY", "").strip()
@@ -406,6 +421,7 @@ def cmd_apply(payload: dict) -> int:
 
     if live_reload:
         reload_open_kitty(str(cur_theme))
+        restyle_unused_shells()
     return 0
 
 
@@ -518,6 +534,7 @@ def main(argv: list[str]) -> int:
         if len(argv) < 3:
             return 2
         reload_open_kitty(argv[2])
+        restyle_unused_shells()
         return 0
     raw = sys.stdin.read()
     payload = json.loads(raw) if raw.strip() else {}
