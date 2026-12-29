@@ -7,6 +7,8 @@
 #include <qdbuspendingreply.h>
 #include <qdbusreply.h>
 #include <qloggingcategory.h>
+#include <qprocess.h>
+#include <qtimer.h>
 
 #include "core/toaster.hpp"
 #include "util/i18n.hpp"
@@ -121,6 +123,13 @@ bool SessionManager::exec(const QStringList& command) {
 }
 
 void SessionManager::logout() {
+    // Terminate also kills the helper of SDDM, which then never shows its login screen again. Let the
+    // compositor end by itself; this shell ends with it, so the timer only fires when that did not work.
+    if (qEnvironmentVariableIsSet("HYPRLAND_INSTANCE_SIGNATURE")
+        && QProcess::startDetached(u"hyprctl"_s, { u"dispatch"_s, u"hl.dsp.exit()"_s })) {
+        QTimer::singleShot(8000, this, [this] { callSession(u"Terminate"_s); });
+        return;
+    }
     callSession(u"Terminate"_s);
 }
 

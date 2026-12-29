@@ -29,6 +29,9 @@ hl.on("hyprland.start", function()
         hl.exec_cmd("/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1")
     end
 
+    -- A shared mouse that outlived the last session took the empty desktop for a dummy and moves nothing
+    hl.exec_cmd("systemctl --user try-restart lan-mouse.service")
+
     -- The clipboard history belongs to the shell, which can switch it off (profiles/services/clipboard.qml)
 
     -- Auto delete trash 30 days old
