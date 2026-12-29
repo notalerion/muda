@@ -74,6 +74,21 @@
     },
     "run": {
       "impl": "windows"
+    },
+    "emoji": {
+      "impl": "windows"
+    },
+    "layouts": {
+      "impl": "windows"
+    },
+    "shortcuts": {
+      "impl": "windows"
+    },
+    "magnifier": {
+      "impl": "windows"
+    },
+    "recorder": {
+      "impl": "windows"
     }
   }
 }

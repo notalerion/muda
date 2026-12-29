@@ -59,6 +59,9 @@ AppButton {
     signal hoverPreviewDismissed()
 
     springBack: true
+    plate: root.nested || root.options?.get("plate") !== false
+    hoverTimer.interval: root.options?.get("previewDelay") ?? 400
+    readonly property bool previews: root.options?.get("previews") !== false
     label: String(root.appEntry?.label ?? "")
 
     property int lastWindows: -1
@@ -85,14 +88,14 @@ AppButton {
     tryCustomIcon: false
 
     onHoverTimedOut: {
-        if (root.hasWindows)
+        if (root.hasWindows && root.previews)
             root.hoverPreviewRequested();
     }
 
     onClicked: {
         root.hoverTimer.stop();
         if (root.shiftHeld) {
-            root.middleClickAction();
+            root.services.apps.launch(String(root.appEntry?.appId ?? ""));
             return;
         }
         if (root.multiple) {
@@ -117,6 +120,15 @@ AppButton {
     }
 
     middleClickAction: () => {
+        const what = root.options?.get("middleClick") ?? "new";
+        if (what === "none")
+            return;
+        if (what === "close") {
+            // One window of several would be a guess
+            if (root.toplevels.length === 1)
+                root.services.wm.closeWindow(String(root.toplevels[0].address ?? ""));
+            return;
+        }
         root.services.apps.launch(String(root.appEntry?.appId ?? ""));
     }
 
@@ -133,7 +145,7 @@ AppButton {
         visible: root.unread > 0
         anchors.verticalCenter: parent.verticalCenter
         anchors.verticalCenterOffset: 7
-        x: root.label !== "" ? 22 : parent.width / 2 + 1
+        x: root.label !== "" ? root.iconSize - 2 : parent.width / 2 + 1
         width: Math.max(16, badgeText.implicitWidth + 8)
         height: 16
         radius: 8
@@ -151,16 +163,19 @@ AppButton {
 
     // Active / running bottom indicator pill
     Rectangle {
-        opacity: root.hasWindows ? 1 : 0
+        readonly property string form: root.options?.get("indicator") ?? "normal"
+
+        opacity: root.hasWindows && form !== "none" ? 1 : 0
         anchors {
             horizontalCenter: parent.horizontalCenter
             bottom: parent.bottom
             bottomMargin: root.bottomInset + 1
         }
-        implicitWidth: root.active ? 16 : 6
-        implicitHeight: 3
-        radius: 1.5
-        color: root.active ? (Looks.dark ? Looks.colors.accent : Looks.accentBase) : Looks.colors.accentUnfocused
+        implicitWidth: form === "dot" ? 4 : form === "wide" ? parent.width - (root.active ? 8 : 16) : root.active ? 16 : 6
+        implicitHeight: form === "dot" ? 4 : 3
+        radius: height / 2
+        color: !root.active ? (root.dark ? Looks.darkColors.accentUnfocused : Looks.lightColors.accentUnfocused)
+            : root.options?.get("indicatorColor") || (root.dark ? Looks.colors.accent : Looks.accentBase)
 
         Behavior on implicitWidth {
             animation: Looks.transition.enter.createObject(this)
@@ -175,7 +190,7 @@ AppButton {
 
     BarToolTip {
         barAtBottom: root.barAtBottom
-        extraVisibleCondition: root.shouldShowTooltip && !root.hasWindows && !root.dragging && !contextMenu.active
+        extraVisibleCondition: root.shouldShowTooltip && (!root.hasWindows || !root.previews) && !root.dragging && !contextMenu.active
         text: String(root.appEntry?.displayName ?? root.appEntry?.appId ?? "")
     }
 

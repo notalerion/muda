@@ -21,7 +21,7 @@ Scope {
     readonly property int reportedExclusiveZone: 0
 
     readonly property string myScreenName: root.screen ? root.screen.name : ""
-    readonly property bool barAtBottom: root.tokens?.barAtBottom !== undefined ? Boolean(root.tokens.barAtBottom) : true
+    readonly property bool barAtBottom: root.services?.taskbar?.get("place") === "top" ? false : root.tokens?.barAtBottom !== undefined ? Boolean(root.tokens.barAtBottom) : true
     readonly property var configuredToggles: Array.isArray(root.tokens?.toggles) ? root.tokens.toggles : null
 
     property bool open: false

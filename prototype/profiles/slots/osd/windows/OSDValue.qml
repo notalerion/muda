@@ -38,7 +38,7 @@ Item {
     Timer {
         id: fadeOut
 
-        interval: 180
+        interval: Motion.panelOut + 13
         onTriggered: root.closed()
     }
 
@@ -67,16 +67,16 @@ Item {
 
         Behavior on opacity {
             NumberAnimation {
-                duration: 167
+                duration: Motion.panelOut
                 easing.type: Easing.BezierSpline
-                easing.bezierCurve: [1, 0, 1, 1, 1, 1]
+                easing.bezierCurve: Motion.exit
             }
         }
         Behavior on offsetY {
             NumberAnimation {
-                duration: 250
+                duration: Motion.menuIn
                 easing.type: Easing.BezierSpline
-                easing.bezierCurve: [0, 0, 0, 1, 1, 1]
+                easing.bezierCurve: Motion.enter
             }
         }
 

@@ -11,11 +11,13 @@ Singleton {
 
     // {"NAME": "value" or null (unset)}: set by whoever starts the shell with folders of its own
     readonly property var environment: {
+        // `muda` sets this one for the shell only
+        const own = { MALLOC_CONF: null };
         try {
-            return JSON.parse(String(Quickshell.env("MUDA_APP_ENV") || "{}")) ?? {};
+            return Object.assign(own, JSON.parse(String(Quickshell.env("MUDA_APP_ENV") || "{}")));
         } catch (e) {
             console.warn("[AppRun] MUDA_APP_ENV is not JSON");
-            return {};
+            return own;
         }
     }
 

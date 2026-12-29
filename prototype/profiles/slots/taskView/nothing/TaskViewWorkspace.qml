@@ -15,6 +15,11 @@ Item {
     required property var services
     required property GlyphTheme theme
     required property int workspace
+    property int number: 0
+    property string name: ""
+    property string screenLabel: "" // when desktops of several screens are shown
+    property bool canClose: false
+    property bool editing: false
     property bool panelVisible: true
     property bool isActiveWorkspace: false
     property bool newWorkspace: false
@@ -26,6 +31,15 @@ Item {
     property real cardHeight: 136
 
     signal clicked()
+    signal closeRequested()
+    signal renamed(name: string)
+
+    function edit(): void {
+        nameEdit.text = wsCard.name;
+        wsCard.editing = true;
+        nameEdit.selectAll();
+        nameEdit.forceActiveFocus();
+    }
 
     readonly property real safeScreenHeight: Math.max(1, wsCard.screenHeight)
 
@@ -87,13 +101,13 @@ Item {
                     elide: Text.ElideRight
                     text: wsCard.newWorkspace
                         ? wsCard.tr("new workspace")
-                        : `${wsCard.tr("ws")} ${String(wsCard.workspace).padStart(2, "0")}`
+                        : (wsCard.name || `${wsCard.tr("ws")} ${String(wsCard.number).padStart(2, "0")}`) + (wsCard.screenLabel ? ` · ${wsCard.screenLabel}` : "")
                     px: 10
                     color: wsCard.isActiveWorkspace ? wsCard.theme.fg : wsCard.theme.grey
                 }
 
                 GlyphLabel {
-                    visible: !wsCard.newWorkspace
+                    visible: !wsCard.newWorkspace && !(wsMouse.containsMouse && wsCard.canClose)
                     Layout.alignment: Qt.AlignVCenter
                     text: String(wsCard.workspaceToplevels.length)
                     px: 10
@@ -203,7 +217,74 @@ Item {
             anchors.fill: parent
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
-            onClicked: wsCard.clicked()
+            acceptedButtons: Qt.LeftButton | Qt.MiddleButton
+            onClicked: event => {
+                if (event.button === Qt.MiddleButton) {
+                    if (wsCard.canClose && !wsCard.newWorkspace)
+                        wsCard.closeRequested();
+                } else if (event.y < 32 && !wsCard.newWorkspace) {
+                    // On the name row: the cross closes, the name is written anew
+                    if (wsCard.canClose && event.x > width - 34)
+                        wsCard.closeRequested();
+                    else
+                        wsCard.edit();
+                } else {
+                    wsCard.clicked();
+                }
+            }
+
+            GlyphLabel {
+                anchors {
+                    right: parent.right
+                    rightMargin: 12
+                    top: parent.top
+                    topMargin: 9
+                }
+                visible: wsMouse.containsMouse && wsCard.canClose && !wsCard.newWorkspace
+                text: "×"
+                px: 14
+                color: wsCard.theme.fg
+            }
+        }
+
+        Rectangle {
+            anchors {
+                left: parent.left
+                right: parent.right
+                top: parent.top
+                margins: 6
+            }
+            visible: wsCard.editing
+            height: 24
+            radius: 8
+            color: wsCard.theme.s2
+
+            TextInput {
+                id: nameEdit
+
+                anchors {
+                    fill: parent
+                    leftMargin: 8
+                    rightMargin: 8
+                }
+                clip: true
+                maximumLength: 50
+                verticalAlignment: TextInput.AlignVCenter
+                color: wsCard.theme.fg
+                selectionColor: wsCard.theme.accent
+                font.pixelSize: 11
+                Keys.onEscapePressed: wsCard.editing = false
+                onAccepted: {
+                    wsCard.renamed(text);
+                    wsCard.editing = false;
+                }
+                onActiveFocusChanged: {
+                    if (!activeFocus && wsCard.editing) {
+                        wsCard.renamed(text);
+                        wsCard.editing = false;
+                    }
+                }
+            }
         }
     }
 }

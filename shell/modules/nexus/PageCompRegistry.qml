@@ -97,7 +97,8 @@ QtObject {
             StackPage {
                 pageUrls: [
                     Qt.resolvedUrl("pages/ServicesPage.qml"),
-                    Qt.resolvedUrl("pages/services/NotificationsPage.qml")
+                    Qt.resolvedUrl("pages/services/NotificationsPage.qml"),
+                    Qt.resolvedUrl("pages/services/KnownPage.qml")
                 ]
             }
         },
@@ -132,6 +133,19 @@ QtObject {
             StackPage {
                 pageUrls: [
                     Qt.resolvedUrl("pages/SharedDeskPage.qml")
+                ]
+            }
+        },
+
+        // Devices of the computer
+        Component {
+            StackPage {
+                pageUrls: [
+                    Qt.resolvedUrl("pages/HardwarePage.qml"),
+                    Qt.resolvedUrl("pages/hardware/PrintersPage.qml"),
+                    Qt.resolvedUrl("pages/hardware/InputPage.qml"),
+                    Qt.resolvedUrl("pages/hardware/DeviceTreePage.qml"),
+                    Qt.resolvedUrl("pages/hardware/StoragePage.qml")
                 ]
             }
         }

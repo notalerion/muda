@@ -66,6 +66,30 @@ local function record_animation(spec)
     recorded_anims[spec.leaf] = deep_copy(spec)
 end
 
+-- Speed chosen in Settings: every time is multiplied by it, whatever style is on
+local factor  = 1
+local playing = {}
+
+local function play(spec)
+    playing[spec.leaf] = spec
+    local out = deep_copy(spec)
+    if type(out.speed) == "number" then
+        out.speed = math.max(0.1, out.speed * factor)
+    end
+    return hl.animation(out)
+end
+
+local function set_speed(value)
+    value = tonumber(value)
+    if not value or value <= 0 or value > 5 or value == factor then
+        return
+    end
+    factor = value
+    for _, spec in pairs(playing) do
+        play(spec)
+    end
+end
+
 local function apply_defaults()
     hl.config({
         animations = {
@@ -80,7 +104,7 @@ local function apply_defaults()
 
     for _, a in ipairs(default_animations) do
         record_animation(a)
-        hl.animation(a)
+        play(a)
     end
 end
 
@@ -89,7 +113,7 @@ local function restore_base()
         hl.curve(name, deep_copy(recorded_curves[name]))
     end
     for _, leaf in ipairs(anim_order) do
-        hl.animation(deep_copy(recorded_anims[leaf]))
+        play(deep_copy(recorded_anims[leaf]))
     end
 end
 
@@ -121,6 +145,8 @@ apply_defaults()
 return {
     apply_defaults   = apply_defaults,
     restore_base     = restore_base,
+    play             = play,
+    set_speed        = set_speed,
     record_curve     = record_curve,
     record_animation = record_animation,
     wrap_hl          = wrap_hl,

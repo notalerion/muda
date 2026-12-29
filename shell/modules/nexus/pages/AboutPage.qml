@@ -6,6 +6,7 @@ import Caelestia.I18n
 import Caelestia.Scheme
 import qs.components
 import qs.utils
+import qs.modules.nexus
 import qs.modules.nexus.common
 
 PageBase {
@@ -75,13 +76,37 @@ PageBase {
         }
 
         InfoRow {
-            label: Tr.tr("Distro")
-            value: SysInfo.osPrettyName || SysInfo.osName
+            label: Tr.tr("System")
+            value: SysInfo.shownOs
         }
 
         InfoRow {
+            visible: value !== ""
             label: Tr.tr("Kernel")
-            value: SysInfo.kernel
+            value: SysInfo.shownKernel
+        }
+
+        InfoRow {
+            label: Tr.tr("Processor")
+            value: SettingsData.processor
+        }
+
+        InfoRow {
+            label: Tr.tr("Memory")
+            value: SettingsData.memory
+        }
+
+        InfoRow {
+            visible: value !== ""
+            label: Tr.tr("Graphics card")
+            value: SysInfo.graphics
+        }
+
+        ToggleRow {
+            text: Tr.tr("Show the real system")
+            subtext: Tr.tr("For support, until the next start")
+            checked: SysInfo.showReal
+            onToggled: SysInfo.showReal = checked
         }
 
         InfoRow {

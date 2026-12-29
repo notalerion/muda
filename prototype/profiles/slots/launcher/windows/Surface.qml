@@ -25,7 +25,7 @@ PanelWindow {
     readonly property int reportedExclusiveZone: 0
     readonly property string screenName: root.screen ? root.screen.name : ""
 
-    readonly property bool barAtBottom: root.tokens?.bottom !== false
+    readonly property bool barAtBottom: root.services?.taskbar?.get("place") !== "top" && root.tokens?.bottom !== false
     readonly property bool leftAlignApps: root.services?.taskbar?.get("alignment") === "left" || Boolean(root.tokens?.leftAlignApps ?? false)
     readonly property int preferredWidth: Number(root.tokens?.width ?? 640)
     readonly property int preferredHeight: Number(root.tokens?.height ?? 620)
@@ -33,18 +33,8 @@ PanelWindow {
     readonly property int hostWidth: root.width > 0 ? root.width : (root.screen?.width ?? 1920)
     readonly property int hostHeight: root.height > 0 ? root.height : (root.screen?.height ?? 1080)
 
-    // 0 below the taskbar, 1 open. WinUI: in 250 ms, slowing down; out 167 ms, speeding up
-    property real rise: root.open ? 1 : 0
-
-    Behavior on rise {
-        enabled: root.committed
-
-        NumberAnimation {
-            duration: root.open ? 250 : 167
-            easing.type: Easing.BezierSpline
-            easing.bezierCurve: root.open ? [0, 0, 0, 1, 1, 1] : Looks.transition.easing.bezierCurve.easeOut
-        }
-    }
+    // 0 below the taskbar, 1 open
+    readonly property real rise: motion.progress
 
     signal prepareOpenRequested()
     signal focusSearchRequested()
@@ -63,7 +53,11 @@ PanelWindow {
     onOpenChanged: {
         if (root.open) {
             root.warmed = true;
-            root.prepareOpenRequested();
+            if (motion.progress === 0)
+                root.prepareOpenRequested();
+            motion.open();
+        } else {
+            motion.close();
         }
     }
 
@@ -119,7 +113,7 @@ PanelWindow {
         }
     }
 
-    visible: root.committed && (root.open || root.rise > 0)
+    visible: root.committed && (root.open || motion.running)
     color: "transparent"
 
     anchors {
@@ -134,12 +128,18 @@ PanelWindow {
     WlrLayershell.exclusionMode: ExclusionMode.Normal // the taskbar stays usable while the menu is open
     WlrLayershell.keyboardFocus: root.visible && root.open ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
 
+    PanelMotion {
+        id: motion
+
+        solid: true
+    }
+
     Loader {
         id: menuLoader
 
         anchors.fill: parent
-        active: root.committed && (root.warmed || root.open || root.rise > 0)
-        asynchronous: !root.open && root.rise === 0
+        active: root.committed && (root.warmed || root.open || motion.running)
+        asynchronous: !root.open && !motion.running
         visible: root.visible
         enabled: root.open
 
@@ -171,7 +171,7 @@ PanelWindow {
                 panelActive: root.visible
 
                 // The window ends at the taskbar, so the menu comes up from behind it
-                opacity: root.rise
+                opacity: motion.fade
                 transform: Translate {
                     y: (1 - root.rise) * (root.barAtBottom ? 1 : -1) * (menuContent.height + root.barOffset)
                 }

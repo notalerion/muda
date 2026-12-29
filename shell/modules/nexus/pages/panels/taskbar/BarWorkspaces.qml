@@ -3,13 +3,39 @@ pragma ComponentBehavior: Bound
 import QtQuick.Layouts
 import Caelestia.Config
 import Caelestia.I18n
+import qs.components.controls
 import qs.modules.nexus.common
+import qs.profiles.services
 
 PageBase {
     id: root
 
+    // hypr/hyprland/desktops.lua
+    readonly property list<MenuItem> ways: [
+        MenuItem {
+            text: Tr.tr("Own workspaces on each")
+            value: "separate"
+        },
+        MenuItem {
+            text: Tr.tr("All together")
+            value: "linked"
+        },
+        MenuItem {
+            text: Tr.tr("One list for all")
+            value: "shared"
+        },
+        MenuItem {
+            text: Tr.tr("Only the main one changes")
+            value: "main"
+        }
+    ]
+
     title: Tr.tr("Workspaces")
     isSubPage: true
+
+    MultitaskingService {
+        id: multitasking
+    }
 
     ColumnLayout {
         anchors.horizontalCenter: parent.horizontalCenter
@@ -59,6 +85,14 @@ PageBase {
             subtext: Tr.tr("Hide workspaces not on the current monitor")
             checked: Config.bar.workspaces.perMonitor
             onToggled: GlobalConfig.bar.workspaces.perMonitor = checked
+        }
+
+        SelectRow {
+            label: Tr.tr("With several monitors")
+            subtext: Tr.tr("How the monitors share the workspaces")
+            menuItems: root.ways
+            active: root.ways.find(i => i.value === multitasking.get("desktops")) ?? root.ways[0]
+            onSelected: item => multitasking.set("desktops", item.value)
         }
 
         ToggleRow {

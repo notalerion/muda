@@ -48,6 +48,32 @@ Page {
             onClicked: root.net.setCard(root.card.id, !root.card.connected)
         }
     }
+    Card {
+        page: root
+        visible: root.card !== null && root.net.connectErrorSsid === root.card.id || Boolean(root.net?.repairing)
+
+        Column {
+            width: parent.width
+            spacing: 10
+
+            ErrorLabel {
+                page: root
+                width: parent.width
+                text: root.net?.connectError ?? ""
+            }
+            Label {
+                page: root
+                visible: text !== ""
+                text: root.net?.repairText ?? ""
+            }
+            PushButton {
+                page: root
+                visible: Boolean(root.net?.connectFix)
+                text: root.net?.connectFix ?? ""
+                onClicked: root.net.fixConnect()
+            }
+        }
+    }
     SwitchRow {
         page: root
         visible: root.uuid !== ""
@@ -62,6 +88,24 @@ Page {
         sub: root.tr("Some apps might work differently to reduce data usage when you're connected to this network")
         on: Boolean(root.card) && (root.card.meteredChoice === "yes" || root.card.meteredChoice === "unknown" && root.card.metered)
         onMoved: v => root.net.setMetered(root.uuid, v ? "yes" : "no")
+    }
+
+    LinkRow {
+        page: root
+        visible: root.kind === "ethernet" && root.uuid === "" && Boolean(root.card?.cable)
+        icon: "person"
+        title: root.tr("Sign-in")
+        sub: root.tr("For networks that want a user name on the cable too")
+        arrow: false
+
+        PushButton {
+            anchors.right: parent.right
+            anchors.rightMargin: 16
+            anchors.verticalCenter: parent.verticalCenter
+            page: root
+            text: root.tr("Sign in")
+            onClicked: root.net.signInCable(root.card.id)
+        }
     }
 
     Card {
@@ -287,6 +331,12 @@ Page {
                 copier.copy();
             }
         }
+    }
+
+    NetworkExtras {
+        page: root
+        uuid: root.uuid
+        card: root.kind === "ethernet" ? root.card?.id ?? "" : ""
     }
 
     // Text into the clipboard without a program of its own

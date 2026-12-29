@@ -4,6 +4,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
+import Quickshell
 import "../../../styles/windows"
 
 AcrylicButton {
@@ -30,6 +31,18 @@ AcrylicButton {
 
     // Start, Search and Task View have no square behind them (owner); programs do
     property bool plate: true
+    readonly property var options: Looks.services?.taskbar ?? null
+    // Light or dark parts: the bar knows what is behind it, a flyout follows the style
+    // qmllint disable missing-property
+    readonly property bool dark: root.QsWindow.window?.dark ?? Looks.dark
+    // qmllint enable missing-property
+    readonly property color fg: root.dark ? Looks.darkColors.fg : Looks.lightColors.fg
+    readonly property color subfg: root.dark ? Looks.darkColors.subfg : Looks.lightColors.subfg
+
+    function plateColor(onDark: string, onLight: string): color {
+        const c = Qt.color(root.dark ? onDark : onLight);
+        return Qt.rgba(c.r, c.g, c.b, Math.min(1, c.a * (root.options?.get("plateStrength") ?? 100) / 100));
+    }
     readonly property bool plateVisible: root.plate && (root.hovered || root.checked || root.down)
 
     background: Item {
@@ -52,8 +65,8 @@ AcrylicButton {
                 }
                 width: 16
                 radius: Looks.radius.medium
-                color: Looks.colors.barButtonActive
-                border.color: Looks.colors.barButtonBorder
+                color: root.plateColor("#0AFFFFFF", "#4DFFFFFF")
+                border.color: root.plateColor("#18FFFFFF", "#0F000000")
             }
         }
 
@@ -62,9 +75,9 @@ AcrylicButton {
             anchors.rightMargin: root.stacked ? 4 : 0
             radius: Looks.radius.medium
             opacity: root.plateVisible ? 1 : 0
-            color: root.down ? Looks.colors.barButtonActive
-                : root.checked && root.hovered ? (Looks.dark ? "#17FFFFFF" : "#B3FFFFFF") : Looks.colors.barButton
-            border.color: Looks.colors.barButtonBorder
+            color: root.down ? root.plateColor("#0AFFFFFF", "#4DFFFFFF")
+                : root.checked && root.hovered ? root.plateColor("#17FFFFFF", "#B3FFFFFF") : root.plateColor("#0FFFFFFF", "#80FFFFFF")
+            border.color: root.plateColor("#18FFFFFF", "#0F000000")
 
             Behavior on color {
                 animation: Looks.transition.color.createObject(this)

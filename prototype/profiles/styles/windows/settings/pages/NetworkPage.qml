@@ -68,6 +68,25 @@ Page {
         }
     }
 
+    LinkRow {
+        page: root
+        visible: Boolean(root.net?.portal)
+        icon: "info"
+        title: root.tr("Sign-in required")
+        sub: root.tr("This network wants a sign-in on its page before the internet works.")
+        arrow: false
+
+        PushButton {
+            anchors.right: parent.right
+            anchors.rightMargin: 16
+            anchors.verticalCenter: parent.verticalCenter
+            page: root
+            primary: true
+            enabled: !root.net?.portalOpen
+            text: root.tr("Open sign-in page")
+            onClicked: root.net.openPortal()
+        }
+    }
     // The body of the row opens the page, the switch only switches
     LinkRow {
         page: root
@@ -114,6 +133,13 @@ Page {
             on: Boolean(root.services?.hotspot?.on)
             onMoved: v => root.services.hotspot.setOn(v)
         }
+    }
+    LinkRow {
+        page: root
+        icon: "phone"
+        title: root.tr("Mobile & dial-up")
+        sub: (root.net?.dialUps ?? []).find(d => d.active)?.name ?? root.tr("Phone or modem by USB, PPPoE")
+        onOpened: root.go(1037, -1)
     }
     SwitchRow {
         page: root

@@ -16,7 +16,7 @@ AppButton {
     property string openSlot: ""
 
     // With weather Windows shows icon, temperature and condition; without it only the widgets icon
-    readonly property bool hasWeather: root.weatherTemp !== "" && !root.weatherTemp.startsWith("--")
+    readonly property bool hasWeather: root.options?.get("weather") !== false && root.weatherTemp !== "" && !root.weatherTemp.startsWith("--")
     readonly property bool expandedForm: root.hasWeather
     readonly property string weatherName: String(root.services.weather?.icon ?? "")
     readonly property string weatherTemp: String(root.services.weather?.temp ?? "")
@@ -29,7 +29,7 @@ AppButton {
     leftInset: root.leftAlignApps ? 2 : 12
     implicitWidth: root.expandedForm
         ? Math.max(146, widgetRow.implicitWidth + 16) + root.leftInset + root.rightInset
-        : Math.max(40, height - topInset - bottomInset + leftInset + rightInset)
+        : Math.max(40, root.height - 4) + (root.leftAlignApps ? 0 : 10)
     iconName: "widgets"
     checked: root.openSlot === "widgets"
 
@@ -102,6 +102,7 @@ AppButton {
 
                 WText {
                     height: 16
+                    color: root.fg
                     text: root.weatherTemp !== "" ? root.weatherTemp : root.services.i18n.tr("Widgets")
                 }
 
@@ -109,7 +110,7 @@ AppButton {
                     height: 16
                     visible: root.weatherDesc !== ""
                     text: root.weatherDesc
-                    color: Looks.colors.subfg
+                    color: root.subfg
                 }
             }
         }

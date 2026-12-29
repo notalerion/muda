@@ -115,6 +115,16 @@ public:
             fit();
         });
         pc->setExpanded(true);
+        // Right click on This PC: the page about this computer (modules/twins/open)
+        setContextMenuPolicy(Qt::CustomContextMenu);
+        connect(this, &QWidget::customContextMenuRequested, this, [this, pc](const QPoint &at) {
+            const QString command = QStandardPaths::findExecutable(QStringLiteral("muda-properties"));
+            if (itemAt(at) != pc || command.isEmpty()) return;
+            auto *menu = new QMenu(this);
+            menu->setAttribute(Qt::WA_DeleteOnClose);
+            menu->addAction(QIcon::fromTheme("document-properties"), name("properties"), menu, [command] { QProcess::startDetached(command, {"pc:"}); });
+            menu->popup(viewport()->mapToGlobal(at));
+        });
     }
 
     void mark(const QString &dir) // open the way to a folder and select it; empty selects nothing

@@ -61,6 +61,24 @@
     },
     "clipboard": {
       "impl": "nothing"
+    },
+    "desktop": {
+      "impl": "nothing"
+    },
+    "emoji": {
+      "impl": "nothing"
+    },
+    "layouts": {
+      "impl": "nothing"
+    },
+    "shortcuts": {
+      "impl": "nothing"
+    },
+    "magnifier": {
+      "impl": "nothing"
+    },
+    "recorder": {
+      "impl": "nothing"
     }
   }
 }

@@ -52,14 +52,19 @@ Scope {
             airplane: Tr.tr("Airplane mode is on"),
             off: Tr.tr("Wi-Fi is turned off")
         })[root.wifiProblem] ?? ""
+    // The menu of the network picture: what is wrong, in one sentence
+    function diagnose(): void {
+        Quickshell.execDetached(["notify-send", "-a", Tr.tr("Network"), Tr.tr("Network"), root.wifiProblemText || root.internetText]);
+    }
+
     readonly property string internetText: {
         if (!root.running)
             return Tr.tr("The network service is not running");
         if (!root.connected)
             return Tr.tr("Not connected");
-        switch (root.internet) {
-        case "portal":
+        if (root.portal)
             return Tr.tr("Sign-in required");
+        switch (root.internet) {
         case "limited":
         case "none":
             return Tr.tr("No internet access");
@@ -81,7 +86,7 @@ Scope {
             connecting: root.connectingSsid === n.ssid,
             security: security,
             secured: Boolean(security && security !== "--"),
-            // A user name is needed too: only the full editor can do that
+            // A user name is needed too: connect() opens the sign-in window
             enterprise: security.includes("802.1X"),
             band: n.frequency > 5925 ? "6 GHz" : n.frequency > 4900 ? "5 GHz" : "2.4 GHz",
             known: Boolean(profile),
@@ -121,15 +126,26 @@ Scope {
     readonly property string connectingSsid: root.active ? (Nmcli.joiningSsid || Nmcli.connectingSsid()) : ""
     property string connectError: ""
     property string connectErrorSsid: ""
-    // password, enterprise, range, timeout, address, device, service or other
+    // See NetworkSignIn.describe
     property string connectErrorKind: ""
+    property string connectErrorUuid: ""
+    // The button that belongs to the error, "" for none: fixConnect() does it
+    readonly property string connectFix: root.connectErrorSsid === "" || root.connectErrorUuid === "" && NetworkSignIn.remedy(root.connectErrorKind)[0] === "compatibility" ? "" : NetworkSignIn.remedy(root.connectErrorKind)[1]
+    // Repairing: which step it tries, then which one worked
+    readonly property bool repairing: NetworkSignIn.repairing
+    readonly property string repairText: NetworkSignIn.repairText
+    property string repaired: ""
+
+    // This network wants a sign-in on its page
+    readonly property bool portal: root.active && NetworkSignIn.portal
+    readonly property bool portalOpen: NetworkSignIn.portalOpen
 
     // Airplane mode: ours, because Linux has none. Turning on any radio ends it.
     // Then both radios return to what they were
     property var before: null
     readonly property bool airplane: root.active && root.before !== null && !Nmcli.wifiEnabled && !(Bluetooth.defaultAdapter?.enabled ?? false)
 
-    readonly property var vpns: root.active ? VPN.providers.map((p, i) => ({
+    readonly property var ownVpns: root.active ? VPN.providers.map((p, i) => ({
                 index: i,
                 name: String(p.displayName || p.name),
                 selected: p.id === VPN.selectedProvider,
@@ -137,29 +153,20 @@ Scope {
                 busy: p.id === VPN.selectedProvider && (VPN.connecting || VPN.disconnecting),
                 error: p.id === VPN.selectedProvider && ["error", "needs-auth"].includes(VPN.status.state) ? String(VPN.status.reason || Tr.tr("An error occurred")) : ""
             })) : []
+    // After them the imported ones, which NetworkManager keeps
+    readonly property var savedVpns: root.active ? Nmcli.dialProfiles.filter(p => p.type === "vpn" || p.type === "wireguard") : []
+    readonly property var vpns: [...root.ownVpns, ...root.savedVpns.map((p, i) => ({
+                index: root.ownVpns.length + i,
+                name: p.name,
+                selected: true,
+                connected: p.active,
+                busy: root.vpnBusy === p.uuid,
+                error: root.vpnFailed === p.uuid ? Tr.tr("Can't connect. If the VPN wants a password, save it with the network editor of the system.") : ""
+            }))]
+    property string vpnBusy: ""
+    property string vpnFailed: ""
 
     property int watchers: 0
-
-    function describe(kind) {
-        switch (kind) {
-        case "password":
-            return Tr.tr("The password is not correct. Check it and try again.");
-        case "enterprise":
-            return Tr.tr("This network needs a user name. Add it with the network editor of the system.");
-        case "range":
-            return Tr.tr("This network is out of range.");
-        case "address":
-            return Tr.tr("The network gave this computer no address. Restart the router and try again.");
-        case "timeout":
-            return Tr.tr("The network did not answer in time. Move closer and try again.");
-        case "device":
-            return Tr.tr("The Wi-Fi adapter is not ready. Turn Wi-Fi off and on again.");
-        case "service":
-            return Tr.tr("The network service is not running");
-        default:
-            return Tr.tr("Can't connect to this network");
-        }
-    }
 
     function setWifi(on) {
         Nmcli.enableWifi(Boolean(on), null);
@@ -191,28 +198,141 @@ Scope {
         root.connectError = "";
         root.connectErrorSsid = "";
         root.connectErrorKind = "";
+        root.connectErrorUuid = "";
+        root.repaired = "";
     }
 
-    // An empty password uses the saved one. autoconnect: undefined leaves it as it is
-    function connect(targetSsid, pw, autoconnect) {
+    // An empty password uses the saved one. autoconnect: undefined leaves it as it is.
+    // anyway: also a network whose encryption anybody can break
+    function connect(targetSsid, pw, autoconnect, anyway) {
         const ssid = String(targetSsid ?? "");
         root.clearError();
-        if (Nmcli.networks.some(n => n.ssid === ssid && n.security.includes("802.1X")) && !Nmcli.savedProfile(ssid)) {
-            root.fail(ssid, "enterprise");
+        const near = Nmcli.networks.find(n => n.ssid === ssid);
+        const known = Nmcli.savedProfile(ssid);
+        if (near?.security.includes("802.1X") && !known) {
+            root.signIn(ssid);
+            return;
+        }
+        if (near && !known && !anyway && /^(WEP|WPA1)$/.test(near.security.trim())) {
+            root.weakTry = [ssid, String(pw ?? ""), autoconnect];
+            root.fail(ssid, "weak", "");
             return;
         }
         Nmcli.joinWifi(ssid, String(pw ?? ""), result => {
             if (!result.success)
-                root.fail(ssid, result.kind);
+                root.fail(ssid, near?.security.includes("802.1X") && result.kind === "password" ? "user" : result.kind, result.uuid);
             else if (autoconnect === false)
                 root.setAutoconnect(ssid, false);
         });
     }
 
-    function fail(ssid, kind) {
+    // What connect() was asked before the warning; forgotten with the answer
+    property var weakTry: null
+
+    function fail(ssid, kind, uuid) {
         root.connectErrorKind = kind;
-        root.connectError = root.describe(kind);
+        root.connectError = NetworkSignIn.describe(kind);
+        root.connectErrorUuid = uuid ?? "";
         root.connectErrorSsid = ssid;
+    }
+
+    function fixConnect() {
+        const ssid = root.connectErrorSsid;
+        const uuid = root.connectErrorUuid;
+        const why = root.connectErrorKind;
+        const again = root.weakTry;
+        root.weakTry = null;
+        switch (NetworkSignIn.remedy(root.connectErrorKind)[0]) {
+        case "signin":
+            root.clearError();
+            root.signIn(ssid);
+            break;
+        case "compatibility":
+            if (uuid === "")
+                break;
+            root.clearError();
+            NetworkSignIn.rescue(uuid, why, r => {
+                if (r.kind === "")
+                    root.repaired = NetworkSignIn.workedText(r.worked);
+                else
+                    root.fail(ssid, r.kind, uuid);
+            });
+            break;
+        case "portal":
+            root.openPortal();
+            break;
+        case "retry":
+            if (root.cards.some(c => c.id === ssid))
+                root.setCard(ssid, true);
+            else
+                root.connect(ssid, "");
+            break;
+        case "anyway":
+            if (again)
+                root.connect(again[0], again[1], again[2], true);
+            break;
+        }
+    }
+
+    // The sign-in window: a Wi-Fi network by name, or a cable card
+    function signIn(ssid) {
+        NetworkSignIn.show(String(ssid), "", false);
+    }
+
+    function signInHidden(ssid) {
+        NetworkSignIn.show(String(ssid), "", true);
+    }
+
+    function signInCable(card) {
+        NetworkSignIn.show("", String(card), false);
+    }
+
+    function openPortal() {
+        NetworkSignIn.openPortal();
+    }
+
+    // done(null) or done({ compatibility: automatic | old | custom, tls, mac ("", fixed, random, stable, other),
+    // frames, wpa2, power (no sleep), dhcp (patient), band ("", 2.4, 5, 6), ipv6, first (before other networks), wifi, hidden, signIn, user, method, domain, unchecked, personal, shares, proxy: none | auto, proxyUrl })
+    function readProfile(uuid, done) {
+        NetworkSignIn.read(String(uuid), done);
+    }
+
+    // changes: some of the same names; they count from the next connection on. done(profile or null)
+    function changeProfile(uuid, changes, done) {
+        NetworkSignIn.change(String(uuid), changes, done);
+    }
+
+    // done({ rows of 0 and 1, error }): the picture a telephone scans
+    function shareProfile(uuid, done) {
+        NetworkSignIn.share(String(uuid), done);
+    }
+
+    // what: school, certificate, key or vpn; done(path)
+    function pickFile(what, done) {
+        NetworkSignIn.pickFile(String(what), done);
+    }
+
+    // done({ success, name, error })
+    function importVpn(path, done) {
+        NetworkSignIn.importVpn(String(path), done);
+    }
+
+    // data: { type: pppoe | gsm, card, apn, user, password, pin, name }; done({ success, error })
+    function dial(data, done) {
+        NetworkSignIn.dial(data, done);
+    }
+
+    // Saved mobile and PPPoE connections: { uuid, type, name, active }
+    readonly property var dialUps: root.active ? Nmcli.dialProfiles.filter(p => ["gsm", "cdma", "pppoe"].includes(p.type)) : []
+    // A mobile modem, by USB or in the computer
+    readonly property bool hasModem: root.active && Object.values(Nmcli.deviceInfo).some(d => d.type === "gsm" || d.type === "cdma")
+
+    function setDialUp(uuid, on) {
+        Nmcli.executeCommand(["--wait", "45", "connection", on ? "up" : "down", "uuid", String(uuid)], () => Nmcli.loadSavedConnections(() => {}), "");
+    }
+
+    function removeDialUp(uuid) {
+        Nmcli.executeCommand(["connection", "delete", "uuid", String(uuid)], () => Nmcli.loadSavedConnections(() => {}), "");
     }
 
     // security: "" (open), "wpa-psk" (WPA2) or "sae" (WPA3). done({ success, error })
@@ -221,7 +341,7 @@ Scope {
             Nmcli.loadSavedConnections(() => {});
             done?.({
                 success: r.success,
-                error: r.success ? "" : root.describe(r.kind)
+                error: r.success ? "" : NetworkSignIn.describe(r.kind)
             });
         });
     }
@@ -254,9 +374,19 @@ Scope {
     }
 
     function setCard(id, on) {
-        if (on)
-            Nmcli.bringInterfaceUp(String(id), null);
-        else
+        if (on) {
+            const since = Date.now() / 1000 - 1;
+            root.clearError();
+            Nmcli.bringInterfaceUp(String(id), r => {
+                if (r.success)
+                    return;
+                const uuid = Nmcli.savedProfiles.find(p => p.ssid === "")?.uuid ?? "";
+                NetworkSignIn.explain(since, parseInt(/\((\d+)\)/.exec(r.error)?.[1] ?? "0", 10), kind => {
+                    const known = kind === "other" || kind === "python" ? Nmcli.failureKind(r.error) : kind;
+                    root.fail(String(id), known, root.cards.find(c => c.id === id)?.kind === "ethernet" ? uuid : "");
+                });
+            });
+        } else
             Nmcli.bringInterfaceDown(String(id), null);
     }
 
@@ -291,6 +421,17 @@ Scope {
     }
 
     function toggleVpn(index) {
+        const saved = root.savedVpns[index - root.ownVpns.length];
+        if (saved) {
+            root.vpnBusy = saved.uuid;
+            root.vpnFailed = "";
+            Nmcli.executeCommand(["--wait", "45", "connection", saved.active ? "down" : "up", "uuid", saved.uuid], r => {
+                root.vpnBusy = "";
+                root.vpnFailed = r.success ? "" : saved.uuid;
+                Nmcli.loadSavedConnections(() => {});
+            }, "");
+            return;
+        }
         if (VPN.providers[index]?.id === VPN.selectedProvider)
             VPN.toggle();
         else
@@ -304,6 +445,11 @@ Scope {
     }
 
     function removeVpn(index) {
+        const saved = root.savedVpns[index - root.ownVpns.length];
+        if (saved) {
+            root.removeDialUp(saved.uuid);
+            return;
+        }
         const p = VPN.providers[index];
         if (p?.id === VPN.selectedProvider && VPN.connected)
             VPN.disconnect();

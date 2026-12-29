@@ -29,6 +29,8 @@ PanelWindow {
 
     readonly property string screenNameKey: root.screen ? root.screen.name : ""
     readonly property bool isFocusedScreen: {
+        if (root.services?.displays)
+            return root.services.displays.shows(root.screenNameKey);
         const fm = String(root.services?.wm?.focusedMonitor ?? "");
         return fm === "" || fm === root.screenNameKey;
     }

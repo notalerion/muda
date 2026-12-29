@@ -445,7 +445,8 @@ return {
             t.eq(profiles.reset(), true)
             for key, bind in pairs(base) do
                 t.eq(#on(key), 1)
-                t.ok(on(key)[1] == bind)
+                -- a bind that was off is made again: same action, new handle
+                t.ok(on(key)[1].action == bind.action)
             end
             t.eq(#on("SUPER + A"), 0)
         end)

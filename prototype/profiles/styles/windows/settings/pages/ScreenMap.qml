@@ -50,6 +50,17 @@ Item {
                 color: (tile.selected ? root.kit?.accentFg : root.kit?.fg) ?? "#ffffff"
             }
 
+            Rectangle {
+                visible: root.page.screens.length > 1 && tile.screen?.name === root.page.main
+                anchors.horizontalCenter: parent.horizontalCenter
+                anchors.bottom: parent.bottom
+                anchors.bottomMargin: 5
+                width: parent.width * 0.4
+                height: 3
+                radius: 1.5
+                color: (tile.selected ? root.kit?.accentFg : root.kit?.fg) ?? "#ffffff"
+            }
+
             MouseArea {
                 id: area
 

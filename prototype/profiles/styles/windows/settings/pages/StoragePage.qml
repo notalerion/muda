@@ -7,6 +7,24 @@ Page {
     id: root
 
     property var held: null
+    readonly property var st: root.services?.storage ?? null
+    readonly property var kinds: ({
+            apps: [root.tr("Apps & features"), "apps"],
+            documents: [root.tr("Documents"), "folder"],
+            pictures: [root.tr("Pictures"), "photo_library"],
+            music: [root.tr("Music"), "music_note"],
+            videos: [root.tr("Videos"), "play_circle"],
+            downloads: [root.tr("Downloads"), "folder"],
+            desktop: [root.tr("Desktop"), "monitor"],
+            temporary: [root.tr("Temporary files"), "delete"],
+            bin: [root.tr("Recycle Bin"), "delete"],
+            other: [root.tr("Other"), "storage"]
+        })
+
+    Component.onCompleted: {
+        root.st?.measure();
+        root.st?.look();
+    }
 
     onSysChanged: {
         if (root.sys && !root.held) {
@@ -14,7 +32,119 @@ Page {
             root.held.holdDisks(true);
         }
     }
-    Component.onDestruction: root.held?.holdDisks(false)
+    Component.onDestruction: {
+        root.held?.holdDisks(false);
+        root.st?.rest();
+    }
+
+    Card {
+        page: root
+        visible: (root.st?.total ?? 0) > 0
+
+        Label {
+            page: root
+            text: root.tr("This PC - %1").arg(root.st?.size(root.st.total) ?? "")
+            font.weight: Font.DemiBold
+        }
+        Rectangle {
+            y: 32
+            width: parent.width
+            height: 6
+            radius: 3
+            color: root.kit?.trackBg ?? "#545454"
+
+            Rectangle {
+                width: parent.width * (1 - (root.st?.free ?? 0) / Math.max(1, root.st?.total ?? 1))
+                height: 6
+                radius: 3
+                color: root.kit?.accent ?? "#4cc2ff"
+            }
+        }
+        Label {
+            page: root
+            y: 48
+            text: root.tr("%1 used").arg(root.st?.size(root.st.total - root.st.free) ?? "")
+            soft: true
+            font.pixelSize: 12
+        }
+        Label {
+            page: root
+            y: 48
+            anchors.right: parent.right
+            text: root.tr("%1 free").arg(root.st?.size(root.st.free) ?? "")
+            soft: true
+            font.pixelSize: 12
+        }
+    }
+
+    Repeater {
+        model: root.st?.parts ?? []
+
+        LinkRow {
+            id: part
+
+            required property var modelData
+            readonly property string kind: part.modelData.kind
+
+            page: root
+            icon: root.kinds[part.kind]?.[1] ?? "folder"
+            title: root.kinds[part.kind]?.[0] ?? part.kind
+            sub: part.modelData.size > 0 ? root.st.size(part.modelData.size) : root.tr("Empty")
+            external: !["temporary", "bin", "apps"].includes(part.kind)
+            onOpened: {
+                if (part.kind === "temporary" || part.kind === "bin")
+                    root.go(1078, -1);
+                else if (part.kind === "apps")
+                    root.go(1040, -1);
+                else
+                    root.services.devices.openPath(part.modelData.path);
+            }
+
+            Rectangle {
+                x: 58
+                anchors.bottom: parent.bottom
+                anchors.bottomMargin: 6
+                width: Math.max(4, (parent.width - 130) * part.modelData.size / Math.max(1, root.st.total - root.st.free))
+                height: 3
+                radius: 1.5
+                color: root.kit?.accent ?? "#4cc2ff"
+            }
+        }
+    }
+    Label {
+        page: root
+        visible: Boolean(root.st?.measuring)
+        topPadding: 8
+        soft: true
+        text: root.tr("Still measuring. A full disk takes a few minutes.")
+    }
+
+    Heading {
+        page: root
+        text: root.tr("Clean up")
+    }
+    LinkRow {
+        page: root
+        icon: "broom"
+        title: root.tr("Temporary files")
+        sub: root.tr("Choose what to remove")
+        onOpened: root.go(1078, -1)
+    }
+    LinkRow {
+        page: root
+        external: true
+        visible: (root.st?.temporary?.packages ?? 0) > 0
+        enabled: Boolean(root.st?.temporary?.canClean)
+        icon: "update"
+        title: root.tr("Old versions of installed packages")
+        sub: root.st?.temporary?.canClean ? root.tr("%1. A terminal opens and asks for your password; the last three versions stay").arg(root.st.size(root.st.temporary.packages)) : root.tr("%1. Cleaning them needs the package pacman-contrib").arg(root.st?.size(root.st?.temporary?.packages ?? 0) ?? "")
+        onOpened: root.st.cleanPackages()
+    }
+
+    Heading {
+        page: root
+        text: root.tr("Drives")
+    }
 
     Label {
         page: root

@@ -59,7 +59,7 @@ Item {
 
         Link {
             page: root.page
-            text: root.page.tr("Rename")
+            text: root.page.tr("Rename this PC")
             onClicked: {
                 field.text = root.page.sys.hostName;
                 root.editing = true;

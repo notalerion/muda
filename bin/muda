@@ -475,7 +475,8 @@ shell_dir() { echo "$1/build/prefix/etc/xdg/quickshell/caelestia"; }
 # The parent of the shell for as long as it runs. When the shell ends by itself, it starts again
 run_shell() { # folder release
     local pid up=$runtime/muda-shell.up ends=$runtime/muda-shell.ends now
-    qs -p "$1" &
+    # Memory of closed panels goes back to the system also while nothing happens
+    MALLOC_CONF=${MALLOC_CONF:-background_thread:true,narenas:2,dirty_decay_ms:2000,muzzy_decay_ms:0} qs -p "$1" &
     pid=$!
     echo "$pid" >"$runtime/muda-shell.pid"
     ( # on the screen for long enough: this start was a good one
@@ -485,8 +486,9 @@ run_shell() { # folder release
     wait "$pid" || true
     # Not shown yet is for start_shell; `muda shell stop` takes the file away
     [[ $(cat "$up" 2>/dev/null) == "$pid" ]] || return 0
-    rm -f "$up"
     sleep 1
+    [[ $(cat "$up" 2>/dev/null) == "$pid" ]] || return 0 # stopped, or started by somebody else
+    rm -f "$up"
     hyprctl version >/dev/null 2>&1 || return 0 # logged out
     now=$(date +%s)
     { awk -v since=$((now - 60)) '$1 > since' "$ends" 2>/dev/null || true; echo "$now"; } >"$ends.new"
@@ -521,12 +523,14 @@ start_shell() { # release; true once it shows
     for _ in {1..150}; do
         sleep 0.1
         [[ $pid ]] || pid=$(cat "$runtime/muda-shell.pid" 2>/dev/null) || continue
-        kill -0 "$pid" 2>/dev/null || return 1
+        # Without the file it did not die, `muda shell stop` ended it
+        kill -0 "$pid" 2>/dev/null || { [[ ! -e $runtime/muda-shell.pid ]]; return; }
         ! hyprctl -j layers 2>/dev/null | grep -q "\"pid\": $pid\b" || break
     done
     [[ $pid ]] || return 1
     # Alive but nothing on screen: the user may have turned everything off
-    echo "$pid" >"$runtime/muda-shell.up"
+    # In one step, so that a stop at this moment is not taken for a crash
+    mv "$runtime"/muda-shell.{pid,up} 2>/dev/null || true
 }
 
 # The programs of ~/.config/autostart and /etc/xdg/autostart. Plasma and GNOME start them through
@@ -566,6 +570,7 @@ shell() {
         start) ;;
         run) run_shell "$2" "$3"; return ;;
         stop | restart | safe | retry)
+            rm -f "$runtime/muda-shell.pid"
             rm -f "$runtime/muda-shell.up"
             for dir in "$releases"/*/; do
                 qs -p "$(shell_dir "${dir%/}")" kill >/dev/null 2>&1 || true
@@ -649,11 +654,12 @@ doctor() {
     while read -r name what; do
         command -v "$name" >/dev/null || echo "  without $name: $what"
     done <<'LIST'
-caelestia no screenshot, recording, clipboard and emoji keys
+grim no screenshots
+wf-recorder no screen recording (gpu-screen-recorder does it too)
+tesseract no text from pictures
 wl-paste no clipboard history
 cliphist no clipboard history
-fuzzel no clipboard and emoji pickers
-gammastep no night light
+hyprsunset no night light
 notify-send no messages from scripts
 Xwayland no older (X11) programs, many games among them
 LIST

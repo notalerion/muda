@@ -9,7 +9,7 @@ Item {
 
     required property Item contentItem
     property real visualMargin: 12
-    property int closeAnimDuration: 150
+    property int closeAnimDuration: Motion.move
     property bool revealFromSides: false
     property bool revealFromLeft: true
     property bool barAtBottom: true
@@ -52,9 +52,9 @@ Item {
             target: panelContent
             properties: "sourceEdgeMargin,sideEdgeMargin"
             to: root.visualMargin
-            duration: 200
+            duration: Motion.menuIn
             easing.type: Easing.BezierSpline
-            easing.bezierCurve: Looks.transition.easing.bezierCurve.easeIn
+            easing.bezierCurve: Motion.enter
         }
 
         SequentialAnimation {
@@ -67,7 +67,7 @@ Item {
                     to: -(panelContent.implicitHeight + root.visualMargin)
                     duration: root.closeAnimDuration
                     easing.type: Easing.BezierSpline
-                    easing.bezierCurve: Looks.transition.easing.bezierCurve.easeOut
+                    easing.bezierCurve: Motion.exit
                 }
                 PropertyAnimation {
                     target: panelContent
@@ -75,7 +75,7 @@ Item {
                     to: -(panelContent.implicitWidth + root.visualMargin)
                     duration: root.closeAnimDuration
                     easing.type: Easing.BezierSpline
-                    easing.bezierCurve: Looks.transition.easing.bezierCurve.easeOut
+                    easing.bezierCurve: Motion.exit
                 }
             }
             ScriptAction {

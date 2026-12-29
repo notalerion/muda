@@ -81,15 +81,16 @@ Loader {
         // qmllint enable uncreatable-type
         id: popupWindow
 
-        property real slideOffset: root.barAtBottom ? 16 : -16
-        property real contentOpacity: 0
+        readonly property real slideOffset: (1 - motion.progress) * (root.barAtBottom ? 16 : -16)
 
         Connections {
             target: root
 
             function onClosingChanged(): void {
                 if (root.closing)
-                    closeAnim.start();
+                    motion.close();
+                else
+                    motion.open();
             }
 
             function onAnchorUpdateRequested(): void {
@@ -120,52 +121,15 @@ Loader {
         }
 
         Component.onCompleted: {
-            openAnim.start();
+            motion.open();
             root.contentItem.parent = realContent;
             root.contentItem.forceActiveFocus();
         }
 
-        ParallelAnimation {
-            id: openAnim
+        PanelMotion {
+            id: motion
 
-            NumberAnimation {
-                target: popupWindow
-                property: "slideOffset"
-                to: 0
-                duration: 250
-                easing.type: Easing.BezierSpline
-                easing.bezierCurve: [0, 0, 0, 1, 1, 1]
-            }
-            NumberAnimation {
-                target: popupWindow
-                property: "contentOpacity"
-                to: 1
-                duration: 120
-            }
-        }
-
-        SequentialAnimation {
-            id: closeAnim
-
-            ParallelAnimation {
-                NumberAnimation {
-                    target: popupWindow
-                    property: "slideOffset"
-                    to: root.barAtBottom ? 12 : -12
-                    duration: 167
-                    easing.type: Easing.BezierSpline
-                    easing.bezierCurve: [1, 0, 1, 1, 1, 1]
-                }
-                NumberAnimation {
-                    target: popupWindow
-                    property: "contentOpacity"
-                    to: 0
-                    duration: 120
-                }
-            }
-            ScriptAction {
-                script: root.finishClose()
-            }
+            onClosed: root.finishClose()
         }
 
         // The clear edge around it counts as outside
@@ -176,7 +140,7 @@ Loader {
 
             Item {
                 anchors.fill: parent
-                opacity: popupWindow.contentOpacity
+                opacity: motion.fade
                 transform: Translate {
                     y: popupWindow.slideOffset
                 }

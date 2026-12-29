@@ -245,7 +245,9 @@ PanelWindow {
         return { accum: nextAccum, steps: steps };
     }
 
-    visible: root.committed && root.open
+    visible: root.committed && (root.open || motion.running)
+    onOpenChanged: root.move()
+    onCommittedChanged: root.move()
     color: "transparent"
 
     anchors {
@@ -261,6 +263,7 @@ PanelWindow {
     WlrLayershell.keyboardFocus: root.visible ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
 
     Component.onCompleted: {
+        root.move();
         root.syncBrightness();
     }
 
@@ -319,8 +322,24 @@ PanelWindow {
         }
     }
 
+    // Short and straight, see styles/nothing/Motion
+    PanelMotion {
+        id: motion
+    }
+
+    function move(): void {
+        Motion.services = root.services;
+        if (root.open && root.committed)
+            motion.open();
+        else
+            motion.close();
+    }
+
     FocusScope {
         id: drawerScope
+
+        opacity: motion.fade
+        enabled: root.open
 
         anchors.fill: parent
         focus: root.visible
@@ -823,6 +842,38 @@ PanelWindow {
                                 text: root.wifiConnectError
                                 px: 9
                                 color: pal.danger
+                            }
+
+                            Row {
+                                visible: root.pickerKind === "wifi" && root.pendingWifiSsid === "" && (wifiFix.text !== "" || Boolean(root.services?.network?.portal))
+                                x: 12
+                                spacing: 14
+
+                                TextAction {
+                                    id: wifiFix
+
+                                    visible: text !== ""
+                                    text: root.tr(root.services?.network?.connectFix ?? "").toLowerCase()
+                                    onTriggered: root.services.network.fixConnect()
+                                }
+
+                                TextAction {
+                                    id: wifiPortal
+
+                                    visible: Boolean(root.services?.network?.portal)
+                                    text: root.tr("open sign-in page")
+                                    onTriggered: root.services.network.openPortal()
+                                }
+                            }
+
+                            GlyphLabel {
+                                visible: root.pickerKind === "wifi" && text !== ""
+                                x: 12
+                                width: pickerCol.width - 24
+                                wrapMode: Text.Wrap
+                                text: root.services?.network?.repairText || (root.services?.network?.repaired ?? "")
+                                px: 9
+                                color: pal.grey
                             }
 
                             // Inline Wi-Fi password row + error message when credentials are required or rejected

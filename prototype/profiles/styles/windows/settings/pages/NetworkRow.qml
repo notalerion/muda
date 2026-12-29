@@ -19,6 +19,7 @@ Item {
     property bool asksKey: false
 
     function connectNow(): void {
+        root.net.clearError();
         if (root.item.secured && !root.item.known && !root.item.enterprise && !root.asksKey) {
             root.asksKey = true;
             key.input.forceActiveFocus();
@@ -42,10 +43,10 @@ Item {
         key.text = "";
     }
     onErrorChanged: {
-        if (root.error !== "" && root.net.connectErrorKind === "password") {
-            root.open = true;
-            root.asksKey = true;
-        }
+        if (root.error === "")
+            return;
+        root.open = true;
+        root.asksKey = root.net.connectErrorKind === "password";
     }
 
     width: parent?.width ?? 0
@@ -128,6 +129,27 @@ Item {
             page: root.page
             width: parent.width
             text: root.busy ? "" : root.error
+        }
+        Label {
+            page: root.page
+            width: parent.width
+            visible: text !== ""
+            wrapMode: Text.Wrap
+            text: root.net?.repairing ? root.net.repairText : root.active ? root.net?.repaired ?? "" : ""
+        }
+        PushButton {
+            page: root.page
+            visible: root.error !== "" && !root.busy && root.net.connectFix !== ""
+            text: root.net?.connectFix ?? ""
+            onClicked: root.net.fixConnect()
+        }
+        PushButton {
+            page: root.page
+            visible: root.active && Boolean(root.net?.portal)
+            primary: true
+            enabled: !root.net?.portalOpen
+            text: root.page?.tr("Open sign-in page") ?? ""
+            onClicked: root.net.openPortal()
         }
         Field {
             id: key

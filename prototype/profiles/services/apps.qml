@@ -35,6 +35,7 @@ Scope {
 
     AppIcons {
         id: icons
+        onIndexChanged: root.identityRevision += 1
     }
 
     function normalizeKey(id) {

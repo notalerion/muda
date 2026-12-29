@@ -17,15 +17,30 @@ Rectangle {
     property real screenHeight: 1080
 
     property bool draggingWindow: false
-    property real openProgress: 0
+    property alias openProgress: motion.progress
     property var hoveredWorkspace: null
 
     signal closeRequested()
     signal closed()
 
-    readonly property real padding: Math.min(52, Math.max(16, Math.round(contentRoot.width * 0.04)))
-    readonly property real spacing: 20
-    readonly property real maxWindowHeight: Math.min(290, Math.max(160, Math.round((contentRoot.height - wsBorder.implicitHeight - 80) * 0.45)))
+    // Sizes as parts of the screen, measured on a capture of Windows 11 (README.md)
+    readonly property real padding: Math.max(16, Math.round(contentRoot.width * 0.1))
+    readonly property real spacing: contentRoot.width < 1400 ? 24 : 36
+    // As large as on Windows, smaller when the rows would not fit
+    readonly property real maxWindowHeight: {
+        const room = contentRoot.height - wsBorder.implicitHeight - 16 - 2 * contentRoot.spacing;
+        for (let h = 265; h > 110; h -= 10) {
+            if (contentRoot.arrange(h).length * (h + 42 + contentRoot.spacing) - contentRoot.spacing <= room)
+                return h;
+        }
+        return 110;
+    }
+    readonly property real thumbWidth: contentRoot.screenWidth >= contentRoot.screenHeight
+        ? Math.max(200, Math.min(320, Math.round(contentRoot.screenWidth * 0.163)))
+        : Math.round(contentRoot.thumbHeight * contentRoot.screenWidth / contentRoot.screenHeight)
+    readonly property real thumbHeight: contentRoot.screenWidth >= contentRoot.screenHeight
+        ? Math.round(contentRoot.thumbWidth * contentRoot.screenHeight / contentRoot.screenWidth)
+        : 200
     readonly property real maxWindowWidth: Math.min(738, Math.max(220, contentRoot.width - contentRoot.padding * 2))
 
     readonly property int activeWorkspaceId: {
@@ -40,19 +55,36 @@ Rectangle {
         return Math.max(1, Number(wm.activeWorkspaceId) || 1);
     }
 
-    readonly property int workspaceSlotCount: {
+    // Desktops of this screen: { id, number, name }. After them comes "New desktop"
+    readonly property var desktops: {
         if (!contentRoot.panelVisible)
-            return 0;
-        const raw = contentRoot.services?.wm?.workspaces ?? [];
-        let maxId = Math.max(1, contentRoot.activeWorkspaceId);
-        for (let i = 0; i < raw.length; i++) {
-            const entry = raw[i];
-            const id = typeof entry === "object" && entry !== null ? Number(entry.id) : Number(entry);
-            if (Number.isFinite(id) && id > maxId)
-                maxId = id;
-        }
-        return maxId + 1;
+            return [];
+        const wm = contentRoot.services?.wm;
+        const of = name => wm?.desktopsFor?.(name) ?? (wm?.workspaces ?? [1]).map((id, i) => ({ id: id, number: i + 1, name: "" }));
+        // With one list for all screens there is nothing to add
+        if (!contentRoot.allScreens || wm?.desktopWay === "linked" || wm?.desktopWay === "shared")
+            return of(contentRoot.screenName);
+        const others = Quickshell.screens.map(s => s.name).filter(n => n !== contentRoot.screenName);
+        return [].concat(...[contentRoot.screenName, ...others].map(n => [...of(n)]));
     }
+    readonly property bool manyScreens: Quickshell.screens.length > 1
+    readonly property bool allScreens: contentRoot.manyScreens && contentRoot.services?.multitasking?.get("taskViewScreens") === "all"
+
+    function showScreens(which: string): void {
+        contentRoot.services?.multitasking?.set("taskViewScreens", which);
+    }
+
+    // The other screen at a point of this one: a drag goes on beyond its edge
+    function screenAt(x: real, y: real): string {
+        const here = Quickshell.screens.find(s => s.name === contentRoot.screenName);
+        if (!here || (x >= 0 && y >= 0 && x < here.width && y < here.height))
+            return "";
+        const gx = here.x + x;
+        const gy = here.y + y;
+        return Quickshell.screens.find(s => s !== here && gx >= s.x && gy >= s.y && gx < s.x + s.width && gy < s.y + s.height)?.name ?? "";
+    }
+
+    readonly property int workspaceSlotCount: contentRoot.panelVisible ? contentRoot.desktops.length + 1 : 0
 
     readonly property var visibleToplevels: {
         if (!contentRoot.panelVisible)
@@ -69,13 +101,16 @@ Rectangle {
             const onThisScreen = scr === "" || mon === "" || mon === scr;
             const isMin = Boolean(item.isMinimized);
             const wsId = Number(item.workspaceId) || 0;
-            if ((wsId === activeWs && onThisScreen) || (isMin && onThisScreen))
+            const there = contentRoot.allScreens && !onThisScreen;
+            if (there ? isMin || wsId === contentRoot.services.wm.activeWorkspaceFor(mon) : isMin || wsId === activeWs)
                 out.push(item);
         }
         return out;
     }
 
-    readonly property var arrangedToplevels: {
+    readonly property var arrangedToplevels: contentRoot.arrange(contentRoot.maxWindowHeight)
+
+    function arrange(maxHeight: real): var {
         const maxRowWidth = Math.max(220, contentRoot.width - contentRoot.padding * 2);
         const list = contentRoot.visibleToplevels;
         const count = list.length;
@@ -89,7 +124,7 @@ Rectangle {
 
             while (j < count) {
                 const win = list[j];
-                const scaled = contentRoot.scaleWindow(win, contentRoot.maxWindowWidth, contentRoot.maxWindowHeight);
+                const scaled = contentRoot.scaleWindow(win, contentRoot.maxWindowWidth, maxHeight);
                 const gap = row.length > 0 ? contentRoot.spacing : 0;
 
                 if (rowWidth + gap + scaled.width <= maxRowWidth || row.length === 0) {
@@ -129,25 +164,20 @@ Rectangle {
     }
 
     function open(): void {
-        closeAnim.stop();
+        contentRoot.services?.wm?.refresh?.();
         contentRoot.hoveredWorkspace = null;
         contentRoot.draggingWindow = false;
         windowListView.contentY = 0;
-        contentRoot.openProgress = 0;
-        openAnim.start();
+        motion.open();
         contentRoot.forceActiveFocus();
     }
 
     function close(): void {
-        openAnim.stop();
-        if (!closeAnim.running)
-            closeAnim.start();
+        motion.close();
     }
 
     function closeImmediately(): void {
-        openAnim.stop();
-        closeAnim.stop();
-        contentRoot.openProgress = 0;
+        motion.reset();
         contentRoot.closeRequested();
         contentRoot.closed();
     }
@@ -162,37 +192,16 @@ Rectangle {
 
     Keys.onEscapePressed: contentRoot.closeRequested()
 
-    PropertyAnimation {
-        id: openAnim
+    PanelMotion {
+        id: motion
 
-        target: contentRoot
-        property: "openProgress"
-        to: 1
-        duration: 250
-        easing.type: Easing.BezierSpline
-        easing.bezierCurve: [0, 0, 0, 1, 1, 1]
-    }
-
-    SequentialAnimation {
-        id: closeAnim
-
-        PropertyAnimation {
-            target: contentRoot
-            property: "openProgress"
-            to: 0
-            duration: 167
-            easing.type: Easing.BezierSpline
-            easing.bezierCurve: [1, 0, 1, 1, 1, 1]
-        }
-        ScriptAction {
-            script: contentRoot.closed()
-        }
+        onClosed: contentRoot.closed()
     }
 
     // Blurred wallpaper instead of the live windows. Blurred at an eighth of the size, so it costs little.
     Rectangle {
         anchors.fill: parent
-        opacity: contentRoot.openProgress
+        opacity: motion.fade
         color: Looks.colors.bg0Base
 
         Item {
@@ -228,7 +237,7 @@ Rectangle {
 
         Rectangle {
             anchors.fill: parent
-            color: ColorUtils.transparentize(Looks.colors.bg0Base, 0.65)
+            color: ColorUtils.transparentize(Looks.colors.bg0Base, 0.92)
         }
     }
 
@@ -246,7 +255,7 @@ Rectangle {
             verticalCenterOffset: -(wsBorder.implicitHeight + 16) / 2
         }
         visible: contentRoot.visibleToplevels.length === 0
-        opacity: contentRoot.openProgress
+        opacity: motion.fade
         text: contentRoot.services.i18n.tr("No open windows on this desktop")
         color: Looks.colors.subfg
         font.pixelSize: Looks.font.pixelSize.larger
@@ -263,8 +272,8 @@ Rectangle {
             topMargin: Math.max(0, (contentRoot.height - (wsBorder.implicitHeight + 16) - height) / 2)
         }
         spacing: contentRoot.spacing
-        topMargin: contentRoot.padding
-        bottomMargin: contentRoot.padding
+        topMargin: contentRoot.spacing
+        bottomMargin: contentRoot.spacing
         leftMargin: contentRoot.padding
         rightMargin: contentRoot.padding
         height: Math.min(contentHeight + topMargin + bottomMargin, Math.max(120, contentRoot.height - (wsBorder.implicitHeight + 16)))
@@ -312,7 +321,7 @@ Rectangle {
                         id: windowItem
 
                         z: windowItem.Drag.active ? 2 : 1
-                        opacity: openAnim.running ? contentRoot.openProgress : 1
+                        opacity: motion.running ? motion.fade : 1
                         services: contentRoot.services
                         toplevel: clientGridArea.modelData
                         panelVisible: contentRoot.panelVisible
@@ -328,10 +337,26 @@ Rectangle {
                         DragHandler {
                             id: dragHandler
 
+                            property point last
+
                             target: null
+                            onCentroidChanged: {
+                                if (dragHandler.active)
+                                    dragHandler.last = dragHandler.centroid.scenePosition;
+                            }
                             onActiveChanged: {
                                 contentRoot.draggingWindow = dragHandler.active;
+                                const beyond = dragHandler.active ? "" : contentRoot.screenAt(dragHandler.last.x, dragHandler.last.y);
+                                if (beyond !== "" && windowItem.address !== "") {
+                                    contentRoot.services.wm.moveWindowToScreen(windowItem.address, beyond);
+                                    return;
+                                }
                                 if (!dragHandler.active && contentRoot.hoveredWorkspace !== null) {
+                                    if (contentRoot.hoveredWorkspace.newWorkspace) {
+                                        if (windowItem.address !== "")
+                                            contentRoot.services.wm.moveWindowToNewDesktop(windowItem.address, contentRoot.screenName);
+                                        return;
+                                    }
                                     const targetWs = Number(contentRoot.hoveredWorkspace.workspace) || 0;
                                     const curWs = Number(windowItem.toplevel?.workspaceId) || 0;
                                     if (targetWs > 0 && targetWs !== curWs && windowItem.address !== "")
@@ -350,6 +375,56 @@ Rectangle {
                             contentRoot.closeRequested();
                         }
                     }
+                }
+            }
+        }
+    }
+
+    // Which screens: only with more than one
+    Row {
+        z: 3
+        visible: contentRoot.manyScreens
+        opacity: contentRoot.openProgress
+        anchors {
+            top: parent.top
+            right: parent.right
+            margins: 16
+        }
+        spacing: 4
+
+        Repeater {
+            model: [["current", contentRoot.services.i18n.tr("This screen")], ["all", contentRoot.services.i18n.tr("All screens")]]
+
+            WMouseAreaButton {
+                id: scope
+
+                required property var modelData
+                readonly property bool chosen: (scope.modelData[0] === "all") === contentRoot.allScreens
+
+                implicitWidth: scopeText.implicitWidth + 24
+                implicitHeight: 32
+                radius: Looks.radius.medium
+                colBackground: ColorUtils.transparentize(Looks.colors.bg2, scope.chosen ? 0 : 1)
+                onClicked: contentRoot.showScreens(scope.modelData[0])
+
+                WText {
+                    id: scopeText
+
+                    anchors.centerIn: parent
+                    text: scope.modelData[1]
+                    font.pixelSize: Looks.font.pixelSize.large
+                }
+
+                Rectangle {
+                    visible: scope.chosen
+                    anchors {
+                        horizontalCenter: parent.horizontalCenter
+                        bottom: parent.bottom
+                    }
+                    width: 16
+                    height: 3
+                    radius: 1.5
+                    color: Looks.colors.accent
                 }
             }
         }
@@ -387,7 +462,7 @@ Rectangle {
             }
             radius: Math.max(0, wsBorder.radius - wsBorder.border.width)
             color: Looks.colors.bgPanelFooterBackground
-            implicitHeight: 174
+            implicitHeight: contentRoot.thumbHeight + 56
 
             WListView {
                 id: workspaceListView
@@ -421,18 +496,59 @@ Rectangle {
 
                     services: contentRoot.services
                     panelVisible: contentRoot.panelVisible
-                    workspace: workspaceItem.index + 1
-                    isActiveWorkspace: contentRoot.activeWorkspaceId === workspaceItem.workspace
-                    newWorkspace: workspaceItem.index === workspaceIndexModel.count - 1
+                    readonly property var desktop: contentRoot.desktops[workspaceItem.index] ?? null
+                    readonly property bool elsewhere: (workspaceItem.desktop?.screen ?? contentRoot.screenName) !== contentRoot.screenName
+
+                    workspace: workspaceItem.desktop?.id ?? 0
+                    number: workspaceItem.desktop?.number ?? 0
+                    name: workspaceItem.desktop?.name ?? ""
+                    screenLabel: contentRoot.allScreens && !workspaceItem.newWorkspace ? workspaceItem.desktop?.screen ?? "" : ""
+                    canClose: contentRoot.desktops.filter(d => d.screen === workspaceItem.desktop?.screen).length > 1
+                    onCloseRequested: contentRoot.services.wm.closeDesktop(workspaceItem.workspace, workspaceItem.desktop?.screen ?? contentRoot.screenName)
+                    onRenamed: name => contentRoot.services.wm.renameDesktop(workspaceItem.workspace, name)
+                    isActiveWorkspace: workspaceItem.workspace > 0 && workspaceItem.workspace === (workspaceItem.elsewhere ? contentRoot.services.wm.activeWorkspaceFor(workspaceItem.desktop.screen) : contentRoot.activeWorkspaceId)
+                    newWorkspace: workspaceItem.index >= contentRoot.desktops.length
                     droppable: contentRoot.hoveredWorkspace === workspaceItem
                     screenWidth: contentRoot.screenWidth
                     screenHeight: contentRoot.screenHeight
                     cardWidth: {
                         const count = Math.max(1, workspaceIndexModel.count);
                         const avail = Math.max(132, wsBg.width - 10 - (count - 1) * 4);
-                        return Math.max(132, Math.min(244, Math.floor(avail / count)));
+                        return Math.max(132, Math.min(contentRoot.thumbWidth + 20, Math.floor(avail / count)));
                     }
                     workspaceToplevels: workspaceItem.newWorkspace ? [] : contentRoot.toplevelsForWorkspace(workspaceItem.workspace)
+
+                    z: deskDrag.active ? 5 : 0
+                    transform: Translate {
+                        x: deskDrag.active ? deskDrag.xAxis.activeValue : 0
+                        y: deskDrag.active ? deskDrag.yAxis.activeValue : 0
+                    }
+
+                    // A whole desktop to another screen: beyond the edge, or onto a desktop of that screen
+                    DragHandler {
+                        id: deskDrag
+
+                        property point last
+
+                        enabled: contentRoot.manyScreens && !workspaceItem.newWorkspace
+                        target: null
+                        onCentroidChanged: {
+                            if (deskDrag.active)
+                                deskDrag.last = deskDrag.centroid.scenePosition;
+                        }
+                        onActiveChanged: {
+                            if (deskDrag.active)
+                                return;
+                            let to = contentRoot.screenAt(deskDrag.last.x, deskDrag.last.y);
+                            if (to === "") {
+                                const at = workspaceListView.mapFromItem(null, deskDrag.last.x, deskDrag.last.y);
+                                const i = workspaceListView.indexAt(at.x + workspaceListView.contentX, at.y + workspaceListView.contentY);
+                                to = contentRoot.desktops[i]?.screen ?? "";
+                            }
+                            if (to !== "" && to !== (workspaceItem.desktop?.screen ?? contentRoot.screenName))
+                                contentRoot.services.wm.moveDesktopToScreen(workspaceItem.workspace, to);
+                        }
+                    }
 
                     DropArea {
                         anchors.fill: parent
@@ -443,8 +559,16 @@ Rectangle {
                         }
                     }
 
-                    onClicked: {
-                        contentRoot.services.wm.focusWorkspace(workspaceItem.workspace);
+                    onClicked: event => {
+                        if (event.button !== Qt.LeftButton) {
+                            if (event.button === Qt.RightButton && !workspaceItem.newWorkspace)
+                                workspaceItem.openMenu();
+                            return;
+                        }
+                        if (workspaceItem.newWorkspace)
+                            contentRoot.services.wm.newDesktop(contentRoot.screenName);
+                        else
+                            contentRoot.services.wm.focusWorkspace(workspaceItem.workspace, workspaceItem.desktop?.screen ?? contentRoot.screenName);
                         contentRoot.closeImmediately();
                     }
                 }

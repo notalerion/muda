@@ -552,7 +552,7 @@ local function restore(target)
 
     local ws_target = nil
     if orig_mon and entry then
-        ws_target = entry_workspace_selector(entry)
+        ws_target = require("hyprland.desktops").resolve(entry_workspace_selector(entry))
     end
 
     if ws_target == nil then

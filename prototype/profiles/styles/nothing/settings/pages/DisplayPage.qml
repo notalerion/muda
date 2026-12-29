@@ -17,7 +17,7 @@ Column {
     readonly property var screen: root.screens.find(s => s.name === root.chosen) ?? root.screens[0] ?? null
     readonly property var light: (root.sys?.screens ?? []).find(s => s.name === root.screen?.name)?.brightness ?? null
     readonly property var system: root.services?.system ?? null
-    readonly property string main: root.services?.taskbar?.mainScreen ?? ""
+    readonly property string main: root.service?.main ?? ""
     property string chosen: ""
     // Screens as they were dragged, not applied yet
     property var draft: null
@@ -74,6 +74,44 @@ Column {
             kit: root.kit
             title: root.screen ? root.screen.model || root.screen.name : root.tr("No display found")
             value: root.screen?.model ? root.screen.name : ""
+            actions: root.screen ? [{ text: root.tr("Identify"), run: () => root.service.identify() }] : []
+        }
+    }
+
+    Group {
+        kit: root.kit
+        title: root.tr("Multiple displays")
+        visible: root.screens.length > 1
+
+        Toggle {
+            kit: root.kit
+            title: root.tr("Make this my main display")
+            enabled: !on
+            on: root.screen?.name === root.main
+            onMoved: root.service.setMain(root.screen.name)
+        }
+        Toggle {
+            kit: root.kit
+            title: root.tr("Open programs on the display where they were closed")
+            on: Boolean(root.service?.get("remember"))
+            onMoved: v => root.service.set("remember", v)
+        }
+        Toggle {
+            kit: root.kit
+            title: root.tr("Hold dragged windows at the edge between displays")
+            on: Boolean(root.service?.get("hold"))
+            onMoved: v => root.service.set("hold", v)
+        }
+        Choice {
+            kit: root.kit
+            title: root.tr("Show notifications and volume on")
+            choices: [
+                { text: root.tr("Main display"), value: "main" },
+                { text: root.tr("Where I am working"), value: "focus" },
+                { text: root.tr("All displays"), value: "all" }
+            ]
+            value: root.service?.get("popups") ?? null
+            onPicked: v => root.service.set("popups", v)
         }
     }
 
@@ -149,6 +187,27 @@ Column {
             title: root.tr("Night light")
             on: Boolean(root.system?.nightLight)
             onMoved: v => root.system.setNightLight(v)
+        }
+    }
+
+    Group {
+        kit: root.kit
+        title: root.tr("Desktops")
+
+        Item {
+            width: parent?.width ?? 0
+            height: ways.height + 12
+
+            DesktopWays {
+                id: ways
+
+                x: 12
+                y: 6
+                width: parent.width - 24
+                kit: root.kit
+                value: root.services?.multitasking?.get("desktops") ?? "separate"
+                onPicked: value => root.services.multitasking.set("desktops", value)
+            }
         }
     }
 }

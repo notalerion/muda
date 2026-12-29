@@ -93,16 +93,16 @@ ColumnLayout {
 
             WButton {
                 required property int index
-                readonly property int wsId: Math.floor((Math.max(1, Hypr.activeWsNumber) - 1) / 10) * 10 + index + 1
-                readonly property bool isCurrent: root.client?.workspace?.address === String(wsId)
+                readonly property int number: Math.floor((Math.max(1, Hypr.desktopNumber(Hypr.activeWsNumber)) - 1) / 10) * 10 + index + 1
+                readonly property bool isCurrent: Hypr.desktopNumber(root.client?.workspace?.address) === number
 
                 onClicked: {
-                    Hypr.dispatch(`hl.dsp.window.move({ window = "address:0x${root.client?.address}", workspace = "${wsId}", follow = true })`);
+                    Hypr.extras.message(`eval require("hyprland.desktops").move(${number}, { window = "address:0x${root.client?.address}", screen = "${root.client?.monitor?.name ?? ""}", follow = true })`);
                 }
 
                 color: isCurrent ? Colours.tPalette.surfaceContainerHighest : Colours.palette.tertiaryContainer
                 textColor: isCurrent ? Colours.palette.onSurface : Colours.palette.onTertiaryContainer
-                text: wsId
+                text: number
                 disabled: isCurrent
             }
         }

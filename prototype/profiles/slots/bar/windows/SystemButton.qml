@@ -4,6 +4,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import "../../../styles/windows"
+import "../menu.js" as Menu
 
 BarButton {
     id: root
@@ -48,11 +49,12 @@ BarButton {
                     icon: WIcons.internetIcon.startsWith("wifi") ? "wifi-1" : ""
                     implicitSize: 16
                     genuine: true
-                    color: Looks.colors.inactiveIcon
+                    color: root.dark ? Looks.darkColors.inactiveIcon : Looks.lightColors.inactiveIcon
 
                     FluentIcon {
                         anchors.fill: parent
                         icon: WIcons.internetIcon
+                        color: root.fg
                         implicitSize: 16
                         genuine: true
                     }
@@ -67,11 +69,12 @@ BarButton {
                     icon: "speaker"
                     implicitSize: 16
                     genuine: true
-                    color: Looks.colors.inactiveIcon
+                    color: root.dark ? Looks.darkColors.inactiveIcon : Looks.lightColors.inactiveIcon
 
                     FluentIcon {
                         anchors.fill: parent
                         icon: WIcons.volumeIcon
+                        color: root.fg
                         implicitSize: 16
                         genuine: true
                     }
@@ -95,7 +98,7 @@ BarButton {
                     Text {
                         anchors.centerIn: parent
                         text: parent.glyph
-                        color: Looks.colors.fg
+                        color: root.fg
                         renderType: Text.NativeRendering
                         font.family: Glyphs.family
                         font.pixelSize: 16
@@ -105,11 +108,13 @@ BarButton {
                         anchors.centerIn: parent
                         visible: batteryHoverArea.visible && parent.glyph === ""
                         icon: visible ? WIcons.batteryLevelIcon : ""
+                        color: root.fg
                         implicitSize: 19
 
                         FluentIcon {
                             anchors.fill: parent
                             icon: parent.visible ? WIcons.batteryIcon : ""
+                            color: root.fg
                         }
                     }
                 }
@@ -135,25 +140,16 @@ BarButton {
     property string menuFor: "network"
 
     altAction: () => {
-        root.menuFor = volumeHoverArea.containsMouse ? "sound" : batteryHoverArea.containsMouse ? "power" : "network";
+        root.menuFor = volumeHoverArea.containsMouse ? "sound" : batteryHoverArea.containsMouse ? "battery" : "network";
         contextMenu.toggle();
     }
 
     BarMenu {
         id: contextMenu
 
-        readonly property var choices: ({
-                sound: [["Open volume mixer", "volume-mixer"], ["Sound settings", "sound"]],
-                power: [["Power and sleep settings", "power"]],
-                network: [["Network and Internet settings", "network"]]
-            })
-
         anchorItem: root
         barAtBottom: root.barAtBottom
-        model: contextMenu.choices[root.menuFor].map(c => ({
-                    text: root.services.i18n.tr(c[0]),
-                    action: () => root.services.session.openSettings(c[1])
-                }))
+        model: Menu.items(root.menuFor, root.services, root.screenName, null)
     }
 
     BarToolTip {

@@ -29,7 +29,7 @@ ShellRoot {
     IpcHandler {
         target: "t"
         function run(js: string): string {
-            return JSON.stringify(new Function("n", "b", "E", js)(net, blue, Nmcli)) ?? "";
+            return JSON.stringify(new Function("n", "b", "E", "S", js)(net, blue, Nmcli, NetworkSignIn)) ?? "";
         }
     }
 }
@@ -113,7 +113,20 @@ if half == "network":
     js("n.connect('Blue Heron', '')")
     until("saved password", "n.ssid", "Blue Heron", 8)
     js("n.connect('Harbour Office', 'x')")
-    until("network with user names is explained", "n.connectErrorKind", "enterprise")
+    until("network with user names: sign-in window", "[S.open, S.ssid]", [True, "Harbour Office"])
+    sign = "S.submit({user: 'ana@uni.test', password: ['correct', 'horse'].join(String.fromCharCode(32)), method: '', inner: 'mschapv2', anonymous: '', domain: '', trust: '', ca: '', key: '', keyPassword: '', autoconnect: true})"
+    js(sign.replace("ana@uni.test", "ana"))
+    until("nothing to check the certificate with: asks first", "[S.busy, S.kind, S.certificate && S.certificate.problem]", [False, "certificate", "domain"], 10)
+    fake("eap unknown")
+    js(sign)
+    until("unknown certificate is a question", "[S.busy, S.kind, S.certificate && S.certificate.server]", [False, "certificate", "radius.uni.test"], 10)
+    fake("eap old")
+    js(sign)
+    until("old sign-in server is named", "[S.busy, S.kind]", [False, "old"], 10)
+    js("S.repair()")
+    until("compatibility finds what works", "[S.worked, n.ssid]", ["tls", "Harbour Office"], 20)
+    js("S.close()")
+    js("n.forget('Harbour Office')")
     js("n.forget('Cafe: Corner')")
     until("forget", "n.known.some(k => k.ssid === 'Cafe: Corner')", False)
     js("n.disconnect()")

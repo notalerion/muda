@@ -76,6 +76,10 @@ return {
     kbMoveWinToWsPrev          = { "SUPER + ALT + mouse_up", "SUPER + ALT + Page_Up", "CTRL + SUPER + SHIFT + Left" },
     kbNextWs                   = { "SUPER + mouse_down", "CTRL + SUPER + Right", "SUPER + Page_Down" },
     kbPrevWs                   = { "SUPER + mouse_up", "CTRL + SUPER + Left", "SUPER + Page_Up" },
+    kbNewWs                    = "CTRL + SUPER + D",
+    kbCloseWs                  = "CTRL + SUPER + F4",
+    kbWsToNextScreen           = "CTRL + SUPER + ALT + Right",
+    kbWsToPrevScreen           = "CTRL + SUPER + ALT + Left",
     kbNextWsGroup              = "CTRL + SUPER + mouse_down",
     kbPrevWsGroup              = "CTRL + SUPER + mouse_up",
 
@@ -152,4 +156,12 @@ return {
     kbClipboardDel             = "SUPER + ALT + V",
     kbClipboardPasteLatest     = "CTRL + SHIFT + ALT + V",
     kbEmoji                    = "SUPER + Period",
+
+    -- Keyboard layouts, magnifier and the list of all keys
+    kbLayoutNext               = "SUPER + Space",
+    kbLayoutPrev               = "SUPER + SHIFT + Space",
+    kbMagnifyMore              = "SUPER + KP_Add",
+    kbMagnifyLess              = "SUPER + KP_Subtract",
+    kbMagnifyOff               = "SUPER + Escape",
+    kbShortcuts                = "SUPER + SHIFT + Slash",
 }

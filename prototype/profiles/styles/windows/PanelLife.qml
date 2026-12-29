@@ -47,7 +47,7 @@ Scope {
         running: root.keep && root.committed && !root.built && !root.showing
         onTriggered: {
             const focused = String(root.services?.wm?.focusedMonitor ?? "");
-            root.firstScreen = focused !== "" ? focused : (Quickshell.screens[0]?.name ?? "");
+            root.firstScreen = focused !== "" ? focused : (root.services?.displays?.main || Quickshell.screens[0]?.name || "");
             if (root.home)
                 root.build();
         }

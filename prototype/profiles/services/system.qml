@@ -18,6 +18,7 @@ Scope {
     property bool idleInhibit: false
     property bool gameMode: false
     property bool transparencyEffects: true
+    property real motionScale: 1
 
     function setUptimeActive(on) {}
     function setStatsActive(on) {}

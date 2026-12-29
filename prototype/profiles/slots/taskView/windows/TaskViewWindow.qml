@@ -40,7 +40,7 @@ WMouseAreaButton {
     readonly property bool isFloating: Boolean(winCard.toplevel?.floating)
     readonly property bool isPinned: Boolean(winCard.toplevel?.pinned)
     readonly property var waylandToplevel: winCard.toplevel?.wayland ?? null
-    readonly property real titleBarImplicitHeight: titleBar.implicitHeight
+    readonly property real titleBarImplicitHeight: 40
 
     function closeWindow(): void {
         if (winCard.address !== "")
@@ -49,13 +49,13 @@ WMouseAreaButton {
 
     color: winCard.Drag.active
         ? ColorUtils.transparentize(Looks.colors.bg1Base, 1)
-        : (winCard.containsMouse ? Looks.colors.bg1Base : Looks.colors.bgPanelFooterBackground)
+        : (Looks.dark ? (winCard.containsMouse ? "#454547" : "#39393B") : (winCard.containsMouse ? "#FFFFFF" : "#F3F6FB"))
     borderColor: ColorUtils.transparentize(Looks.colors.bg2Border, winCard.Drag.active ? 1 : 0)
     radius: Looks.radius.large
     clip: true
 
     implicitWidth: Math.max(Math.round(winCard.previewSize.width) + 2, 138)
-    implicitHeight: Math.round(winCard.previewSize.height) + Math.round(titleBar.implicitHeight) + 2
+    implicitHeight: Math.round(winCard.previewSize.height) + winCard.titleBarImplicitHeight + 2
 
     scale: (winCard.pressedButtons & Qt.LeftButton || winCard.Drag.active) ? (winCard.droppable ? 0.4 : 0.95) : 1
 
@@ -96,7 +96,7 @@ WMouseAreaButton {
             id: titleBar
 
             Layout.fillWidth: true
-            Layout.preferredHeight: 36
+            Layout.preferredHeight: winCard.titleBarImplicitHeight
             Layout.leftMargin: 10
             Layout.rightMargin: 6
             opacity: winCard.Drag.active ? 0 : 1
@@ -116,7 +116,7 @@ WMouseAreaButton {
                 elide: Text.ElideRight
                 text: winCard.displayTitle
                 color: winCard.isMinimized ? Looks.colors.subfg : Looks.colors.fg
-                font.pixelSize: Looks.font.pixelSize.normal
+                font.pixelSize: Looks.font.pixelSize.large
                 font.weight: Looks.font.weight.regular
             }
 
@@ -222,13 +222,18 @@ WMouseAreaButton {
         downDirection: true
 
         Action {
-            enabled: winCard.isFloating
             icon.name: winCard.isPinned ? "checkmark" : ""
             text: winCard.services.i18n.tr("Show this window on all desktops")
             onTriggered: {
                 if (winCard.address !== "")
                     winCard.services.wm.pinWindow(winCard.address);
             }
+        }
+
+        Action {
+            icon.name: winCard.services.wm.isProgramPinned?.(winCard.appId) ? "checkmark" : ""
+            text: winCard.services.i18n.tr("Show windows from this app on all desktops")
+            onTriggered: winCard.services.wm.pinProgram(winCard.address)
         }
 
         Action {

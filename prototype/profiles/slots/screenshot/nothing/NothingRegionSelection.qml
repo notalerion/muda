@@ -164,7 +164,12 @@ Item {
     }
 
     focus: true
-    Component.onCompleted: panelRoot.forceActiveFocus()
+    Component.onCompleted: {
+        panelRoot.forceActiveFocus();
+        const cap = panelRoot.services?.capture;
+        panelRoot.mediaType = cap?.startWithVideo ? 1 : 0;
+        panelRoot.recordSound = Boolean(cap?.startWithSound || cap?.sound);
+    }
 
     Keys.onPressed: event => {
         if (event.key === Qt.Key_Escape) {
@@ -344,7 +349,10 @@ Item {
                     visible: panelRoot.mediaType === 1
                     label: panelRoot.tr("audio")
                     selected: panelRoot.recordSound
-                    onClicked: panelRoot.recordSound = !panelRoot.recordSound
+                    onClicked: {
+                        panelRoot.recordSound = !panelRoot.recordSound;
+                        panelRoot.services?.capture?.set("sound", panelRoot.recordSound);
+                    }
                 }
 
                 Rectangle {

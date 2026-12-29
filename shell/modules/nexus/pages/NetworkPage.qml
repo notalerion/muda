@@ -58,6 +58,18 @@ PageBase {
             }
         }
 
+        RowButton {
+            Layout.topMargin: Nmcli.hasAvailableEthernet ? Tokens.spacing.large : 0
+            visible: NetworkSignIn.portal
+            first: true
+            last: true
+            icon: "captive_portal"
+            text: Tr.tr("Open sign-in page")
+            subtext: Tr.tr("This network wants a sign-in on its page before the internet works.")
+            disabled: NetworkSignIn.portalOpen
+            onClicked: NetworkSignIn.openPortal()
+        }
+
         ToggleRow {
             Layout.topMargin: Nmcli.hasAvailableEthernet ? Tokens.spacing.large : 0
             first: true

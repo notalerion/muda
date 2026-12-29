@@ -1,0 +1,101 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+pragma ComponentBehavior: Bound
+
+import QtQuick
+import QtQuick.Layouts
+import Caelestia.Config
+import Caelestia.I18n
+import qs.components
+import qs.modules.nexus
+import qs.modules.nexus.common
+
+// Drives that can be taken out, and the way to printers, input, the device list and storage
+PageBase {
+    id: root
+
+    readonly property var dev: SettingsKit.services?.devices ?? null
+
+    title: Tr.tr("Devices & storage")
+
+    ColumnLayout {
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.top: parent.top
+        width: root.cappedWidth
+        spacing: Tokens.spacing.extraSmall / 2
+
+        SectionHeader {
+            first: true
+            text: Tr.tr("Removable drives")
+        }
+
+        InfoRow {
+            visible: drives.count === 0
+            first: true
+            label: root.dev?.available === false ? Tr.tr("Drives need the package udisks2, which is not there or does not run") : Tr.tr("No drive is plugged in")
+            value: ""
+        }
+
+        Repeater {
+            id: drives
+
+            // Two rows for each: open, eject
+            model: [].concat(...(root.dev?.drives ?? []).map(d => [...d.volumes.map(v => ({ drive: d, volume: v })), { drive: d, volume: null }]))
+
+            RowButton {
+                id: row
+
+                required property var modelData
+                required property int index
+
+                first: row.index === 0
+                icon: row.modelData.volume ? "folder" : "eject"
+                text: row.modelData.volume ? root.dev.title(row.modelData.volume, row.modelData.drive) : Tr.tr("Eject %1").arg(row.modelData.drive.name)
+                subtext: row.modelData.volume ? (row.modelData.volume.mount || SettingsKit.services.storage.size(row.modelData.volume.size)) : root.dev.ejecting === row.modelData.drive.id ? Tr.tr("Do not unplug it yet") : Tr.tr("Before you unplug it")
+                disabled: root.dev.ejecting !== ""
+                onClicked: row.modelData.volume ? root.dev.open(row.modelData.volume.device) : root.dev.eject(row.modelData.drive.id)
+            }
+        }
+
+        ChoiceRow {
+            last: true
+            label: Tr.tr("When a drive is plugged in")
+            choices: [{ text: Tr.tr("Ask"), value: "ask" }, { text: Tr.tr("Open it"), value: "open" }, { text: Tr.tr("Do nothing"), value: "nothing" }]
+            value: root.dev?.autoPlay ?? "ask"
+            onPicked: value => root.dev.setAutoPlay(value)
+        }
+
+        SectionHeader {
+            text: Tr.tr("This computer")
+        }
+
+        NavRow {
+            first: true
+            icon: "print"
+            text: Tr.tr("Printers")
+            subtext: Tr.tr("Add, queue, test page")
+            onClicked: root.nState.openSubPage(1)
+        }
+
+        NavRow {
+            icon: "mouse"
+            text: Tr.tr("Mouse, touchpad, keyboard and pen")
+            subtext: Tr.tr("Speed, scrolling, buttons, gestures")
+            onClicked: root.nState.openSubPage(2)
+        }
+
+        NavRow {
+            icon: "memory"
+            text: Tr.tr("Device list")
+            subtext: Tr.tr("What this computer has, and the drivers")
+            onClicked: root.nState.openSubPage(3)
+        }
+
+        NavRow {
+            last: true
+            icon: "hard_drive"
+            text: Tr.tr("Storage")
+            subtext: Tr.tr("What takes the space, temporary files")
+            onClicked: root.nState.openSubPage(4)
+        }
+    }
+}

@@ -23,10 +23,12 @@ PanelWindow {
 
     readonly property string myScreenName: root.screen ? root.screen.name : ""
     readonly property bool isFocusedScreen: {
+        if (root.services?.displays)
+            return root.services.displays.shows(root.myScreenName);
         const fm = String(root.services?.wm?.focusedMonitor ?? "");
         return fm === "" || fm === root.myScreenName;
     }
-    readonly property bool barAtBottom: root.tokens?.barAtBottom !== undefined ? Boolean(root.tokens.barAtBottom) : true
+    readonly property bool barAtBottom: root.services?.taskbar?.get("place") === "top" ? false : root.tokens?.barAtBottom !== undefined ? Boolean(root.tokens.barAtBottom) : true
     readonly property int osdTimeout: Number(root.tokens?.osdTimeout ?? 2000)
 
     property bool osdActive: false

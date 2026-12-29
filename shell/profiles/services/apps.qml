@@ -34,6 +34,14 @@ Scope {
 
     readonly property AppIcons icons: Icons.apps
 
+    Connections {
+        target: root.icons
+
+        function onIndexChanged(): void {
+            root.identityRevision += 1;
+        }
+    }
+
     function normalizeKey(id) {
         return String(id ?? "").trim().toLowerCase().replace(/\.desktop$/, "");
     }

@@ -49,6 +49,17 @@ Item {
                 font.pixelSize: 24
             }
 
+            Rectangle {
+                visible: root.page.screens.length > 1 && tile.screen?.name === root.page.main
+                anchors.top: parent.top
+                anchors.right: parent.right
+                anchors.margins: 8
+                width: 6
+                height: 6
+                radius: 3
+                color: root.kit?.accent ?? "#d71921"
+            }
+
             MouseArea {
                 id: area
 

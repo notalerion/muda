@@ -17,6 +17,41 @@ Singleton {
     property string osLogo: Qt.resolvedUrl(`${Quickshell.shellDir}/assets/logo.svg`)
     property bool isDefaultLogo: true
 
+    // The system as the style calls it, the same as fastfetch shows (modules/fetch/identity.py); [name, parent]
+    // comes from the profile host. The real names only when asked for, for support
+    property var style: ["default"]
+    property bool showReal: false
+    property var identity: ({})
+    readonly property string shownOs: root.showReal ? root.osPrettyName || root.osName : root.identity.edition ?? ""
+    readonly property string shownVersion: root.showReal ? "" : root.identity.version ?? ""
+    readonly property string shownBuild: root.showReal ? "" : root.identity.build ?? ""
+    readonly property string shownKernel: root.showReal ? root.kernel : root.identity.kernel ?? ""
+    readonly property string graphics: (root.identity.graphics ?? []).join(", ")
+
+    onStyleChanged: identityReader.running = true
+    onShowRealChanged: osRelease.reload()
+
+    Process {
+        id: identityReader
+
+        running: true
+        command: ["python3", `${Quickshell.env("MUDA_MODULES_ROOT") || Quickshell.shellPath("../modules")}/fetch/identity.py`, ...root.style]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    root.identity = JSON.parse(text);
+                } catch (e) {
+                    root.identity = {};
+                }
+            }
+        }
+        // The style changed again while it was reading
+        onExited: {
+            if (command.slice(2).join() !== root.style.join())
+                Qt.callLater(() => running = true);
+        }
+    }
+
     property string uptime
     // Uptime trimmed to its two largest components
     property string uptimeShort
@@ -67,9 +102,12 @@ Singleton {
             } else if (GlobalConfig.general.logo) {
                 root.osLogo = Quickshell.iconPath(GlobalConfig.general.logo, true) || "file://" + Paths.absolutePath(GlobalConfig.general.logo);
                 root.isDefaultLogo = false;
-            } else if (logo) {
+            } else if (logo && root.showReal) {
                 root.osLogo = logo;
                 root.isDefaultLogo = false;
+            } else {
+                root.osLogo = Qt.resolvedUrl(`${Quickshell.shellDir}/assets/logo.svg`);
+                root.isDefaultLogo = true;
             }
         }
     }

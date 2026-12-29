@@ -22,6 +22,7 @@ FocusScope {
     property var rows: []
     property var buttons: []
     property bool classic: false
+    property var skin: null // colours and shape of another style: WMenuFlyout.qml
 
     property bool open: false
     property real pointX: 0
@@ -190,6 +191,7 @@ FocusScope {
         rows: root.rows
         buttons: root.buttons
         classic: root.classic
+        skin: root.skin
         upwards: root.upwards
         opened: root.openedRow
         maximumHeight: root.height - root.gap * 2
@@ -221,6 +223,7 @@ FocusScope {
         visible: root.openedRow >= 0 && main.visible
         rows: root.submenuRows
         classic: root.classic
+        skin: root.skin
         opacity: main.opacity
         enabled: root.open
         maximumHeight: root.height - root.gap * 2
@@ -245,16 +248,16 @@ FocusScope {
             property: "reveal"
             from: 0
             to: 1
-            duration: 250
+            duration: Motion.menuIn
             easing.type: Easing.BezierSpline
-            easing.bezierCurve: [0, 0, 0, 1, 1, 1]
+            easing.bezierCurve: Motion.enter
         }
         NumberAnimation {
             target: main
             property: "opacity"
             from: 0
             to: 1
-            duration: 83
+            duration: Motion.fade
         }
     }
 
@@ -265,9 +268,9 @@ FocusScope {
         property: "reveal"
         from: 0
         to: 1
-        duration: 250
+        duration: Motion.menuIn
         easing.type: Easing.BezierSpline
-        easing.bezierCurve: [0, 0, 0, 1, 1, 1]
+        easing.bezierCurve: Motion.enter
     }
 
     NumberAnimation {
@@ -276,7 +279,7 @@ FocusScope {
         target: main
         property: "opacity"
         to: 0
-        duration: 83
+        duration: Motion.fade
         onFinished: root.closed()
     }
 }

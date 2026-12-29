@@ -26,6 +26,8 @@ Item {
     property int opened: -1
     property real reveal: 1
     property int maximumHeight: 4000
+    // Other styles: { pane, border, fg, hint, line, plate, accent, radius, plateRadius, rowHeight, font, capitals }
+    property var skin: null
 
     signal hovered(int index)
     signal clicked(int index)
@@ -35,17 +37,17 @@ Item {
     readonly property int count: root.buttonCount + root.rows.length
     readonly property bool hasMarks: root.rows.some(r => r.checked !== undefined || r.radio !== undefined)
     readonly property bool hasPictures: !root.classic && root.rows.some(r => r.icon || r.image)
-    readonly property int rowHeight: root.classic ? 24 : 32
+    readonly property int rowHeight: root.skin ? root.skin.rowHeight : root.classic ? 24 : 32
     readonly property int stripHeight: root.hasButtons ? 60 : 0
     readonly property int pictureX: root.hasMarks ? 44 : 15
     readonly property int textX: root.hasPictures ? root.pictureX + 27 : (root.hasMarks || root.classic ? 38 : 15)
 
-    readonly property color fg: Looks.dark ? "#FFFFFF" : "#E4000000"
-    readonly property color hint: Looks.dark ? "#C5FFFFFF" : "#9E000000"
-    readonly property color disabledFg: Looks.dark ? "#5DFFFFFF" : "#5C000000"
-    readonly property color line: Looks.dark ? "#15FFFFFF" : "#0F000000"
-    readonly property color plateHover: Looks.dark ? "#0FFFFFFF" : "#09000000"
-    readonly property color platePressed: Looks.dark ? "#0AFFFFFF" : "#06000000"
+    readonly property color fg: root.skin ? root.skin.fg : Looks.dark ? "#FFFFFF" : "#E4000000"
+    readonly property color hint: root.skin ? root.skin.hint : Looks.dark ? "#C5FFFFFF" : "#9E000000"
+    readonly property color disabledFg: root.skin ? ColorUtils.applyAlpha(root.skin.fg, 0.36) : Looks.dark ? "#5DFFFFFF" : "#5C000000"
+    readonly property color line: root.skin ? root.skin.line : Looks.dark ? "#15FFFFFF" : "#0F000000"
+    readonly property color plateHover: root.skin ? root.skin.plate : Looks.dark ? "#0FFFFFFF" : "#09000000"
+    readonly property color platePressed: root.skin ? root.skin.plate : Looks.dark ? "#0AFFFFFF" : "#06000000"
 
     readonly property int contentHeight: root.stripHeight + rowColumn.height + (root.hasButtons ? 0 : 2) + 4
 
@@ -102,14 +104,15 @@ Item {
     FontMetrics {
         id: labelFont
 
-        font.family: Looks.font.family.ui
+        font.family: root.skin?.font ?? Looks.font.family.ui
         font.pixelSize: root.classic ? 12 : 14
+        font.capitalization: root.skin?.capitals ? Font.AllUppercase : Font.MixedCase
     }
 
     FontMetrics {
         id: hintFont
 
-        font.family: Looks.font.family.ui
+        font.family: root.skin?.font ?? Looks.font.family.ui
         font.pixelSize: 12
     }
 
@@ -126,10 +129,10 @@ Item {
         y: root.upwards ? root.height - height : 0
         width: root.width
         height: Math.round(root.height * (0.5 + 0.5 * root.reveal))
-        radius: Looks.radius.large
-        color: ColorUtils.applyAlpha(Looks.dark ? "#2C2C2C" : "#F9F9F9", !Looks.effectiveTransparency ? 1 : (Looks.dark ? 0.82 : 0.80))
+        radius: root.skin?.radius ?? Looks.radius.large
+        color: root.skin ? root.skin.pane : ColorUtils.applyAlpha(Looks.dark ? "#2C2C2C" : "#F9F9F9", !Looks.effectiveTransparency ? 1 : (Looks.dark ? 0.82 : 0.80))
         border.width: 1
-        border.color: Looks.dark ? "#59000000" : "#24000000"
+        border.color: root.skin ? root.skin.border : Looks.dark ? "#59000000" : "#24000000"
 
         // Clicks between the rows stay in the menu
         MouseArea {
@@ -278,14 +281,14 @@ Item {
                                     anchors.rightMargin: 4
                                     anchors.topMargin: root.classic ? 1 : 2
                                     anchors.bottomMargin: root.classic ? 1 : 2
-                                    radius: Looks.radius.medium
+                                    radius: root.skin?.plateRadius ?? Looks.radius.medium
                                     color: rowMouse.pressed ? root.platePressed : root.plateHover
                                     border.width: root.keyboard && root.current === row.place ? 2 : 0
                                     border.color: root.fg
                                 }
 
                                 FluentIcon {
-                                    visible: Boolean(row.modelData.checked)
+                                    visible: Boolean(row.modelData.checked) && !root.skin
                                     x: 13
                                     anchors.verticalCenter: parent.verticalCenter
                                     icon: "checkmark"
@@ -294,13 +297,13 @@ Item {
                                 }
 
                                 Rectangle {
-                                    visible: Boolean(row.modelData.radio)
+                                    visible: Boolean(row.modelData.radio || root.skin && row.modelData.checked)
                                     x: 18
                                     anchors.verticalCenter: parent.verticalCenter
-                                    width: 4
-                                    height: 4
-                                    radius: 2
-                                    color: row.ink
+                                    width: root.skin ? 6 : 4
+                                    height: width
+                                    radius: width / 2
+                                    color: root.skin ? root.skin.accent : row.ink
                                 }
 
                                 MenuPicture {

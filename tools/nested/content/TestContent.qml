@@ -42,6 +42,7 @@ Scope {
             activated: t.wayland?.activated ?? t.activated,
             floating: Boolean(ipc.floating),
             pinned: false,
+            maximized: Number(ipc.fullscreen) === 1,
             focusHistoryId: Number(ipc.focusHistoryID ?? -1),
             x: ipc.at?.[0] ?? 0,
             y: ipc.at?.[1] ?? 0,
@@ -134,7 +135,7 @@ Scope {
         target: Hyprland
 
         function onRawEvent(event) {
-            if (["activewindow", "openwindow", "closewindow", "movewindowv2", "changefloatingmode"].includes(event.name))
+            if (["activewindow", "openwindow", "closewindow", "movewindowv2", "changefloatingmode", "fullscreen"].includes(event.name))
                 Hyprland.refreshToplevels();
         }
     }

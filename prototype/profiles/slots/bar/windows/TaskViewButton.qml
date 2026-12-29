@@ -7,7 +7,7 @@ import QtQuick
 AppButton {
     id: root
 
-    plate: false
+    plate: Boolean(root.options?.get("plateSystem"))
 
     required property var services
     required property var bus

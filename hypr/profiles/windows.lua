@@ -54,14 +54,16 @@ local FRAME = {
 }
 
 -- Non-fullscreen translucent shell layers only:
--- - Taskbar (`bar`) and `widgets` card use xray (wallpaper-only, like Windows 11 Mica).
+-- - Taskbar (`bar`) and `widgets` card use xray (wallpaper-only, like Windows 11 Mica). The shell says
+--   how the bar is blurred, from the look the user chose for it (shell/profiles/services/taskbar.qml).
 -- - Exact-sized card overlays (`osd`, `notifications-popup`, `fallback-notifs`, and card-sized
 --   `quickSettings`, `notifications`, `altTab` whose click-catchers are separate `*-backdrop-*` layers)
 --   use live Acrylic blur.
 -- - Remaining wrapper slots (`launcher`, `clipboard`, `desktop-menu`) enable blur only if sized smaller
 --   than the screen; full-screen transparent wrappers and `*-backdrop-*` layers get no blur.
 -- - Opaque layers (`power`, `taskView`, `run`, `wallpaper`, `snap`, `titlebar-menu`, `polkit`) get no blur.
-local MUDA_BAR_NAMESPACE    = "^muda-(proto-)?(bar|widgets)-windows$"
+local MUDA_BAR_NAMESPACE    = "^muda-(proto-)?bar-windows$"
+local MUDA_WIDGETS_NAMESPACE = "^muda-(proto-)?widgets-windows$"
 local MUDA_FLYOUT_NAMESPACE = "^(muda-(proto-)?(osd|notifications-popup|quickSettings|notifications|altTab)-windows|muda-fallback-notifs)$"
 local MUDA_CARD_SPECS       = {
     { slot = "launcher",      xray = true  },
@@ -84,6 +86,16 @@ local function is_fullscreen_layer(ls)
     local mw  = (rot and mon.height or mon.width) / sc
     local mh  = (rot and mon.width or mon.height) / sc
     return ls.w >= (mw - 16) and ls.h >= (mh - 96)
+end
+
+-- "on": behind what is more than half opaque; "low": also behind a weak colour; "off": not at all
+local function sync_bar_blur(ctx, reduced)
+    local mode = reduced and "off" or _G._muda_bar_blur or "on"
+    for name, handle in pairs(ctx.state.bar_blur_rules or {}) do
+        if handle and handle.set_enabled then
+            pcall(handle.set_enabled, handle, name == mode)
+        end
+    end
 end
 
 local function sync_card_blur_rules(ctx, reduced)
@@ -139,8 +151,9 @@ local function paint(ctx)
             },
         },
     })
-    if ctx.state.bar_blur_rule and ctx.state.bar_blur_rule.set_enabled then
-        pcall(ctx.state.bar_blur_rule.set_enabled, ctx.state.bar_blur_rule, not reduced)
+    sync_bar_blur(ctx, reduced)
+    if ctx.state.widgets_blur_rule and ctx.state.widgets_blur_rule.set_enabled then
+        pcall(ctx.state.widgets_blur_rule.set_enabled, ctx.state.widgets_blur_rule, not reduced)
     end
     if ctx.state.flyout_blur_rule and ctx.state.flyout_blur_rule.set_enabled then
         pcall(ctx.state.flyout_blur_rule.set_enabled, ctx.state.flyout_blur_rule, not reduced)
@@ -263,17 +276,18 @@ return {
     },
 
     -- Exact Windows 11 durations (in 250 ms = 2.5 ds, out 167 ms = 1.67 ds);
+    -- Opening measured on recordings, docs/MOTION.md: from 0.83 of the size, seen after 83 ms.
     -- compositor layer animations disabled so shell animations never move twice.
     animations = {
-        { leaf = "windowsIn",        enabled = true,  speed = 2.5,  bezier = "winFluentDecel", style = "popin 95%" },
-        { leaf = "windowsOut",       enabled = true,  speed = 1.67, bezier = "winFluentAccel", style = "popin 95%" },
+        { leaf = "windowsIn",        enabled = true,  speed = 2.5,  bezier = "winFluentDecel", style = "popin 83%" },
+        { leaf = "windowsOut",       enabled = true,  speed = 1.67, bezier = "winFluentAccel", style = "popin 90%" },
         { leaf = "windowsMove",      enabled = true,  speed = 2.5,  bezier = "winFluentDecel" },
-        { leaf = "fadeIn",           enabled = true,  speed = 2.5,  bezier = "winFluentDecel" },
+        { leaf = "fadeIn",           enabled = true,  speed = 0.83, bezier = "default" },
         { leaf = "fadeOut",          enabled = true,  speed = 1.67, bezier = "winFluentAccel" },
         { leaf = "fade",             enabled = true,  speed = 2.5,  bezier = "winFluentDecel" },
         { leaf = "fadeDim",          enabled = true,  speed = 1.67, bezier = "winFluentDecel" },
         { leaf = "border",           enabled = true,  speed = 1.67, bezier = "winFluentDecel" },
-        { leaf = "workspaces",       enabled = true,  speed = 2.5,  bezier = "winFluentDecel", style = "fade" },
+        { leaf = "workspaces",       enabled = true,  speed = 2.5,  bezier = "winFluentDecel", style = "slide" },
         { leaf = "specialWorkspace", enabled = true,  speed = 2.5,  bezier = "winFluentDecel", style = "slidefadevert 18%" },
         { leaf = "layersIn",         enabled = false, speed = 1,    bezier = "winFluentDecel" },
         { leaf = "layersOut",        enabled = false, speed = 1,    bezier = "winFluentAccel" },
@@ -319,14 +333,38 @@ return {
     },
 
     apply = function(ctx)
-        ctx.state.bar_blur_rule = ctx.add_layer_rule({
-            name         = "muda-profile-windows-bar-blur",
-            match        = { namespace = MUDA_BAR_NAMESPACE },
+        ctx.state.bar_blur_rules = {
+            on = ctx.add_layer_rule({
+                name         = "muda-profile-windows-bar-blur",
+                match        = { namespace = MUDA_BAR_NAMESPACE },
+                blur         = true,
+                blur_popups  = true,
+                xray         = true,
+                ignore_alpha = 0.5,
+            }, "bar-blur"),
+            -- Without the popups: their soft shadow would be blurred too. They are opaque
+            low = ctx.add_layer_rule({
+                name         = "muda-profile-windows-bar-blur-low",
+                match        = { namespace = MUDA_BAR_NAMESPACE },
+                blur         = true,
+                blur_popups  = false,
+                xray         = true,
+                ignore_alpha = 0.02,
+            }, "bar-blur-low"),
+        }
+        _G._muda_bar_blur_apply = function()
+            if not ctx.state.gone then
+                sync_bar_blur(ctx, decoration.is_reduced_effects(ctx.look))
+            end
+        end
+        ctx.state.widgets_blur_rule = ctx.add_layer_rule({
+            name         = "muda-profile-windows-widgets-blur",
+            match        = { namespace = MUDA_WIDGETS_NAMESPACE },
             blur         = true,
             blur_popups  = true,
             xray         = true,
             ignore_alpha = 0.5,
-        }, "bar-blur")
+        }, "widgets-blur")
         ctx.state.flyout_blur_rule = ctx.add_layer_rule({
             name         = "muda-profile-windows-flyout-blur",
             match        = { namespace = MUDA_FLYOUT_NAMESPACE },
@@ -369,8 +407,8 @@ return {
         snap.enable(ctx, { gap = 4, titlebar_height = TITLEBAR_HEIGHT })
 
         if ctx.replace_bind then
-            for _, key in ipairs(require("hyprland.windows_keys")(snap, floating)) do
-                ctx.replace_bind(key[1], key[2], key[3])
+            for _, key in ipairs(require("hyprland.windows_keys").windows(snap, floating)) do
+                ctx.replace_bind(key[1], key[2], key[3], key[4])
             end
         end
 

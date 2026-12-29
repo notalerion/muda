@@ -7,6 +7,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Wayland
 import "../../../styles/nothing"
+import "../menu.js" as Menu
 
 // qmllint disable uncreatable-type
 PanelWindow {
@@ -23,11 +24,20 @@ PanelWindow {
     readonly property string surfaceNamespace: WlrLayershell.namespace
 
     readonly property bool vertical: (root.tokens?.position ?? "top") === "left"
-    readonly property int thickness: Math.max(24, Number(root.tokens?.thickness ?? 28))
-    readonly property int outerMargin: Math.max(0, Number(root.tokens?.margin ?? 0))
-    readonly property int pillRadius: Math.max(0, Number(root.tokens?.radius ?? 0))
-    readonly property int reservedSize: root.thickness + root.outerMargin * 2
-    readonly property int reportedExclusiveZone: root.committed ? root.reservedSize : 0
+    // The options of the taskbar that fit this bar: look, shape, height, screens, clock
+    readonly property var options: root.services?.taskbar ?? null
+    readonly property bool floating: (root.options?.get("shape") ?? "full") !== "full"
+    readonly property int thickness: ({ small: 24, large: 36 })[root.options?.get("height")] ?? Math.max(24, Number(root.tokens?.thickness ?? 28))
+    readonly property int outerMargin: root.floating ? root.options.get("margin") : Math.max(0, Number(root.tokens?.margin ?? 0))
+    readonly property int pillRadius: root.floating ? Math.min(root.thickness / 2, root.options.get("radius")) : Math.max(0, Number(root.tokens?.radius ?? 0))
+    readonly property bool shown: !(root.options?.get("hiddenScreens") ?? []).includes(root.screenNameKey)
+    readonly property var look: root.options?.lookFor(root.screenNameKey, root.launcherOpen ? "launcher" : root.taskViewOpen ? "taskView" : "", root.powerProfile === "power-saver") ?? null
+    readonly property bool plainLook: !root.look || root.look.look === "normal" || root.look.look === "acrylic"
+    readonly property bool styleDark: String(root.tokens?.mode ?? "dark") !== "light"
+    readonly property bool dark: root.options?.darkOn(root.screenNameKey, root.look, root.styleDark) ?? root.styleDark
+    property bool taskViewOpen: false
+    readonly property int reservedSize: root.shown ? root.thickness + root.outerMargin * 2 : 1
+    readonly property int reportedExclusiveZone: root.committed && root.shown ? root.reservedSize : 0
 
     readonly property string screenNameKey: root.screen ? root.screen.name : ""
 
@@ -50,7 +60,7 @@ PanelWindow {
     }
 
     readonly property var workspaceIds: {
-        const raw = root.services?.wm?.workspaces;
+        const raw = root.services?.wm?.desktopsFor?.(root.screenNameKey).map(d => d.id) ?? root.services?.wm?.workspaces;
         const ids = [];
         if (raw && typeof raw.length === "number") {
             for (let i = 0; i < raw.length && ids.length < 10; i++) {
@@ -60,7 +70,7 @@ PanelWindow {
             }
         }
         if (ids.length === 0)
-            return [1, 2, 3, 4, 5];
+            return [1];
         return ids;
     }
 
@@ -180,7 +190,7 @@ PanelWindow {
         const offset = delta % ids.length;
         const nextIdx = (cur + offset + ids.length) % ids.length;
         if (root.services?.wm && typeof root.services.wm.focusWorkspace === "function")
-            root.services.wm.focusWorkspace(ids[nextIdx]);
+            root.services.wm.focusWorkspace(ids[nextIdx], root.screenNameKey);
     }
 
     function accumulateWheelSteps(currentAccum: int, delta: int): var {
@@ -208,6 +218,30 @@ PanelWindow {
             root.services.power.setProfile(next);
     }
 
+    // The part of slots/bar/menu.js under the pointer: named by objectName "menu:PART"
+    function partAt(x: real, y: real): string {
+        let item = barBody;
+        let at = root.vertical ? Qt.point(barBody.width / 2, y) : Qt.point(x, barBody.height / 2);
+        let part = "bar";
+        for (let next = item.childAt(at.x, at.y); next; next = item.childAt(at.x, at.y)) {
+            at = item.mapToItem(next, at.x, at.y);
+            item = next;
+            if (item.objectName.startsWith("menu:"))
+                part = item.objectName.slice(5);
+        }
+        return part;
+    }
+
+    readonly property bool seconds: Boolean(root.options?.get("seconds"))
+
+    // Wakes up every second only when asked for
+    SystemClock {
+        id: secondClock
+
+        enabled: root.seconds && root.shown
+        precision: SystemClock.Seconds
+    }
+
     visible: root.committed
     color: "transparent"
     implicitHeight: root.reservedSize
@@ -223,7 +257,7 @@ PanelWindow {
     WlrLayershell.namespace: "muda-proto-bar-nothing"
     WlrLayershell.layer: WlrLayer.Top
     WlrLayershell.exclusionMode: ExclusionMode.Normal
-    WlrLayershell.exclusiveZone: root.committed ? root.reservedSize : 0
+    WlrLayershell.exclusiveZone: root.reportedExclusiveZone
 
     Component.onCompleted: {
         root.syncBusOpenState();
@@ -233,7 +267,8 @@ PanelWindow {
     GlyphPalette {
         id: pal
 
-        tokens: root.tokens
+        // Clear over a light wallpaper: the colours of the light style, and the other way round
+        tokens: root.dark === root.styleDark ? root.tokens : Object.assign({}, root.tokens, { mode: root.dark ? "dark" : "light" })
     }
 
     Connections {
@@ -242,7 +277,9 @@ PanelWindow {
         function onSlotOpenChanged(slot: string, screenName: string, isOpen: bool): void {
             if (screenName !== "" && screenName !== root.screenNameKey)
                 return;
-            if (slot === "launcher")
+            if (slot === "taskView")
+                root.taskViewOpen = isOpen;
+            else if (slot === "launcher")
                 root.launcherOpen = isOpen;
             else if (slot === "power")
                 root.powerOpen = isOpen;
@@ -269,15 +306,21 @@ PanelWindow {
         width: Math.max(0, parent.width - root.outerMargin * 2)
         height: Math.max(0, parent.height - root.outerMargin * 2)
         radius: root.pillRadius
-        color: root.pillRadius > 0 || root.outerMargin > 0 ? pal.s1 : pal.bg
+        visible: root.shown
+        color: {
+            if (root.plainLook)
+                return root.pillRadius > 0 || root.outerMargin > 0 ? pal.s1 : pal.bg;
+            const c = Qt.color(root.look.color);
+            return Qt.rgba(c.r, c.g, c.b, root.look.look === "clear" ? 0 : root.look.look === "opaque" ? 1 : root.look.strength);
+        }
         border {
-            width: root.pillRadius > 0 || root.outerMargin > 0 ? 1 : 0
+            width: (root.pillRadius > 0 || root.outerMargin > 0) && root.options?.get("line") !== false ? 1 : 0
             color: pal.s3
         }
 
         // Docked hairline separator when radius and margin are 0
         Rectangle {
-            visible: root.pillRadius === 0 && root.outerMargin === 0
+            visible: root.pillRadius === 0 && root.outerMargin === 0 && root.options?.get("line") !== false
             x: root.vertical ? parent.width - 1 : 0
             y: root.vertical ? 0 : parent.height - 1
             width: root.vertical ? 1 : parent.width
@@ -299,6 +342,23 @@ PanelWindow {
                 if (res.steps !== 0)
                     root.stepWorkspace(-res.steps);
             }
+        }
+
+        // The pictures only take the left button: a right click anywhere on the bar comes here
+        MouseArea {
+            anchors.fill: parent
+            acceptedButtons: Qt.RightButton
+            onClicked: event => barMenu.open(barBody, root.vertical ? barBody.width + 6 : event.x, root.vertical ? event.y : barBody.height + 6,
+                Menu.items(root.partAt(event.x, event.y), root.services, root.screenNameKey, {
+                    taskView: () => root.bus.toggle("taskView", root.screenNameKey)
+                }))
+        }
+
+        GlyphMenu {
+            id: barMenu
+
+            pal: pal
+            side: root.vertical ? "left" : "top"
         }
 
         // 1. Launcher mark: 16-dot ring with single center dot (Nothing Red when live or launcher open).
@@ -413,7 +473,7 @@ PanelWindow {
                                 margins: -4
                             }
                             cursorShape: Qt.PointingHandCursor
-                            onClicked: root.services.wm.focusWorkspace(hWsPill.wsId)
+                            onClicked: root.services.wm.focusWorkspace(hWsPill.wsId, root.screenNameKey)
                         }
                     }
                 }
@@ -466,7 +526,7 @@ PanelWindow {
                                 margins: -4
                             }
                             cursorShape: Qt.PointingHandCursor
-                            onClicked: root.services.wm.focusWorkspace(vWsPill.wsId)
+                            onClicked: root.services.wm.focusWorkspace(vWsPill.wsId, root.screenNameKey)
                         }
                     }
                 }
@@ -502,6 +562,7 @@ PanelWindow {
 
         // 4. Center Doto clock + localized short date; click toggles notifications/calendar drawer.
         Item {
+            objectName: "menu:clock"
             id: centerClock
 
             anchors.centerIn: parent
@@ -516,7 +577,7 @@ PanelWindow {
 
                 GlyphNum {
                     anchors.verticalCenter: parent.verticalCenter
-                    text: String(root.services?.clock?.timeText ?? "00:00")
+                    text: root.options?.timeText(root.seconds ? secondClock.date : root.services.clock.date, root.seconds) ?? String(root.services?.clock?.timeText ?? "00:00")
                     px: barBody.clockPx
                     color: root.notificationsOpen ? pal.accent : pal.fg
                 }
@@ -597,6 +658,7 @@ PanelWindow {
 
                     // Dot-matrix 6-dot Wi-Fi fan (1 bottom + 2 mid + 3 top arc)
                     Item {
+                        objectName: "menu:network"
                         width: 16
                         height: 16
                         anchors.verticalCenter: parent.verticalCenter
@@ -638,6 +700,7 @@ PanelWindow {
 
                     // Audio speaker + wave dots; mouse wheel adjusts volume, middle click mutes
                     Item {
+                        objectName: "menu:sound"
                         width: 15
                         height: 12
                         anchors.verticalCenter: parent.verticalCenter
@@ -726,6 +789,7 @@ PanelWindow {
 
                     // Battery capsule + fixed-width "100" label (zero idle timers)
                     Item {
+                        objectName: "menu:battery"
                         visible: root.hasBattery
                         anchors.verticalCenter: parent.verticalCenter
                         width: batRow.implicitWidth
@@ -827,12 +891,25 @@ PanelWindow {
                     }
                 }
 
+                RecordMark {
+                    anchors.verticalCenter: parent.verticalCenter
+                }
+
+                EjectMark {
+                    anchors.verticalCenter: parent.verticalCenter
+                }
+
                 ClipboardMark {
+                    anchors.verticalCenter: parent.verticalCenter
+                }
+
+                LayoutMark {
                     anchors.verticalCenter: parent.verticalCenter
                 }
 
                 // Notifications / DND indicator (click opens notifications)
                 Item {
+                    objectName: "menu:bell"
                     anchors.verticalCenter: parent.verticalCenter
                     width: 13
                     height: 13
@@ -938,6 +1015,7 @@ PanelWindow {
 
                 // Quick settings dot-cluster trigger
                 Item {
+                    objectName: "menu:network"
                     anchors.horizontalCenter: parent.horizontalCenter
                     width: 14
                     height: 12
@@ -975,6 +1053,7 @@ PanelWindow {
 
                 // Vertical battery capsule
                 Rectangle {
+                    objectName: "menu:battery"
                     visible: root.hasBattery
                     anchors.horizontalCenter: parent.horizontalCenter
                     width: 11
@@ -993,7 +1072,19 @@ PanelWindow {
                     }
                 }
 
+                RecordMark {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                }
+
+                EjectMark {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                }
+
                 ClipboardMark {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                }
+
+                LayoutMark {
                     anchors.horizontalCenter: parent.horizontalCenter
                 }
 
@@ -1039,7 +1130,90 @@ PanelWindow {
         }
     }
 
+    // While a program records the screen, ours or another: its name and time, and a click ends it
+    component RecordMark: Item {
+        visible: (root.services?.capture?.marks ?? []).length > 0
+        width: root.vertical ? 14 : recRow.implicitWidth
+        height: 14
+
+        Row {
+            id: recRow
+
+            anchors.centerIn: parent
+            spacing: 5
+
+            Rectangle {
+                anchors.verticalCenter: parent.verticalCenter
+                width: 9
+                height: 9
+                radius: recArea.containsMouse ? 1 : 4.5
+                color: pal.danger
+            }
+
+            GlyphLabel {
+                visible: !root.vertical
+                anchors.verticalCenter: parent.verticalCenter
+                text: {
+                    const marks = root.services?.capture?.marks ?? [];
+                    return marks.length > 1 ? String(marks.length) : marks[0]?.time || marks[0]?.name || "";
+                }
+                px: 11
+                color: pal.fg
+            }
+        }
+
+        MouseArea {
+            id: recArea
+
+            anchors { fill: parent; margins: -3 }
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: root.services.capture.stopMark()
+        }
+    }
+
+    // The keyboard layout, with more than one. Click: all of them
+    component LayoutMark: GlyphLabel {
+        objectName: "menu:language"
+        visible: (root.services?.layouts?.list.length ?? 0) > 1
+        text: root.services?.layouts?.active?.mark ?? ""
+        px: root.vertical ? 8 : 11
+        color: layoutArea.containsMouse ? pal.fg : pal.grey
+
+        MouseArea {
+            id: layoutArea
+
+            anchors { fill: parent; margins: -3 }
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: root.bus.toggle("layouts", root.screenNameKey)
+        }
+    }
+
     // Click: the clipboard history. Right click: its menu
+    // Only while there is a drive to take out: leads to the page with Eject
+    component EjectMark: Item {
+        visible: (root.services?.devices?.drives.length ?? 0) > 0
+        width: 14
+        height: 14
+
+        DotIcon {
+            anchors.centerIn: parent
+            name: "eject"
+            size: 14
+            color: ejectArea.containsMouse ? pal.fg : pal.grey
+        }
+
+        MouseArea {
+            id: ejectArea
+
+            anchors { fill: parent; margins: -3 }
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: root.services.session.openSettings("hardware")
+        }
+    }
+
     component ClipboardMark: Item {
         id: clipMark
 

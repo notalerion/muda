@@ -24,7 +24,7 @@ Scope {
     readonly property string surfaceNamespace: "muda-proto-widgets-windows"
     readonly property int reportedExclusiveZone: 0
     readonly property string myScreenName: root.screen ? root.screen.name : ""
-    readonly property bool barAtBottom: root.tokens?.barAtBottom !== undefined ? Boolean(root.tokens.barAtBottom) : true
+    readonly property bool barAtBottom: root.services?.taskbar?.get("place") === "top" ? false : root.tokens?.barAtBottom !== undefined ? Boolean(root.tokens.barAtBottom) : true
     readonly property bool visible: root.committed && root.panelActive
     readonly property bool backingWindowVisible: cardWin.backingWindowVisible
 

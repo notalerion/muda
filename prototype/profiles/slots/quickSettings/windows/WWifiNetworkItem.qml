@@ -61,9 +61,13 @@ ExpandableChoiceButton {
             root.reset();
     }
     onConnectErrorChanged: {
-        if (root.connectError === "" || root.net?.connectErrorKind !== "password")
+        if (root.connectError === "")
             return;
         root.expanded = true;
+        if (root.net?.connectErrorKind !== "password") {
+            root.asksKey = false;
+            return;
+        }
         root.asksKey = true;
         keyField.forceActiveFocus();
     }
@@ -164,6 +168,33 @@ ExpandableChoiceButton {
                 font.pixelSize: Looks.font.pixelSize.large
                 wrapMode: Text.Wrap
                 text: root.connectError
+            }
+
+            WText {
+                Layout.topMargin: 8
+                Layout.fillWidth: true
+                visible: root.expanded && text !== ""
+                font.pixelSize: Looks.font.pixelSize.large
+                wrapMode: Text.Wrap
+                text: root.net?.repairing && root.isConnecting ? root.net.repairText : root.isActive ? String(root.net?.repaired ?? "") : ""
+            }
+
+            PanelButton {
+                Layout.topMargin: 8
+                Layout.fillWidth: true
+                visible: root.expanded && root.connectError !== "" && !root.isConnecting && root.net.connectFix !== ""
+                text: root.net?.connectFix ?? ""
+                onClicked: root.net.fixConnect()
+            }
+
+            PanelButton {
+                Layout.topMargin: 8
+                Layout.fillWidth: true
+                visible: root.isActive && Boolean(root.net?.portal)
+                enabled: !root.net?.portalOpen
+                accent: true
+                text: root.tr("Open sign-in page")
+                onClicked: root.net.openPortal()
             }
 
             WText {

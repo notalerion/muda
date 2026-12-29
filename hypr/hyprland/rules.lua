@@ -215,7 +215,7 @@ hl.workspace_rule({ workspace = "f[1]s[false]", gaps_out = vars.singleWindowGaps
 ---- Layer rules ----
 ---------------------
 
-hl.layer_rule({ match = { namespace = "hyprpicker" }, animation = "fade" })                 -- Colour picker out animation
+hl.layer_rule({ match = { namespace = "muda-color-picker" }, animation = "fade" })                 -- Colour picker out animation
 hl.layer_rule({ match = { namespace = "logout_dialog" }, animation = "fade" })              -- wlogout
 hl.layer_rule({ match = { namespace = "selection" }, animation = "fade" })                  -- slurp
 hl.layer_rule({ match = { namespace = "wayfreeze" }, animation = "fade" })                  -- wayfreeze

@@ -24,6 +24,15 @@ QtObject {
     property string connectError: ""
     property string connectErrorSsid: ""
     property string connectErrorKind: ""
+    property string connectErrorUuid: ""
+    property string connectFix: ""
+    property bool repairing: false
+    property string repairText: ""
+    property string repaired: ""
+    property bool portal: root.internet === "portal"
+    property bool portalOpen: false
+    property var dialUps: []
+    property bool hasModem: false
     property bool airplane: false
     property var vpns: []
 
@@ -43,6 +52,7 @@ QtObject {
     }
 
     function rescan() {}
+    function diagnose() {}
 
     function watch(on) {}
 
@@ -52,9 +62,37 @@ QtObject {
         connectErrorKind = "";
     }
 
-    function connect(targetSsid, pw, autoconnect) {
+    function connect(targetSsid, pw, autoconnect, anyway) {
         clearError();
     }
+
+    function fixConnect() {}
+
+    function signIn(ssid) {}
+
+    function signInHidden(ssid) {}
+
+    function signInCable(card) {}
+
+    function openPortal() {}
+
+    function readProfile(uuid, done) {
+        done({ compatibility: "automatic", tls: false, mac: "", frames: false, wpa2: false, power: false, dhcp: false, band: "", ipv6: true, first: false, wifi: true, hidden: false, signIn: false, user: "", method: "", domain: "", unchecked: false, personal: true, shares: true, proxy: "none", proxyUrl: "" });
+    }
+
+    function changeProfile(uuid, changes, done) {}
+
+    function shareProfile(uuid, done) {}
+
+    function pickFile(what, done) {}
+
+    function importVpn(path, done) {}
+
+    function dial(data, done) {}
+
+    function setDialUp(uuid, on) {}
+
+    function removeDialUp(uuid) {}
 
     function addNetwork(ssid, pw, security, done) {}
 

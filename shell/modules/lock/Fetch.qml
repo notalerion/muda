@@ -96,7 +96,7 @@ StyledRect {
 
                         if (!hasBatt && rHeight > Tokens.sizes.lock.fetch4LinesHeight)
                             // TRANSLATORS: keep the label padded to 4 chars so the column stays aligned
-                            items.push(Tr.tr("OS  : %1").arg(SysInfo.osPrettyName || SysInfo.osName));
+                            items.push(Tr.tr("OS  : %1").arg(SysInfo.shownOs));
 
                         if (rHeight > (hasBatt ? Tokens.sizes.lock.fetch4LinesHeight : Tokens.sizes.lock.fetch3LinesHeight))
                             // TRANSLATORS: keep the label padded to 4 chars so the column stays aligned

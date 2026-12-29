@@ -47,6 +47,8 @@ PageBase {
 
     readonly property var charge: SettingsKit.services?.battery ?? null
 
+    readonly property var displays: SettingsKit.services?.displays ?? null
+
     title: Tr.tr("Services")
     Component.onCompleted: root.charge?.refresh()
 
@@ -122,9 +124,72 @@ PageBase {
             text: Tr.tr("This battery can stop charging at a limit, but no program here can set it. The package asusctl does it on ASUS laptops.")
         }
 
+        // Displays
+        Variants {
+            id: displayVariants
+
+            model: root.displays?.list ?? []
+
+            MenuItem {
+                required property var modelData
+
+                text: modelData.model ? `${modelData.model} (${modelData.name})` : modelData.name
+            }
+        }
+
+        SectionHeader {
+            id: displaysHeader
+
+            first: !batteryHeader.visible
+            visible: displayVariants.instances.length > 1
+            text: Tr.tr("Displays")
+        }
+
+        SelectRow {
+            first: true
+            visible: displaysHeader.visible
+            label: Tr.tr("Main display")
+            subtext: Tr.tr("Programs without a place of their own open here")
+            menuItems: displayVariants.instances
+            active: displayVariants.instances.find(i => i.modelData.name === root.displays?.main) ?? null
+            onSelected: item => root.displays.setMain(item.modelData.name)
+        }
+
+        ToggleRow {
+            visible: displaysHeader.visible
+            text: Tr.tr("Open programs on the display where they were closed")
+            checked: Boolean(root.displays?.get("remember"))
+            onToggled: root.displays.set("remember", checked)
+        }
+
+        ToggleRow {
+            visible: displaysHeader.visible
+            text: Tr.tr("Hold dragged windows at the edge between displays")
+            checked: Boolean(root.displays?.get("hold"))
+            onToggled: root.displays.set("hold", checked)
+        }
+
+        NavRow {
+            last: true
+            visible: displaysHeader.visible
+            icon: "monitor"
+            text: Tr.tr("Identify")
+            subtext: Tr.tr("Show the number of each display on it")
+            onClicked: root.displays.identify()
+        }
+
+        NavRow {
+            first: !displaysHeader.visible
+            last: true
+            icon: "home_work"
+            text: Tr.tr("Known screens and places")
+            subtext: Tr.tr("What is set again by itself with each display, place and device")
+            onClicked: root.nState.openSubPage(2)
+        }
+
         // Notifications
         SectionHeader {
-            first: !batteryHeader.visible
+            first: !batteryHeader.visible && !displaysHeader.visible
             text: Tr.tr("Notifications")
         }
 

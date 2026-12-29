@@ -31,7 +31,9 @@ Item {
     // The outline drawn in freeform mode
     property var outline: []
     property bool annotate: false
-    property bool recordSound: false
+    // Video: the chosen area waits for Start, and can be drawn again
+    property rect recordArea: Qt.rect(0, 0, 0, 0)
+    readonly property bool recordReady: panelRoot.mediaType === 1 && (panelRoot.recordArea.width > 0 || Boolean(panelRoot.services?.capture?.useObs))
 
     // Nothing of ours is drawn before the still picture is taken, or it would be in it
     property bool frozen: false
@@ -95,6 +97,8 @@ Item {
     }
 
     readonly property int selectionX: {
+        if (panelRoot.recordArea.width > 0 && !panelRoot.dragging)
+            return panelRoot.recordArea.x;
         if (panelRoot.textRead)
             return panelRoot.textArea.x;
         if (panelRoot.selectionMode === 2)
@@ -108,6 +112,8 @@ Item {
     }
 
     readonly property int selectionY: {
+        if (panelRoot.recordArea.width > 0 && !panelRoot.dragging)
+            return panelRoot.recordArea.y;
         if (panelRoot.textRead)
             return panelRoot.textArea.y;
         if (panelRoot.selectionMode === 2)
@@ -121,6 +127,8 @@ Item {
     }
 
     readonly property int selectionWidth: {
+        if (panelRoot.recordArea.width > 0 && !panelRoot.dragging)
+            return panelRoot.recordArea.width;
         if (panelRoot.textRead)
             return panelRoot.textArea.width;
         if (panelRoot.selectionMode === 2)
@@ -134,6 +142,8 @@ Item {
     }
 
     readonly property int selectionHeight: {
+        if (panelRoot.recordArea.width > 0 && !panelRoot.dragging)
+            return panelRoot.recordArea.height;
         if (panelRoot.textRead)
             return panelRoot.textArea.height;
         if (panelRoot.selectionMode === 2)
@@ -192,34 +202,62 @@ Item {
             panelRoot.closeRequested();
             return;
         }
+        if (panelRoot.mediaType === 1) {
+            panelRoot.recordArea = Qt.rect(x, y, w, h);
+            return;
+        }
         const gx = Math.round(panelRoot.screenX + x);
         const gy = Math.round(panelRoot.screenY + y);
         const gw = Math.round(w);
         const gh = Math.round(h);
         const edit = Boolean(panelRoot.annotate);
-        const isVideo = panelRoot.mediaType === 1;
-        const sound = Boolean(panelRoot.recordSound);
 
         panelRoot.deferredActionRequested(() => {
-            if (!isVideo) {
-                if (typeof cap.screenshotArea === "function")
-                    cap.screenshotArea(gx, gy, gw, gh, edit, points);
-                else if (typeof cap.screenshot === "function")
-                    cap.screenshot(isFullscreen ? "screen" : "region");
-            } else if (typeof cap.recordArea === "function") {
-                cap.recordArea(gx, gy, gw, gh, sound);
-            } else if (typeof cap.record === "function") {
-                cap.record(!isFullscreen, sound);
-            }
+            if (typeof cap.screenshotArea === "function")
+                cap.screenshotArea(gx, gy, gw, gh, edit, points);
+            else if (typeof cap.screenshot === "function")
+                cap.screenshot(isFullscreen ? "screen" : "region");
         });
     }
 
+    function startRecording(): void {
+        const cap = panelRoot.services?.capture;
+        const a = panelRoot.recordArea;
+        if (!cap || !panelRoot.recordReady)
+            return;
+        const all = a.width <= 0 || (a.width >= Math.round(panelRoot.width) && a.height >= Math.round(panelRoot.height));
+        // The panel is gone when this runs: only plain values
+        const name = panelRoot.screenName;
+        const x = Math.round(panelRoot.screenX + a.x);
+        const y = Math.round(panelRoot.screenY + a.y);
+        const w = Math.round(a.width);
+        const h = Math.round(a.height);
+        panelRoot.deferredActionRequested(() => {
+            if (all)
+                cap.startRecording(name, false);
+            else
+                cap.recordArea(x, y, w, h, false);
+        });
+    }
+
+    onMediaTypeChanged: panelRoot.recordArea = Qt.rect(0, 0, 0, 0)
+    onSelectionModeChanged: panelRoot.recordArea = Qt.rect(0, 0, 0, 0)
+
     focus: true
-    Component.onCompleted: panelRoot.forceActiveFocus()
+    Component.onCompleted: {
+        panelRoot.forceActiveFocus();
+        const cap = panelRoot.services?.capture;
+        panelRoot.mediaType = cap?.startWithVideo ? 1 : 0;
+        if (cap?.startWithSound && !cap.sound)
+            cap.set("sound", true);
+    }
 
     Keys.onPressed: event => {
         if (event.key === Qt.Key_Escape) {
             panelRoot.closeRequested();
+            event.accepted = true;
+        } else if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && panelRoot.recordReady) {
+            panelRoot.startRecording();
             event.accepted = true;
         } else if (event.key === Qt.Key_E && (event.modifiers & Qt.ControlModifier)) {
             panelRoot.annotate = !panelRoot.annotate;
@@ -662,14 +700,56 @@ Item {
                     onClicked: panelRoot.annotate = !panelRoot.annotate
                 }
 
-                SnipIconButton {
-                    id: micBtn
+                WToolbarButton {
+                    id: startBtn
 
                     visible: panelRoot.mediaType === 1
-                    glyphIcon: panelRoot.recordSound ? "mic-on" : "mic-off"
-                    checked: panelRoot.recordSound
-                    tooltipText: panelRoot.tr("Record audio")
-                    onClicked: panelRoot.recordSound = !panelRoot.recordSound
+                    enabled: panelRoot.recordReady
+                    implicitWidth: startRow.implicitWidth + 24
+                    implicitHeight: 32
+                    onClicked: panelRoot.startRecording()
+
+                    contentItem: Item {
+                        Row {
+                            id: startRow
+
+                            anchors.centerIn: parent
+                            spacing: 8
+
+                            FluentIcon {
+                                anchors.verticalCenter: parent.verticalCenter
+                                icon: "record-filled"
+                                genuine: true
+                                implicitSize: 16
+                                color: startBtn.enabled ? Looks.colors.danger : startBtn.fgColor
+                            }
+                            WText {
+                                anchors.verticalCenter: parent.verticalCenter
+                                font.pixelSize: 14
+                                color: startBtn.fgColor
+                                text: panelRoot.tr("Start")
+                            }
+                        }
+                    }
+
+                    WToolTip {
+                        extraVisibleCondition: startBtn.hovered
+                        text: panelRoot.services?.capture?.useObs ? panelRoot.tr("Record with OBS") : panelRoot.tr("Start recording")
+                    }
+                }
+
+                SnipIconButton {
+                    visible: panelRoot.mediaType === 1 && !panelRoot.services?.capture?.useObs
+                    glyphIcon: panelRoot.services?.capture?.mic ? "mic-on" : "mic-off"
+                    tooltipText: panelRoot.services?.capture?.mic ? panelRoot.tr("Mute microphone") : panelRoot.tr("Record microphone")
+                    onClicked: panelRoot.services.capture.set("mic", !panelRoot.services.capture.mic)
+                }
+
+                SnipIconButton {
+                    visible: panelRoot.mediaType === 1 && !panelRoot.services?.capture?.useObs
+                    glyphIcon: panelRoot.services?.capture?.sound ? "speaker" : "speaker-mute"
+                    tooltipText: panelRoot.services?.capture?.sound ? panelRoot.tr("Mute system sound") : panelRoot.tr("Record system sound")
+                    onClicked: panelRoot.services.capture.set("sound", !panelRoot.services.capture.sound)
                 }
 
                 WToolbarSeparator {}

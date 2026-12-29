@@ -38,6 +38,7 @@ QtObject {
         { index: 1034, name: "vpn", file: "NetworkVpnPage.qml", label: tr("VPN"), parent: 1003 },
         { index: 1035, name: "add-device", file: "BluetoothAddPage.qml", label: tr("Add a device"), parent: 1002 },
         { index: 1036, name: "hotspot", file: "HotspotPage.qml", label: tr("Mobile hotspot"), parent: 1003 },
+        { index: 1037, name: "dial-up", file: "NetworkDialPage.qml", label: tr("Mobile & dial-up"), parent: 1003, words: "pppoe apn sim modem phone usb" },
         { index: 1059, name: "multitasking", file: "MultitaskingPage.qml", label: tr("Multitasking"), parent: 1001 },
         { index: 1060, name: "clipboard", file: "ClipboardPage.qml", label: tr("Clipboard"), parent: 1001 },
         { index: 1040, name: "installed-apps", file: "AppsInstalledPage.qml", label: tr("Installed apps"), parent: 1005 },
@@ -55,7 +56,17 @@ QtObject {
         { index: 1055, name: "fonts", file: "FontsPage.qml", label: tr("Fonts"), parent: 1004 },
         { index: 1056, name: "language", file: "LanguagePage.qml", label: tr("Language & region"), parent: 1007 },
         { index: 1057, name: "shared-desk", file: "SharedDeskPage.qml", label: tr("Shared desk"), parent: 1001 },
-        { index: 1058, name: "sign-in-options", file: "SignInPage.qml", label: tr("Sign-in options"), parent: 1006, words: "password lock" }
+        { index: 1058, name: "sign-in-options", file: "SignInPage.qml", label: tr("Sign-in options"), parent: 1006, words: "password lock" },
+        { index: 1070, name: "printers", file: "PrintersPage.qml", label: tr("Printers & scanners"), parent: 1002, words: "printer scanner queue test page" },
+        { index: 1071, name: "mouse", file: "MousePage.qml", label: tr("Mouse"), parent: 1002, words: "pointer speed double click button scroll" },
+        { index: 1072, name: "touchpad", file: "TouchpadPage.qml", label: tr("Touchpad"), parent: 1002, words: "gestures tap scroll" },
+        { index: 1073, name: "typing", file: "TypingPage.qml", label: tr("Typing"), parent: 1002, words: "keyboard repeat num lock" },
+        { index: 1074, name: "pen", file: "PenPage.qml", label: tr("Pen"), parent: 1002, words: "tablet" },
+        { index: 1075, name: "autoplay", file: "AutoPlayPage.qml", label: tr("AutoPlay"), parent: 1002, words: "usb drive" },
+        { index: 1076, name: "device-manager", file: "DeviceManagerPage.qml", label: tr("Device Manager"), parent: 1002, words: "driver hardware" },
+        { index: 1077, name: "computer-management", file: "ComputerPage.qml", label: tr("Computer Management"), parent: 1001, words: "" },
+        { index: 1079, name: "known", file: "KnownPage.qml", label: tr("Known screens and places"), parent: 1001, words: "monitor projector tv home school work dock place sound device export" },
+        { index: 1078, name: "temporary", file: "TemporaryPage.qml", label: tr("Temporary files"), parent: 1023, words: "clean cache" }
     ]
 
     // Pages of the shell: [parent, title]
@@ -72,11 +83,12 @@ QtObject {
         [1007, tr("Language & region")],
         [1001, tr("About")],
         [1004, tr("Themes")],
-        [1001, tr("Shared desk")]
+        [1001, tr("Shared desk")],
+        [1002, tr("Devices")]
     ]
 
     // The page of this style for a page of the shell.
-    readonly property var replaced: ({ 0: 1050, 1: 1003, 2: 1002, 3: 1024, 4: 1011, 5: 1005, 6: 1054, 7: 1042, 8: 1027, 9: 1056, 10: 1025, 11: 1052, 12: 1057 })
+    readonly property var replaced: ({ 0: 1050, 1: 1003, 2: 1002, 3: 1024, 4: 1011, 5: 1005, 6: 1054, 7: 1042, 8: 1027, 9: 1056, 10: 1025, 11: 1052, 12: 1057, 13: 1002 })
 
     function replacement(idx: int): int {
         return root.replaced[idx] ?? -1;

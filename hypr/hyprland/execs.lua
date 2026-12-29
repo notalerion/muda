@@ -1,6 +1,20 @@
 local vars = require("variables")
 local fn   = require("utils.functions")
 
+-- The pointer of Settings > Accessibility (shell/profiles/services/access.qml)
+local function pointer()
+    local state = os.getenv("XDG_STATE_HOME")
+    local file = io.open((state and state ~= "" and state or (os.getenv("HOME") or "") .. "/.local/state") .. "/muda/access.json")
+    if file then
+        local ok, data = pcall(require("utils.json").decode, file:read("a"))
+        file:close()
+        if ok and type(data) == "table" and tostring(data.pointerTheme or ""):match("^[%w%._%- ]+$") and tonumber(data.pointerSize) then
+            return "'" .. data.pointerTheme .. "'", math.floor(data.pointerSize)
+        end
+    end
+    return vars.cursorTheme, vars.cursorSize
+end
+
 hl.on("hyprland.start", function()
     -- Keyring and auth
     hl.exec_cmd("gnome-keyring-daemon --start --components=secrets")
@@ -16,9 +30,10 @@ hl.on("hyprland.start", function()
     hl.exec_cmd("trash-empty 30")
 
     -- Cursors
-    hl.exec_cmd("hyprctl setcursor " .. vars.cursorTheme .. " " .. vars.cursorSize)
-    hl.exec_cmd("gsettings set org.gnome.desktop.interface cursor-theme " .. vars.cursorTheme)
-    hl.exec_cmd("gsettings set org.gnome.desktop.interface cursor-size " .. vars.cursorSize)
+    local theme, size = pointer()
+    hl.exec_cmd("hyprctl setcursor " .. theme .. " " .. size)
+    hl.exec_cmd("gsettings set org.gnome.desktop.interface cursor-theme " .. theme)
+    hl.exec_cmd("gsettings set org.gnome.desktop.interface cursor-size " .. size)
 
     -- Location provider and night light
     hl.exec_cmd("/usr/lib/geoclue-2.0/demos/agent")

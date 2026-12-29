@@ -9,6 +9,7 @@ import qs.components
 import qs.services
 import qs.utils
 import qs.modules.bar.components.status
+import qs.modules.nexus
 
 StyledRect {
     id: root
@@ -143,6 +144,25 @@ StyledRect {
                         }
                     }
                 }
+            }
+        }
+
+        // While a program records the screen, ours or another: a click ends it
+        MaterialIcon {
+            readonly property string name: ""
+
+            Layout.topMargin: root.firstPresent === -1 ? 0 : root.spacing
+            Layout.alignment: Qt.AlignHCenter
+            visible: (SettingsKit.services?.capture?.marks ?? []).length > 0
+            text: "stop_circle"
+            color: Colours.palette.error
+            fill: 1
+
+            MouseArea {
+                anchors.fill: parent
+                anchors.margins: -4
+                cursorShape: Qt.PointingHandCursor
+                onClicked: SettingsKit.services.capture.stopMark()
             }
         }
 

@@ -108,5 +108,14 @@ QtObject {
             description: Tr.tr("Mouse, keyboard, clipboard and files across computers"),
             category: "connectivity"
         },
+
+        // Devices of the computer
+        {
+            id: "hardware",
+            label: Tr.tr("Devices & storage"),
+            icon: "hard_drive",
+            description: Tr.tr("Drives, printers, mouse, touchpad, storage"),
+            category: "system"
+        },
     ]
 }

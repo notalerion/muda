@@ -24,6 +24,8 @@ ClipRect {
     readonly property int activeWsIdx: activeWsAddress ? workspaceIndex(activeWsAddress) : -1
     readonly property int shown: Math.max(1, Config.bar.workspaces.shown)
 
+    readonly property var desktopIds: Hypr.desktopsOn(monitor?.name ?? "").map(d => d.id)
+
     readonly property var wsAddresses: {
         if (Config.bar.workspaces.showUnoccupied)
             return Array.from({
@@ -52,7 +54,7 @@ ClipRect {
     readonly property int groupOffset: {
         if (!Config.bar.workspaces.showUnoccupied)
             return 0;
-        return Math.floor((Math.max(1, Number(activeWsAddress) || 0) - 1) / shown) * shown;
+        return Math.floor((Math.max(1, Hypr.desktopNumber(activeWsAddress)) - 1) / shown) * shown;
     }
 
     readonly property list<HyprlandToplevel> minimizedWindows: Hypr.minimizedToplevels(GlobalConfig.bar.workspaces.ignoredTags)
@@ -64,8 +66,8 @@ ClipRect {
         if (!Config.bar.workspaces.showUnoccupied)
             return wsAddresses.indexOf(ws);
 
-        const number = Number(ws);
-        if (!Number.isInteger(number))
+        const number = Hypr.desktopNumber(ws);
+        if (number < 1)
             return -1;
 
         let index = number - 1;
@@ -131,7 +133,8 @@ ClipRect {
 
             delegate: Workspace {
                 activeWsAddress: root.activeWsAddress
-                ws: String(Config.bar.workspaces.showUnoccupied ? root.groupOffset + index + 1 : modelData)
+                ws: Config.bar.workspaces.showUnoccupied ? String(root.desktopIds[root.groupOffset + index] ?? "") : modelData
+                number: Config.bar.workspaces.showUnoccupied ? root.groupOffset + index + 1 : Hypr.desktopNumber(modelData)
                 monitor: root.monitor
 
                 displayType: Config.bar.workspaces.displayType
@@ -197,9 +200,9 @@ ClipRect {
 
                 const ws = wsItem.ws;
                 if (!ws)
-                    return;
-                if (Hypr.focusedWorkspace?.address !== ws)
-                    Hypr.focusWorkspace(ws, Hypr.workspaceByAddress(ws) ? "" : (root.monitor?.name ?? ""));
+                    Hypr.desktopCall("focus", wsItem.number, root.monitor?.name ?? "");
+                else if (Hypr.focusedWorkspace?.address !== ws)
+                    Hypr.desktopCall("focus_id", Number(ws), root.monitor?.name ?? "");
                 else
                     Hypr.toggleSpecial("special", root.monitor?.name ?? "");
             }

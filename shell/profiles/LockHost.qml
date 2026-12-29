@@ -151,8 +151,19 @@ Scope {
 
         signal unlock
 
-        onLockedChanged: root.syncLockStateFile()
+        // Keys go to the main screen, where the password is asked. Again when all surfaces are there
+        function toMain(): void {
+            const main = root.services?.displays?.main ?? "";
+            if (sessionLock.locked && main !== "" && Quickshell.screens.length > 1)
+                Hypr.dispatch(`hl.dsp.focus({ monitor = ${Hypr.luaString(main)} })`);
+        }
+
+        onLockedChanged: {
+            toMain();
+            root.syncLockStateFile();
+        }
         onSecureChanged: {
+            toMain();
             SessionManager.locked = secure;
             SessionManager.secure = secure;
         }
@@ -210,6 +221,8 @@ Scope {
                             return;
                         }
                         created.anchors.fill = partMount;
+                        // The surface learns its screen only after it was made
+                        created.screen = Qt.binding(() => surface.screen);
                         partObj = created;
                     }
 

@@ -1,0 +1,217 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+pragma ComponentBehavior: Bound
+
+import QtQuick
+import Quickshell
+import ".."
+
+// The options of services.taskbar that fit the bar of this style
+Column {
+    id: root
+
+    property var kit: null
+    property var nState: null
+    property var sys: null
+    property var services: null
+
+    readonly property var options: root.services?.taskbar ?? null
+    readonly property bool floating: (root.options?.get("shape") ?? "full") !== "full"
+    property string situation: "desktop"
+    readonly property string lookNow: root.options?.get(`look.${root.situation}`) ?? "normal"
+
+    spacing: 18
+
+    function tr(text: string): string {
+        return root.kit ? root.kit.tr(text) : text;
+    }
+
+    component Switch: Toggle {
+        id: row
+
+        required property string key
+
+        kit: root.kit
+        on: Boolean(root.options?.get(row.key))
+        onMoved: on => root.options.set(row.key, on)
+    }
+
+    component Pick: Choice {
+        id: pick
+
+        required property string key
+
+        kit: root.kit
+        value: root.options?.get(pick.key)
+        onPicked: value => root.options.set(pick.key, value)
+    }
+
+    component Level: SliderRow {
+        id: level
+
+        required property string key
+        property string title: ""
+        property string unit: " px"
+        readonly property var range: root.options?.ranges[level.key.split(".")[0]] ?? [0, 100]
+        readonly property int now: root.options?.get(level.key) ?? 0
+
+        width: parent?.width ?? 0
+        kit: root.kit
+        control: QtObject {
+            readonly property bool enabled: true
+            readonly property string icon: ""
+            readonly property string label: level.title
+            readonly property real value: (level.now - level.range[0]) / (level.range[1] - level.range[0])
+            readonly property string valueLabel: level.now + level.unit
+
+            function moved(v: real): void {
+                root.options.set(level.key, Math.round(level.range[0] + v * (level.range[1] - level.range[0])));
+            }
+        }
+    }
+
+    component Again: Line {
+        id: again
+
+        property var parts: []
+
+        kit: root.kit
+        title: root.tr("Reset")
+        actions: [{ text: root.tr("Reset"), off: !again.parts.some(g => root.options?.touched(g)), run: () => again.parts.forEach(g => root.options.reset(g)) }]
+    }
+
+    Group {
+        kit: root.kit
+        title: root.tr("Look")
+
+        Choice {
+            kit: root.kit
+            title: root.tr("When")
+            choices: [
+                { text: root.tr("Desktop"), value: "desktop" },
+                { text: root.tr("A window is open"), value: "window" },
+                { text: root.tr("A window is maximized"), value: "maximised" },
+                { text: root.tr("The launcher is open"), value: "start" },
+                { text: root.tr("Task view is open"), value: "taskView" },
+                { text: root.tr("Battery saver is on"), value: "saver" }
+            ]
+            value: root.situation
+            onPicked: value => root.situation = value
+        }
+        Pick {
+            key: `look.${root.situation}`
+            title: root.tr("Look")
+            // This style has no blur
+            otherText: root.tr("Normal")
+            choices: [
+                { text: root.tr("Same as desktop"), value: "same" },
+                { text: root.tr("Normal"), value: "normal" },
+                { text: root.tr("Clear"), value: "clear" },
+                { text: root.tr("Transparent with color"), value: "tint" },
+                { text: root.tr("Opaque"), value: "opaque" }
+            ].filter(c => c.value !== "same" || root.situation !== "desktop")
+        }
+        Entry {
+            visible: ["tint", "opaque", "blur"].includes(root.lookNow)
+            kit: root.kit
+            title: root.tr("Color")
+            hint: "#000000"
+            text: root.options?.get(`color.${root.situation}`) ?? ""
+            wrong: !/^#[0-9a-f]{6}$/i.test(text)
+            onAccepted: root.options.set(`color.${root.situation}`, text.toLowerCase())
+        }
+        Level {
+            visible: ["tint", "blur"].includes(root.lookNow)
+            key: `strength.${root.situation}`
+            title: root.tr("Strength of the color")
+            unit: "%"
+        }
+        Switch {
+            key: "line"
+            title: root.tr("Line at the edge")
+        }
+        Again {
+            parts: ["look"]
+        }
+    }
+
+    Group {
+        kit: root.kit
+        title: root.tr("Shape")
+
+        Toggle {
+            kit: root.kit
+            title: root.tr("Floating")
+            on: root.floating
+            onMoved: on => root.options.set("shape", on ? "floating" : "full")
+        }
+        Pick {
+            key: "height"
+            title: root.tr("Height")
+            choices: [
+                { text: root.tr("Small"), value: "small" },
+                { text: root.tr("Normal"), value: "normal" },
+                { text: root.tr("Large"), value: "large" }
+            ]
+        }
+        Level {
+            visible: root.floating
+            key: "radius"
+            title: root.tr("Corner radius")
+        }
+        Level {
+            visible: root.floating
+            key: "margin"
+            title: root.tr("Distance from the edge")
+        }
+        Again {
+            parts: ["shape"]
+        }
+    }
+
+    Group {
+        visible: Quickshell.screens.length > 1
+        kit: root.kit
+        title: root.tr("Screens")
+
+        Repeater {
+            model: Quickshell.screens
+
+            Toggle {
+                id: screenRow
+
+                required property var modelData
+                readonly property var away: root.options?.get("hiddenScreens") ?? []
+
+                kit: root.kit
+                title: screenRow.modelData.name
+                sub: screenRow.modelData.model
+                on: !screenRow.away.includes(screenRow.modelData.name)
+                // One stays
+                enabled: !screenRow.on || Quickshell.screens.filter(s => !screenRow.away.includes(s.name)).length > 1
+                onMoved: on => root.options.set("hiddenScreens", on ? screenRow.away.filter(n => n !== screenRow.modelData.name) : [...screenRow.away, screenRow.modelData.name])
+            }
+        }
+    }
+
+    Group {
+        kit: root.kit
+        title: root.tr("Clock and parts")
+
+        Switch {
+            key: "seconds"
+            title: root.tr("Seconds")
+            sub: root.tr("Uses more power")
+        }
+        Switch {
+            key: "hours12"
+            title: root.tr("12-hour clock")
+        }
+        Switch {
+            key: "clipboard"
+            title: root.tr("Clipboard history")
+        }
+        Again {
+            parts: ["clock"]
+        }
+    }
+}

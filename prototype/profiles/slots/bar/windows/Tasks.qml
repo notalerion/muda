@@ -29,7 +29,9 @@ MouseArea {
             || (root.appsOn === "main" && root.mainBar) || (t.monitor ? t.monitor === root.screenName : root.mainBar))
         && (!root.currentOnly || t.workspaceId === (root.services.wm.activeWorkspaceFor?.(t.monitor) ?? t.workspaceId)))
 
-    readonly property int cell: 44
+    readonly property int gap: root.options?.get("spacing") ?? 0
+    // Width of a button, as AppButton works it out
+    readonly property int cell: Math.max(40, root.height - 4, Math.min(root.height - 12, root.options?.get("iconSize") ?? 24) + 16)
     readonly property int wideCell: 160
     readonly property string combine: root.options?.get(root.mainBar ? "combine" : "combineOther") ?? "always"
 
@@ -261,16 +263,16 @@ MouseArea {
 
         let fitCount = nextButtons.length;
         if (root.widthOf(nextButtons) > root.maxAvailableWidth) {
-            let room = root.maxAvailableWidth - root.cell;
+            let room = root.maxAvailableWidth - root.cell - root.gap;
             let n = 0;
-            while (n < nextButtons.length && (room -= (nextButtons[n].label !== "" ? root.wideCell : root.cell)) >= 0)
+            while (n < nextButtons.length && (room -= (root.widthOf([nextButtons[n]]) + root.gap)) >= 0)
                 n++;
             fitCount = n;
         }
 
         const nextShown = nextButtons.slice(0, fitCount);
         const nextHidden = nextButtons.slice(fitCount);
-        const nextShownSig = nextShown.map(b => `${b.key}:${b.label !== "" ? 1 : 0}`).join("\n");
+        const nextShownSig = nextShown.map(b => `${b.key}:${b.label !== "" ? 1 : 0}`).join("\n") + `|${root.cell}|${root.gap}`;
         const nextHiddenSig = nextHidden.map(b => `${b.key}:${b.label !== "" ? 1 : 0}`).join("\n");
 
         if (root.groupEntries.length !== nextGroupEntries.length || root.groupEntries.some((e, i) => e !== nextGroupEntries[i]))
@@ -285,7 +287,7 @@ MouseArea {
             for (let i = 0; i < nextShown.length; i++) {
                 const b = nextShown[i];
                 outPlaces[b.key] = x;
-                x += b.label !== "" ? root.wideCell : root.cell;
+                x += root.widthOf([b]) + root.gap;
             }
             root.places = outPlaces;
             root.shown = nextShown;
@@ -300,6 +302,8 @@ MouseArea {
     onWindowsChanged: root.syncEntries()
     onShowPinsChanged: root.syncEntries()
     onCombineChanged: root.syncEntries()
+    onCellChanged: root.syncEntries()
+    onGapChanged: root.syncEntries()
     onMaxAvailableWidthChanged: root.syncEntries()
     onDragOrderChanged: root.syncEntries()
     Component.onCompleted: root.syncEntries()
@@ -329,7 +333,7 @@ MouseArea {
     }
 
     function widthOf(list: var): real {
-        return list.reduce((sum, b) => sum + (b.label ? root.wideCell : root.cell), 0);
+        return list.reduce((sum, b) => sum + (b.label ? root.wideCell : root.cell), Math.max(0, list.length - 1) * root.gap);
     }
 
     function carry(key: string, x: real): void {
@@ -342,7 +346,7 @@ MouseArea {
         let at = 0;
         let left = 0;
         for (const b of others) {
-            const w = root.widthOf([b]);
+            const w = root.widthOf([b]) + root.gap;
             if (left + w / 2 < root.dragX)
                 at++;
             left += w;
@@ -369,7 +373,7 @@ MouseArea {
     }
 
     Layout.fillHeight: true
-    implicitWidth: root.widthOf(root.shown) + (root.hiddenOnes.length > 0 ? root.cell : 0)
+    implicitWidth: root.widthOf(root.shown) + (root.hiddenOnes.length > 0 ? root.gap + root.cell : 0)
     hoverEnabled: true
     acceptedButtons: Qt.NoButton
 
@@ -385,7 +389,52 @@ MouseArea {
         onTriggered: root.settled = true
     }
 
+
+    // Win + T / Win + B: the button chosen with the keyboard, -1 for none
+    property int keyAt: -1
+
+    function keyButtons(): var {
+        return root.shown.map((b, i) => taskButtons.itemAt(i)).filter(Boolean);
+    }
+
+    function startKeys(): bool {
+        root.keyAt = root.keyButtons().length > 0 ? 0 : -1;
+        return root.keyAt >= 0;
+    }
+
+    function moveKey(by: int): void {
+        const n = root.keyButtons().length;
+        if (n > 0)
+            root.keyAt = (root.keyAt + by + n) % n;
+    }
+
+    function endKeys(): void {
+        root.keyAt = -1;
+    }
+
+    function press(at: int): void {
+        root.keyButtons()[at]?.clicked();
+    }
+
+    Rectangle {
+        readonly property Item over: root.keyAt < 0 ? null : root.keyButtons()[root.keyAt] ?? null
+
+        
+        visible: over !== null
+        x: (over?.x ?? 0) + 1
+        y: 4
+        width: (over?.width ?? 0) - 2
+        height: root.height - 8
+        z: 5
+        color: "transparent"
+        radius: Looks.radius.medium
+        border.width: 2
+        border.color: Looks.colors.fg
+    }
+
     Repeater {
+        id: taskButtons
+
         model: ScriptModel {
             objectProp: "key"
             values: root.shown
@@ -404,7 +453,7 @@ MouseArea {
             appEntry: taskBtn.modelData
             services: root.services
             barAtBottom: root.barAtBottom
-            draggable: true
+            draggable: !root.options?.get("locked")
 
             onDragMoved: (x, y) => {
                 previewPopup.close();
@@ -456,7 +505,7 @@ MouseArea {
         id: moreButton
 
         visible: root.hiddenOnes.length > 0
-        x: root.widthOf(root.shown)
+        x: root.widthOf(root.shown) + root.gap
         height: root.height
         iconName: ""
         checked: morePopup.active
@@ -467,6 +516,7 @@ MouseArea {
             implicitSize: 16
             genuine: true
             icon: "more"
+            color: moreButton.fg
         }
 
         BarToolTip {

@@ -8,6 +8,7 @@ import Caelestia.Config
 import Caelestia.Scheme
 import qs.modules.nexus
 import qs.services
+import qs.utils
 
 // Bridges the profile system into Caelestia's shell.
 // When no profile is active (MUDA_PROFILE unset and switchTo not called), nothing is loaded
@@ -345,6 +346,20 @@ Scope {
         }
     }
 
+    CaptureHost {
+        services: shellServices
+        bus: shellBus
+        hasPanel: manager.active && manager.providesSlot("screenshot")
+        hasRecorder: manager.active && manager.providesSlot("recorder")
+        tokens: manager.active ? manager.currentSpec?.tokens ?? null : null
+    }
+
+    SmallTools {
+        services: shellServices
+        bus: shellBus
+        provides: slot => manager.active && manager.providesSlot(slot)
+    }
+
     LazyLoader {
         id: lockHostLoader
 
@@ -426,6 +441,7 @@ Scope {
         })
 
         onProfileCommitted: (name, fallback) => {
+            SysInfo.style = [name, fallback].filter(Boolean);
             root.syncSettingsKit(name, fallback);
             if (manager.switchState === "ready") {
                 root.hasDeferredOutside = false;
@@ -440,6 +456,7 @@ Scope {
         onProfileUnloaded: {
             root.readySlotNames = [];
             root.hasDeferredOutside = false;
+            SysInfo.style = ["default"];
             SettingsKit.reset();
             moduleManager.reapplyAll("default", shellServices.profile.mode, ({}));
             Hypr.extras.message('eval require("hyprland.profiles").reset()');

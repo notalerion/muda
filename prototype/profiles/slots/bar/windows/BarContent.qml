@@ -5,8 +5,9 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import "../../../styles/windows"
+import "../menu.js" as Menu
 
-Rectangle {
+Item {
     id: root
 
     required property var tokens
@@ -15,15 +16,161 @@ Rectangle {
     required property string screenName
     property string openSlot: ""
 
-    readonly property bool barAtBottom: root.tokens?.bottom !== false
+    property bool barAtBottom: true
+    // { look, color, strength } from the options
+    property var look: null
+    readonly property string shape: root.options.get("shape")
+    readonly property int gap: root.options.get("spacing")
+    readonly property color ground: {
+        const usual = Looks.colors.bg0;
+        const c = Qt.color(root.look?.color ?? "#000000");
+        const strength = root.look?.strength ?? 0;
+        switch (root.look?.look) {
+        case "clear":
+            return "transparent";
+        case "opaque":
+            return Qt.rgba(c.r, c.g, c.b, 1);
+        case "tint":
+            return Qt.rgba(c.r, c.g, c.b, strength);
+        case "blur":
+            // The compositor blurs nothing behind what is fully clear (ignore_alpha in hypr/profiles/windows.lua)
+            return Qt.rgba(c.r, c.g, c.b, Math.max(0.04, strength));
+        case "acrylic": {
+            // The colour of the style below, so it never gets as clear as plain blur
+            const base = Looks.colors.bg0Base;
+            return Qt.rgba(base.r + (c.r - base.r) * strength, base.g + (c.g - base.g) * strength, base.b + (c.b - base.b) * strength, 0.6 + 0.3 * strength);
+        }
+        }
+        return usual;
+    }
+
+    // The ground of the bar, or of one island
+    component Plate: Rectangle {
+        height: root.height
+        color: root.ground
+        radius: root.shape === "full" ? 0 : Math.min(root.height / 2, root.options.get("radius"))
+        border.width: root.shape !== "full" && root.options.get("line") ? 1 : 0
+        border.color: Looks.colors.bg0Border
+
+        Behavior on color {
+            ColorAnimation {
+                duration: 167
+            }
+        }
+    }
+
+    function place(list: string, part: string): int {
+        return root.options.get(list).indexOf(part);
+    }
+
+    // The wheel over the bar. Volume and tray icons take theirs before
+    function wheelStep(up: bool): void {
+        const what = root.options.get("wheel");
+        const wm = root.services.wm;
+        if (what === "volume") {
+            root.services.audio.setVolume(Math.max(0, Math.min(1, Number(root.services.audio.volume ?? 0) + (up ? 0.02 : -0.02))));
+        } else if (what === "desktops") {
+            const ids = wm.desktopsFor?.(root.screenName).map(d => d.id) ?? wm.workspaces;
+            const next = ids[ids.indexOf(wm.activeWorkspaceFor(root.screenName)) + (up ? -1 : 1)];
+            if (next !== undefined)
+                wm.focusWorkspace(next, root.screenName);
+        } else if (what === "windows") {
+            const wins = root.options.windowsOn(root.screenName).sort((a, b) => String(a.address) < String(b.address) ? -1 : 1);
+            const at = wins.findIndex(w => w.activated);
+            if (wins.length > 0)
+                wm.focusWindow(wins[(at + (up ? -1 : 1) + wins.length) % wins.length].address);
+        }
+    }
+
+    WheelHandler {
+        property real turned: 0
+
+        enabled: root.options.get("wheel") !== "none"
+        acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+        onWheel: event => {
+            turned += event.angleDelta.y;
+            while (Math.abs(turned) >= 120) {
+                root.wheelStep(turned > 0);
+                turned -= Math.sign(turned) * 120;
+            }
+        }
+    }
+
+    Plate {
+        visible: root.shape !== "islands"
+        width: root.width
+    }
+    Plate {
+        visible: root.shape === "islands" && leftRow.visible
+        width: leftRow.width + 8
+    }
+    Plate {
+        visible: root.shape === "islands"
+        x: appsRow.x - 6
+        width: appsRow.width + 12
+    }
+    Plate {
+        visible: root.shape === "islands"
+        x: rightRow.x - 6
+        width: root.width - x
+    }
     property bool mainBar: true
     // What the user chose; a style can leave a button out
     readonly property var options: root.services.taskbar
     readonly property bool preferLeftAlign: root.options.get("alignment") === "left" || Boolean(root.tokens?.leftAlignApps ?? false)
     readonly property bool showWidgets: root.mainBar && root.tokens?.showWidgets === true && root.options.get("widgets")
+    readonly property bool showStart: root.options.get("start")
     readonly property bool showSearch: root.tokens?.showSearch !== false && root.options.get("search")
     readonly property bool showTaskView: root.tokens?.showTaskView !== false && root.options.get("taskView")
-    readonly property bool busy: tasks.busy || Boolean(OpenPopup.current)
+    // Win + T and Win + B: along the buttons with the arrows
+    readonly property bool byKeys: keyRow !== null
+    property var keyRow: null
+
+    function takeKeys(row: var): void {
+        if (root.keyRow === row)
+            row.moveKey(1);
+        else if (row.startKeys())
+            root.keyRow = row;
+        root.forceActiveFocus();
+    }
+
+    function leaveKeys(): void {
+        root.keyRow?.endKeys();
+        root.keyRow = null;
+    }
+
+    Keys.onPressed: event => {
+        if (!root.keyRow)
+            return;
+        event.accepted = true;
+        if (event.key === Qt.Key_Escape)
+            root.leaveKeys();
+        else if (event.key === Qt.Key_Left || event.key === Qt.Key_Right)
+            root.keyRow.moveKey(event.key === Qt.Key_Right ? 1 : -1);
+        else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) {
+            const row = root.keyRow;
+            const at = row.keyAt;
+            root.leaveKeys();
+            Qt.callLater(() => row.press(at));
+        }
+    }
+
+    Connections {
+        target: root.bus
+
+        function onEvent(topic: string, screenName: string, payload: var): void {
+            if (!root.mainBar)
+                return;
+            if (topic.startsWith("taskbar.open "))
+                tasks.press(Number(topic.slice(13)) - 1);
+            else if (topic === "taskbar.focus")
+                root.takeKeys(tasks);
+            else if (topic === "taskbar.tray")
+                root.takeKeys(tray);
+        }
+    }
+
+    readonly property bool busy: tasks.busy || root.byKeys || Boolean(OpenPopup.current)
 
     function openBarMenu(x: real): void {
         menuPlace.x = x;
@@ -55,24 +202,16 @@ Rectangle {
 
         anchorItem: menuPlace
         barAtBottom: root.barAtBottom
-        model: [
-            {
-                iconName: "desktop",
-                text: root.services.i18n.tr("Task Manager"),
-                action: () => root.services.session.execApp("taskManager")
-            },
-            {
-                iconName: "settings",
-                text: root.services.i18n.tr("Taskbar settings"),
-                action: () => root.services.session.openSettings("taskbar")
-            }
-        ]
+        model: Menu.items("bar", root.services, root.screenName, {
+            taskView: () => root.bus.toggle("taskView", root.screenName),
+            canLock: true
+        })
     }
 
     // From the buttons themselves: the rows change with the alignment, which would ask itself
     readonly property real sideWidth: Math.max(root.showWidgets ? widgetsButton.implicitWidth : 0,
-        (root.mainBar ? tray.implicitWidth + systemButton.implicitWidth : 0) + timeButton.implicitWidth + 12)
-    readonly property real staticAppsWidth: 44 * (1 + (root.showSearch ? 1 : 0) + (root.showTaskView ? 1 : 0))
+        (root.mainBar ? tray.implicitWidth + (systemButton.visible ? systemButton.implicitWidth : 0) : 0) + timeButton.implicitWidth + 12)
+    readonly property real staticAppsWidth: (tasks.cell + root.gap) * ((root.showStart ? 1 : 0) + (root.showSearch ? 1 : 0) + (root.showTaskView ? 1 : 0))
     // Fall back to left alignment on narrow/portrait monitors so center apps never collide with system tray.
     readonly property bool effectiveLeftAlign: root.preferLeftAlign || (root.width > 0 && root.width < (root.sideWidth * 2 + root.staticAppsWidth + 96))
     readonly property real availableTasksWidth: Math.max(
@@ -82,7 +221,6 @@ Rectangle {
             : (root.width - root.sideWidth * 2 - root.staticAppsWidth - 24)
     )
 
-    color: Looks.colors.bg0
     implicitHeight: Number(root.tokens?.thickness ?? 48)
 
     Rectangle {
@@ -92,6 +230,7 @@ Rectangle {
             top: root.barAtBottom ? parent.top : undefined
             bottom: root.barAtBottom ? undefined : parent.bottom
         }
+        visible: root.shape === "full" && root.options.get("line")
         color: Looks.colors.bg0Border
         implicitHeight: 1
     }
@@ -121,7 +260,7 @@ Rectangle {
     }
 
     // Center (or left-aligned) zone: Start, Search, Task View, Tasks
-    RowLayout {
+    GridLayout {
         id: appsRow
 
         anchors {
@@ -129,11 +268,16 @@ Rectangle {
             bottom: parent.bottom
         }
         x: root.effectiveLeftAlign ? 10 : Math.round((root.width - appsRow.width) / 2)
-        spacing: 0
+        rows: 1
+        rowSpacing: 0
+        columnSpacing: root.gap
 
         StartButton {
             id: startButton
 
+            Layout.row: 0
+            Layout.column: root.place("leftOrder", "start") * 2
+            visible: root.showStart
             services: root.services
             bus: root.bus
             screenName: root.screenName
@@ -144,6 +288,8 @@ Rectangle {
         SearchButton {
             id: searchButton
 
+            Layout.row: 0
+            Layout.column: root.place("leftOrder", "search") * 2
             altAction: () => root.openBarMenu(searchButton.mapToItem(root, searchButton.width / 2, 0).x)
             visible: root.showSearch
             services: root.services
@@ -156,6 +302,8 @@ Rectangle {
         TaskViewButton {
             id: taskViewButton
 
+            Layout.row: 0
+            Layout.column: root.place("leftOrder", "taskView") * 2
             altAction: () => root.openBarMenu(taskViewButton.mapToItem(root, taskViewButton.width / 2, 0).x)
             visible: root.showTaskView
             services: root.services
@@ -168,6 +316,8 @@ Rectangle {
         Tasks {
             id: tasks
 
+            Layout.row: 0
+            Layout.column: root.place("leftOrder", "apps") * 2
             screenName: root.screenName
             mainBar: root.mainBar
             services: root.services
@@ -178,7 +328,7 @@ Rectangle {
     }
 
     // Right zone: optional Widgets (left-aligned mode), Tray, System indicators, Clock/Notifications
-    RowLayout {
+    GridLayout {
         id: rightRow
 
         anchors {
@@ -186,9 +336,13 @@ Rectangle {
             bottom: parent.bottom
             right: parent.right
         }
-        spacing: 0
+        rows: 1
+        rowSpacing: 0
+        columnSpacing: 0
 
         WidgetsButton {
+            Layout.row: 0
+            Layout.column: root.place("rightOrder", "widgets") * 2
             visible: root.showWidgets && root.effectiveLeftAlign && root.width >= 540
             services: root.services
             bus: root.bus
@@ -202,13 +356,40 @@ Rectangle {
         Tray {
             id: tray
 
+            Layout.row: 0
+            Layout.column: root.place("rightOrder", "tray") * 2
             visible: root.mainBar
             services: root.services
             barAtBottom: root.barAtBottom
         }
 
+        // While a program records the screen, ours or another: a click ends it
+        BarIconButton {
+            Layout.row: 0
+            Layout.column: root.place("rightOrder", "tray") * 2 + 1
+            visible: root.mainBar && (root.services.capture?.marks ?? []).length > 0
+            iconName: "record-filled"
+            iconMonochrome: true
+            iconGenuine: true
+            iconColor: Looks.colors.danger
+            barAtBottom: root.barAtBottom
+            tooltipText: `${root.services.i18n.tr("Stop recording")}: ${root.services.capture?.marksText ?? ""}`
+            onClicked: root.services.capture.stopMark()
+        }
+
         ClipboardButton {
+            Layout.row: 0
+            Layout.column: root.place("rightOrder", "clipboard") * 2
             visible: root.mainBar && root.options.get("clipboard") && root.services.clipboard.available
+            services: root.services
+            bus: root.bus
+            screenName: root.screenName
+            barAtBottom: root.barAtBottom
+            openSlot: root.openSlot
+        }
+
+        LayoutButton {
+            visible: root.mainBar && root.services.layouts.list.length > 1
             services: root.services
             bus: root.bus
             screenName: root.screenName
@@ -219,7 +400,9 @@ Rectangle {
         SystemButton {
             id: systemButton
 
-            visible: root.mainBar
+            Layout.row: 0
+            Layout.column: root.place("rightOrder", "system") * 2
+            visible: root.mainBar && root.options.get("system")
             services: root.services
             bus: root.bus
             screenName: root.screenName
@@ -230,6 +413,8 @@ Rectangle {
         TimeButton {
             id: timeButton
 
+            Layout.row: 0
+            Layout.column: root.place("rightOrder", "clock") * 2
             services: root.services
             bus: root.bus
             screenName: root.screenName
@@ -238,6 +423,8 @@ Rectangle {
         }
 
         ShowDesktopButton {
+            Layout.row: 0
+            Layout.column: 19
             Layout.fillHeight: true
             enabled: root.options.get("corner")
             services: root.services

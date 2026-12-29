@@ -47,7 +47,7 @@ ColumnLayout {
         if (id === "statusIcons" && Config.bar.popouts.statusIcons) {
             const items = (ch.item as StatusIcons).items;
             const icon = items.childAt(items.width / 2, mapToItem(items, 0, y).y);
-            if (icon) {
+            if (icon?.name) {
                 popouts.currentName = icon.name;
                 popouts.currentCenter = Qt.binding(() => icon.mapToItem(root, 0, icon.implicitHeight / 2).y);
                 popouts.hasCurrent = true;
@@ -86,8 +86,8 @@ ColumnLayout {
             const specialWs = Hypr.specialWorkspaceFor(mon)?.name;
             if (specialWs)
                 Hypr.toggleSpecial(specialWs, mon.name);
-            else if (mon.activeWorkspace && (angleDelta.y < 0 || mon.activeWorkspace.address !== "1"))
-                Hypr.focusWorkspace(`r${angleDelta.y > 0 ? "-" : "+"}1`, mon.name);
+            else
+                Hypr.desktopCall("step", angleDelta.y > 0 ? -1 : 1, mon.name);
         } else if (y < screen.height / 2 && Config.bar.scrollActions.volume) {
             // Volume scroll on top half
             if (angleDelta.y > 0)
@@ -104,7 +104,32 @@ ColumnLayout {
         }
     }
 
+    function openMenu(y: real): void {
+        closeTray();
+        popouts.hasCurrent = false;
+        contextMenu.open(menuPart(y), y);
+    }
+
+    // What a right click at this height is on, for the menu
+    function menuPart(y: real): string {
+        const ch = childAt(width / 2, y) as EntryWrapper;
+        if (ch?.entryId === "clock")
+            return "clock";
+        if (ch?.entryId !== "statusIcons")
+            return "bar";
+        const items = (ch.item as StatusIcons).items;
+        const name = items.childAt(items.width / 2, mapToItem(items, 0, y).y)?.name ?? "";
+        return ({ audio: "sound", network: "network", battery: "battery", kbLayout: "language", kblayout: "language" })[name] ?? "bar";
+    }
+
     spacing: Tokens.spacing.medium
+
+    BarContextMenu {
+        id: contextMenu
+
+        bar: root
+        screenName: root.screen.name
+    }
 
     Repeater {
         id: repeater

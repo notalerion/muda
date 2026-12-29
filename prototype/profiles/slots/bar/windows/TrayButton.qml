@@ -38,20 +38,20 @@ BarIconButton {
 
     // Some icons only have a menu
     onClicked: {
-        if (root.trayItem?.onlyMenu)
+        if (root.trayItem?.onlyMenu || root.item?.rows)
             root.altAction();
         else
             root.trayItem?.activate();
     }
     middleClickAction: () => root.trayItem?.secondaryActivate()
     altAction: () => {
-        if (root.trayItem?.hasMenu)
+        if (root.trayItem?.hasMenu || root.item?.rows)
             menu.toggle();
     }
 
     signal carried(x: real, y: real)
 
-    draggable: true
+    draggable: !root.options?.get("locked")
     opacity: root.dragging ? 0.3 : 1
     onDragMoved: (x, y) => {
         const at = root.parent.mapToItem(null, x, y);
@@ -88,6 +88,7 @@ BarIconButton {
         anchorItem: root
         barAtBottom: root.barAtBottom
         nested: !root.isPinned
+        model: root.item?.rows ?? []
         handle: menu.active ? root.trayItem?.menu ?? null : null
     }
 }

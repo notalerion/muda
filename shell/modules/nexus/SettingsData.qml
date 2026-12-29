@@ -19,7 +19,21 @@ Singleton {
 
     readonly property string hostName: SysInfo.hostname
     readonly property string device: SysInfo.device
-    readonly property string osName: SysInfo.osPrettyName || SysInfo.osName
+    // As the style calls it; the real one with showReal
+    readonly property string osName: SysInfo.shownOs
+    readonly property string osVersion: SysInfo.shownVersion
+    readonly property string osBuild: SysInfo.shownBuild
+    readonly property string graphics: SysInfo.graphics
+    readonly property bool showReal: SysInfo.showReal
+
+    function setShowReal(on: bool): void {
+        SysInfo.showReal = on;
+    }
+
+    // The classic window, at one of its tabs: "name", "hardware", "advanced" or "remote"
+    function systemProperties(tab: string): void {
+        Quickshell.execDetached([`${Quickshell.env("MUDA_MODULES_ROOT") || Quickshell.shellPath("../modules")}/twins/open`, "system", `app:${tab}`]);
+    }
 
     function icon(name: string): string {
         return Icons.apps.icon(name);
@@ -97,6 +111,13 @@ Singleton {
         GlobalConfig.appearance.anim.durations.scale = on ? 1 : 0;
     }
 
+    // How long movements take: 1 as designed, 0 none
+    readonly property real motionSpeed: GlobalConfig.appearance.anim.durations.scale
+
+    function setMotionSpeed(scale: real): void {
+        GlobalConfig.appearance.anim.durations.scale = Math.max(0, Math.min(3, scale));
+    }
+
     function setTransparency(on: bool): void {
         GlobalConfig.appearance.transparency.blurEnabled = on;
     }
@@ -143,7 +164,7 @@ Singleton {
     // About
 
     readonly property string avatar: SettingsKit.userAvatar
-    readonly property string kernel: SysInfo.kernel
+    readonly property string kernel: SysInfo.shownKernel
     readonly property string firmware: SysInfo.firmware
     readonly property string shellVersion: CUtils.version
     readonly property var software: [["Caelestia", CUtils.version], ["Quickshell", CUtils.quickshellVersion], ["Qt", CUtils.qtVersion]]

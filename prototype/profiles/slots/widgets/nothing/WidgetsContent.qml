@@ -20,7 +20,7 @@ Item {
 
     property bool statsSubscribed: false
     property bool uptimeSubscribed: false
-    property real openProgress: 0
+    property alias openProgress: motion.progress
 
     signal closeRequested()
     signal closed()
@@ -74,17 +74,14 @@ Item {
     }
 
     function open(): void {
-        closeAnim.stop();
         boardFlick.contentY = 0;
         root.acquireSubscriptions();
-        root.openProgress = 0;
-        openAnim.start();
+        Motion.services = root.services;
+        motion.open();
     }
 
     function close(): void {
-        openAnim.stop();
-        if (!closeAnim.running)
-            closeAnim.start();
+        motion.close();
     }
 
     implicitWidth: root.boardWidth
@@ -99,29 +96,10 @@ Item {
     Component.onDestruction: root.releaseSubscriptions()
     onClosed: root.releaseSubscriptions()
 
-    NumberAnimation {
-        id: openAnim
+    PanelMotion {
+        id: motion
 
-        target: root
-        property: "openProgress"
-        to: 1
-        duration: 180
-        easing.type: Easing.OutCubic
-    }
-
-    SequentialAnimation {
-        id: closeAnim
-
-        NumberAnimation {
-            target: root
-            property: "openProgress"
-            to: 0
-            duration: 140
-            easing.type: Easing.InCubic
-        }
-        ScriptAction {
-            script: root.closed()
-        }
+        onClosed: root.closed()
     }
 
     Rectangle {
@@ -131,7 +109,7 @@ Item {
         transform: Translate {
             x: Math.round((1 - root.openProgress) * -28)
         }
-        opacity: root.openProgress
+        opacity: motion.fade
         radius: 28
         color: root.theme.bg
         border {

@@ -91,6 +91,8 @@ Item {
     readonly property var hostWindow: Window.window
     readonly property var qtApp: Qt.application
     readonly property bool winActive: Window.active
+    // Clock on the main screen only; elsewhere the picture. A key or a click brings the password on any of them
+    readonly property bool asks: !root.screen || !root.services?.displays?.main || root.services.displays.main === root.screen.name
     readonly property bool canTakeFocus: root.visible
         && root.committed
         && !root.authBusy
@@ -787,7 +789,7 @@ Item {
             width: scrim.width
             height: scrim.height
             y: root.passwordView ? -height : 0
-            opacity: root.passwordView ? 0 : 1
+            opacity: root.passwordView || !root.asks ? 0 : 1
             visible: opacity > 0
 
             Behavior on y {

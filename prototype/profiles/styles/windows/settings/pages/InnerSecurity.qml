@@ -3,7 +3,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 
-// The kind of lock of a network, as three buttons
+// The kind of lock of a network, as buttons
 Column {
     id: root
 
@@ -20,7 +20,7 @@ Column {
         spacing: 8
 
         Repeater {
-            model: [["", "Open"], ["wpa-psk", "WPA2"], ["sae", "WPA3"]]
+            model: [["", "Open"], ["wpa-psk", "WPA2"], ["sae", "WPA3"], ["wpa-eap", "Enterprise"]]
 
             PushButton {
                 required property var modelData

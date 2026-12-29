@@ -19,27 +19,24 @@ Item {
     property bool barAtBottom: true
     property real visualMargin: 12
     property bool startOpen: false
-    property real openProgress: 0
+    property alias openProgress: motion.progress
 
     readonly property bool hasActiveMedia: Boolean(root.services?.media?.playing) || String(root.services?.media?.title ?? "") !== ""
 
     function resetState(): void {
         while (stackView.depth > 1)
             stackView.pop(null, StackView.Immediate);
+        mainToggles.currentPage = 0;
     }
 
     function open(): void {
-        closeAnim.stop();
         root.resetState();
-        root.openProgress = 0;
-        openAnim.start();
+        motion.open();
         root.forceActiveFocus();
     }
 
     function close(): void {
-        openAnim.stop();
-        if (!closeAnim.running)
-            closeAnim.start();
+        motion.close();
     }
 
     Component.onCompleted: {
@@ -61,33 +58,13 @@ Item {
         }
     }
 
-    PropertyAnimation {
-        id: openAnim
+    PanelMotion {
+        id: motion
 
-        target: root
-        property: "openProgress"
-        to: 1
-        duration: 250
-        easing.type: Easing.BezierSpline
-        easing.bezierCurve: [0, 0, 0, 1, 1, 1]
-    }
-
-    SequentialAnimation {
-        id: closeAnim
-
-        PropertyAnimation {
-            target: root
-            property: "openProgress"
-            to: 0
-            duration: 167
-            easing.type: Easing.BezierSpline
-            easing.bezierCurve: [1, 0, 1, 1, 1, 1]
-        }
-        ScriptAction {
-            script: {
-                root.resetState();
-                root.closed();
-            }
+        solid: true
+        onClosed: {
+            root.resetState();
+            root.closed();
         }
     }
 
@@ -116,7 +93,7 @@ Item {
         }
         implicitWidth: bodyCol.implicitWidth
         implicitHeight: bodyCol.implicitHeight
-        opacity: root.openProgress
+        opacity: motion.fade
         transform: Translate {
             y: (1 - root.openProgress) * (root.barAtBottom ? (panelContent.implicitHeight + root.visualMargin) : -(panelContent.implicitHeight + root.visualMargin))
         }
@@ -167,11 +144,13 @@ Item {
                                 spacing: 0
 
                                 MainPageBodyToggles {
+                                    id: mainToggles
+
                                     Layout.fillWidth: true
                                     services: root.services
                                     bus: root.bus
                                     screenName: root.screenName
-                                    toggles: root.customToggles && root.customToggles.length > 0 ? root.customToggles : defaultToggles
+                                    toggles: root.customToggles && root.customToggles.length > 0 ? root.customToggles : mainToggles.defaultToggles
                                     onOpenMenuRequested: pageComp => root.pushSubPage(pageComp)
                                 }
 

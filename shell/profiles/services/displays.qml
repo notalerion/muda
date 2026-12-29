@@ -6,12 +6,14 @@ import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Io
 import Caelestia.I18n
+import Caelestia.Services
 import qs.services
 import qs.utils
 
 // Resolution, rate, scale, orientation and place of the screens. A change is tried at once and goes
 // back by itself after 15 seconds, unless keep() is called; kept ones are in STATE/displays.json,
 // per monitor description. hypr/hyprland.lua reads that file at login. No file of the user is written.
+// Also the main screen, that everything else asks for here; hypr/hyprland/displays.lua has the same rule.
 Scope {
     id: root
 
@@ -20,14 +22,12 @@ Scope {
 
     // [{ name, key, model, width, height, rate, x, y, scale, transform, modes }], width and height as the panel has them
     readonly property var list: {
-        const all = [...Hypr.monitors.values].filter(m => m.lastIpcObject?.width > 0).sort((a, b) => a.id - b.id);
+        const all = [...Hypr.monitors.values].filter(m => m.lastIpcObject?.width > 0 && m.name !== "FALLBACK").sort((a, b) => a.id - b.id);
         return all.map(m => {
             const o = m.lastIpcObject;
-            const text = String(o.description ?? "");
-            const twins = all.filter(n => n.lastIpcObject.description === o.description).length > 1;
             return {
                 name: m.name,
-                key: text === "" || twins ? m.name : `desc:${text}`,
+                key: root.keyOf(m, all),
                 model: String(o.model ?? ""),
                 width: o.width,
                 height: o.height,
@@ -41,10 +41,125 @@ Scope {
         });
     }
 
+    // Connector -> checksum of the EDID, only for screens without a serial of their own (ticket 34 fills it)
+    property var sums: ({})
+
+    // desc:TEXT, with #SUM if there is one, and @CONNECTOR for the same screen twice. displays.lua has the same rule
+    function keyOf(m: var, all: var): string {
+        const id = n => {
+            const text = String(n.lastIpcObject.description ?? "");
+            return text === "" ? "" : `desc:${text}${root.sums[n.name] ? "#" + root.sums[n.name] : ""}`;
+        };
+        const own = id(m);
+        if (own === "")
+            return m.name;
+        return all.filter(n => id(n) === own).length > 1 ? `${own}@${m.name}` : own;
+    }
+
+    // What was kept for a screen: under its key, else as it was before sums and connectors were in it
+    function keptFor(kept: var, s: var): var {
+        const plain = s.key.replace(/@[\w-]+$/, "").replace(/#[0-9a-f]+$/i, "");
+        return kept?.[s.key] ?? kept?.[plain];
+    }
+
+    function has(key: string): bool {
+        return Boolean(root.keptFor(root.stored.screens, { key }));
+    }
+
     // Seconds left to answer; 0: nothing to answer
     property int left: 0
     readonly property bool asking: root.left > 0
-    property var stored: ({}) // { screens: { key: {...} }, before: [...] while asking }
+    // { screens: { key: {...} }, main: key, sets: { keys of the screens together: { main, screens } },
+    //   options: {...}, panelOff: name while the lid is closed, before: [...] while asking }
+    property var stored: ({})
+
+    // The screens that are here now, as one name: what was kept for these goes first
+    readonly property string setKey: root.list.map(s => s.key).sort().join(" + ")
+
+    // One truth for the main screen: the chosen one, else the panel of a laptop, else the largest that is
+    // not upright, else the one at 0,0. Never by the order of plugging in
+    readonly property string main: {
+        const open = root.list.filter(s => !(root.lidClosed && root.isPanel(s.name)));
+        const all = open.length > 0 ? open : root.list;
+        for (const wanted of [root.stored.sets?.[root.setKey]?.main, root.stored.main]) {
+            const found = wanted ? all.find(s => s.key === wanted || s.name === wanted) : null;
+            if (found)
+                return found.name;
+        }
+        const zero = s => Number(s.x === 0 && s.y === 0);
+        const area = s => s.width * s.height;
+        const flat = all.filter(s => root.size(s).w >= root.size(s).h).sort((a, b) => area(b) - area(a) || zero(b) - zero(a));
+        const first = all.find(s => root.isPanel(s.name)) ?? flat[0] ?? all.find(s => zero(s)) ?? all[0];
+        return first?.name ?? Quickshell.screens[0]?.name ?? "";
+    }
+    // What the taskbar kept before there was one main screen for everything; taken over once
+    property string formerMain: ""
+    readonly property bool lidClosed: PowerManager.lidClosed
+
+    readonly property var defaults: ({
+            popups: "main", // notifications and volume: "main", "focus" (where I am working) or "all"
+            hold: true, // a dragged window sticks at the edge between two screens
+            remember: true // programs open on the screen where they were closed
+        })
+
+    // Big numbers on the screens for a moment
+    property bool identifying: false
+
+    function isPanel(name: string): bool {
+        return /^(eDP|LVDS|DSI)/.test(name);
+    }
+
+    function setMain(name: string): void {
+        const s = root.list.find(s => s.name === name);
+        if (!s || name === root.main)
+            return;
+        const sets = Object.assign({}, root.stored.sets);
+        sets[root.setKey] = Object.assign({}, sets[root.setKey], { main: s.key });
+        root.write(Object.assign({}, root.stored, { main: s.key, sets }));
+    }
+
+    function get(key: string): var {
+        const value = root.stored.options?.[key];
+        return typeof value === typeof root.defaults[key] ? value : root.defaults[key];
+    }
+
+    function set(key: string, value: var): void {
+        if (key in root.defaults && typeof value === typeof root.defaults[key])
+            root.write(Object.assign({}, root.stored, { options: Object.assign({}, root.stored.options, { [key]: value }) }));
+    }
+
+    // Notifications, volume and brightness on this screen?
+    function shows(name: string): bool {
+        const where = root.get("popups");
+        if (where === "all")
+            return true;
+        const focused = where === "focus" ? Hypr.focusedMonitor?.name ?? "" : "";
+        return name === (focused || root.main);
+    }
+
+    function identify(): void {
+        root.identifying = true;
+        numbers.restart();
+    }
+
+    // Lid closed next to another screen: the panel goes dark and its windows go there
+    function followLid(): void {
+        const panel = root.list.find(s => root.isPanel(s.name));
+        if (root.lidClosed && root.free && !root.asking && panel && root.list.length > 1) {
+            root.write(Object.assign({}, root.stored, { panelOff: panel.name }));
+            Hypr.extras.message(`eval hl.monitor({ output = ${Hypr.luaString(panel.name)}, disabled = true })`);
+        } else if (root.stored.panelOff && (!root.lidClosed || root.list.length === 0)) {
+            const name = root.stored.panelOff;
+            const next = Object.assign({}, root.stored);
+            delete next.panelOff;
+            root.write(next);
+            Hypr.extras.message(`eval hl.monitor({ output = ${Hypr.luaString(name)}, disabled = false, mode = "preferred", position = "auto", scale = "auto" })`);
+        }
+        again.count = 0;
+        again.restart();
+    }
+
+    onLidClosedChanged: lid.restart()
 
     function modesOf(o: var): var {
         const out = [];
@@ -209,15 +324,22 @@ Scope {
             return;
         root.left = 0;
         const screens = Object.assign({}, root.stored.screens);
+        const here = {};
         for (const s of root.list)
-            screens[s.key] = { width: s.width, height: s.height, rate: s.rate, x: s.x, y: s.y, scale: s.scale, transform: s.transform };
-        root.write({ screens });
+            here[s.key] = { width: s.width, height: s.height, rate: s.rate, x: s.x, y: s.y, scale: s.scale, transform: s.transform };
+        const sets = Object.assign({}, root.stored.sets);
+        sets[root.setKey] = Object.assign({}, sets[root.setKey], { screens: here });
+        const next = Object.assign({}, root.stored, { screens: Object.assign(screens, here), sets });
+        delete next.before;
+        root.write(next);
     }
 
     function revert(): void {
         const before = root.stored.before ?? [];
         root.left = 0;
-        root.write({ screens: root.stored.screens ?? {} });
+        const next = Object.assign({}, root.stored);
+        delete next.before;
+        root.write(next);
         root.apply(before.filter(s => root.list.some(n => n.name === s.name)));
     }
 
@@ -225,10 +347,11 @@ Scope {
     function restore(): void {
         if (root.asking || !root.free)
             return;
-        const kept = root.stored.screens ?? {};
-        if (!root.list.some(s => kept[s.key]))
+        const together = root.stored.sets?.[root.setKey]?.screens;
+        const kept = s => root.keptFor(together, s) ?? root.keptFor(root.stored.screens, s);
+        if (!root.list.some(s => kept(s)))
             return;
-        const next = root.settle(root.list.map(s => Object.assign({}, s, kept[s.key])), "");
+        const next = root.settle(root.list.map(s => Object.assign({}, s, kept(s))), root.main);
         const same = (a, b) => ["width", "height", "x", "y", "transform"].every(k => a[k] === b[k]) && Math.abs(a.scale - b.scale) < 0.01 && Math.abs(a.rate - b.rate) < 0.1;
         if (next.some(s => !same(s, root.list.find(n => n.name === s.name))))
             root.apply(next);
@@ -276,6 +399,31 @@ Scope {
                 root.revert();
             else
                 root.restore();
+            if (root.formerMain !== "" && !root.stored.main)
+                root.setMain(root.formerMain);
+            root.followLid();
+        }
+    }
+
+    Timer {
+        id: lid
+
+        interval: 700
+        onTriggered: root.followLid()
+    }
+
+    Timer {
+        id: numbers
+
+        interval: 3000
+        onTriggered: root.identifying = false
+    }
+
+    Variants {
+        model: root.identifying ? Quickshell.screens : []
+
+        DisplayNumber {
+            number: root.list.findIndex(s => s.name === screen.name) + 1
         }
     }
 
@@ -292,8 +440,11 @@ Scope {
         target: Hyprland
 
         function onRawEvent(event: HyprlandEvent): void {
-            if (event.name === "monitoradded")
+            if (event.name === "monitoradded" || event.name === "monitorremoved") {
+                again.count = 0;
+                again.restart();
                 settled.restart();
+            }
         }
     }
 
@@ -304,6 +455,7 @@ Scope {
         blockLoading: true
         atomicWrites: true
         printErrors: false
+        onSaved: Hypr.extras.message('eval local ok, d = pcall(require, "hyprland.displays"); if ok then d.read() end')
         onLoaded: {
             if (root.asking)
                 return;

@@ -247,6 +247,14 @@ Page {
         }
     }
 
+    SwitchRow {
+        page: root
+        icon: "monitor"
+        title: root.tr("Show This PC on the desktop")
+        on: Boolean(root.services?.devices?.pcOnDesktop)
+        onMoved: on => root.services.devices.setPcOnDesktop(on)
+    }
+
     Heading {
         page: root
         text: root.tr("Related settings")

@@ -35,7 +35,7 @@ Scope {
                     return focused;
             }
         }
-        return screens[0].name;
+        return root.services?.displays?.main || screens[0].name;
     }
 
     function ensureValidDialogScreen(): void {

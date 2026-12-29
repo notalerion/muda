@@ -2,6 +2,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import QtQuick.Controls
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Wayland
@@ -12,6 +13,10 @@ WMouseAreaButton {
 
     required property var services
     required property int workspace
+    property int number: 0
+    property string name: ""
+    property string screenLabel: "" // when desktops of several screens are shown
+    property bool canClose: false
     property bool panelVisible: true
     property bool isActiveWorkspace: false
     property bool newWorkspace: false
@@ -21,6 +26,20 @@ WMouseAreaButton {
     property var workspaceToplevels: []
     property real wallpaperHeight: 124
     property real cardWidth: 244
+
+    signal closeRequested()
+    signal renamed(name: string)
+
+    function openMenu(): void {
+        desktopMenu.popup();
+    }
+
+    function edit(): void {
+        nameEdit.text = wsCard.name || wsCard.services.i18n.tr("Desktop %1").arg(wsCard.number);
+        nameEdit.visible = true;
+        nameEdit.selectAll();
+        nameEdit.forceActiveFocus();
+    }
 
     readonly property real safeScreenHeight: Math.max(1, wsCard.screenHeight)
     readonly property string wallpaperSource: String(wsCard.services?.wallpaper?.current ?? "")
@@ -39,23 +58,99 @@ WMouseAreaButton {
         }
     }
 
+    acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
+
     ColumnLayout {
         anchors {
             fill: parent
-            leftMargin: 12
-            rightMargin: 12
-            topMargin: 9
-            bottomMargin: 8
+            leftMargin: 10
+            rightMargin: 10
+            topMargin: 6
+            bottomMargin: 10
         }
-        spacing: 8
+        spacing: 6
 
-        WText {
+        Item {
             Layout.fillWidth: true
-            horizontalAlignment: Text.AlignLeft
-            elide: Text.ElideRight
-            text: wsCard.newWorkspace
-                ? wsCard.services.i18n.tr("New desktop")
-                : wsCard.services.i18n.tr("Desktop %1").arg(wsCard.workspace)
+            implicitHeight: 24
+
+            WText {
+                id: nameText
+
+                anchors {
+                    left: parent.left
+                    right: closeDesktop.visible ? closeDesktop.left : parent.right
+                    verticalCenter: parent.verticalCenter
+                }
+                visible: !nameEdit.visible
+                horizontalAlignment: Text.AlignLeft
+                elide: Text.ElideRight
+                font.pixelSize: Looks.font.pixelSize.large
+                text: wsCard.newWorkspace
+                    ? wsCard.services.i18n.tr("New desktop")
+                    : (wsCard.name || wsCard.services.i18n.tr("Desktop %1").arg(wsCard.number)) + (wsCard.screenLabel ? ` · ${wsCard.screenLabel}` : "")
+
+                // A click on the name writes a new one, as in Windows
+                MouseArea {
+                    enabled: !wsCard.newWorkspace
+                    width: Math.min(parent.implicitWidth, parent.width)
+                    height: parent.height
+                    cursorShape: enabled ? Qt.IBeamCursor : Qt.ArrowCursor
+                    onClicked: wsCard.edit()
+                }
+            }
+
+            TextInput {
+                id: nameEdit
+
+                anchors {
+                    left: parent.left
+                    right: parent.right
+                    verticalCenter: parent.verticalCenter
+                }
+                visible: false
+                clip: true
+                maximumLength: 50
+                color: Looks.colors.fg
+                selectionColor: Looks.colors.accent
+                font: nameText.font
+                Keys.onEscapePressed: visible = false
+                onAccepted: {
+                    wsCard.renamed(text);
+                    visible = false;
+                }
+                onActiveFocusChanged: {
+                    if (!activeFocus && visible) {
+                        wsCard.renamed(text);
+                        visible = false;
+                    }
+                }
+
+                Rectangle {
+                    anchors {
+                        left: parent.left
+                        right: parent.right
+                        bottom: parent.bottom
+                        bottomMargin: -2
+                    }
+                    height: 2
+                    color: Looks.colors.accent
+                }
+            }
+
+            CloseButton {
+                id: closeDesktop
+
+                anchors {
+                    right: parent.right
+                    verticalCenter: parent.verticalCenter
+                }
+                visible: wsCard.canClose && !wsCard.newWorkspace && !nameEdit.visible && (wsCard.containsMouse || hovered)
+                implicitWidth: 24
+                implicitHeight: 24
+                radius: Looks.radius.medium
+                onClicked: wsCard.closeRequested()
+            }
         }
 
         Rectangle {
@@ -67,6 +162,8 @@ WMouseAreaButton {
             color: Looks.colors.bg1
             radius: Looks.radius.medium
             clip: true
+            border.width: wsCard.newWorkspace ? 1 : 0
+            border.color: Looks.colors.bg2Border
 
             Loader {
                 anchors.fill: parent
@@ -140,6 +237,14 @@ WMouseAreaButton {
                                     width: 1
                                     color: Looks.colors.bg2Border
                                 }
+
+                                WAppIcon {
+                                    anchors.centerIn: parent
+                                    iconName: String(miniWin.modelData?.appId ?? "")
+                                    services: wsCard.services
+                                    implicitSize: Math.min(24, Math.round(parent.height * 0.6))
+                                    tryCustomIcon: false
+                                }
                             }
                         }
                     }
@@ -179,6 +284,23 @@ WMouseAreaButton {
             implicitHeight: 3
             color: Looks.colors.accent
             radius: height / 2
+        }
+    }
+
+    WMenu {
+        id: desktopMenu
+
+        Action {
+            icon.name: ""
+            text: wsCard.services.i18n.tr("Rename")
+            onTriggered: wsCard.edit()
+        }
+
+        Action {
+            enabled: wsCard.canClose
+            icon.name: "dismiss"
+            text: wsCard.services.i18n.tr("Close")
+            onTriggered: wsCard.closeRequested()
         }
     }
 }

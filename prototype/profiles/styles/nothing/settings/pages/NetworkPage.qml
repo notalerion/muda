@@ -71,6 +71,7 @@ Column {
             icon: root.net?.airplane && !root.net.connected ? "airplane" : !root.net?.connected ? "network_off" : !root.net.online ? "network_limited" : root.net.type === "ethernet" ? "ethernet" : "wifi"
             title: !root.net?.connected ? root.tr("Not connected") : root.net.type === "ethernet" ? root.tr("Cable") : root.net.ssid
             sub: root.net?.connected ? root.net.internetText : root.net?.wifiProblemText ?? ""
+            actions: root.net?.portal ? [{ text: root.tr("Open sign-in page"), off: root.net.portalOpen, run: () => root.net.openPortal() }] : []
         }
         Toggle {
             kit: root.kit
@@ -112,9 +113,10 @@ Column {
                     clickable: !entry.n.active && !entry.n.connecting
                     title: entry.n.ssid ?? ""
                     bad: entry.error !== ""
-                    sub: entry.error || (entry.n.connecting ? root.tr("Connecting...") : entry.n.active ? root.tr("Connected") : entry.n.known ? root.tr("Saved") : "")
+                    sub: entry.error || (entry.n.connecting ? (root.net.repairText || root.tr("Connecting...")) : entry.n.active ? (root.net.repaired || root.tr("Connected")) : entry.n.known ? root.tr("Saved") : "")
                     value: `${entry.n.strength ?? 0} %`
                     actions: [
+                        ...(entry.error !== "" && root.net.connectFix !== "" ? [{ text: root.net.connectFix, run: () => root.net.fixConnect() }] : []),
                         ...(entry.n.known ? [{ text: root.tr("Forget"), run: () => root.net.forget(entry.n.ssid) }] : []),
                         ...(entry.n.active ? [{ text: root.tr("Disconnect"), run: () => root.net.disconnect() }] : [])
                     ]
@@ -223,8 +225,9 @@ Column {
             Line {
                 kit: root.kit
                 title: card.c.connected ? root.tr("Connected") : card.c.connecting ? root.tr("Connecting...") : card.c.kind === "ethernet" && !card.c.cable ? root.tr("The cable is not plugged in") : root.tr("Not connected")
-                sub: card.c.connected && card.c.speed > 0 ? `${card.c.speed} Mbit/s` : ""
-                actions: card.c.connected || card.c.cable ? [{ text: card.c.connected ? root.tr("Disconnect") : root.tr("Connect"), run: () => root.net.setCard(card.c.id, !card.c.connected) }] : []
+                sub: root.net?.connectErrorSsid === card.c.id ? root.net.connectError : root.net?.repairText || (card.c.connected && card.c.speed > 0 ? `${card.c.speed} Mbit/s` : "")
+                bad: root.net?.connectErrorSsid === card.c.id
+                actions: root.net?.connectErrorSsid === card.c.id && root.net.connectFix !== "" ? [{ text: root.net.connectFix, run: () => root.net.fixConnect() }] : card.c.connected || card.c.cable ? [{ text: card.c.connected ? root.tr("Disconnect") : root.tr("Connect"), run: () => root.net.setCard(card.c.id, !card.c.connected) }] : []
             }
 
             Repeater {
@@ -254,6 +257,19 @@ Column {
                 sub: root.tr("Apps use less data")
                 on: card.c.meteredChoice === "yes" || card.c.meteredChoice === "unknown" && Boolean(card.c.metered)
                 onMoved: v => root.net.setMetered(card.c.uuid, v ? "yes" : "no")
+            }
+            NetworkExtras {
+                kit: root.kit
+                net: root.net
+                uuid: card.c.uuid ?? ""
+                card: card.c.kind === "ethernet" ? card.c.id ?? "" : ""
+            }
+            Line {
+                kit: root.kit
+                visible: card.c.kind === "ethernet" && !card.c.uuid && Boolean(card.c.cable)
+                title: root.tr("Sign-in")
+                sub: root.tr("If the cable wants a user name")
+                actions: [{ text: root.tr("Sign in"), run: () => root.net.signInCable(card.c.id) }]
             }
             Toggle {
                 kit: root.kit
@@ -371,7 +387,125 @@ Column {
 
     Group {
         kit: root.kit
+        visible: root.net?.hasModem || (root.net?.dialUps?.length ?? 0) > 0 || (root.net?.cards ?? []).some(c => c.kind === "ethernet")
+        title: root.tr("Mobile and PPPoE")
+
+        Repeater {
+            model: root.net?.dialUps ?? []
+
+            Line {
+                id: dialUp
+
+                required property var modelData
+
+                kit: root.kit
+                title: dialUp.modelData.name
+                sub: dialUp.modelData.active ? root.tr("Connected") : root.tr("Not connected")
+                actions: [
+                    { text: root.tr("Remove"), run: () => root.net.removeDialUp(dialUp.modelData.uuid) },
+                    { text: dialUp.modelData.active ? root.tr("Disconnect") : root.tr("Connect"), run: () => root.net.setDialUp(dialUp.modelData.uuid, !dialUp.modelData.active) }
+                ]
+            }
+        }
+        Choice {
+            kit: root.kit
+            title: root.tr("Add a connection")
+            otherText: root.tr("Choose")
+            value: dialForm.type
+            choices: [{ text: root.tr("Mobile network"), value: "gsm" }, { text: "PPPoE", value: "pppoe" }]
+            onPicked: v => dialForm.type = v
+        }
+        Column {
+            id: dialForm
+
+            property string type: ""
+            property string error: ""
+            property bool busy: false
+
+            width: parent.width
+            visible: dialForm.type !== ""
+
+            Entry {
+                id: dialApn
+
+                kit: root.kit
+                visible: dialForm.type === "gsm"
+                title: "APN"
+                hint: root.tr("Empty: found by itself")
+            }
+            Entry {
+                id: dialUser
+
+                kit: root.kit
+                title: root.tr("User name")
+            }
+            Entry {
+                id: dialWord
+
+                kit: root.kit
+                title: root.tr("Password")
+                secret: true
+            }
+            Entry {
+                id: dialPin
+
+                kit: root.kit
+                visible: dialForm.type === "gsm"
+                title: root.tr("PIN of the SIM card")
+                secret: true
+                wrong: text !== "" && !/^\d{4,8}$/.test(text)
+            }
+            Line {
+                kit: root.kit
+                title: dialForm.busy ? root.tr("Connecting...") : ""
+                sub: dialForm.error
+                bad: true
+                actions: [
+                    { text: root.tr("Cancel"), run: () => dialForm.type = "" },
+                    {
+                        text: root.tr("Connect"),
+                        off: dialForm.busy || dialPin.wrong || dialForm.type === "pppoe" && dialUser.text === "",
+                        run: () => {
+                            const pppoe = dialForm.type === "pppoe";
+                            const data = {
+                                type: dialForm.type,
+                                card: pppoe ? (root.net.cards.find(c => c.kind === "ethernet")?.id ?? "") : "",
+                                apn: dialApn.text.trim(),
+                                user: dialUser.text.trim(),
+                                password: dialWord.text,
+                                pin: pppoe ? "" : dialPin.text
+                            };
+                            dialWord.text = "";
+                            dialPin.text = "";
+                            dialForm.busy = true;
+                            dialForm.error = "";
+                            root.net.dial(data, r => {
+                                dialForm.busy = false;
+                                dialForm.error = r.error;
+                                if (r.success)
+                                    dialForm.type = "";
+                            });
+                        }
+                    }
+                ]
+            }
+        }
+    }
+
+    Group {
+        kit: root.kit
         title: "VPN"
+
+        Line {
+            id: importing
+
+            property string answer: ""
+
+            kit: root.kit
+            title: root.tr("Import a file")
+            sub: importing.answer || "WireGuard .conf, OpenVPN .ovpn"
+            actions: [{ text: root.tr("Select"), run: () => root.net.pickFile("vpn", path => root.net.importVpn(path, r => importing.answer = r.success ? r.name : r.error)) }]
+        }
 
         Repeater {
             model: root.net?.vpns ?? []

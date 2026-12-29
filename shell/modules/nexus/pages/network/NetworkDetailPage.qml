@@ -38,6 +38,13 @@ PageBase {
     readonly property bool hasChanges: root.ipLoaded && (root.ipMethod !== root.origMethod || (root.ipMethod === "manual" && (addressField.text.trim() !== root.origAddress || gatewayField.text.trim() !== root.origGateway)) || ((root.ipMethod === "manual" || root.ipMethod === "auto-dns") && dnsField.text.trim() !== root.origDns))
     readonly property bool showDnsSettings: root.ipMethod === "manual" || root.ipMethod === "auto-dns"
 
+    property var profile: null
+
+    function showProfile(p: var): void {
+        root.profile = p;
+        compatibility.active = p?.compatibility === "old" ? oldItem : p?.compatibility === "custom" ? customItem : automaticItem;
+    }
+
     function loadIpConfig(): void {
         if (!root.ssid)
             return;
@@ -259,6 +266,83 @@ PageBase {
                 root.autoconnect = checked;
                 Nmcli.setAutoconnect(root.ssid, checked, () => {});
             }
+        }
+
+        // ---- Compatibility, for this network only ----
+        SelectRow {
+            id: compatibility
+
+            property string uuid: ""
+
+            Layout.topMargin: Tokens.spacing.large
+            visible: uuid !== ""
+            first: true
+            label: Tr.tr("Compatibility")
+            active: automaticItem
+            menuItems: [
+                MenuItem {
+                    id: automaticItem
+
+                    icon: "auto_awesome"
+                    text: Tr.tr("Automatic")
+                },
+                MenuItem {
+                    id: oldItem
+
+                    icon: "history"
+                    text: Tr.tr("Old equipment")
+                },
+                MenuItem {
+                    id: customItem
+
+                    icon: "tune"
+                    text: Tr.tr("Custom")
+                }
+            ]
+            // Custom is what its own rows below make
+            onSelected: item => {
+                if (item !== customItem)
+                    NetworkSignIn.change(uuid, {
+                        compatibility: item === oldItem ? "old" : "automatic"
+                    }, p => root.showProfile(p));
+            }
+
+            Component.onCompleted: {
+                uuid = Nmcli.savedProfile(root.ssid)?.uuid ?? "";
+                if (uuid !== "")
+                    NetworkSignIn.read(uuid, p => root.showProfile(p));
+            }
+        }
+
+        ToggleRow {
+            visible: compatibility.visible
+            text: Tr.tr("Real address of the card")
+            subtext: Tr.tr("Some networks refuse a random one")
+            checked: root.profile?.mac === "fixed"
+            onToggled: NetworkSignIn.change(compatibility.uuid, {
+                mac: checked ? "fixed" : ""
+            }, p => root.showProfile(p))
+        }
+
+        ToggleRow {
+            visible: compatibility.visible && Boolean(root.profile?.signIn)
+            text: Tr.tr("Older encryption for the sign-in")
+            subtext: "TLS 1.0, TLS 1.1"
+            checked: Boolean(root.profile?.tls)
+            onToggled: NetworkSignIn.change(compatibility.uuid, {
+                tls: checked
+            }, p => root.showProfile(p))
+        }
+
+        ToggleRow {
+            visible: compatibility.visible
+            last: true
+            text: Tr.tr("Automatic proxy")
+            checked: root.profile?.proxy === "auto"
+            onToggled: NetworkSignIn.change(compatibility.uuid, {
+                proxy: checked ? "auto" : "none",
+                proxyUrl: root.profile?.proxyUrl ?? ""
+            }, p => root.showProfile(p))
         }
 
         // ---- IPv4 ------------------------------------------------------------

@@ -6,6 +6,7 @@ import Caelestia.I18n
 import Caelestia.Scheme
 import qs.components
 import qs.components.controls
+import qs.modules.nexus
 import qs.modules.nexus.common
 
 PageBase {
@@ -59,7 +60,12 @@ PageBase {
         }
     ]
 
+    readonly property var board: SettingsKit.services?.layouts ?? null
+    property string wantedLayout: ""
+    readonly property var foundLayouts: root.wantedLayout.length < 2 || root.board?.full ? [] : (root.board?.all ?? []).filter(l => `${l.name} ${l.layout}`.toLowerCase().includes(root.wantedLayout)).slice(0, 6)
+
     title: Tr.tr("Language & region")
+    Component.onCompleted: root.board?.load()
 
     ColumnLayout {
         anchors.horizontalCenter: parent.horizontalCenter
@@ -105,6 +111,71 @@ PageBase {
                     }
                 }
             }
+        }
+
+        // Keyboards: a click on one takes it away, typing finds others
+        SectionHeader {
+            text: Tr.tr("Keyboards")
+        }
+
+        Repeater {
+            model: root.board?.list ?? []
+
+            RowButton {
+                id: layout
+
+                required property var modelData
+                required property int index
+
+                first: layout.index === 0
+                icon: "keyboard"
+                text: `${layout.modelData.mark}  ${layout.modelData.name}`
+                subtext: layout.index === 0 ? Tr.tr("Used after sign-in. Super + Space goes to the next one") : Tr.tr("Click to remove")
+                trailingIcon: layout.index === 0 ? "" : "delete"
+                onClicked: {
+                    if (layout.index > 0)
+                        root.board.remove(layout.index);
+                }
+            }
+        }
+
+        TextFieldRow {
+            first: (root.board?.list.length ?? 0) === 0
+            last: root.foundLayouts.length === 0
+            label: Tr.tr("Add a keyboard")
+            subtext: root.board?.full ? Tr.tr("Four is the most that can be used at the same time") : Tr.tr("Type a language or country")
+            onValueEdited: value => root.wantedLayout = value.trim().toLowerCase()
+        }
+
+        Repeater {
+            model: root.foundLayouts
+
+            RowButton {
+                id: found
+
+                required property var modelData
+                required property int index
+
+                last: found.index === root.foundLayouts.length - 1
+                icon: "add"
+                text: found.modelData.name
+                trailingIcon: ""
+                onClicked: root.board.add(found.modelData.layout, found.modelData.variant)
+            }
+        }
+
+        SectionHeader {
+            text: Tr.tr("Shortcuts")
+        }
+
+        RowButton {
+            first: true
+            last: true
+            icon: "keyboard_command_key"
+            text: Tr.tr("Keyboard shortcuts")
+            subtext: Tr.tr("See all of them and change them: Super + Shift + /")
+            trailingIcon: "open_in_new"
+            onClicked: SettingsKit.services?.shortcuts.show()
         }
 
         // Weather

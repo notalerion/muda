@@ -12,6 +12,7 @@ Item {
 
     required property var entry
     property var services: null
+    property var skin: null // { font, capitals, radius } of another style
     required property int iconPx
     required property int tileWidth
     required property int tileHeight
@@ -32,8 +33,8 @@ Item {
     signal activatedTile()
     signal contextMenuRequested(real canvasX, real canvasY)
     signal dragStarted(real canvasX, real canvasY)
-    signal dragMoved(real canvasX, real canvasY)
-    signal dragFinished(real canvasX, real canvasY)
+    // Let go. The way in between belongs to the drag and drop of the compositor (Surface.qml)
+    signal dragEnded()
     signal commitRename(string newName)
     signal cancelRename()
 
@@ -65,7 +66,7 @@ Item {
         id: plate
 
         anchors.fill: parent
-        radius: 4
+        radius: root.skin?.radius ?? 4
         color: {
             if (root.dropHighlight)
                 return ColorUtils.applyAlpha(Looks.colors.accent, 0.34);
@@ -188,8 +189,9 @@ Item {
             maximumLineCount: root.selected ? 3 : 2
             elide: Text.ElideRight
             font {
-                family: Looks.font.family.ui
-                pixelSize: 12
+                family: root.skin?.font ?? Looks.font.family.ui
+                capitalization: root.skin?.capitals ? Font.AllUppercase : Font.MixedCase
+                pixelSize: root.skin?.capitals ? 11 : 12
                 weight: Font.Normal
             }
             lineHeight: 16
@@ -207,8 +209,9 @@ Item {
             maximumLineCount: root.selected ? 3 : 2
             elide: Text.ElideRight
             font {
-                family: Looks.font.family.ui
-                pixelSize: 12
+                family: root.skin?.font ?? Looks.font.family.ui
+                capitalization: root.skin?.capitals ? Font.AllUppercase : Font.MixedCase
+                pixelSize: root.skin?.capitals ? 11 : 12
                 weight: Font.Normal
             }
             lineHeight: 16
@@ -253,9 +256,12 @@ Item {
             if (!root._dragActive && (dx * dx + dy * dy) >= 36) {
                 root._dragActive = true;
                 root.dragStarted(pt.x, pt.y);
-            } else if (root._dragActive) {
-                root.dragMoved(pt.x, pt.y);
             }
+        }
+
+        onCanceled: {
+            root._dragActive = false;
+            root.dragEnded();
         }
 
         onReleased: mouse => {
@@ -264,8 +270,7 @@ Item {
             if (root._dragActive) {
                 root._dragActive = false;
                 root._suppressNextClick = true;
-                const pt = root.mapToItem(root.parent, mouse.x, mouse.y);
-                root.dragFinished(pt.x, pt.y);
+                root.dragEnded();
             }
         }
 

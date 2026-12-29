@@ -46,7 +46,7 @@ Page {
                     id: key
 
                     page: root
-                    visible: security.value !== ""
+                    visible: security.value !== "" && security.value !== "wpa-eap"
                     secret: true
                     label: root.tr("Security key")
                     onAccepted: save.clicked()
@@ -61,11 +61,16 @@ Page {
 
                     page: root
                     primary: true
-                    enabled: !adding.busy && name.text !== "" && (security.value === "" || key.text.length >= 8)
+                    enabled: !adding.busy && name.text !== "" && (["", "wpa-eap"].includes(security.value) || key.text.length >= 8)
                     text: adding.busy ? root.tr("Connecting...") : root.tr("Save")
                     onClicked: {
                         if (!enabled)
                             return;
+                        if (security.value === "wpa-eap") {
+                            root.net.signInHidden(name.text);
+                            adding.open = false;
+                            return;
+                        }
                         const word = key.text;
                         key.text = "";
                         adding.error = "";
@@ -87,38 +92,69 @@ Page {
     Repeater {
         model: root.net?.known ?? []
 
-        Expander {
-            id: entry
+        Column {
+            id: saved
 
             required property var modelData
+            property bool more: false
 
-            page: root
-            icon: "wifi"
-            title: entry.modelData.ssid
-            sub: (root.net?.networks ?? []).some(n => n.active && n.ssid === entry.modelData.ssid) ? root.tr("Connected") : ""
+            spacing: root.spacing
 
-            InnerRow {
+            Expander {
+                id: entry
+
+                readonly property var modelData: saved.modelData
+
                 page: root
-                title: root.tr("Connect automatically when in range")
+                icon: "wifi"
+                title: entry.modelData.ssid
+                sub: (root.net?.networks ?? []).some(n => n.active && n.ssid === entry.modelData.ssid) ? root.tr("Connected") : ""
 
-                RowSwitch {
-                    anchors.rightMargin: 16
+                InnerRow {
                     page: root
-                    on: entry.modelData.autoconnect
-                    onMoved: v => root.net.setProfileAutoconnect(entry.modelData.uuid, v)
+                    title: root.tr("Connect automatically when in range")
+
+                    RowSwitch {
+                        anchors.rightMargin: 16
+                        page: root
+                        on: entry.modelData.autoconnect
+                        onMoved: v => root.net.setProfileAutoconnect(entry.modelData.uuid, v)
+                    }
+                }
+                InnerRow {
+                    page: root
+                    title: root.tr("Sign-in, compatibility, proxy, sharing")
+
+                    PushButton {
+                        anchors.right: parent.right
+                        anchors.rightMargin: 16
+                        anchors.verticalCenter: parent.verticalCenter
+                        page: root
+                        text: saved.more ? root.tr("Hide") : root.tr("Show")
+                        onClicked: saved.more = !saved.more
+                    }
+                }
+                InnerRow {
+                    page: root
+                    title: root.tr("Remove this network and its password")
+
+                    PushButton {
+                        anchors.right: parent.right
+                        anchors.rightMargin: 16
+                        anchors.verticalCenter: parent.verticalCenter
+                        page: root
+                        text: root.tr("Forget")
+                        onClicked: root.net.forget(entry.modelData.ssid)
+                    }
                 }
             }
-            InnerRow {
-                page: root
-                title: root.tr("Remove this network and its password")
 
-                PushButton {
-                    anchors.right: parent.right
-                    anchors.rightMargin: 16
-                    anchors.verticalCenter: parent.verticalCenter
+            Loader {
+                active: saved.more && entry.open
+                visible: active
+                sourceComponent: NetworkExtras {
                     page: root
-                    text: root.tr("Forget")
-                    onClicked: root.net.forget(entry.modelData.ssid)
+                    uuid: saved.modelData.uuid
                 }
             }
         }

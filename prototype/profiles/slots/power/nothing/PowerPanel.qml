@@ -33,7 +33,9 @@ PanelWindow {
         ...(root.services?.session?.canSuspend === false ? [] : [{ label: root.tr("SLEEP"), method: "suspend" }]),
         { label: root.tr("SHUT DOWN"), method: "poweroff" },
         { label: root.tr("REBOOT"), method: "reboot" },
-        { label: root.tr("LOG OUT"), method: "logout" }
+        { label: root.tr("LOG OUT"), method: "logout" },
+        ...(root.services?.session?.canSwitchUser ? [{ label: root.tr("SWITCH USER"), method: "switchUser" }] : []),
+        { label: root.tr("TASK MANAGER"), method: "taskManager" }
     ]
 
     readonly property bool portrait: root.width < root.height || root.width < 880
@@ -65,6 +67,8 @@ PanelWindow {
 
     readonly property bool isFocusedScreen: {
         const fm = String(root.services?.wm?.focusedMonitor ?? "");
+        if (fm === "" && root.services?.displays?.main)
+            return root.screenKey() === root.services.displays.main;
         return fm === "" || fm === root.screenKey();
     }
 
@@ -89,7 +93,9 @@ PanelWindow {
         const methodName = root.actions[idx].method;
         root.closePanel();
         const sess = root.services?.session;
-        if (sess && typeof sess[methodName] === "function")
+        if (methodName === "taskManager")
+            sess?.execApp("taskManager");
+        else if (sess && typeof sess[methodName] === "function")
             sess[methodName]();
     }
 
@@ -125,7 +131,9 @@ PanelWindow {
         };
     }
 
-    visible: root.committed && root.open
+    visible: root.committed && (root.open || motion.running)
+    onOpenChanged: root.move()
+    onCommittedChanged: root.move()
     color: "transparent"
 
     anchors {
@@ -143,6 +151,7 @@ PanelWindow {
         : (root.isFocusedScreen ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.OnDemand)
 
     Component.onCompleted: {
+        root.move();
         root.syncUptimeSubscription(root.visible);
     }
 
@@ -163,8 +172,24 @@ PanelWindow {
         services: root.services
     }
 
+    // Short and straight, see styles/nothing/Motion
+    PanelMotion {
+        id: motion
+    }
+
+    function move(): void {
+        Motion.services = root.services;
+        if (root.open && root.committed)
+            motion.open();
+        else
+            motion.close();
+    }
+
     FocusScope {
         id: keyScope
+
+        opacity: motion.fade
+        enabled: root.open
 
         anchors.fill: parent
         focus: root.visible

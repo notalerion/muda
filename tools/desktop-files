@@ -207,7 +207,11 @@ def cmd_undo() -> dict[str, Any]:
     for verb, path, to, was in action["steps"]:
         name = os.path.basename(to or path)
         if verb != "restore":
-            validate_desktop_child(desktop_dir, path)
+            folder = os.path.dirname(path)
+            if desktop_dir and os.path.realpath(folder) != os.path.realpath(desktop_dir):
+                _drop_folder(folder)  # was dropped on a folder that lies on the desktop
+            else:
+                validate_desktop_child(desktop_dir, path)
         if not os.path.lexists(path) or _file_id(path) != was:
             return {"ok": False, "error": f"Cannot undo: {name} has changed since"}
         if verb != "trash":
@@ -443,32 +447,46 @@ def _default_layout() -> dict[str, Any]:
         "alignToGrid": True,
         "showIcons": True,
         "positions": {},
+        "iconsOn": "own",
+        "perScreen": False,
+        "views": {},
     }
+
+
+def _sanitize_view(raw: dict[str, Any]) -> dict[str, Any]:
+    """Size, order and arranging: of all screens, or of one."""
+    out: dict[str, Any] = {}
+    if raw.get("iconSize") in VALID_ICON_SIZES:
+        out["iconSize"] = raw["iconSize"]
+    if raw.get("sortBy") in VALID_SORT_BY:
+        out["sortBy"] = raw["sortBy"]
+    for key in ("sortAsc", "autoArrange", "alignToGrid", "showIcons"):
+        if isinstance(raw.get(key), bool):
+            out[key] = raw[key]
+    return out
 
 
 def _sanitize_layout(raw: Any) -> dict[str, Any]:
     out = _default_layout()
     if not isinstance(raw, dict):
         return out
-    if raw.get("iconSize") in VALID_ICON_SIZES:
-        out["iconSize"] = raw["iconSize"]
-    if raw.get("sortBy") in VALID_SORT_BY:
-        out["sortBy"] = raw["sortBy"]
-    if isinstance(raw.get("sortAsc"), bool):
-        out["sortAsc"] = raw["sortAsc"]
-    if isinstance(raw.get("autoArrange"), bool):
-        out["autoArrange"] = raw["autoArrange"]
-    if isinstance(raw.get("alignToGrid"), bool):
-        out["alignToGrid"] = raw["alignToGrid"]
-    if isinstance(raw.get("showIcons"), bool):
-        out["showIcons"] = raw["showIcons"]
+    out.update(_sanitize_view(raw))
+    if raw.get("iconsOn") in ("own", "main", "same"):
+        out["iconsOn"] = raw["iconsOn"]
+    if isinstance(raw.get("perScreen"), bool):
+        out["perScreen"] = raw["perScreen"]
+    if isinstance(raw.get("views"), dict):
+        out["views"] = {k: _sanitize_view(v) for k, v in raw["views"].items() if k and len(k) <= 512 and isinstance(v, dict)}
     pos = raw.get("positions")
     if isinstance(pos, dict):
-        clean_pos: dict[str, dict[str, int]] = {}
+        clean_pos: dict[str, dict[str, Any]] = {}
         for k, v in pos.items():
             if not isinstance(k, str) or not k or len(k) > 512 or not isinstance(v, dict):
                 continue
-            entry: dict[str, int] = {}
+            entry: dict[str, Any] = {}
+            screen = v.get("screen")
+            if isinstance(screen, str) and 0 < len(screen) <= 512:
+                entry["screen"] = screen
             for coord in ("col", "row", "x", "y"):
                 val = v.get(coord)
                 if isinstance(val, (int, float)) and not isinstance(val, bool):
@@ -1058,6 +1076,58 @@ def cmd_paste(fallback_paths: list[str]) -> dict[str, Any]:
         return {"ok": False, "error": "Clipboard has no files to paste"}
 
     cut = available and _clipboard_is_cut()
+    res = _bring(sources, "move" if cut else "copy", desktop_real)
+    if res["ok"] and cut and _read_wayland_clipboard_state() == (True, sys_uris):
+        subprocess.run(["wl-copy", "--clear"], stdin=subprocess.DEVNULL, timeout=2, check=False)
+    return res
+
+
+def _drop_folder(path: str) -> Path:
+    """A real folder lying directly on the desktop."""
+    folder = validate_desktop_child(resolve_desktop_dir(), path)
+    if folder.is_symlink() or not folder.is_dir():
+        raise ValueError("Not a folder of the desktop")
+    return folder
+
+
+def cmd_drop(action: str, folder: str, sources: list[str]) -> dict[str, Any]:
+    """Files dropped on the desktop, or on a folder there (else empty). Never overwrites.
+
+    action: move, copy, link, or auto: move on the same disk, else copy, as Windows does.
+    """
+    if action not in ("move", "copy", "link", "auto"):
+        return {"ok": False, "error": "Unknown action"}
+    desktop_dir = resolve_desktop_dir()
+    if desktop_dir is None:
+        return {"ok": False, "error": "Desktop folder is disabled"}
+    desktop_dir.mkdir(parents=True, exist_ok=True)
+    target = _drop_folder(folder) if folder else Path(os.path.realpath(desktop_dir))
+    paths = [os.path.normpath(p) for s in sources for p in (_parse_uri_list(s) if s.startswith("file:") else [s])]
+    paths = [p for p in paths if p.startswith("/") and "\x00" not in p and os.path.lexists(p)]
+    if action == "link":
+        DONE["op"] = "New"
+        made = [_link(Path(p), target) for p in paths]
+        for link in made:
+            _did("trash", link["path"])
+        return {"ok": True, "created": made} if made else {"ok": False, "error": "No files to link to"}
+    if action != "auto":
+        return _bring(paths, action, target)
+    disk = os.stat(target).st_dev
+    near = [p for p in paths if os.lstat(p).st_dev == disk]
+    if len(near) in (0, len(paths)):
+        return _bring(paths, "move" if near else "copy", target)
+    first, second = _bring(near, "move", target), _bring([p for p in paths if p not in near], "copy", target)
+    DONE["op"] = "Move"
+    return {
+        "ok": first["ok"] and second["ok"],
+        "error": first.get("error") or second.get("error") or "",
+        "created": first.get("created", []) + second.get("created", []),
+    }
+
+
+def _bring(sources: list[str], action: str, desktop_real: Path) -> dict[str, Any]:
+    """Copy or move files into a folder: the desktop or one on it."""
+    cut = action == "move"
     DONE["op"] = "Move" if cut else "Copy"
     created: list[dict[str, str]] = []
     skipped_special = 0
@@ -1082,6 +1152,8 @@ def cmd_paste(fallback_paths: list[str]) -> dict[str, Any]:
         if cut and os.path.realpath(src.parent) == str(desktop_real):
             created.append({"id": name, "path": str(desktop_real / name), "name": name})
             continue
+        if stat.S_ISDIR(lst.st_mode) and (os.path.realpath(desktop_real) + os.sep).startswith(os.path.realpath(src) + os.sep):
+            continue  # a folder does not go into itself
 
         is_symlink = stat.S_ISLNK(lst.st_mode)
         is_dir = stat.S_ISDIR(lst.st_mode) and not is_symlink
@@ -1119,8 +1191,6 @@ def cmd_paste(fallback_paths: list[str]) -> dict[str, Any]:
         if skipped_special > 0:
             return {"ok": False, "error": "Cannot paste special files (pipes, sockets, or devices)"}
         return {"ok": False, "error": "No readable regular files found to paste"}
-    if cut and _read_wayland_clipboard_state() == (True, sys_uris):
-        subprocess.run(["wl-copy", "--clear"], stdin=subprocess.DEVNULL, timeout=2, check=False)
     return {"ok": True, "created": created}
 
 
@@ -1214,6 +1284,8 @@ def cmd_open(path_str: str, *, as_text: bool = False) -> dict[str, Any]:
             "error": "Shortcut is not marked executable",
         }
 
+    if not as_text and stat.S_ISREG(lst.st_mode) and not app_choices(abs_target)["apps"]:
+        return {"ok": False, "needsApp": True, "path": abs_target, "error": "No application opens this type of file"}
     return _open_with_default_app(abs_target)
 
 
@@ -1420,9 +1492,9 @@ def cmd_new_template(name: str) -> dict[str, Any]:
     return _write_new(base, ext, data)
 
 
-def _link(source: Path) -> dict[str, str]:
+def _link(source: Path, folder: Path | None = None) -> dict[str, str]:
     """Shortcut to a file or folder: a link beside the other icons."""
-    desktop_dir = resolve_desktop_dir()
+    desktop_dir = folder or resolve_desktop_dir()
     if desktop_dir is None:
         raise ValueError("Desktop folder is disabled")
     desktop_dir.mkdir(parents=True, exist_ok=True)
@@ -1718,6 +1790,8 @@ def main(argv: list[str]) -> int:
             res = cmd_copy_clipboard(argv[2:], "cut")
         elif cmd == "paste":
             res = cmd_paste(argv[2:])
+        elif cmd == "drop" and len(argv) > 4:
+            res = cmd_drop(argv[2], argv[3], argv[4:])
         elif cmd == "paste-links":
             res = cmd_paste_links()
         elif cmd == "new-zip":

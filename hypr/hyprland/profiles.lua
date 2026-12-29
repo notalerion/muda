@@ -6,6 +6,7 @@
 
 local json       = require("utils.json")
 local animations = require("hyprland.animations")
+local keymap     = require("hyprland.keymap")
 
 local DEFAULT_PROFILE = "default"
 
@@ -302,36 +303,24 @@ local function add_tracked_rule(kind, rule_spec, cache_suffix)
     return handle
 end
 
-local function add_tracked_bind(key, action, flags)
+local function add_tracked_bind(key, action, flags, about)
     if not hl.bind then
         return nil
     end
-    local kb = hl.bind(key, action, flags)
-    if kb then
-        active.keybinds[#active.keybinds + 1] = kb
-    end
+    local kb = keymap.bind(key, action, flags, about)
+    active.keybinds[#active.keybinds + 1] = kb
     return kb
 end
 
--- "SHIFT + ALT + Tab" and "ALT+SHIFT+TAB" are the same key
-local function key_id(key)
-    local parts = {}
-    for part in key:lower():gmatch("[^%s%+]+") do
-        parts[#parts + 1] = part
-    end
-    table.sort(parts)
-    return table.concat(parts, "+")
-end
-
 -- Binds a key for the style and silences what keybinds.lua has on it until the style goes
-local function replace_tracked_bind(key, action, flags)
+local function replace_tracked_bind(key, action, flags, about)
     for _, own in ipairs(_G._muda_keybinds or {}) do
-        if key_id(own.key) == key_id(key) and own.bind and own.bind.set_enabled then
+        if keymap.id(own.key) == keymap.id(key) and own.bind and own.bind.set_enabled then
             own.bind:set_enabled(false)
             active.replaced_binds[#active.replaced_binds + 1] = own.bind
         end
     end
-    return add_tracked_bind(key, action, flags)
+    return add_tracked_bind(key, action, flags, about)
 end
 
 local function add_tracked_event(event, cb)
@@ -482,7 +471,7 @@ local function apply_spec(resolved_file, spec, look)
             hl.curve(c.name, c.spec)
         end
         for _, a in ipairs(spec.animations or {}) do
-            hl.animation(a)
+            animations.play(a)
         end
     end
 

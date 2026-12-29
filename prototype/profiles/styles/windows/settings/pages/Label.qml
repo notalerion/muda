@@ -8,5 +8,7 @@ Text {
     color: (soft ? page?.kit?.subfg : page?.kit?.fg) ?? "#ffffff"
     font.family: page?.kit?.fontFamily ?? "Noto Sans"
     font.pixelSize: 14
+    // Names come from devices, networks and files: never markup
+    textFormat: Text.PlainText
     elide: Text.ElideRight
 }

@@ -155,7 +155,7 @@ Scope {
         eq("win.dolphin.wm.name", wDolphinWm.name, "File Explorer");
         eq("win.settings.name", wSettings.name, "Settings");
         eq("win.kwrite.name", wKwrite.name, "Notepad");
-        eq("win.kwrite.icon", wKwrite.icon, "accessories-text-editor");
+        eq("win.kwrite.icon", wKwrite.icon, "kate");
         eq("win.kcalc.name", wKcalc.name, "Calculator");
         eq("win.gwenview.name", wGwen.name, "Photos");
         eq("win.taskmgr.name", wTask.name, "Task Manager");

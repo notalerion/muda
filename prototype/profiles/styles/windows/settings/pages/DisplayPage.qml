@@ -12,7 +12,7 @@ Page {
     readonly property var screen: root.screens.find(s => s.name === root.chosen) ?? root.screens[0] ?? null
     readonly property var light: (root.sys?.screens ?? []).find(s => s.name === root.screen?.name)?.brightness ?? null
     readonly property var system: root.services?.system ?? null
-    readonly property string main: root.services?.taskbar?.mainScreen ?? ""
+    readonly property string main: root.service?.main ?? ""
     property string chosen: ""
     // Screens as they were dragged, not applied yet
     property var draft: null
@@ -42,7 +42,7 @@ Page {
     }
     Rectangle {
         width: root.width
-        height: map.height + (apply.visible ? 48 : 0)
+        height: map.height + (root.screens.length > 0 ? 48 : 0)
         radius: root.kit?.cardRadius ?? 4
         color: root.kit?.cardColor ?? "#2b2b2b"
         border.width: 1
@@ -61,9 +61,16 @@ Page {
             anchors.bottom: parent.bottom
             anchors.margins: 16
             spacing: 8
-            visible: root.draft !== null
+            visible: root.screens.length > 0
 
             PushButton {
+                page: root
+                visible: root.draft === null
+                text: root.tr("Identify")
+                onClicked: root.service.identify()
+            }
+            PushButton {
+                visible: root.draft !== null
                 page: root
                 primary: true
                 text: root.tr("Apply")
@@ -71,6 +78,7 @@ Page {
             }
             PushButton {
                 page: root
+                visible: root.draft !== null
                 text: root.tr("Cancel")
                 onClicked: root.draft = null
             }
@@ -83,15 +91,59 @@ Page {
         text: root.screen ? [root.screens.indexOf(root.screen) + 1 + ": " + (root.screen.model || root.screen.name), root.screen.model ? root.screen.name : ""].filter(Boolean).join(" · ") : root.tr("No display found")
         font.weight: Font.DemiBold
     }
-    SwitchRow {
+    Expander {
         page: root
-        visible: root.screens.length > 1 && root.services?.taskbar !== undefined
+        visible: root.screens.length > 1
+        open: true
         icon: "monitor"
-        title: root.tr("Make this my main display")
-        sub: root.tr("The taskbar shows its corner and all apps here")
-        on: root.screen?.name === root.main
-        enabled: !on
-        onMoved: root.services.taskbar.set("mainScreen", root.screen.name)
+        title: root.tr("Multiple displays")
+        sub: root.tr("Choose the main display and how windows use the others")
+
+        InnerRow {
+            page: root
+            title: root.tr("Make this my main display")
+            enabled: root.screen?.name !== root.main
+
+            RowSwitch {
+                page: root
+                anchors.rightMargin: 16
+                on: root.screen?.name === root.main
+                onMoved: root.service.setMain(root.screen.name)
+            }
+        }
+        InnerRow {
+            page: root
+            title: root.tr("Remember window locations based on monitor connection")
+
+            RowSwitch {
+                page: root
+                anchors.rightMargin: 16
+                on: Boolean(root.service?.get("remember"))
+                onMoved: v => root.service.set("remember", v)
+            }
+        }
+        InnerRow {
+            page: root
+            title: root.tr("Hold dragged windows at the edge between displays")
+
+            RowSwitch {
+                page: root
+                anchors.rightMargin: 16
+                on: Boolean(root.service?.get("hold"))
+                onMoved: v => root.service.set("hold", v)
+            }
+        }
+        InnerCombo {
+            page: root
+            title: root.tr("Show notifications and volume on")
+            choices: [
+                { text: root.tr("Main display"), value: "main" },
+                { text: root.tr("Where I am working"), value: "focus" },
+                { text: root.tr("All displays"), value: "all" }
+            ]
+            value: root.service?.get("popups") ?? null
+            onPicked: v => root.service.set("popups", v)
+        }
     }
 
     Heading {

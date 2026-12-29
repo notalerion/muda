@@ -66,6 +66,25 @@ Page {
         title: root.tr("Desktops")
         sub: root.tr("Which open windows the taskbar and Alt + Tab show")
 
+        InnerRow {
+            page: root
+            heading: true
+            title: root.tr("With several screens")
+        }
+        Item {
+            width: parent.width
+            height: ways.height + 12
+
+            DesktopWays {
+                id: ways
+
+                x: 16
+                width: parent.width - 32
+                kit: root.kit
+                value: root.options?.get("desktops") ?? "separate"
+                onPicked: value => root.options.set("desktops", value)
+            }
+        }
         InnerCombo {
             page: root
             title: root.tr("On the taskbar, show all the open windows")

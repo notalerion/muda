@@ -314,19 +314,30 @@ with tempfile.TemporaryDirectory(prefix="muda-apps-test-") as td:
     assert not (muda_state / "apps-state.json").exists()
     u_style.unlink()
 
-    # 10. Regression test for symlinked theme subdirs (e.g. Win11-dark/apps/scalable -> ../../Win11/apps/scalable):
-    #     accessories-text-editor must resolve to the scalable icon, NOT 22px kwrite blue globe.
+    # 10. Regression test for symlinked theme subdirs (e.g. Win11-dark/apps/scalable -> ../../Win11/apps/scalable)
+    #     and windows style role icon resolution: text-editor (org.kde.kwrite / muda-notepad) must resolve
+    #     to Win11 scalable kate.svg (blue Notepad), never Breeze's blue globe.
     app_icons_py = root / "prototype" / "profiles" / "services" / "app_icons.py"
     shell_icons_py = root / "shell" / "profiles" / "services" / "app_icons.py"
     if app_icons_py.is_file() and shell_icons_py.is_file():
         assert app_icons_py.read_bytes() == shell_icons_py.read_bytes(), "prototype/shell app_icons.py diverged"
-        if Path("/usr/share/icons/Win11-dark/apps/scalable/accessories-text-editor.svg").exists():
+        if Path("/usr/share/icons/Win11-dark/apps/scalable/kate.svg").exists():
             import importlib.util
             ispec = importlib.util.spec_from_file_location("muda_app_icons", str(app_icons_py))
             assert ispec and ispec.loader
             ai = importlib.util.module_from_spec(ispec)
             ispec.loader.exec_module(ai)
-            built = ai.build("Win11-dark")
+            win_style = json.loads((apps_dir / "styles" / "windows.json").read_text(encoding="utf-8"))
+            built = ai.build("Win11-dark", "windows", win_style["roles"])
+            kate_path = built["icons"].get("kate", "")
+            assert "Win11" in kate_path and kate_path.endswith("/apps/scalable/kate.svg"), (
+                f"Win11-dark kate resolved to wrong icon: {kate_path!r}"
+            )
+            for cls in ("org.kde.kwrite", "kwrite", "muda-notepad"):
+                cls_path = built["classes"].get(cls, "")
+                assert cls_path == kate_path, (
+                    f"windows classes[{cls!r}]={cls_path!r} != Win11 Notepad {kate_path!r}"
+                )
             te_path = built["icons"].get("accessories-text-editor", "")
             assert "/apps/scalable/accessories-text-editor.svg" in te_path, (
                 f"Win11-dark accessories-text-editor resolved to wrong icon: {te_path!r}"

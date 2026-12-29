@@ -9,12 +9,14 @@ import Caelestia.Scheme
 import Caelestia.Services
 import qs.components
 import qs.components.controls
+import qs.modules.nexus
 
 StyledRect {
     id: root
 
     required property var props
     required property ScreenState screenState
+    readonly property var capture: SettingsKit.services?.capture ?? null
     readonly property real nonAnimHeight: btnLayout.implicitHeight + listOrControls.implicitHeight + layout.spacing + layout.anchors.margins * 2
 
     implicitHeight: layout.implicitHeight + layout.anchors.margins * 2
@@ -72,7 +74,7 @@ StyledRect {
 
                 StyledText {
                     Layout.fillWidth: true
-                    text: Recorder.paused ? Tr.trCtx("Paused", "recorder state") : Recorder.running ? Tr.trCtx("Running...", "recorder state") : Tr.trCtx("Ready", "recorder state")
+                    text: Recorder.paused ? Tr.trCtx("Paused", "recorder state") : Recorder.running ? Tr.trCtx("Running...", "recorder state") : root.capture && !root.capture.recorder ? Tr.tr("Needs wf-recorder or gpu-screen-recorder") : Tr.trCtx("Ready", "recorder state")
                     color: Colours.palette.onSurfaceVariant
                     font: Tokens.font.body.small
                     elide: Text.ElideRight
@@ -81,7 +83,7 @@ StyledRect {
             }
 
             SplitButton {
-                disabled: Recorder.running || Recorder.starting || Recorder.stopping
+                disabled: Recorder.running || !root.capture?.recorder
 
                 active: menuItems.find(m => root.props.recordingMode === m.icon + m.text) ?? menuItems[0]
                 menu.onItemSelected: item => root.props.recordingMode = item.icon + item.text
@@ -91,25 +93,25 @@ StyledRect {
                         icon: "fullscreen"
                         text: Tr.tr("Record fullscreen")
                         activeText: Tr.trCtx("Fullscreen", "recording mode")
-                        onClicked: Recorder.startRecording()
+                        onClicked: root.capture?.record(false, false)
                     },
                     MenuItem {
                         icon: "screenshot_region"
                         text: Tr.tr("Record region")
                         activeText: Tr.trCtx("Region", "recording mode")
-                        onClicked: Recorder.startRecording(true)
+                        onClicked: root.capture?.record(true, false)
                     },
                     MenuItem {
                         icon: "select_to_speak"
                         text: Tr.tr("Record fullscreen with sound")
                         activeText: Tr.trCtx("Fullscreen", "recording mode")
-                        onClicked: Recorder.startRecording(false, true)
+                        onClicked: root.capture?.record(false, true)
                     },
                     MenuItem {
                         icon: "volume_up"
                         text: Tr.tr("Record region with sound")
                         activeText: Tr.trCtx("Region", "recording mode")
-                        onClicked: Recorder.startRecording(true, true)
+                        onClicked: root.capture?.record(true, true)
                     }
                 ]
             }
@@ -256,14 +258,15 @@ StyledRect {
                     shapeMorph: true
                     isRound: true
                     label.animate: true
+                    visible: Boolean(root.capture?.canPause)
                     icon: Recorder.paused ? "play_arrow" : "pause"
                     isToggle: true
                     checked: Recorder.paused
                     type: IconButton.Tonal
                     font: Tokens.font.icon.medium
                     onClicked: {
-                        Recorder.togglePause();
-                        internalChecked = Recorder.paused;
+                        root.capture?.togglePause();
+                        internalChecked = Qt.binding(() => Recorder.paused);
                     }
 
                     implicitWidth: {
@@ -282,7 +285,7 @@ StyledRect {
                     inactiveColour: Colours.palette.error
                     inactiveOnColour: Colours.palette.onError
                     font: Tokens.font.icon.medium
-                    onClicked: Recorder.stopRecording()
+                    onClicked: root.capture?.stopRecording()
 
                     implicitWidth: {
                         // Ensure even size so icon is centered properly

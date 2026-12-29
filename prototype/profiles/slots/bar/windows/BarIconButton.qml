@@ -15,6 +15,7 @@ BarButton {
     property alias iconRotation: iconContent.rotation
     property alias iconMonochrome: iconContent.monochrome
     property alias iconScale: iconContent.scale
+    property alias iconColor: iconContent.color
     property alias tooltipText: tooltip.text
     property alias barAtBottom: tooltip.barAtBottom
     property alias overlayingItems: iconContent.data
@@ -33,6 +34,7 @@ BarButton {
             implicitSize: 16
             icon: root.iconName
             monochrome: false
+            color: root.fg
         }
     }
 

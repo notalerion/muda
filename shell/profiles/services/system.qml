@@ -82,6 +82,7 @@ Scope {
     readonly property bool gameMode: root.active ? RuntimeState.gameMode : false
 
     readonly property bool transparencyEffects: GlobalConfig.appearance.transparency.blurEnabled
+    readonly property real motionScale: GlobalConfig.appearance.anim.durations.scale
 
     function toggleIdleInhibit() {
         Power.keepAwake(RuntimeState.inhibitIdle ? -1 : 0);
@@ -143,12 +144,16 @@ Scope {
     // The arrangement to go back to, taken before the first change
     property var arrangement: []
     readonly property var displays: !root.active ? [] : root.arrangement.length > 0 ? root.arrangement.map(m => m.output) : [...Hypr.monitors.values].sort((a, b) => a.id - b.id).map(m => m.name)
-    readonly property string firstDisplay: root.displays.find(n => /^(eDP|LVDS|DSI)/.test(n)) ?? root.displays[0] ?? ""
+    // The main screen (displays.qml), as it was before projecting: it may be off now
+    property string mainDisplay: ""
+    property string mainBefore: ""
+    readonly property string firstDisplay: root.displays.find(n => /^(eDP|LVDS|DSI)/.test(n)) ?? root.displays.find(n => n === (root.arrangement.length > 0 ? root.mainBefore : root.mainDisplay)) ?? root.displays[0] ?? ""
 
     function setDisplayMode(mode) {
         if (mode === root.displayMode || root.displays.length < 2)
             return;
         if (root.arrangement.length === 0) {
+            root.mainBefore = root.mainDisplay;
             root.arrangement = [...Hypr.monitors.values].sort((a, b) => a.id - b.id).map(m => {
                 const o = m.lastIpcObject;
                 return { output: m.name, mode: `${o.width}x${o.height}@${Number(o.refreshRate).toFixed(3)}`, position: `${o.x}x${o.y}`, scale: o.scale, transform: o.transform };

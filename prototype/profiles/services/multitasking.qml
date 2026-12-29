@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Settings > System > Multitasking. hypr/hyprland/snap.lua reads the same file for the snap ones.
+// Settings > System > Multitasking. hypr/hyprland/snap.lua and desktops.lua read the same file.
 // Same file in shell/profiles/services and prototype/profiles/services.
 import QtQuick
 import Quickshell
@@ -15,7 +15,10 @@ QtObject {
             snapLayouts: true, // Super+Z
             snapResize: true, // the neighbour follows
             taskbarWindows: "all", // or "current": only the desktop in use
-            altTabWindows: "all"
+            altTabWindows: "all",
+            numbers: "apps", // Win + number: a program of the taskbar, or "desktops" (windows style)
+            desktops: "separate", // or linked, shared, main: see hypr/hyprland/desktops.lua
+            taskViewScreens: "current" // or "all"
         })
 
     function get(key: string): var {
@@ -33,6 +36,8 @@ QtObject {
     readonly property FileView file: FileView {
         path: `${Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state"}/muda/multitasking.json`
         atomicWrites: true
+        watchChanges: true // more than one page of settings can write it
+        onFileChanged: reload()
         printErrors: false
         onLoaded: {
             try {
@@ -41,6 +46,6 @@ QtObject {
                     root.stored = read;
             } catch (e) {}
         }
-        onSaved: Quickshell.execDetached(["hyprctl", "eval", 'local ok, s = pcall(require, "hyprland.snap"); if ok and s.read_options then s.read_options() end'])
+        onSaved: Quickshell.execDetached(["hyprctl", "eval", 'local ok, s = pcall(require, "hyprland.snap"); if ok and s.read_options then s.read_options() end; local found, d = pcall(require, "hyprland.desktops"); if found then d.read_options() end'])
     }
 }

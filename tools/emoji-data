@@ -1,0 +1,72 @@
+#!/usr/bin/env python3
+"""Makes the data of the emoji panel (shell/profiles/services/emoji/LANGUAGE.json) from Unicode's files.
+
+  tools/emoji-data FOLDER en es pt
+
+FOLDER holds, downloaded by hand:
+  emoji-test.txt      https://unicode.org/Public/emoji/latest/
+  LANG.json           cldr-json, cldr-annotations-full/annotations/LANG/annotations.json
+  LANG-derived.json   cldr-json, cldr-annotations-derived-full/annotationsDerived/LANG/annotations.json
+"""
+import json
+import pathlib
+import re
+import sys
+import unicodedata
+
+NEWEST = 16.0  # what the emoji fonts of today can draw
+TONES = re.compile("[\U0001f3fb-\U0001f3ff]")
+SYMBOLS = {
+    "General punctuation": "–—‐‑‒―‘’‚‛“”„‟‹›«»†‡•‣…‰‱′″‴‼⁇⁈⁉‽¿¡§¶©®™℠ªº№℮",
+    "Currency symbols": "€$£¥¢₩₹₽₺₿₴₦₱₫₪₡₲₵₸₭₮₼₾¤ƒ",
+    "Latin symbols": "áàâãäåæāăąçćčđðéèêëēęěíìîïīįłñńňóòôõöøőœßśšşþúùûüūůűýÿžźżÁÀÂÃÄÅÆÇÉÈÊËÍÌÎÏÑÓÒÔÕÖØŒÚÙÛÜÝŽ",
+    "Geometric symbols": "■□▪▫▬▲△▶▷▼▽◀◁◆◇◈○◉◎●◐◑◒◓◢◣◤◥◯★☆✓✔✕✖✗✘✦✧❖❤♠♣♥♦♩♪♫♬░▒▓",
+    "Math symbols": "+−×÷=≠≈≡<>≤≥±∓∞∑∏∫∂√∛∆∇∈∉∋∩∪⊂⊃⊆⊇∅∀∃∄¬∧∨∴∵∝∠⊥∥°¼½¾⅓⅔⅛⅜⅝⅞¹²³⁴⁵⁶⁷⁸⁹⁰ⁿ₀₁₂₃₄₅₆₇₈₉πµΩαβγδεθλσφω",
+    "Arrows": "←↑→↓↔↕↖↗↘↙⇐⇑⇒⇓⇔⇕↩↪↰↱↲↳↵↶↷↺↻⟵⟶⟷➔➜➤",
+}
+
+
+def names(folder, lang):
+    out = {}
+    for name, key in ((lang + "-derived", "annotationsDerived"), (lang, "annotations")):
+        for char, about in json.loads((folder / (name + ".json")).read_text())[key]["annotations"].items():
+            tts = (about.get("tts") or about.get("default") or [""])[0]
+            out[char.replace("\ufe0f", "")] = (tts, " ".join(w for w in about.get("default", []) if w != tts))
+    return out
+
+
+def groups(folder):
+    group, out = "", {}
+    for line in (folder / "emoji-test.txt").read_text().splitlines():
+        if line.startswith("# group:"):
+            group = line[8:].strip()
+        found = re.match(r"([0-9A-F ]+?)\s*; fully-qualified\s*# \S+ E([\d.]+) (.*)", line)
+        if found and float(found[2]) <= NEWEST:
+            char = "".join(chr(int(c, 16)) for c in found[1].split())
+            if not TONES.search(char):
+                out.setdefault(group, []).append((char, found[3]))
+    return out
+
+
+def main(folder, langs):
+    folder = pathlib.Path(folder)
+    target = pathlib.Path(__file__).resolve().parent.parent / "shell/profiles/services/emoji"
+    target.mkdir(exist_ok=True)
+    emoji = groups(folder)
+    for lang in langs:
+        known = names(folder, lang)
+
+        def entry(char, english):
+            name, words = known.get(char.replace("\ufe0f", ""), ("", ""))
+            return [char, name or english, words]
+
+        data = {
+            "emoji": [{"name": g, "items": [entry(*e) for e in items]} for g, items in emoji.items()],
+            "symbols": [{"name": g, "items": [entry(c, unicodedata.name(c, "").lower()) for c in dict.fromkeys(chars)]}
+                        for g, chars in SYMBOLS.items()],
+        }
+        (target / (lang + ".json")).write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")) + "\n")
+        print(lang, sum(len(g["items"]) for k in data.values() for g in k))
+
+
+main(sys.argv[1], sys.argv[2:])

@@ -14,6 +14,7 @@ Scope {
     readonly property alias session: sessionService
     readonly property alias audio: audioService
     readonly property alias brightness: brightnessService
+    readonly property alias displays: displaysService
     readonly property alias network: networkService
     readonly property alias bluetooth: bluetoothService
     readonly property alias power: powerService
@@ -33,6 +34,16 @@ Scope {
     readonly property alias run: runService
     readonly property alias hotspot: hotspotService
     readonly property alias multitasking: multitaskingService
+    readonly property alias emoji: emojiService
+    readonly property alias layouts: layoutsService
+    readonly property alias shortcuts: shortcutsService
+    readonly property alias magnifier: magnifierService
+    readonly property alias access: accessService
+    readonly property alias devices: devicesService
+    readonly property alias printers: printersService
+    readonly property alias inputs: inputsService
+    readonly property alias storage: storageService
+    readonly property alias known: knownService
 
     ProfileService { id: profileService }
     ClockService { id: clockService }
@@ -49,7 +60,8 @@ Scope {
     MediaService { id: mediaService }
     SystemService { id: systemService }
     TrayService { id: trayService }
-    TaskbarService { id: taskbarService }
+    DisplaysService { id: displaysService }
+    TaskbarService { id: taskbarService; displays: displaysService }
     PolkitService { id: polkitService }
     WallpaperService { id: wallpaperService; activeProfile: profileService.name }
     I18nService { id: i18nService }
@@ -60,4 +72,31 @@ Scope {
     RunService { id: runService }
     HotspotService { id: hotspotService }
     MultitaskingService { id: multitaskingService }
+
+    EmojiService {
+        id: emojiService
+
+        locale: i18nService.locale
+    }
+
+    LayoutsService {
+        id: layoutsService
+    }
+
+    ShortcutsService {
+        id: shortcutsService
+    }
+    DevicesService { id: devicesService }
+    PrintersService { id: printersService }
+    InputsService { id: inputsService }
+    StorageService { id: storageService }
+    KnownService { id: knownService; displays: displaysService; system: systemService; taskbar: taskbarService; wallpaper: wallpaperService; inputs: inputsService }
+
+    MagnifierService {
+        id: magnifierService
+    }
+
+    AccessService {
+        id: accessService
+    }
 }

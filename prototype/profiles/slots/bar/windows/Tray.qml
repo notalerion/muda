@@ -13,14 +13,31 @@ RowLayout {
     property bool barAtBottom: true
     property bool overflowOpen: false
 
+    // Ours, only while there is a drive to take out: "Safely Remove Hardware and Eject Media"
+    readonly property var drives: root.services.devices?.drives ?? []
+    readonly property var ejectItem: ({
+            id: "muda-eject",
+            title: root.services.i18n.tr("Safely Remove Hardware and Eject Media"),
+            icon: "image://icon/drive-removable-media-usb",
+            rows: [
+                { text: root.services.i18n.tr("Open Devices and Printers"), action: () => root.services.session.openSettings("devices") },
+                { type: "separator" },
+                ...[].concat(...root.drives.map(d => [
+                    { text: root.services.i18n.tr("Eject %1").arg(d.name), enabled: root.services.devices.ejecting === "", action: () => root.services.devices.eject(d.id) },
+                    ...d.volumes.map(v => ({ text: `-   ${root.services.devices.title(v, d)}`, enabled: false }))
+                ]))
+            ]
+        })
+    readonly property var items: [...(root.services.tray.items ?? []), ...(root.drives.length > 0 ? [root.ejectItem] : [])]
+
     readonly property var pinnedItems: {
-        const items = root.services.tray.items ?? [];
+        const items = root.items;
         const pins = root.services.tray.pinnedIds ?? [];
         const at = i => pins.indexOf(String(i?.id ?? ""));
         return items.filter(i => i && at(i) !== -1).sort((a, b) => at(a) - at(b));
     }
     readonly property var unpinnedItems: {
-        const items = root.services.tray.items ?? [];
+        const items = root.items;
         const pins = root.services.tray.pinnedIds ?? [];
         return items.filter(i => i && pins.indexOf(String(i.id ?? "")) === -1);
     }
@@ -37,6 +54,56 @@ RowLayout {
 
     Layout.fillHeight: true
     spacing: 0
+
+    // Win + T / Win + B: the button chosen with the keyboard, -1 for none
+    property int keyAt: -1
+
+    function keyButtons(): var {
+        return [...(overflowButton.visible ? [overflowButton] : []), ...root.pinnedItems.map((b, i) => trayButtons.itemAt(i)).filter(Boolean)];
+    }
+
+    function startKeys(): bool {
+        root.keyAt = root.keyButtons().length > 0 ? 0 : -1;
+        return root.keyAt >= 0;
+    }
+
+    function moveKey(by: int): void {
+        const n = root.keyButtons().length;
+        if (n > 0)
+            root.keyAt = (root.keyAt + by + n) % n;
+    }
+
+    function endKeys(): void {
+        root.keyAt = -1;
+    }
+
+    function press(at: int): void {
+        root.keyButtons()[at]?.clicked();
+    }
+
+    Rectangle {
+        readonly property Item over: root.keyAt < 0 ? null : root.keyButtons()[root.keyAt] ?? null
+
+        parent: overKeys
+        visible: over !== null
+        x: (over?.x ?? 0) + 1
+        y: 4
+        width: (over?.width ?? 0) - 2
+        height: root.height - 8
+        z: 5
+        color: "transparent"
+        radius: Looks.radius.medium
+        border.width: 2
+        border.color: Looks.colors.fg
+    }
+
+    Item {
+        id: overKeys
+
+        Layout.preferredWidth: 0
+        Layout.alignment: Qt.AlignTop
+        z: 5
+    }
 
     BarIconButton {
         id: overflowButton
@@ -101,6 +168,8 @@ RowLayout {
     }
 
     Repeater {
+        id: trayButtons
+
         model: root.pinnedItems
 
         TrayButton {

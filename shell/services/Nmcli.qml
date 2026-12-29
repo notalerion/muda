@@ -52,6 +52,10 @@ Singleton {
     property var deviceInfo: ({})
     // Saved Wi-Fi and cable profiles: { uuid, name, ssid, security, autoconnect, metered }
     property list<var> savedProfiles: []
+    // Saved VPN, mobile and PPPoE connections: { uuid, type, name, active }
+    property list<var> dialProfiles: []
+    // Profiles that never worked yet, kept only for a repair
+    property list<string> unfinished: []
     // The network that joinWifi is connecting to, or ""
     property string joiningSsid: ""
 
@@ -113,8 +117,8 @@ Singleton {
         }).filter(values => Object.keys(values).length > 0);
     }
 
-    // What went wrong, for a text of our own: password, range, timeout, address, device,
-    // service, enterprise or other
+    // What went wrong, for a text of our own (NetworkSignIn.describe): password, range, timeout,
+    // address, device, service, enterprise or other
     function failureKind(text: string): string {
         if (/no secrets|secrets were required|no valid secrets|passwords or encryption keys|802-11-wireless-security\.psk/i.test(text))
             return "password";
@@ -527,6 +531,7 @@ Singleton {
         const isKnown = p => p.ssid === ssid;
         const wasKnown = root.savedProfiles.some(isKnown);
         const hasPassword = !!password && password.length > 0;
+        const since = Date.now() / 1000 - 1;
         root.joiningSsid = ssid;
         executeCommand([...(hasPassword ? ["--ask"] : []), "--wait", "45", root.nmcliCommandDevice, root.nmcliCommandWifi, "connect", ssid], result => {
             const answer = {
@@ -538,18 +543,40 @@ Singleton {
                 kind: result.success ? "" : failureKind(`${result.error}\n${result.output}`),
                 needsPassword: false
             };
-            answer.needsPassword = answer.kind === "password";
-            loadSavedConnections(() => {
-                // nmcli leaves a profile with the wrong password behind
-                const failed = result.success || wasKnown ? null : root.savedProfiles.find(isKnown);
-                if (failed)
-                    executeCommand([root.nmcliCommandConnection, "delete", "uuid", failed.uuid], () => loadSavedConnections(() => {}));
-            });
-            refreshOnConnectionChange();
-            if (root.joiningSsid === ssid)
-                root.joiningSsid = "";
-            if (callback)
-                callback(answer);
+            const finish = () => {
+                answer.needsPassword = answer.kind === "password";
+                loadSavedConnections(() => {
+                    const profile = root.savedProfiles.find(isKnown);
+                    answer.uuid = profile?.uuid ?? "";
+                    // nmcli leaves a profile behind. With a wrong password it goes; else it keeps the
+                    // password for a repair or another try, but does not try by itself
+                    if (!result.success && !wasKnown && profile) {
+                        if (["password", "enterprise", "range"].includes(answer.kind)) {
+                            executeCommand([root.nmcliCommandConnection, "delete", "uuid", profile.uuid], () => loadSavedConnections(() => {}));
+                        } else {
+                            root.unfinished = [...root.unfinished, profile.uuid];
+                            modifyProfile(profile.uuid, "connection.autoconnect", "no", null);
+                        }
+                    } else if (result.success && profile && root.unfinished.includes(profile.uuid)) {
+                        root.unfinished = root.unfinished.filter(u => u !== profile.uuid);
+                        modifyProfile(profile.uuid, "connection.autoconnect", "yes", null);
+                    }
+                    if (callback)
+                        callback(answer);
+                });
+                refreshOnConnectionChange();
+                if (root.joiningSsid === ssid)
+                    root.joiningSsid = "";
+            };
+            // The journal knows more than nmcli says; without it the word of nmcli stays
+            if (["other", "timeout", "password", "range"].includes(answer.kind))
+                NetworkSignIn.explain(since, parseInt(/\((\d+)\)/.exec(result.error)?.[1] ?? "0", 10), kind => {
+                    if (!["other", "python", "service"].includes(kind))
+                        answer.kind = kind;
+                    finish();
+                });
+            else
+                finish();
         }, password);
     }
 
@@ -568,10 +595,16 @@ Singleton {
     }
 
     function loadSavedConnections(callback: var): void {
-        executeCommand(["-t", "-f", "UUID,TYPE,NAME", root.nmcliCommandConnection, "show"], result => {
+        executeCommand(["-t", "-f", "UUID,TYPE,NAME,ACTIVE", root.nmcliCommandConnection, "show"], result => {
             const rows = result.success ? result.output.trim().split("\n").filter(l => l.length > 0).map(terseFields) : [];
             const uuids = rows.filter(r => r[1] === root.connectionTypeWireless || r[1] === "802-3-ethernet").map(r => r[0]);
             root.savedConnections = rows.map(r => r[2]);
+            root.dialProfiles = rows.filter(r => ["vpn", "wireguard", "gsm", "cdma", "pppoe"].includes(r[1])).map(r => ({
+                        uuid: r[0],
+                        type: r[1],
+                        name: r[2],
+                        active: r[3] === "yes"
+                    }));
             if (uuids.length === 0) {
                 applySavedProfiles([]);
                 callback?.([]);
@@ -857,6 +890,8 @@ Singleton {
                         ap: b["WIFI-PROPERTIES.AP"] === "yes",
                         cable: b["WIRED-PROPERTIES.CARRIER"] === "on",
                         speed: parseInt(b["CAPABILITIES.SPEED"] ?? "0", 10) || 0,
+                        // The lowest number carries the traffic; -1: no way out
+                        metric: Math.min(...[...list("IP4.ROUTE"), ...list("IP6.ROUTE")].filter(r => /dst = (0\.0\.0\.0|::)\/0/.test(r)).map(r => parseInt(/mt = (\d+)/.exec(r)?.[1] ?? "9999", 10)), 100000),
                         ipAddress: ip ?? "",
                         prefix: prefix ?? "",
                         subnet: prefix ? cidrToSubnetMask(prefix) : "",
@@ -866,9 +901,11 @@ Singleton {
                     };
                 }
                 root.deviceInfo = info;
-                // What carries the traffic: the cable, then Wi-Fi, then a phone or modem
+                // What carries the traffic: the one with the first way out; if none says so the cable, then Wi-Fi, then a phone or modem
                 const cards = Object.keys(info).filter(k => info[k].state === 100 && !info[k].software && info[k].connection !== root.hotspotName);
-                const used = [root.deviceTypeEthernet, root.deviceTypeWifi, "gsm", "bt"].map(t => cards.find(k => info[k].type === t)).find(k => k) ?? "";
+                cards.sort((a, b) => info[a].metric - info[b].metric);
+                const first = cards.find(k => info[k].metric < 100000);
+                const used = first ?? [root.deviceTypeEthernet, root.deviceTypeWifi, "gsm", "bt"].map(t => cards.find(k => info[k].type === t)).find(k => k) ?? "";
                 root.isConnected = used !== "";
                 root.activeInterface = used;
                 root.activeConnection = info[used]?.connection ?? "";
@@ -1663,7 +1700,7 @@ Singleton {
             })
         stdout: SplitParser {
             onRead: line => {
-                if (line.includes("connection profile") || line.includes("is running"))
+                if (line.includes("connection profile") || line.includes("is running") || root.dialProfiles.length > 0)
                     savedDebounceTimer.start();
                 monitorDebounceTimer.start();
             }

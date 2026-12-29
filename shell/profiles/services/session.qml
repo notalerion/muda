@@ -102,6 +102,15 @@ QtObject {
             Quickshell.execDetached([`${modules}/task-manager/open`]);
             return;
         }
+        // sudo asks for the password in the terminal itself
+        if (role === "adminTerminal") {
+            AppRun.role("terminal", ["-e", "sh", "-c", "command -v sudo >/dev/null && exec sudo -i; exec su -"]);
+            return;
+        }
+        if (role === "diskManagement") {
+            AppRun.start(["sh", "-c", 'for p in partitionmanager gnome-disks gparted; do command -v $p >/dev/null && exec $p; done; exec notify-send "$1" "$2"', "sh", Tr.tr("Disk Management"), Tr.tr("This needs one of these programs: partitionmanager, gnome-disk-utility or gparted")], "");
+            return;
+        }
         if (role === "settings") {
             openSettings("");
             return;
@@ -139,6 +148,11 @@ QtObject {
             apps: "apps",
             services: "build",
             language: "globe",
+            time: "globe",
+            power: "build",
+            notifications: "build",
+            display: "build", // Services has the displays in Caelestia's own settings
+            "volume-mixer": "volume_up",
             region: "globe",
             about: "info",
             system: "info"

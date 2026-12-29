@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Windows 11 Desktop surface: Recycle Bin + Desktop folder icons on WlrLayer.Bottom,
-// select (click, Ctrl/Shift, rubber-band marquee), drag-to-grid & drop-on-Recycle-Bin,
+// select (click, Ctrl/Shift, rubber-band marquee), drag and drop between screens and programs,
 // inline rename (F2), open (double-click/Enter), and WinUI 3 right-click context menu on WlrLayer.Overlay.
 // Zero polling timers, zero cost at rest (context menu PanelWindow unmapped when closed).
 pragma ComponentBehavior: Bound
@@ -10,6 +10,7 @@ import QtQuick.Controls
 import Quickshell
 import Quickshell.Wayland
 import "../../../styles/windows"
+import "../icons.js" as Icons
 
 Scope {
     id: root
@@ -19,6 +20,11 @@ Scope {
     required property var services
     required property var bus
     property bool committed: false
+    // Other styles draw with the same engine (../nothing, ../default): the colours and shape of the menu
+    // (WMenuFlyout.skin), and { font, capitals, radius, mark } of icons and selection
+    property var menuSkin: null
+    property var tileSkin: null
+    readonly property color mark: root.tileSkin?.mark ?? "#0078D4"
 
     readonly property bool surfaceReady: true
     readonly property bool mustMap: false
@@ -26,33 +32,84 @@ Scope {
     readonly property int reportedExclusiveZone: 0
 
     readonly property string screenName: root.screen ? root.screen.name : ""
-    readonly property bool showIconsOnThisScreen: {
-        if (Boolean(root.tokens?.iconsOnAllScreens))
-            return true;
-        if (Quickshell.screens.length <= 1)
-            return true;
-        return root.screen === Quickshell.screens[0];
+    // Main display and the screens as the icons see them
+    readonly property var files: root.services?.files ?? null
+    readonly property string mainName: String(root.services?.displays?.main || (Quickshell.screens[0]?.name ?? ""))
+    readonly property string iconsOn: root.tokens?.iconsOnAllScreens ? "same" : String(root.files?.iconsOn ?? "own")
+    readonly property var desks: {
+        const known = root.services?.displays?.list ?? [];
+        const all = [...Quickshell.screens];
+        const main = all.some(s => s.name === root.mainName) ? root.mainName : all[0]?.name;
+        return all.map(s => {
+            const key = String(known.find(k => k.name === s.name)?.key ?? s.name);
+            const room = root.files?.canvases?.[s.name];
+            return { name: s.name, key, main: s.name === main, w: room?.w ?? s.width, h: room?.h ?? s.height - 48, view: root.files?.view?.(key) ?? root.plainView };
+        });
+    }
+    readonly property var plainView: ({ iconSize: "medium", sortBy: "name", sortAsc: true, autoArrange: false, alignToGrid: true, showIcons: true })
+    readonly property var desk: root.desks.find(d => d.name === root.screenName) ?? ({ name: root.screenName, key: root.screenName, main: false, w: 0, h: 0, view: root.plainView })
+    readonly property bool showIconsOnThisScreen: root.iconsOn !== "main" || root.desk.main
+    // Names, questions and messages show on one screen: where the icons were used last
+    readonly property bool inUse: root.desks.some(d => d.name === root.files?.activeScreen) ? root.files.activeScreen === root.screenName : root.desk.main
+
+    function use(): void {
+        if (root.files)
+            root.files.activeScreen = root.screenName;
+    }
+
+    // Where new files of this screen go
+    function spot(): var {
+        return { screen: root.desk.main || root.iconsOn !== "own" ? "" : root.desk.key, view: root.desk.key };
     }
 
     // Reactive properties read from services.files with safe defaults if service is stubbed/missing
-    readonly property var rawEntries: root.services?.files?.entries ?? []
-    readonly property string iconSize: String(root.services?.files?.iconSize ?? "medium")
-    readonly property string sortBy: String(root.services?.files?.sortBy ?? "name")
-    readonly property bool sortAsc: root.services?.files?.sortAsc !== false
-    readonly property bool autoArrange: Boolean(root.services?.files?.autoArrange)
-    readonly property bool alignToGrid: root.services?.files?.alignToGrid !== false
-    readonly property bool showIcons: root.services?.files?.showIcons !== false
+    // Drives that are plugged in, when the user wants them here (Settings, AutoPlay)
+    readonly property var driveEntries: !root.services?.devices?.onDesktop ? [] : [].concat(...root.services.devices.drives.map(d => d.volumes.map(v => ({
+                        id: `drive:${v.device}`,
+                        path: v.mount,
+                        name: root.services.devices.title(v, d),
+                        displayName: root.services.devices.title(v, d),
+                        isDir: true,
+                        isDrive: true,
+                        driveId: d.id,
+                        device: v.device,
+                        isRecycleBin: false,
+                        size: v.size,
+                        mtime: 0,
+                        typeGroup: "0-system",
+                        iconName: "drive-removable-media",
+                        fallbackGlyph: "folder"
+                    }))))
+    readonly property var pcEntries: !root.services?.devices?.pcOnDesktop ? [] : [{
+            id: "__this_pc__",
+            path: "/",
+            name: root.tr("This PC"),
+            displayName: root.tr("This PC"),
+            isDir: true,
+            isPc: true,
+            isRecycleBin: false,
+            size: 0,
+            mtime: 0,
+            typeGroup: "0-system",
+            iconName: "computer",
+            fallbackGlyph: "folder"
+        }]
+    readonly property var rawEntries: [...root.pcEntries, ...(root.services?.files?.entries ?? []), ...root.driveEntries]
+    readonly property bool autoArrange: root.desk.view.autoArrange
+    readonly property bool alignToGrid: root.desk.view.alignToGrid
+    readonly property bool showIcons: root.desk.view.showIcons
     readonly property var savedPositions: root.services?.files?.positions ?? ({})
     readonly property bool canPaste: Boolean(root.services?.files?.hasClipboardFiles)
     readonly property bool pasting: Boolean(root.services?.files?.pasting)
     readonly property string desktopPath: String(root.services?.files?.desktopPath ?? "")
 
     // Windows 11 100% scale grid metrics
-    readonly property int iconPx: root.iconSize === "large" ? 96 : (root.iconSize === "small" ? 32 : 48)
-    readonly property int cellW: root.iconSize === "large" ? 120 : 76
-    readonly property int cellH: root.iconSize === "large" ? 144 : (root.iconSize === "small" ? 72 : 100)
-    readonly property int marginLeft: 4
-    readonly property int marginTop: 4
+    readonly property var metrics: Icons.metrics(root.desk.view.iconSize)
+    readonly property int iconPx: root.metrics.iconPx
+    readonly property int cellW: root.metrics.cellW
+    readonly property int cellH: root.metrics.cellH
+    readonly property int marginLeft: Icons.MARGIN
+    readonly property int marginTop: Icons.MARGIN
 
     property bool _activatedService: false
     property var selectedIds: []
@@ -61,12 +118,8 @@ Scope {
     readonly property var renamingItem: root.renamingId !== "" ? root.findLayoutItem(root.renamingId) : null
     property bool desktopFocused: false
 
-    // Drag state
-    property bool dragActive: false
-    property string dragLeadId: ""
-    property real dragCurX: 0
-    property real dragCurY: 0
-    property bool dragOverTrash: false
+    // Icon under the pointer that takes what is dragged: the Recycle Bin or a folder
+    property string dropId: ""
 
     // Context menu state (Overlay PanelWindow is loaded ONLY while menuOpen is true)
     property bool menuOpen: false
@@ -93,7 +146,8 @@ Scope {
     readonly property bool backingWindowVisible: desktopWin.backingWindowVisible
 
     function syncTheme(): void {
-        Looks.sync(root.tokens, root.services, root.bus);
+        // Dialogs and the name field take the font of the other style too
+        Looks.sync(root.tileSkin ? Object.assign({}, root.tokens, { fontFamily: root.tileSkin.font }) : root.tokens, root.services, root.bus);
     }
 
     function tr(text: string): string {
@@ -132,9 +186,16 @@ Scope {
     Connections {
         target: root.services?.files ?? null
 
+        function onActiveScreenChanged(): void {
+            if (root.files.activeScreen !== root.screenName) {
+                root.clearSelection();
+                root.closeMenu();
+            }
+        }
+
         function onPendingRenameIdChanged(): void {
             const pid = String(root.services?.files?.pendingRenameId ?? "");
-            if (pid !== "" && root.showIconsOnThisScreen) {
+            if (pid !== "" && root.inUse) {
                 root.selectedIds = [pid];
                 root.focusedId = pid;
                 root.renamingId = pid;
@@ -153,7 +214,7 @@ Scope {
                     root.noticeText = String(data?.error ?? "");
                 if (!root.emptyPrompt)
                     root.emptyAsked = false;
-            } else if (action === "open" && !ok && data && data.needsTrust && root.showIconsOnThisScreen) {
+            } else if (action === "open" && !ok && data && data.needsTrust && root.inUse) {
                 root.noticeText = "";
                 root.trustPrompt = {
                     path: String(data.path ?? ""),
@@ -162,7 +223,11 @@ Scope {
                     workDir: String(data.workDir ?? ""),
                     sha256: String(data.sha256 ?? "")
                 };
-            } else if (!ok && data && data.error && action !== "list" && action !== "check-clipboard") {
+            } else if (action === "open" && !ok && data?.needsApp) {
+                // Nothing opens this type: ask which program should
+                if (root.showIconsOnThisScreen)
+                    root.chooserPath = String(data.path);
+            } else if (!ok && data && data.error && action !== "list" && action !== "check-clipboard" && root.inUse) {
                 root.noticeText = String(data.error);
             } else if (ok) {
                 root.noticeText = "";
@@ -184,115 +249,8 @@ Scope {
         return root.selectedIds.indexOf(id) >= 0;
     }
 
-    function sortedEntries(): var {
-        const list = [];
-        for (let i = 0; i < root.rawEntries.length; i++) {
-            if (root.rawEntries[i])
-                list.push(root.rawEntries[i]);
-        }
-        const dir = root.sortAsc ? 1 : -1;
-        const field = root.sortBy;
-        list.sort((a, b) => {
-            if (a.isRecycleBin !== b.isRecycleBin)
-                return a.isRecycleBin ? -1 : 1;
-            if (field === "name") {
-                if (Boolean(a.isDir) !== Boolean(b.isDir))
-                    return a.isDir ? -1 : 1;
-                return dir * String(a.displayName ?? a.name ?? "").localeCompare(String(b.displayName ?? b.name ?? ""));
-            }
-            if (field === "size") {
-                const diff = Number(a.size ?? 0) - Number(b.size ?? 0);
-                if (diff !== 0)
-                    return dir * diff;
-            } else if (field === "type") {
-                const cmp = String(a.typeGroup ?? "").localeCompare(String(b.typeGroup ?? ""));
-                if (cmp !== 0)
-                    return dir * cmp;
-            } else if (field === "mtime") {
-                const diff = Number(a.mtime ?? 0) - Number(b.mtime ?? 0);
-                if (diff !== 0)
-                    return dir * diff;
-            }
-            return String(a.displayName ?? a.name ?? "").localeCompare(String(b.displayName ?? b.name ?? ""));
-        });
-        return list;
-    }
-
-    function computeLayout(canvasW: real, canvasH: real): var {
-        const sorted = root.sortedEntries();
-        const maxCols = Math.max(1, Math.floor((canvasW - root.marginLeft * 2) / root.cellW));
-        const maxRows = Math.max(1, Math.floor((canvasH - root.marginTop * 2) / root.cellH));
-
-        const occupied = ({});
-        const placed = [];
-        const unplaced = [];
-
-        function cellKey(c: int, r: int): string {
-            return `${c}:${r}`;
-        }
-
-        function findFreeCell(prefCol: int, prefRow: int): var {
-            if (prefCol >= 0 && prefCol < maxCols && prefRow >= 0 && prefRow < maxRows && !occupied[cellKey(prefCol, prefRow)])
-                return { col: prefCol, row: prefRow };
-            for (let c = 0; c < maxCols; c++) {
-                for (let r = 0; r < maxRows; r++) {
-                    if (!occupied[cellKey(c, r)])
-                        return { col: c, row: r };
-                }
-            }
-            return { col: Math.max(0, Math.min(maxCols - 1, prefCol)), row: Math.max(0, Math.min(maxRows - 1, prefRow)) };
-        }
-
-        for (let i = 0; i < sorted.length; i++) {
-            const e = sorted[i];
-            const id = String(e.id ?? "");
-            const saved = (!root.autoArrange && root.savedPositions && root.savedPositions[id]) ? root.savedPositions[id] : null;
-            if (saved) {
-                if (!root.alignToGrid && typeof saved.x === "number" && typeof saved.y === "number") {
-                    const fx = Math.max(root.marginLeft, Math.min(Math.round(saved.x), Math.max(root.marginLeft, canvasW - root.cellW - root.marginLeft)));
-                    const fy = Math.max(root.marginTop, Math.min(Math.round(saved.y), Math.max(root.marginTop, canvasH - root.cellH - root.marginTop)));
-                    placed.push({ entry: e, id: id, col: Math.floor((fx - root.marginLeft) / root.cellW), row: Math.floor((fy - root.marginTop) / root.cellH), x: fx, y: fy });
-                    continue;
-                }
-                if (typeof saved.col === "number" && typeof saved.row === "number") {
-                    const c = Math.max(0, Math.min(maxCols - 1, Math.round(saved.col)));
-                    const r = Math.max(0, Math.min(maxRows - 1, Math.round(saved.row)));
-                    const slot = findFreeCell(c, r);
-                    occupied[cellKey(slot.col, slot.row)] = true;
-                    placed.push({
-                        entry: e,
-                        id: id,
-                        col: slot.col,
-                        row: slot.row,
-                        x: root.marginLeft + slot.col * root.cellW,
-                        y: root.marginTop + slot.row * root.cellH
-                    });
-                    continue;
-                }
-            }
-            unplaced.push(e);
-        }
-
-        for (let i = 0; i < unplaced.length; i++) {
-            const e = unplaced[i];
-            const id = String(e.id ?? "");
-            const slot = findFreeCell(-1, -1);
-            occupied[cellKey(slot.col, slot.row)] = true;
-            placed.push({
-                entry: e,
-                id: id,
-                col: slot.col,
-                row: slot.row,
-                x: root.marginLeft + slot.col * root.cellW,
-                y: root.marginTop + slot.row * root.cellH
-            });
-        }
-        return placed;
-    }
-
-    readonly property var laidOutItems: root.showIconsOnThisScreen
-        ? root.computeLayout(desktopWin.width > 0 ? desktopWin.width : (root.screen?.width ?? 1920), desktopWin.height > 0 ? desktopWin.height : Math.max(200, (root.screen?.height ?? 1080) - 48))
-        : []
+    readonly property var laid: Icons.layout(root.rawEntries, root.savedPositions, root.desks, root.iconsOn)
+    readonly property var laidOutItems: root.laid[root.screenName] ?? []
 
     function findLayoutItem(id: string): var {
         for (let i = 0; i < root.laidOutItems.length; i++) {
@@ -303,6 +261,7 @@ Scope {
     }
 
     function selectTile(id: string, modifiers: int): void {
+        root.use();
         root.noticeText = "";
         root.closeMenu();
         if (root.renamingId !== "" && root.renamingId !== id)
@@ -342,7 +301,11 @@ Scope {
     function openEntry(entry: var): void {
         if (!entry || !root.services?.files)
             return;
-        if (entry.isRecycleBin) {
+        if (entry.isPc) {
+            root.services.files.openItem("/");
+        } else if (entry.isDrive) {
+            root.services.devices.open(entry.device);
+        } else if (entry.isRecycleBin) {
             if (typeof root.services.files.openTrash === "function")
                 root.services.files.openTrash();
         } else if (typeof root.services.files.openItem === "function") {
@@ -354,7 +317,7 @@ Scope {
         const out = [];
         for (let i = 0; i < root.laidOutItems.length; i++) {
             const it = root.laidOutItems[i];
-            if (!it.entry.isRecycleBin && root.isSelected(it.id))
+            if (!it.entry.isRecycleBin && !it.entry.isDrive && !it.entry.isPc && root.isSelected(it.id))
                 out.push(String(it.entry.path ?? ""));
         }
         return out;
@@ -364,7 +327,7 @@ Scope {
         if (root.selectedIds.length !== 1)
             return;
         const item = root.findLayoutItem(root.selectedIds[0]);
-        if (!item || item.entry.isRecycleBin)
+        if (!item || item.entry.isRecycleBin || item.entry.isDrive || item.entry.isPc)
             return;
         root.closeMenu();
         root.renamingId = item.id;
@@ -403,6 +366,8 @@ Scope {
     }
 
     function showSelectedProperties(): void {
+        if (root.isSelected("__this_pc__") && root.selectedIds.length === 1)
+            return root.services?.session?.openSettings("about");
         const paths = root.isSelected("__recycle_bin__") && root.selectedIds.length === 1 ? ["trash:///"] : root.selectedFilePaths();
         if (paths.length > 0)
             root.services?.files?.showProperties(paths);
@@ -420,7 +385,7 @@ Scope {
             root.selectedIds = [hit.id];
             root.focusedId = hit.id;
         }
-        root.openContextMenu(px, py, hit.entry.isRecycleBin ? "recycleBin" : "item", hit.entry);
+        root.openContextMenu(px, py, hit.entry.isPc ? "pc" : hit.entry.isDrive ? "drive" : hit.entry.isRecycleBin ? "recycleBin" : "item", hit.entry);
     }
 
     // Menu key and Shift+F10: at the selected icon, else in the corner
@@ -434,6 +399,7 @@ Scope {
     }
 
     function openContextMenu(xPos: real, yPos: real, targetType: string, entry: var): void {
+        root.use();
         root.renamingId = "";
         root.menuX = xPos;
         root.menuY = yPos;
@@ -469,36 +435,42 @@ Scope {
         root.closeMenu();
 
         if (actionId === "view.large" && fs?.setViewOption) {
-            fs.setViewOption("iconSize", "large");
+            fs.setViewOption("iconSize", "large", root.desk.key);
         } else if (actionId === "view.medium" && fs?.setViewOption) {
-            fs.setViewOption("iconSize", "medium");
+            fs.setViewOption("iconSize", "medium", root.desk.key);
         } else if (actionId === "view.small" && fs?.setViewOption) {
-            fs.setViewOption("iconSize", "small");
+            fs.setViewOption("iconSize", "small", root.desk.key);
         } else if (actionId === "view.autoArrange" && fs?.setViewOption) {
-            fs.setViewOption("autoArrange", !root.autoArrange);
+            fs.setViewOption("autoArrange", !root.autoArrange, root.desk.key);
         } else if (actionId === "view.alignGrid" && fs?.setViewOption) {
-            fs.setViewOption("alignToGrid", !root.alignToGrid);
+            fs.setViewOption("alignToGrid", !root.alignToGrid, root.desk.key);
         } else if (actionId === "view.showIcons" && fs?.setViewOption) {
-            fs.setViewOption("showIcons", !root.showIcons);
+            fs.setViewOption("showIcons", !root.showIcons, root.desk.key);
+        } else if (actionId.startsWith("view.on.") && fs?.setViewOption) {
+            fs.setViewOption("iconsOn", actionId.slice(8));
+        } else if (actionId === "view.alike" && fs?.setViewOption) {
+            fs.setViewOption("perScreen", !fs.perScreen);
         } else if (actionId.startsWith("sort.") && fs?.setSort) {
-            fs.setSort(actionId.slice(5));
+            fs.setSort(actionId.slice(5), root.desk.key, root.desk.main);
         } else if (actionId === "refresh" && fs?.refresh) {
             fs.refresh();
         } else if (actionId === "paste" && fs?.pasteItems) {
-            fs.pasteItems(col, row);
+            fs.pasteItems(col, row, root.spot());
         } else if (actionId === "undo") {
             fs?.undo();
+        } else if (actionId === "eject" && target) {
+            root.services.devices.eject(target.driveId);
         } else if (actionId === "emptyTrash") {
             root.emptyAsked = true;
             fs?.askEmptyTrash();
         } else if (actionId === "pasteLinks") {
-            fs?.pasteLinks();
+            fs?.pasteLinks(root.spot());
         } else if (actionId === "new.shortcut") {
             root.shortcutPrompt = { col: col, row: row };
         } else if (actionId.startsWith("new.template.")) {
-            fs?.createNew("template", actionId.slice(13), col, row);
+            fs?.createNew("template", actionId.slice(13), col, row, root.spot());
         } else if (actionId.startsWith("new.")) {
-            fs?.createNew(actionId.slice(4), "", col, row);
+            fs?.createNew(actionId.slice(4), "", col, row, root.spot());
         } else if (actionId === "cut") {
             root.cutSelected();
         } else if (actionId === "share") {
@@ -506,11 +478,11 @@ Scope {
         } else if (actionId === "copyPath") {
             fs?.copyAsPath(root.selectedFilePaths());
         } else if (actionId === "link") {
-            fs?.linkItems(root.selectedFilePaths());
+            fs?.linkItems(root.selectedFilePaths(), root.spot());
         } else if (actionId === "properties") {
             root.showSelectedProperties();
         } else if (actionId.startsWith("compress.")) {
-            fs?.compressItems(actionId.slice(9), root.selectedFilePaths());
+            fs?.compressItems(actionId.slice(9), root.selectedFilePaths(), root.spot());
         } else if (actionId === "openWith.choose" && target) {
             root.chooserPath = String(target.path ?? "");
         } else if (actionId.startsWith("openWith.") && target) {
@@ -547,97 +519,94 @@ Scope {
         }
     }
 
-    function isPointOverRecycleBin(px: real, py: real): bool {
-        const rb = root.findLayoutItem("__recycle_bin__");
-        if (!rb)
-            return false;
-        return px >= rb.x && px <= rb.x + root.cellW && py >= rb.y && py <= rb.y + root.cellH;
+    // ── Drag and drop: the one of the compositor, so it goes to every screen and program ──
+
+    function beginDrag(id: string, px: real, py: real): void {
+        if (!root.files || root.files.drag)
+            return;
+        root.use();
+        root.closeMenu();
+        if (!root.isSelected(id)) {
+            root.selectedIds = [id];
+            root.focusedId = id;
+        }
+        const lead = root.findLayoutItem(id);
+        const items = [lead].concat(root.laidOutItems.filter(it => it.id !== id && root.isSelected(it.id)));
+        root.files.drag = {
+            items: items,
+            ids: items.map(it => it.id),
+            // Not the bin, This PC and drives: those only move about the desktop
+            paths: items.filter(it => !it.entry.isRecycleBin && !it.entry.isPc && !it.entry.isDrive).map(it => String(it.entry.path)),
+            grabX: px - lead.x,
+            grabY: py - lead.y
+        };
+        const mine = root.files.drag;
+        root.files.lastDrag = mine;
+        dragPicture.flying = false;
+        const ready = dragPicture.grabToImage(picture => {
+            if (root.files?.drag !== mine) // let go meanwhile
+                return;
+            const data = ({ "application/x-muda-icons": mine.ids.length.toString() });
+            if (mine.paths.length > 0)
+                data["text/uri-list"] = mine.paths.map(p => "file://" + p.split("/").map(encodeURIComponent).join("/")).join("\r\n");
+            dragPicture.Drag.mimeData = data;
+            dragPicture.Drag.imageSource = picture.url;
+            dragPicture.Drag.hotSpot = Qt.point(mine.grabX, mine.grabY);
+            dragPicture.Drag.supportedActions = mine.paths.length > 0 ? Qt.MoveAction | Qt.CopyAction | Qt.LinkAction : Qt.MoveAction;
+            dragPicture.Drag.active = true; // starts when the picture is loaded, ends in endDrag()
+        }, Qt.size(dragPicture.width, dragPicture.height));
+        if (!ready)
+            root.files.drag = null;
     }
 
-    function finishIconDrag(dropX: real, dropY: real): void {
-        const dragged = root.selectedIds.slice();
-        root.dragActive = false;
-        root.dragOverTrash = false;
-        root.dragLeadId = "";
+    // Icons of this desktop, or null for files of another program
+    function ownDrag(event: var): var {
+        return event.formats.includes("application/x-muda-icons") ? root.files.lastDrag : null;
+    }
 
-        if (dragged.length === 0)
-            return;
+    function endDrag(): void {
+        dragPicture.Drag.active = false;
+        if (root.files)
+            root.files.drag = null;
+    }
 
-        // Drop non-Recycle-Bin file(s) onto Recycle Bin -> move to Trash!
-        const includesBin = dragged.indexOf("__recycle_bin__") >= 0;
-        if (!includesBin && root.isPointOverRecycleBin(dropX, dropY)) {
-            root.trashSelected();
-            return;
+    // The Recycle Bin takes icons of the desktop, a folder takes all files
+    function takerAt(px: real, py: real, own: var): var {
+        const it = root.showIcons ? root.laidOutItems.find(i => px >= i.x && px < i.x + root.cellW && py >= i.y && py < i.y + root.cellH) : null;
+        if (!it || own?.ids.includes(it.id) || (own && own.paths.length < own.ids.length))
+            return null;
+        return (it.entry.isRecycleBin ? Boolean(own) : it.entry.isDir && !it.entry.isPc && !it.entry.isDrive) ? it : null;
+    }
+
+    function dropAction(event: var): int {
+        // From another program nobody tells which keys are held; "copy" is what it says without any
+        return root.ownDrag(event) ? event.proposedAction : Qt.CopyAction;
+    }
+
+    function dropped(event: var): void {
+        const own = root.ownDrag(event);
+        const taker = root.takerAt(event.x, event.y, own);
+        root.dropId = "";
+        root.use();
+        const verb = event.proposedAction === Qt.LinkAction ? "link" : event.proposedAction === Qt.MoveAction ? "move" : own ? "copy" : "auto";
+        const folder = taker && !taker.entry.isRecycleBin ? String(taker.entry.path) : "";
+        const at = Object.assign({
+            col: Math.max(0, Math.floor((event.x - root.marginLeft) / root.cellW)),
+            row: Math.max(0, Math.floor((event.y - root.marginTop) / root.cellH))
+        }, root.spot());
+        event.accept(root.dropAction(event));
+        if (!own) {
+            const from = String(event.getDataAsString("text/uri-list")).split(/\r?\n/).filter(l => l.startsWith("file:"));
+            root.files.dropFiles(verb, from, folder, at);
+        } else if (taker?.entry.isRecycleBin) {
+            root.files.trashItems(own.paths);
+        } else if (own.paths.length > 0 && (folder !== "" || verb !== "move")) {
+            root.files.dropFiles(verb, own.paths, folder, at);
+        } else if (root.showIconsOnThisScreen) {
+            root.files.savePositions(Icons.drop(own.items, event.x - own.grabX, event.y - own.grabY, root.desk, root.desks, root.laid, root.savedPositions, root.iconsOn));
+            root.selectedIds = own.ids;
+            root.focusedId = own.ids[0];
         }
-
-        if (root.autoArrange || !root.services?.files || typeof root.services.files.savePositions !== "function")
-            return;
-
-        const canvasW = desktopWin.width > 0 ? desktopWin.width : 1920;
-        const canvasH = desktopWin.height > 0 ? desktopWin.height : 1032;
-        const maxCols = Math.max(1, Math.floor((canvasW - root.marginLeft * 2) / root.cellW));
-        const maxRows = Math.max(1, Math.floor((canvasH - root.marginTop * 2) / root.cellH));
-
-        const nextPos = Object.assign({}, root.savedPositions || ({}));
-        // Snapshot all current layout positions so untouched icons stay anchored where they were.
-        for (let i = 0; i < root.laidOutItems.length; i++) {
-            const it = root.laidOutItems[i];
-            if (!nextPos[it.id])
-                nextPos[it.id] = { col: it.col, row: it.row, x: it.x, y: it.y };
-        }
-
-        const lead = root.findLayoutItem(dragged[0]);
-        const targetCol = Math.max(0, Math.min(maxCols - 1, Math.floor((dropX - root.marginLeft) / root.cellW)));
-        const targetRow = Math.max(0, Math.min(maxRows - 1, Math.floor((dropY - root.marginTop) / root.cellH)));
-
-        const occupied = ({});
-        for (let i = 0; i < root.laidOutItems.length; i++) {
-            const it = root.laidOutItems[i];
-            if (dragged.indexOf(it.id) >= 0)
-                continue;
-            const p = nextPos[it.id];
-            if (p && typeof p.col === "number" && typeof p.row === "number")
-                occupied[`${p.col}:${p.row}`] = true;
-        }
-
-        for (let i = 0; i < dragged.length; i++) {
-            const did = dragged[i];
-            const item = root.findLayoutItem(did);
-            if (!item)
-                continue;
-            if (!root.alignToGrid) {
-                const dx = lead ? (item.x - lead.x) : 0;
-                const dy = lead ? (item.y - lead.y) : 0;
-                const fx = Math.max(root.marginLeft, Math.min(Math.round(dropX - root.cellW / 2 + dx), Math.max(root.marginLeft, canvasW - root.cellW - root.marginLeft)));
-                const fy = Math.max(root.marginTop, Math.min(Math.round(dropY - root.cellH / 2 + dy), Math.max(root.marginTop, canvasH - root.cellH - root.marginTop)));
-                nextPos[did] = { col: Math.floor((fx - root.marginLeft) / root.cellW), row: Math.floor((fy - root.marginTop) / root.cellH), x: fx, y: fy };
-            } else {
-                const dCol = lead ? (item.col - lead.col) : 0;
-                const dRow = lead ? (item.row - lead.row) : i;
-                let c = Math.max(0, Math.min(maxCols - 1, targetCol + dCol));
-                let r = Math.max(0, Math.min(maxRows - 1, targetRow + dRow));
-                if (occupied[`${c}:${r}`]) {
-                    let found = false;
-                    for (let cc = 0; cc < maxCols && !found; cc++) {
-                        for (let rr = 0; rr < maxRows && !found; rr++) {
-                            if (!occupied[`${cc}:${rr}`]) {
-                                c = cc;
-                                r = rr;
-                                found = true;
-                            }
-                        }
-                    }
-                }
-                occupied[`${c}:${r}`] = true;
-                nextPos[did] = {
-                    col: c,
-                    row: r,
-                    x: root.marginLeft + c * root.cellW,
-                    y: root.marginTop + r * root.cellH
-                };
-            }
-        }
-        root.services.files.savePositions(nextPos);
     }
 
     function moveFocusByArrow(dx: int, dy: int): void {
@@ -701,6 +670,26 @@ Scope {
 
             anchors.fill: parent
             onActiveFocusChanged: root.desktopFocused = activeFocus
+            onWidthChanged: root.files?.setCanvas?.(root.screenName, width, height)
+            onHeightChanged: root.files?.setCanvas?.(root.screenName, width, height)
+
+            DropArea {
+                anchors.fill: parent
+                enabled: root.files !== null
+
+                onEntered: drag => {
+                    if (root.ownDrag(drag) || (drag.hasUrls && drag.urls.some(u => String(u).startsWith("file:"))))
+                        drag.accept(root.dropAction(drag));
+                    else
+                        drag.accepted = false;
+                }
+                onPositionChanged: drag => {
+                    root.dropId = root.takerAt(drag.x, drag.y, root.ownDrag(drag))?.id ?? "";
+                    drag.accept(root.dropAction(drag));
+                }
+                onExited: root.dropId = ""
+                onDropped: drop => root.dropped(drop)
+            }
 
             Keys.onPressed: event => {
                 if (root.renamingId !== "")
@@ -720,7 +709,7 @@ Scope {
                 } else if ([Qt.Key_2, Qt.Key_3, Qt.Key_4, Qt.Key_At, Qt.Key_QuoteDbl, Qt.Key_NumberSign, Qt.Key_Dollar].includes(event.key)
                     && (event.modifiers & Qt.ControlModifier) && (event.modifiers & Qt.ShiftModifier)) {
                     const size = [Qt.Key_2, Qt.Key_At, Qt.Key_QuoteDbl].includes(event.key) ? "large" : ([Qt.Key_4, Qt.Key_Dollar].includes(event.key) ? "small" : "medium");
-                    root.services?.files?.setViewOption("iconSize", size);
+                    root.services?.files?.setViewOption("iconSize", size, root.desk.key);
                 } else if (event.key === Qt.Key_Z && event.modifiers === Qt.ControlModifier) {
                     root.services?.files?.undo();
                 } else if (event.key === Qt.Key_X && (event.modifiers & Qt.ControlModifier)) {
@@ -739,7 +728,7 @@ Scope {
                     root.copySelected();
                 } else if (event.key === Qt.Key_V && (event.modifiers & Qt.ControlModifier)) {
                     if (root.canPaste && root.services?.files && typeof root.services.files.pasteItems === "function")
-                        root.services.files.pasteItems(-1, -1);
+                        root.services.files.pasteItems(-1, -1, root.spot());
                 } else if (event.key === Qt.Key_Escape) {
                     root.closeMenu();
                     root.clearSelection();
@@ -772,6 +761,7 @@ Scope {
 
                 onPressed: mouse => {
                     desktopFocusScope.forceActiveFocus();
+                    root.use();
                     if (mouse.button === Qt.RightButton) {
                         root.clearSelection();
                         root.openContextMenu(mouse.x, mouse.y, "desktop", null);
@@ -840,14 +830,15 @@ Scope {
                         y: Math.round(modelData.y)
                         entry: modelData.entry
                         services: root.services
+                        skin: root.tileSkin
                         iconPx: root.iconPx
                         tileWidth: root.cellW
                         tileHeight: root.cellH
                         selected: root.isSelected(String(modelData.id))
                         focused: root.desktopFocused && root.focusedId === String(modelData.id)
                         renaming: root.renamingId === String(modelData.id)
-                        dropHighlight: Boolean(modelData.entry?.isRecycleBin) && root.dragOverTrash
-                        dragging: (root.dragActive && root.isSelected(String(modelData.id)))
+                        dropHighlight: root.dropId === String(modelData.id)
+                        dragging: Boolean(root.files?.drag?.ids.includes(String(modelData.id)))
                             || (root.services?.files?.cutPaths ?? []).includes(String(modelData.entry?.path ?? ""))
 
                         onClickedTile: modifiers => root.selectTile(String(modelData.id), modifiers)
@@ -859,33 +850,13 @@ Scope {
                                 root.selectedIds = [id];
                                 root.focusedId = id;
                             }
-                            const kind = modelData.entry?.isRecycleBin ? "recycleBin" : "item";
+                            const kind = modelData.entry?.isPc ? "pc" : modelData.entry?.isDrive ? "drive" : modelData.entry?.isRecycleBin ? "recycleBin" : "item";
                             root.openContextMenu(cx, cy, kind, modelData.entry);
                         }
 
-                        onDragStarted: (cx, cy) => {
-                            const id = String(modelData.id);
-                            if (!root.isSelected(id)) {
-                                root.selectedIds = [id];
-                                root.focusedId = id;
-                            }
-                            root.closeMenu();
-                            root.dragLeadId = id;
-                            root.dragCurX = cx;
-                            root.dragCurY = cy;
-                            root.dragActive = true;
-                            root.dragOverTrash = (root.selectedIds.indexOf("__recycle_bin__") < 0)
-                                && root.isPointOverRecycleBin(cx, cy);
-                        }
-
-                        onDragMoved: (cx, cy) => {
-                            root.dragCurX = cx;
-                            root.dragCurY = cy;
-                            root.dragOverTrash = (root.selectedIds.indexOf("__recycle_bin__") < 0)
-                                && root.isPointOverRecycleBin(cx, cy);
-                        }
-
-                        onDragFinished: (cx, cy) => root.finishIconDrag(cx, cy)
+                        onDragStarted: (cx, cy) => root.beginDrag(String(modelData.id), cx, cy)
+                        // When the drag takes off, Qt lets the button go here by itself: that is not the end
+                        onDragEnded: if (!dragPicture.flying) root.endDrag()
                         onCommitRename: newName => root.commitRenameFor(modelData.entry, newName)
                         onCancelRename: root.renamingId = ""
                     }
@@ -899,53 +870,78 @@ Scope {
                 y: Math.round(Math.min(canvasMouse.startY, canvasMouse.curY))
                 width: Math.round(Math.abs(canvasMouse.curX - canvasMouse.startX))
                 height: Math.round(Math.abs(canvasMouse.curY - canvasMouse.startY))
-                color: ColorUtils.applyAlpha("#0078D4", 0.28)
+                color: ColorUtils.applyAlpha(root.mark, 0.28)
                 border {
                     width: 1
-                    color: "#0078D4"
+                    color: root.mark
                 }
             }
 
-            // Translucent drag ghost while repositioning an icon
-            Rectangle {
-                visible: root.dragActive
-                x: Math.round(root.dragCurX - root.cellW / 2)
-                y: Math.round(root.dragCurY - root.cellH / 2)
-                width: root.cellW
-                height: root.cellH
-                radius: 4
-                color: Qt.rgba(1, 1, 1, 0.22)
-                border {
-                    width: 1
-                    color: root.dragOverTrash ? Looks.colors.accent : Qt.rgba(1, 1, 1, 0.65)
-                }
-                opacity: 0.85
+            // Picture under the pointer while dragging: the held icon, two more behind it and how many there are
+            Item {
+                id: dragPicture
 
-                Text {
-                    anchors.centerIn: parent
-                    width: parent.width - 8
-                    horizontalAlignment: Text.AlignHCenter
-                    elide: Text.ElideRight
-                    textFormat: Text.PlainText
-                    text: {
-                        if (root.dragOverTrash)
-                            return root.tr("Move to Trash");
-                        if (root.selectedIds.length > 1)
-                            return root.tr("%1 items").arg(root.selectedIds.length);
-                        const it = root.findLayoutItem(root.dragLeadId);
-                        return String(it?.entry?.displayName ?? "");
+                property bool flying: false
+                readonly property var shown: (root.files?.drag?.items ?? []).slice(0, 3)
+
+                x: -2 * width
+                width: root.cellW + 16
+                height: root.cellH + 16
+                Drag.dragType: Drag.Automatic
+                Drag.proposedAction: Qt.MoveAction
+                Drag.onDragStarted: flying = true
+                Drag.onDragFinished: root.endDrag()
+
+                Repeater {
+                    model: dragPicture.shown
+
+                    DesktopIconTile {
+                        required property var modelData
+                        required property int index
+
+                        x: index * 6
+                        y: index * 6
+                        z: -index
+                        entry: index === 0 ? modelData.entry : Object.assign({}, modelData.entry, { displayName: "" })
+                        services: root.services
+                        skin: root.tileSkin
+                        iconPx: root.iconPx
+                        tileWidth: root.cellW
+                        tileHeight: root.cellH
+                        selected: false
+                        focused: false
+                        renaming: false
+                        dropHighlight: false
+                        dragging: false
+                        opacity: 0.8 - index * 0.2
                     }
-                    font {
-                        family: Looks.font.family.ui
-                        pixelSize: 12
+                }
+
+                Rectangle {
+                    visible: (root.files?.drag?.items.length ?? 0) > 1
+                    x: (root.cellW - width) / 2
+                    y: 6 + (root.iconPx - height) / 2
+                    width: Math.max(height, countText.implicitWidth + 10)
+                    height: 22
+                    color: Looks.colors.accent
+                    border.width: 1
+                    border.color: "#FFFFFF"
+
+                    Text {
+                        id: countText
+
+                        anchors.centerIn: parent
+                        text: String(root.files?.drag?.items.length ?? "")
+                        font.family: Looks.font.family.ui
+                        font.pixelSize: 12
+                        color: Looks.colors.accentFg
                     }
-                    color: "#FFFFFF"
                 }
             }
 
             // Pasting progress pill (only mounted while paste runs apart from main queue: zero cost at rest)
             Loader {
-                active: root.pasting && root.showIconsOnThisScreen
+                active: root.pasting && root.inUse
                 anchors {
                     horizontalCenter: parent.horizontalCenter
                     bottom: parent.bottom
@@ -1187,7 +1183,7 @@ Scope {
                 const at = root.shortcutPrompt;
                 root.shortcutPrompt = null;
                 if (target !== "")
-                    root.services?.files?.createNew("shortcut", target, at.col, at.row);
+                    root.services?.files?.createNew("shortcut", target, at.col, at.row, root.spot());
             }
         }
     }
@@ -1519,7 +1515,10 @@ Scope {
             targetType: root.menuTargetType
             target: root.menuTargetEntry
             targetCount: root.selectedIds.length
-            classic: root.menuClassic
+            view: root.desk.view
+            severalScreens: root.desks.length > 1
+            classic: root.menuClassic || root.menuSkin !== null
+            skin: root.menuSkin
 
             onTriggered: id => root.handleMenuAction(id)
             onOutside: (x, y, button) => {

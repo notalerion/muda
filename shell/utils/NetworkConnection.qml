@@ -42,6 +42,12 @@ QtObject {
             return;
         }
 
+        // School or company: user name and password in a window of its own
+        if (network.security?.includes("802.1X") && !Nmcli.hasSavedProfile(network.ssid)) {
+            NetworkSignIn.show(network.ssid, "", false);
+            return;
+        }
+
         if (Nmcli.active && Nmcli.active.ssid !== network.ssid) {
             Nmcli.disconnectFromNetwork();
             Qt.callLater(() => {

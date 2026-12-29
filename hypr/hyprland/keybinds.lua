@@ -1,6 +1,9 @@
 local vars     = require("variables")
 local fn       = require("utils.functions")
 local minimize = require("hyprland.minimize")
+local desktops = require("hyprland.desktops")
+local keymap   = require("hyprland.keymap")
+local tools    = require("hyprland.tools")
 
 
 -- Flags
@@ -40,13 +43,44 @@ end
 local own_binds = {}
 _G._muda_keybinds = own_binds
 
-local function create_bind(keybinds, action, flags)
+-- Lines of the shortcuts panel (Super + Shift + /), by name in variables.lua
+local ABOUT = {
+    kbNewWs = "Desktops|New desktop", kbCloseWs = "Desktops|Close this desktop",
+    kbNextWs = "Desktops|Desktop at the right", kbPrevWs = "Desktops|Desktop at the left",
+    kbMoveWinToWsNext = "Desktops|Window to the next desktop", kbMoveWinToWsPrev = "Desktops|Window to the previous desktop",
+    kbSpecialWs = "Desktops|Special desktop", kbMusicWs = "Desktops|Music", kbCommunicationWs = "Desktops|Chat", kbTodoWs = "Desktops|To do",
+    kbWindowCycleNext = "Windows|Next window", kbWindowCyclePrev = "Windows|Previous window",
+    kbToggleGroup = "Windows|Group windows", kbUngroup = "Windows|Out of the group",
+    kbCenterWindow = "Windows|Center the window", kbWindowPip = "Windows|Picture in picture", kbPinWindow = "Windows|Keep on all desktops",
+    kbWindowFullscreen = "Windows|Full screen", kbWindowBorderedFullscreen = "Windows|Maximize", kbToggleWindowFloating = "Windows|Float or tile",
+    kbMinimizeWindow = "Windows|Minimize", kbRestoreMinimized = "Windows|Bring the last minimized window back", kbCloseWindow = "Windows|Close the window",
+    kbTerminal = "Programs|Terminal", kbBrowser = "Programs|Browser", kbEditor = "Programs|Editor", kbFileExplorer = "Programs|Files",
+    kbSystemMonitorWs = "System|Task manager", kbAudioSettings = "System|Sound settings", kbLauncher = "System|Start",
+    kbSession = "System|Lock, sign out, shut down", kbShowSidebar = "System|Notifications", kbClearNotifs = "System|Clear notifications",
+    kbLock = "System|Lock", kbSleep = "System|Sleep", kbScreenshot = "System|Screenshot", kbScreenshotRegion = "System|Screenshot of a part of the screen",
+    kbRecord = "System|Record the screen", kbRecordSound = "System|Record the screen with sound", kbRecordRegion = "System|Record a part of the screen",
+    kbColorPicker = "System|Pick a colour", kbVolumeMute = "Media|Mute", kbMediaToggle = "Media|Play or pause", kbMediaNext = "Media|Next track", kbMediaPrev = "Media|Previous track",
+    kbClipboard = "Text|Clipboard history", kbEmoji = "Text|Emoji, symbols and kaomoji",
+    kbLayoutNext = "Text|Next keyboard layout", kbLayoutPrev = "Text|Previous keyboard layout",
+    kbShortcuts = "System|All shortcuts",
+    kbMagnifyMore = "Accessibility|Magnifier: larger", kbMagnifyLess = "Accessibility|Magnifier: smaller", kbMagnifyOff = "Accessibility|Magnifier: off",
+}
+local function about(keybinds)
+    for name, text in pairs(ABOUT) do
+        if keybinds ~= nil and vars[name] == keybinds then
+            return text
+        end
+    end
+end
+
+local function create_bind(keybinds, action, flags, text)
+    text = text or about(keybinds)
     local get_flags = type(flags) == "function" and flags or function()
         return flags
     end
 
     for _, key in ipairs(flatten_keybinds(keybinds)) do
-        own_binds[#own_binds + 1] = { key = key, bind = hl.bind(key, action, get_flags(key)) }
+        own_binds[#own_binds + 1] = { key = key, bind = keymap.bind(key, action, get_flags(key), text) }
     end
 end
 
@@ -103,24 +137,29 @@ create_bind("CTRL + SUPER + ALT + R", hl.dsp.exec_cmd(shell_cmd("restart")), rel
 
 for i = 1, 10 do
     local key = i % 10 -- 10 maps to key 0
-    create_bind(extend_keybind(vars.kbGoToWs, key), fn.wsaction("focus", "", i))
-    create_bind(extend_keybind(vars.kbMoveWinToWs, key), fn.wsaction("move", "", i))
-    create_bind(extend_keybind(vars.kbGoToWsGroup, key), fn.wsaction("focus", "group", i))
-    create_bind(extend_keybind(vars.kbMoveWinToWsGroup, key), fn.wsaction("move", "group", i))
-    create_bind(extend_keybind(vars.kbMoveWinToWsSilent, key), fn.wsaction("move_silent", "", i))
+    local far = (i - 1) * 10 + 1 -- first desktop of the group of ten
+    create_bind(extend_keybind(vars.kbGoToWs, key), function() desktops.focus(i) end, nil, "Desktops|Desktop " .. i)
+    create_bind(extend_keybind(vars.kbMoveWinToWs, key), function() desktops.move(i, { follow = true }) end)
+    create_bind(extend_keybind(vars.kbGoToWsGroup, key), function() desktops.focus(far) end)
+    create_bind(extend_keybind(vars.kbMoveWinToWsGroup, key), function() desktops.move(far, { follow = true }) end)
+    create_bind(extend_keybind(vars.kbMoveWinToWsSilent, key), function() desktops.move(i) end, nil, "Desktops|Window to desktop " .. i)
 end
 
 -- Go to workspace -1/+1
-create_bind(vars.kbPrevWs, hl.dsp.focus({ workspace = "-1" }), repeating_unless_mouse)
-create_bind(vars.kbNextWs, hl.dsp.focus({ workspace = "+1" }), repeating_unless_mouse)
+create_bind(vars.kbPrevWs, function() desktops.step(-1) end, repeating_unless_mouse)
+create_bind(vars.kbNextWs, function() desktops.step(1) end, repeating_unless_mouse)
+create_bind(vars.kbNewWs, function() desktops.new() end)
+create_bind(vars.kbCloseWs, function() desktops.close() end)
+create_bind(vars.kbWsToNextScreen, function() desktops.send(nil, 1) end)
+create_bind(vars.kbWsToPrevScreen, function() desktops.send(nil, -1) end)
 
 -- Go to workspace group -1/+1
-create_bind(vars.kbPrevWsGroup, hl.dsp.focus({ workspace = "-10" }), repeating_unless_mouse)
-create_bind(vars.kbNextWsGroup, hl.dsp.focus({ workspace = "+10" }), repeating_unless_mouse)
+create_bind(vars.kbPrevWsGroup, function() desktops.step(-10) end, repeating_unless_mouse)
+create_bind(vars.kbNextWsGroup, function() desktops.step(10) end, repeating_unless_mouse)
 
 -- Move window to workspace -1/+1
-create_bind(vars.kbMoveWinToWsNext, hl.dsp.window.move({ workspace = "+1" }), repeating_unless_mouse)
-create_bind(vars.kbMoveWinToWsPrev, hl.dsp.window.move({ workspace = "-1" }), repeating_unless_mouse)
+create_bind(vars.kbMoveWinToWsNext, function() desktops.move("+1", { follow = true }) end, repeating_unless_mouse)
+create_bind(vars.kbMoveWinToWsPrev, function() desktops.move("-1", { follow = true }) end, repeating_unless_mouse)
 
 -- Move window to/from special workspace
 create_bind(vars.kbMoveWinToWsSpecial, hl.dsp.window.move({ workspace = "special:special" }))
@@ -206,13 +245,16 @@ create_bind(vars.kbEditor, hl.dsp.exec_cmd(vars.editor))
 create_bind(vars.kbFileExplorer, hl.dsp.exec_cmd(vars.fileExplorer))
 create_bind(vars.kbAudioSettings, hl.dsp.exec_cmd(vars.audioSettings))
 
--- Utilities
-create_bind(vars.kbScreenshot, hl.dsp.exec_cmd("caelestia screenshot screen -c"), locked)
-create_bind(vars.kbScreenshotRegion, hl.dsp.exec_cmd("caelestia screenshot region -e"))
-create_bind(vars.kbRecord, hl.dsp.exec_cmd("caelestia record toggle"))
-create_bind(vars.kbRecordSound, hl.dsp.exec_cmd("caelestia record toggle -s"))
-create_bind(vars.kbRecordRegion, hl.dsp.exec_cmd("caelestia record toggle region"))
-create_bind(vars.kbColorPicker, hl.dsp.exec_cmd("hyprpicker -a"))
+-- Utilities, done by the shell (shell/profiles/CaptureHost.qml)
+local function capture(mode)
+    return hl.dsp.event("muda-shell>>capture>>" .. mode)
+end
+create_bind(vars.kbScreenshot, capture("screen"), locked)
+create_bind(vars.kbScreenshotRegion, capture("region"))
+create_bind(vars.kbRecord, capture("record"))
+create_bind(vars.kbRecordSound, capture("record-sound"))
+create_bind(vars.kbRecordRegion, capture("record-region"))
+create_bind(vars.kbColorPicker, capture("color"))
 
 -- Brightness
 create_bind("XF86MonBrightnessUp", hl.dsp.global("caelestia:brightnessUp"), locked)
@@ -250,9 +292,15 @@ create_bind("XF86PowerOff", hl.dsp.global("caelestia:powerButton"), locked)
 create_bind({ "XF86Sleep", "XF86Suspend" }, hl.dsp.global("caelestia:sleepButton"), locked)
 
 -- Clipboard and emoji picker
-create_bind(vars.kbClipboard, hl.dsp.exec_cmd("pkill fuzzel || caelestia clipboard pick"))
-create_bind(vars.kbClipboardDel, hl.dsp.exec_cmd("pkill fuzzel || caelestia clipboard delete"))
-create_bind(vars.kbEmoji, hl.dsp.exec_cmd("pkill fuzzel || caelestia emoji pick"))
+create_bind(vars.kbClipboard, hl.dsp.event("muda-shell>>toggle>>clipboard"))
+create_bind(vars.kbClipboardDel, hl.dsp.event("muda-shell>>toggle>>clipboard"))
+create_bind(vars.kbEmoji, hl.dsp.event("muda-shell>>toggle>>emoji"))
+create_bind(vars.kbLayoutNext, hl.dsp.event("muda-shell>>event>>layouts.next"))
+create_bind(vars.kbLayoutPrev, hl.dsp.event("muda-shell>>event>>layouts.prev"))
+create_bind(vars.kbShortcuts, hl.dsp.event("muda-shell>>toggle>>shortcuts"))
+create_bind(vars.kbMagnifyMore, function() tools.magnify(1) end, repeating)
+create_bind(vars.kbMagnifyLess, function() tools.magnify(-1) end, repeating)
+create_bind(vars.kbMagnifyOff, function() tools.magnify(0) end)
 create_bind(
     vars.kbClipboardPasteLatest,
     hl.dsp.exec_cmd('sleep 0.5s && ydotool type -d 1 "$(cliphist list | head -1 | cliphist decode)"'),

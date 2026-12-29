@@ -95,6 +95,68 @@ Singleton {
             dispatch(cmd);
     }
 
+    // Desktops of a screen, in order, as { id, number, name }. The id is only for the functions
+    // below; people see the number. Same rule as list() in hypr/hyprland/desktops.lua, which
+    // keeps the names and says which ids belong to which screen.
+    readonly property var desktops: {
+        const st = desktopState;
+        const block = st.block ?? 10000;
+        const way = st.way ?? "separate";
+        const offset = id => (id - 1) % block + 1;
+        const base = mon => (st.screens?.[mon] ?? 0) * block;
+        const own = (id, mon) => (st.owners?.[id] ?? "") !== "" ? st.owners[id] === mon : id - offset(id) === base(mon);
+        const all = [];
+        for (const w of workspaces.values) {
+            const id = Number(w?.address);
+            if (Number.isInteger(id) && id > 0)
+                all.push({
+                    id,
+                    monitor: w.monitor?.name ?? ""
+                });
+        }
+        const out = {};
+        for (const mon of monitors.values) {
+            const name = mon.name;
+            let ids = way === "linked" ? all.map(w => base(name) + offset(w.id)) : all.filter(w => way === "shared" || w.monitor === name).map(w => w.id);
+            const active = Number(mon.activeWorkspace?.address);
+            if (active > 0)
+                ids.push(active);
+            ids = [...new Set(ids)].sort((a, b) => (way === "shared" ? 0 : own(b, name) - own(a, name)) || a - b);
+            out[name] = ids.map((id, i) => ({
+                        id,
+                        number: i + 1,
+                        name: st.names?.[way === "linked" ? offset(id) : id] ?? "",
+                        screen: name
+                    }));
+        }
+        return out;
+    }
+    property var desktopState: ({})
+
+    // Hyprland does not tell when a window changes its place or size
+    function refreshWindows(): void {
+        Hyprland.refreshToplevels();
+    }
+
+    function desktopsOn(mon: string): var {
+        return desktops[mon] ?? desktops[focusedMonitor?.name ?? ""] ?? [];
+    }
+
+    function desktopNumber(id: var): int {
+        for (const list of Object.values(desktops)) {
+            const found = list.find(d => d.id === Number(id));
+            if (found)
+                return found.number;
+        }
+        return 0;
+    }
+
+    // One of the functions of desktops.lua, with numbers and text as arguments
+    function desktopCall(name, ...args) {
+        const list = args.map(a => typeof a === "number" ? String(a) : a === null ? "nil" : luaString(String(a)));
+        extras.message(`eval require("hyprland.desktops").${name}(${list.join(", ")})`);
+    }
+
     function toggleSpecial(name: string, mon = ""): void {
         const cmd = `hl.dsp.workspace.toggle_special(${luaString(trimWsName(name))})`;
         if (mon && focusedMonitor?.name !== mon)
@@ -193,7 +255,9 @@ Singleton {
             if (n.endsWith("v2"))
                 return;
 
-            if (n === "configreloaded") {
+            if (n === "custom" && event.data === "muda-desktops") {
+                desktopFile.reload();
+            } else if (n === "configreloaded") {
                 root.configReloaded();
                 root.reloadDynamicConfs();
             } else if (["workspace", "moveworkspace", "activespecial", "focusedmon"].includes(n)) {
@@ -212,6 +276,18 @@ Singleton {
         }
 
         target: Hyprland
+    }
+
+    FileView {
+        id: desktopFile
+
+        path: `${Quickshell.env("XDG_RUNTIME_DIR")}/hypr/${Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE")}/muda-desktops.json`
+        printErrors: false
+        onLoaded: {
+            try {
+                root.desktopState = JSON.parse(text());
+            } catch (e) {}
+        }
     }
 
     FileView {

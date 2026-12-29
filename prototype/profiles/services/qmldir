@@ -25,3 +25,16 @@ RunService 1.0 run.qml
 HotspotService 1.0 hotspot.qml
 MultitaskingService 1.0 multitasking.qml
 BatteryService 1.0 battery.qml
+DisplaysService 1.0 displays.qml
+EmojiService 1.0 emoji.qml
+LayoutsService 1.0 layouts.qml
+ShortcutsService 1.0 shortcuts.qml
+HelperProcess 1.0 helper.qml
+DevicesService 1.0 devices.qml
+PrintersService 1.0 printers.qml
+InputsService 1.0 inputs.qml
+StorageService 1.0 storage.qml
+OpenersService 1.0 openers.qml
+MagnifierService 1.0 magnifier.qml
+AccessService 1.0 access.qml
+KnownService 1.0 known.qml

@@ -23,6 +23,14 @@ A plugin must be loaded on every pass of the config, with no "is it loaded" guar
 `bin/muda` marks a start in `~/.local/state/muda/starting` and takes the mark away when the shell has been up for 20 s. Still there at the next login (a crash, or a logout within those seconds): that start goes with less, and a notification says so with "Try again with everything". Each failure is one step further: 1 without compositor plugins and the user's own modules and styles; 2 the default style without modules; 3 only `shell/rescue`, a bar of plain Quickshell with a terminal, retry, `muda rollback` and log out. The step stays until `muda shell retry` or another release.
 A shell that ends by itself starts again; the fourth time within a minute is a failure too. Super+Shift+Escape (bound first in `hypr/hyprland.lua`, needs no shell) goes one step safer at once. `muda doctor` shows the step and why.
 
+## To try once in the real session
+The sandbox has made-up passwords, no sleep and no real recorder hardware. After the first login with Muda, once, with a text console (Ctrl+Alt+F3) signed in beside it, so that a broken lock locks nobody out. With `tools/live` on another desktop the lock of Muda is off and Windows+L stays that desktop's own: nothing to try there.
+1. Windows+L: every screen locks; a wrong password is refused, the right one opens. Again with Caps Lock on, and with a second keyboard layout.
+2. Ctrl+Shift+Escape while locked: Caelestia's own lock takes over and opens with the same password.
+3. On the text console `muda shell stop` while locked: the session stays closed. The key for it (`kbRestoreLock` in `hypr/variables.lua`) brings the lock back, and the password opens it.
+4. Sleep and lid: locked before the picture comes back, on every screen. Again with a screen plugged in or out while asleep.
+5. The battery limit after waking, a program that asks for the administrator password, and a recording of a screen with sound.
+
 ## Supported versions
 Tested: Hyprland 0.57.2, Quickshell 0.3.2 (`9b0f339`), Qt 6.12.0. Qt older than 6.10 does not build.
 Newer versions are not refused: they count as supported on a machine once the build passes the sandbox checks there.

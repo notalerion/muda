@@ -1,0 +1,66 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Runs one of the .py files beside this one and hands over its answer, one call after the other.
+// Same file in shell/profiles/services and prototype/profiles/services.
+pragma ComponentBehavior: Bound
+
+import QtQuick
+import Quickshell
+import Quickshell.Io
+
+Scope {
+    id: root
+
+    required property string script
+    property var queue: []
+    readonly property bool busy: proc.running
+    property string running: ""
+
+    // done(answer): what the program said, { ok: false, error } when it said nothing. line(answer): each line, at once
+    function call(args: var, done: var, line: var): void {
+        // The same question is already waiting
+        if (root.queue.some(t => t.args.join("\n") === args.join("\n")))
+            return;
+        root.queue = [...root.queue, { args, done, line }];
+        root.next();
+    }
+
+    function stop(): void {
+        root.queue = [];
+        proc.running = false;
+    }
+
+    function next(): void {
+        if (proc.running || root.queue.length === 0)
+            return;
+        proc.task = root.queue[0];
+        proc.last = { ok: false, error: "No answer" };
+        root.queue = root.queue.slice(1);
+        root.running = proc.task.args[0];
+        proc.command = ["python3", Qt.resolvedUrl(root.script).toString().replace(/^file:\/\//, ""), ...proc.task.args];
+        proc.running = true;
+    }
+
+    Process {
+        id: proc
+
+        property var task: null
+        property var last: ({})
+
+        stdout: SplitParser {
+            onRead: text => {
+                try {
+                    proc.last = JSON.parse(text);
+                    proc.task.line?.(proc.last);
+                } catch (e) {
+                    console.warn(`${root.script}: ${e}`);
+                }
+            }
+        }
+        onExited: { // qmllint disable signal-handler-parameters
+            const task = proc.task;
+            root.running = "";
+            task.done?.(proc.last);
+            Qt.callLater(root.next);
+        }
+    }
+}

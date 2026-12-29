@@ -13,6 +13,7 @@ Item {
     property bool tryCustomIcon: true
     property real implicitSize: 24
     property color color: Looks.colors.fg
+    property bool dark: Looks.dark
     property string fallback: root.iconName
     property var services: Looks.services
     property bool customFailed: false
@@ -34,7 +35,7 @@ Item {
         if (root.iconName === "")
             return "";
         if (root.tryCustomIcon && !root.customFailed && !root.isAddress(root.iconName)) {
-            const suffix = !root.separateLightDark ? "" : (Looks.dark ? "-dark" : "-light");
+            const suffix = !root.separateLightDark ? "" : (root.dark ? "-dark" : "-light");
             return `${Looks.iconsPath}/${root.iconName}${suffix}.svg`;
         }
         return root.resolvedFallback;

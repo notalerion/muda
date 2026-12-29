@@ -18,7 +18,7 @@ Item {
     property bool barAtBottom: true
     property real visualMargin: 12
     property bool startOpen: false
-    property real openProgress: 0
+    property alias openProgress: motion.progress
     property real availableWidth: 1920
     property real availableHeight: 1032
 
@@ -101,20 +101,16 @@ Item {
     }
 
     function open(): void {
-        closeAnim.stop();
         boardFlick.contentY = 0;
         root.acquireSubscriptions();
-        root.openProgress = 0;
-        openAnim.start();
+        motion.open();
         root.forceActiveFocus();
     }
 
     function close(): void {
-        openAnim.stop();
         addWidgetsMenu.close();
         settingsMenu.close();
-        if (!closeAnim.running)
-            closeAnim.start();
+        motion.close();
     }
 
     implicitWidth: boardPane.implicitWidth + root.visualMargin * 2
@@ -135,31 +131,11 @@ Item {
     Component.onDestruction: releaseSubscriptions()
     onClosed: releaseSubscriptions()
 
-    PropertyAnimation {
-        id: openAnim
+    PanelMotion {
+        id: motion
 
-        target: root
-        property: "openProgress"
-        to: 1
-        duration: 250
-        easing.type: Easing.BezierSpline
-        easing.bezierCurve: [0, 0, 0, 1, 1, 1]
-    }
-
-    SequentialAnimation {
-        id: closeAnim
-
-        PropertyAnimation {
-            target: root
-            property: "openProgress"
-            to: 0
-            duration: 167
-            easing.type: Easing.BezierSpline
-            easing.bezierCurve: [1, 0, 1, 1, 1, 1]
-        }
-        ScriptAction {
-            script: root.closed()
-        }
+        solid: true
+        onClosed: root.closed()
     }
 
     WPane {
@@ -171,7 +147,7 @@ Item {
             bottom: parent.bottom
             margins: root.visualMargin
         }
-        opacity: root.openProgress
+        opacity: motion.fade
         transform: Translate {
             x: -(1 - root.openProgress) * (boardPane.implicitWidth + root.visualMargin)
         }

@@ -99,14 +99,14 @@ PanelWindow {
             spacing: 8
 
             Repeater {
-                model: root.services.wm.workspaces
+                model: root.services.wm.desktopsFor(root.screen?.name ?? "").map(d => d.id)
 
                 Rectangle {
                     id: wsPill
 
                     required property int modelData
 
-                    readonly property bool active: wsPill.modelData === root.services.wm.activeWorkspaceId
+                    readonly property bool active: wsPill.modelData === root.services.wm.activeWorkspaceFor(root.screen?.name ?? "")
 
                     anchors.horizontalCenter: parent.horizontalCenter
                     width: 6
@@ -117,7 +117,7 @@ PanelWindow {
                     MouseArea {
                         anchors.fill: parent
                         cursorShape: Qt.PointingHandCursor
-                        onClicked: root.services.wm.focusWorkspace(wsPill.modelData)
+                        onClicked: root.services.wm.focusWorkspace(wsPill.modelData, root.screen?.name ?? "")
                     }
                 }
             }

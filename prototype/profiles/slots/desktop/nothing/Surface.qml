@@ -1,0 +1,23 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Desktop icons in the nothing look. What they do is the engine in ../windows, shared by all styles.
+pragma ComponentBehavior: Bound
+
+import QtQuick
+import "../../../styles/nothing"
+import "../windows" as Engine
+
+Engine.Surface {
+    id: root
+
+    readonly property GlyphFonts fonts: GlyphFonts {}
+    readonly property GlyphPalette pal: GlyphPalette {
+        tokens: root.tokens
+        services: root.services
+    }
+
+    tileSkin: ({ font: root.fonts.mono, capitals: true, radius: 14, mark: root.pal.accent })
+    menuSkin: ({
+        pane: root.pal.s1, border: root.pal.s3, fg: root.pal.fg, hint: root.pal.grey, line: root.pal.s3, plate: root.pal.s3,
+        accent: root.pal.accent, radius: 20, plateRadius: 12, rowHeight: 34, font: root.fonts.mono, capitals: true
+    })
+}

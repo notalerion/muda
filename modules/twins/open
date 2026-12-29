@@ -1,13 +1,17 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Opens one of our everyday programs: open calculator|notepad|properties [FILES...]
-# Properties also takes app:ID.desktop.
+# Opens one of our everyday programs: open calculator|notepad|properties|system [FILES...]
+# Properties also takes app:ID.desktop, and pc: for the computer itself (the About page of Settings).
+# System takes the tab: app:name, app:hardware, app:advanced or app:remote.
 # A program that is already open takes the files itself (calculator and properties open again, as in Windows).
 set -euo pipefail
 here=$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)
-app=${1:?usage: open calculator|notepad|properties [FILES...]}
+app=${1:?usage: open calculator|notepad|properties|system [FILES...]}
 shift
 [[ $app =~ ^[a-z]+$ && -f $here/$app.qml ]] || { echo "open: no program $app" >&2; exit 2; }
+if [[ $app == properties && ${1:-} == pc: ]]; then
+    exec hyprctl eval 'hl.dispatch(hl.dsp.event("muda-shell>>settings>>about"))' >/dev/null
+fi
 MUDA_TWIN_FILES=$(python3 -c 'import json, os, sys; print(json.dumps([f if f.startswith("app:") else os.path.abspath(f) for f in sys.argv[1:]]))' "$@")
 export MUDA_TWIN_FILES
 # "files:" because qs takes an argument that starts with [ apart

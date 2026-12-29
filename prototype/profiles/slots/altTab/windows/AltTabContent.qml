@@ -26,7 +26,7 @@ Item {
     property bool pointerMovedSinceOpen: false
     property real initialPointerX: -1
     property real initialPointerY: -1
-    property real openProgress: 0
+    property alias openProgress: motion.progress
 
     readonly property int selectedIndex: {
         const list = contentRoot.orderedWindows;
@@ -379,21 +379,17 @@ Item {
     }
 
     function open(stepDir: int, holdAltModifier: bool): void {
-        closeAnim.stop();
         contentRoot.altHeld = holdAltModifier;
         contentRoot.resetPointerGuard();
         rowsView.contentY = 0;
         resetInitialSelection(stepDir);
-        contentRoot.openProgress = 0;
-        openAnim.start();
+        motion.open();
         contentRoot.forceActiveFocus();
     }
 
     function close(): void {
         contentRoot.altHeld = false;
-        openAnim.stop();
-        if (!closeAnim.running)
-            closeAnim.start();
+        motion.close();
     }
 
     focus: true
@@ -463,31 +459,10 @@ Item {
         }
     }
 
-    PropertyAnimation {
-        id: openAnim
+    PanelMotion {
+        id: motion
 
-        target: contentRoot
-        property: "openProgress"
-        to: 1
-        duration: 250
-        easing.type: Easing.BezierSpline
-        easing.bezierCurve: [0, 0, 0, 1, 1, 1]
-    }
-
-    SequentialAnimation {
-        id: closeAnim
-
-        PropertyAnimation {
-            target: contentRoot
-            property: "openProgress"
-            to: 0
-            duration: 167
-            easing.type: Easing.BezierSpline
-            easing.bezierCurve: [1, 0, 1, 1, 1, 1]
-        }
-        ScriptAction {
-            script: contentRoot.closed()
-        }
+        onClosed: contentRoot.closed()
     }
 
     HoverHandler {
@@ -519,7 +494,7 @@ Item {
         radius: Looks.radius.large
         color: Looks.colors.bgPanelFooterBackground
         borderColor: Looks.colors.bg2Border
-        opacity: contentRoot.openProgress
+        opacity: motion.fade
         scale: 0.96 + 0.04 * contentRoot.openProgress
 
         contentItem: Item {

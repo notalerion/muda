@@ -20,16 +20,24 @@ PanelWindow {
     readonly property bool surfaceReady: true
     readonly property bool mustMap: true
     readonly property string surfaceNamespace: WlrLayershell.namespace
-    readonly property int thickness: Number(root.tokens?.thickness ?? 48)
-    readonly property bool barAtBottom: root.tokens?.bottom !== false
     readonly property var options: root.services?.taskbar ?? null
+    readonly property int thickness: ({ small: 36, large: 60 })[root.options?.get("height")] ?? Number(root.tokens?.thickness ?? 48)
+    readonly property bool barAtBottom: root.options?.get("place") !== "top" && root.tokens?.bottom !== false
+    // Floating: this far from the edges of the screen
+    readonly property int gap: (root.options?.get("shape") ?? "full") === "full" ? 0 : root.options.get("margin")
+    readonly property int outerSize: root.thickness + root.gap
+    readonly property var look: root.options?.lookFor(root.screenName, root.openSlot, Looks.batterySaver) ?? null
+    // Light or dark parts on this bar; its buttons ask the window
+    readonly property bool dark: root.options?.darkOn(root.screenName, root.look, Looks.dark) ?? Looks.dark
     readonly property bool mainBar: (root.options?.mainScreen ?? root.screenName) === root.screenName
     // Off on this screen: the window stays, one clear line without content
-    readonly property bool shown: root.mainBar || root.options?.get("allScreens") !== false
+    readonly property bool shown: !(root.options?.get("hiddenScreens") ?? []).includes(root.screenName)
+        && (root.mainBar || root.options?.get("allScreens") !== false)
     readonly property bool autoHide: Boolean(root.options?.get("autoHide"))
+        || (Boolean(root.options?.get("autoHideMaximised")) && root.options.maximisedOn(root.screenName))
     readonly property bool wanted: pointer.hovered || root.openSlot !== "" || content.busy
     property bool away: false
-    readonly property int reportedExclusiveZone: root.committed && root.shown && !root.autoHide ? root.thickness : 0
+    readonly property int reportedExclusiveZone: root.committed && root.shown && !root.autoHide ? root.outerSize : 0
     readonly property string screenName: root.screen ? root.screen.name : ""
 
     property string openSlot: ""
@@ -38,8 +46,12 @@ PanelWindow {
         Looks.sync(root.tokens, root.services, root.bus);
     }
 
+    readonly property string shownLook: root.committed && root.shown ? root.look?.look ?? "" : ""
+
+    onShownLookChanged: root.options?.report(root.screenName, root.shownLook)
     Component.onCompleted: root.syncStyle()
     Component.onDestruction: {
+        root.options?.report(root.screenName, "");
         const activeName = String(root.services?.profile?.name ?? "");
         if (activeName !== "windows")
             Looks.sync(null, null, null);
@@ -80,7 +92,7 @@ PanelWindow {
 
     visible: root.committed
     color: "transparent"
-    implicitHeight: root.shown ? root.thickness : 1
+    implicitHeight: root.shown ? root.outerSize : 1
     // Hidden, only the last line at the edge brings it back
     mask: Region {
         y: root.away && root.barAtBottom ? root.height - 2 : 0
@@ -99,6 +111,7 @@ PanelWindow {
     WlrLayershell.layer: WlrLayer.Top
     WlrLayershell.exclusionMode: ExclusionMode.Normal
     WlrLayershell.exclusiveZone: root.reportedExclusiveZone
+    WlrLayershell.keyboardFocus: content.byKeys ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
 
     HoverHandler {
         id: pointer
@@ -107,17 +120,22 @@ PanelWindow {
     BarContent {
         id: content
 
-        width: root.width
+        x: root.gap
+        width: root.width - root.gap * 2
         height: root.thickness
+        look: root.look
+        barAtBottom: root.barAtBottom
         visible: root.shown
         mainBar: root.mainBar
-        y: !root.away ? 0 : root.barAtBottom ? root.thickness : -root.thickness
+        y: root.away ? (root.barAtBottom ? root.outerSize : -root.outerSize) : root.barAtBottom ? 0 : root.gap
 
         Behavior on y {
+            enabled: root.autoHide || root.away
+
             NumberAnimation {
-                duration: root.away ? 167 : 250
+                duration: root.away ? Motion.panelOut : Motion.panelIn
                 easing.type: Easing.BezierSpline
-                easing.bezierCurve: root.away ? [1, 0, 1, 1, 1, 1] : [0, 0, 0, 1, 1, 1]
+                easing.bezierCurve: root.away ? Motion.exit : Motion.enter
             }
         }
 

@@ -27,9 +27,9 @@ Menu {
             property: "sourceEdgeMargin"
             from: -root.implicitHeight
             to: root.margins
-            duration: 200
+            duration: Motion.menuIn
             easing.type: Easing.BezierSpline
-            easing.bezierCurve: Looks.transition.easing.bezierCurve.easeIn
+            easing.bezierCurve: Motion.enter
         }
     }
     exit: Transition {
@@ -37,9 +37,9 @@ Menu {
             property: "sourceEdgeMargin"
             from: root.margins
             to: -root.implicitHeight
-            duration: 150
+            duration: Motion.move
             easing.type: Easing.BezierSpline
-            easing.bezierCurve: Looks.transition.easing.bezierCurve.easeOut
+            easing.bezierCurve: Motion.exit
         }
     }
 

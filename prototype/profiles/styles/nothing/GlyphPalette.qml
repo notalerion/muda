@@ -48,7 +48,7 @@ QtObject {
     readonly property color accent: root.tokens?.accent ?? "#d71921"
     readonly property color danger: "#d71921"
 
-    readonly property int glideMs: 320
+    readonly property int glideMs: Motion.glide
 
     function fade(c: color, alpha: real): color {
         return Qt.rgba(c.r, c.g, c.b, Math.max(0, Math.min(1, alpha)));

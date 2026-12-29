@@ -705,7 +705,7 @@ function M.restore_desktop()
     for _, item in ipairs(parked) do
         local win = find_window_by_key(item.key)
         if win and win.workspace and win.workspace.name == DESKTOP_SPECIAL_WS then
-            local dest = item.workspace
+            local dest = require("hyprland.desktops").resolve(item.workspace)
             if not dest then
                 local mon = item.monitor and hl.get_monitor and hl.get_monitor(item.monitor) or nil
                 local ws = mon and mon.active_workspace or (hl.get_active_workspace and hl.get_active_workspace())

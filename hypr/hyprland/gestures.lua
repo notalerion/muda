@@ -26,3 +26,6 @@ hl.gesture({
         hl.exec_cmd(vars.sleepGestureCmd)
     end,
 })
+
+-- What the user chose in Settings, over input.lua and the gestures above
+require("hyprland.input_kept").load()

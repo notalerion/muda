@@ -29,6 +29,8 @@ from pathlib import Path
 KINDS = (".svg", ".svgz", ".png", ".xpm")
 # After the theme of the style and its parents. What KDE and GNOME fall back on comes first
 FALLBACKS = ("breeze", "Papirus", "Adwaita", "AdwaitaLegacy", "hicolor")
+# Styles in which programs keep their own picture
+OFFICIAL = {"windows"}
 # Programs that start something else and say nothing about the app
 BEFORE = {"env", "sudo", "pkexec", "nice", "prime-run", "gamemoderun", "mangohud"}  # the program follows
 WRAPPERS = {"sh", "bash", "zsh", "python", "python3", "java", "flatpak", "snap", "wine", "wine64",
@@ -201,6 +203,17 @@ def build(theme: str, style: str = "", roles: dict[str, dict] | None = None) -> 
                 icons.setdefault(path.stem.lower(), str(path))
 
     entries = desktop_entries()
+    if style in OFFICIAL:
+        # As Windows does: the picture each program ships, not one redrawn by the theme. The
+        # genuine Windows pictures and those of the roles (Explorer, Terminal, ...) stay
+        shipped = {p.stem.lower(): str(p) for base in reversed([*data_dirs(), Path("/usr/share")])
+                   for p in sorted((base / "pixmaps").glob("*")) if p.suffix in KINDS and p.exists()} | installed_with
+        styled = {n for spec in (roles or {}).values() for n in names_of(str(spec.get("icon") or ""))}
+        for _, entry in entries:
+            for key in names_of(entry.get("Icon", "")):
+                if key in shipped and key not in styled and "/muda/private/" not in icons.get(key, ""):
+                    icons[key] = shipped[key]
+
     wanted = {icon for _, e in entries if (icon := e.get("Icon", "").strip()) and not icon.startswith("/")
               and not any(n in icons for n in names_of(icon))}
     if wanted:

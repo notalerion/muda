@@ -26,7 +26,7 @@ Item {
     property bool pointerMovedSinceOpen: false
     property real initialPointerX: -1
     property real initialPointerY: -1
-    property real openProgress: 0
+    property alias openProgress: motion.progress
 
     signal activateWindowRequested(addr: string, minimized: bool)
     signal closeRequested()
@@ -371,21 +371,18 @@ Item {
     }
 
     function open(stepDir: int, holdAltModifier: bool): void {
-        closeAnim.stop();
         contentRoot.altHeld = holdAltModifier;
         contentRoot.resetPointerGuard();
         rowsView.contentY = 0;
         resetInitialSelection(stepDir);
-        contentRoot.openProgress = 0;
-        openAnim.start();
+        Motion.services = contentRoot.services;
+        motion.open();
         contentRoot.forceActiveFocus();
     }
 
     function close(): void {
         contentRoot.altHeld = false;
-        openAnim.stop();
-        if (!closeAnim.running)
-            closeAnim.start();
+        motion.close();
     }
 
     focus: true
@@ -455,29 +452,10 @@ Item {
         }
     }
 
-    NumberAnimation {
-        id: openAnim
+    PanelMotion {
+        id: motion
 
-        target: contentRoot
-        property: "openProgress"
-        to: 1
-        duration: 140
-        easing.type: Easing.OutCubic
-    }
-
-    SequentialAnimation {
-        id: closeAnim
-
-        NumberAnimation {
-            target: contentRoot
-            property: "openProgress"
-            to: 0
-            duration: 110
-            easing.type: Easing.InCubic
-        }
-        ScriptAction {
-            script: contentRoot.closed()
-        }
+        onClosed: contentRoot.closed()
     }
 
     HoverHandler {
@@ -501,7 +479,7 @@ Item {
     Rectangle {
         anchors.fill: parent
         color: contentRoot.theme.fade(contentRoot.theme.bg, contentRoot.theme.light ? 0.62 : 0.72)
-        opacity: contentRoot.openProgress
+        opacity: motion.fade
 
         MouseArea {
             anchors.fill: parent
@@ -536,7 +514,7 @@ Item {
             width: 1
             color: contentRoot.theme.s3
         }
-        opacity: contentRoot.openProgress
+        opacity: motion.fade
         scale: 0.96 + 0.04 * contentRoot.openProgress
 
         MouseArea {

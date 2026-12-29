@@ -35,6 +35,9 @@ Item {
     readonly property var hostWindow: Window.window
     readonly property var qtApp: Qt.application
     readonly property bool winActive: Window.active
+    // Clock and password on the main screen only; elsewhere nothing, until a key or a click there
+    property bool touched: false
+    readonly property bool asks: !root.screen || !root.services?.displays?.main || root.services.displays.main === root.screen.name || root.touched || root.shownLength > 0 || root.hasError
     readonly property bool canTakeFocus: root.visible
         && root.committed
         && !root.busy
@@ -240,6 +243,7 @@ Item {
     MouseArea {
         anchors.fill: parent
         onPressed: mouse => {
+            root.touched = true;
             root.ensureInputFocus(true);
             mouse.accepted = false;
         }
@@ -248,6 +252,8 @@ Item {
     // Top bar: brand mark + notification count on the left, online/offline + battery segments on the right.
     Item {
         id: topBar
+
+        opacity: root.asks ? 1 : 0
 
         anchors {
             top: parent.top
@@ -341,6 +347,8 @@ Item {
     Column {
         id: clockBlock
 
+        opacity: root.asks ? 1 : 0
+
         anchors {
             top: topBar.bottom
             topMargin: Math.max(16, Math.round(root.effH * (root.portrait ? 0.08 : 0.06)))
@@ -397,6 +405,9 @@ Item {
     // Lower-center authentication cluster: 32-dot avatar ring, user name, dot password pill, status line.
     Column {
         id: authBlock
+
+        // Not `visible`: the field keeps the focus, so the first key is not lost
+        opacity: root.asks ? 1 : 0
 
         readonly property int ringDiameter: Math.max(64, Math.round(92 * root.uiScale))
         readonly property int pillHeight: Math.max(44, Math.round(56 * root.uiScale))

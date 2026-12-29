@@ -112,7 +112,7 @@ FocusScope {
         property: "opacity"
         from: 0
         to: 1
-        duration: 120
+        duration: Motion.fade
     }
 
     SequentialAnimation {
@@ -122,7 +122,7 @@ FocusScope {
             target: box
             property: "opacity"
             to: 0
-            duration: 90
+            duration: Motion.fade
         }
         ScriptAction {
             script: root.closed()

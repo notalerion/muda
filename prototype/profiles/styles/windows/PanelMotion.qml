@@ -1,0 +1,140 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The way of a panel in and out. It starts when the first picture of the panel is on the screen, and a
+// picture that comes late does not swallow a part of the way. Called again halfway it turns round there.
+// Same file in styles/windows and styles/nothing, because styles do not import each other.
+import QtQuick
+
+Item {
+    id: root
+
+    // Place: 0 away, 1 open. Fade: the same for the opacity. Without movement only the fade runs
+    property real progress: 0
+    property real fade: 0
+    property bool shown: false
+    readonly property bool running: root.waiting || ticker.running
+
+    property int enterTime: Motion.panelIn
+    property int exitTime: Motion.panelOut
+    property int fadeTime: Motion.fade
+    // Comes from behind the taskbar and goes back there: solid all the way, as Windows does it
+    property bool solid: false
+
+    property bool waiting: false
+    property real fromProgress: 0
+    property real fromFade: 0
+    property real elapsed: 0
+    property real length: 0
+
+    signal closed()
+
+    function open(): void {
+        if (root.shown)
+            return;
+        root.shown = true;
+        if (root.progress === 0 || root.fade === 0) {
+            ticker.stop();
+            root.progress = Motion.off ? 1 : 0;
+            root.fade = 0.004; // drawn, so that everything is loaded, but not seen
+            root.waiting = true;
+        } else {
+            root.run(root.enterTime);
+        }
+    }
+
+    function close(): void {
+        if (!root.shown)
+            return;
+        root.shown = false;
+        if (root.waiting) {
+            root.waiting = false;
+            root.finish();
+        } else {
+            root.run(root.exitTime);
+        }
+    }
+
+    // Away at once, without a word
+    function reset(): void {
+        ticker.stop();
+        root.waiting = false;
+        root.shown = false;
+        root.progress = 0;
+        root.fade = 0;
+    }
+
+    function run(time: int): void {
+        root.waiting = false;
+        root.fromProgress = root.progress;
+        root.fromFade = root.fade;
+        root.elapsed = 0;
+        const way = Motion.off ? 1 : Math.abs((root.shown ? 1 : 0) - root.progress);
+        root.length = Math.max(1, (Motion.off ? root.fadeTime : time) * Math.max(0.5, way));
+        ticker.restart();
+    }
+
+    function finish(): void {
+        ticker.stop();
+        root.progress = root.shown ? 1 : 0;
+        root.fade = root.progress;
+        if (!root.shown)
+            root.closed();
+    }
+
+    // Height of a cubic bezier from 0,0 to 1,1 at the time x
+    function curve(c: var, x: real): real {
+        let low = 0;
+        let high = 1;
+        let t = x;
+        for (let i = 0; i < 14; i++) {
+            const at = 3 * (1 - t) * (1 - t) * t * c[0] + 3 * (1 - t) * t * t * c[2] + t * t * t;
+            if (at < x)
+                low = t;
+            else
+                high = t;
+            t = (low + high) / 2;
+        }
+        return 3 * (1 - t) * (1 - t) * t * c[1] + 3 * (1 - t) * t * t * c[3] + t * t * t;
+    }
+
+    function step(seconds: real): void {
+        root.elapsed += Math.min(seconds, 0.034) * 1000;
+        const part = Math.min(1, root.elapsed / root.length);
+        if (part >= 1) {
+            root.finish();
+            return;
+        }
+        const goal = root.shown ? 1 : 0;
+        if (!Motion.off)
+            root.progress = root.fromProgress + (goal - root.fromProgress) * root.curve(root.shown ? Motion.enter : Motion.exit, part);
+        const fadeLength = Math.min(root.fadeTime, root.length);
+        // In at the beginning, out at the end
+        const seen = root.shown ? Math.min(1, root.elapsed / fadeLength) : Math.max(0, 1 - (root.length - root.elapsed) / fadeLength);
+        if (root.solid && !Motion.off)
+            root.fade = 1;
+        else
+            root.fade = root.fromFade + (goal - root.fromFade) * seen;
+    }
+
+    FrameAnimation {
+        id: ticker
+
+        running: false
+        onTriggered: root.step(ticker.frameTime)
+    }
+
+    Connections {
+        target: root.waiting ? root.Window.window : null
+
+        function onFrameSwapped(): void {
+            if (root.waiting)
+                root.run(root.enterTime);
+        }
+    }
+
+    // No picture came: the screen is off or the panel is covered
+    Timer {
+        interval: 250
+        running: root.waiting
+        onTriggered: root.run(root.enterTime)
+    }
+}

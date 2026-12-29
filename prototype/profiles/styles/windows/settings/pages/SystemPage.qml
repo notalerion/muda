@@ -17,6 +17,13 @@ Page {
     }
     LinkRow {
         page: root
+        icon: "home"
+        title: root.tr("Known screens and places")
+        sub: root.tr("What is remembered of each display, place and device")
+        onOpened: root.go(1079, -1)
+    }
+    LinkRow {
+        page: root
         icon: "volume_up"
         title: root.tr("Sound")
         sub: root.tr("Volume levels, output, input, sound devices")
@@ -84,5 +91,12 @@ Page {
         title: root.tr("About")
         sub: root.tr("Device specifications, versions")
         onOpened: root.go(1025, -1)
+    }
+    LinkRow {
+        page: root
+        icon: "build"
+        title: root.tr("Properties")
+        sub: root.tr("Computer name, hardware, advanced system settings")
+        onOpened: root.sys?.systemProperties("name")
     }
 }

@@ -18,7 +18,8 @@ Item {
     required property var modelData
     required property int index
     required property string activeWsAddress
-    required property string ws
+    required property string ws // empty: no desktop with this number yet
+    required property int number
     required property HyprlandMonitor monitor
 
     required property int displayType
@@ -140,7 +141,7 @@ Item {
                     return label;
 
                 const ws = Hypr.workspaceByAddress(root.ws);
-                const wsName = !ws || Number.isInteger(Number(root.ws)) ? root.ws : Hypr.trimWsName(ws.name)[0];
+                const wsName = !ws || Number.isInteger(Number(root.ws)) ? String(root.number) : Hypr.trimWsName(ws.name)[0];
 
                 const capitalisation = Config.bar.workspaces.capitalisation;
                 if (capitalisation === BarWorkspaceCapitalisation.Upper)

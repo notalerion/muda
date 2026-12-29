@@ -14,6 +14,7 @@ import qs.utils
 import qs.modules.background
 import qs.modules.drawers
 import qs.modules.lock
+import qs.modules.signin
 import qs.profiles
 import qs.daemons
 
@@ -82,6 +83,8 @@ ShellRoot {
         active: Config.lock.enabled && !profileHost.active
         sourceComponent: Lock {}
     }
+
+    SignInHost {}
 
     // Daemons
     Shortcuts {}

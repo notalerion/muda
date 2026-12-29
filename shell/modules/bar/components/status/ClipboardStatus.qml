@@ -5,11 +5,13 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
+import Quickshell.Hyprland
 import Caelestia.Config
 import Caelestia.Scheme
 import qs.components
 import qs.modules.nexus
 import qs.profiles
+import qs.services
 
 MaterialIcon {
     id: root
@@ -70,6 +72,21 @@ MaterialIcon {
                 return;
             root.panel.destroy();
             root.panel = null;
+        }
+    }
+
+    // Windows + V
+    Connections {
+        target: Hyprland
+
+        function onRawEvent(event: HyprlandEvent): void {
+            const screen = root.QsWindow.window?.screen;
+            if (event.name !== "custom" || String(event.data).trim() !== "muda-shell>>toggle>>clipboard" || Hypr.focusedMonitor?.name !== screen?.name)
+                return;
+            if (root.panel)
+                bus.close("clipboard", screen.name);
+            else if (root.past?.available)
+                root.open(false);
         }
     }
 

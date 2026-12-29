@@ -1,27 +1,3 @@
-local function wsaction(action, range, i)
-    return function()
-        local activews = hl.get_active_workspace()
-        if not activews then return end
-
-        local id = activews.id
-        if type(id) ~= "number" or id < 1 then
-            -- Named workspaces have no numbered group, fall back to the first one.
-            id = 1
-        end
-
-        local slot  = (id - 1) % 10 + 1
-        local z     = range == "group" and ((i - 1) * 10 + slot) or (math.floor((id - 1) / 10) * 10 + i)
-
-        if action == "move" then
-            return hl.dispatch(hl.dsp.window.move({ workspace = z }))
-        elseif action == "move_silent" then
-            return hl.dispatch(hl.dsp.window.move({ workspace = z, follow = false }))
-        else
-            return hl.dispatch(hl.dsp.focus({ workspace = z }))
-        end
-    end
-end
-
 local function logical_size(screen)
     if not screen then
         return nil
@@ -265,8 +241,7 @@ local function load_toggle_config()
         -- Invalid cli.json: notify and fall back to defaults.
         -- conf_or_error holds the parse error (string) or a non-table value on success.
         local reason = recognized and "Expected a JSON object" or tostring(conf_or_error):gsub("^.-:%d+: ", "")
-        hl.exec_cmd("caelestia shell ipc toaster error " ..
-            shell_join({ "Failed to parse CLI config", reason }) .. " error")
+        hl.exec_cmd("notify-send " .. shell_join({ "cli.json cannot be read", reason }))
     end
 
     return config
@@ -332,7 +307,6 @@ return {
     resizer              = resizer,
     resize_by_screen     = resize_by_screen,
     resize_active_window = resize_active_window,
-    wsaction             = wsaction,
     move_actions         = move_actions,
     toggle               = toggle,
 }

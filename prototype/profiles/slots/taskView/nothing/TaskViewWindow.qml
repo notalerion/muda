@@ -272,7 +272,6 @@ Item {
         MenuItem {
             id: pinItem
 
-            enabled: winCard.isFloating
             text: winCard.isPinned ? winCard.tr("Unpin window") : winCard.tr("Pin on all workspaces")
             onTriggered: {
                 if (winCard.address !== "" && winCard.services?.wm?.pinWindow)
@@ -286,6 +285,25 @@ Item {
                 text: pinItem.text
                 px: 10
                 color: pinItem.enabled ? winCard.theme.fg : winCard.theme.mute
+                verticalAlignment: Text.AlignVCenter
+                leftPadding: 8
+                rightPadding: 8
+            }
+        }
+
+        MenuItem {
+            id: programItem
+
+            text: winCard.services?.wm?.isProgramPinned?.(winCard.appId) ? winCard.tr("Unpin program") : winCard.tr("Pin program on all workspaces")
+            onTriggered: winCard.services.wm.pinProgram(winCard.address)
+            background: Rectangle {
+                radius: 10
+                color: programItem.highlighted ? winCard.theme.s2 : "transparent"
+            }
+            contentItem: GlyphLabel {
+                text: programItem.text
+                px: 10
+                color: winCard.theme.fg
                 verticalAlignment: Text.AlignVCenter
                 leftPadding: 8
                 rightPadding: 8

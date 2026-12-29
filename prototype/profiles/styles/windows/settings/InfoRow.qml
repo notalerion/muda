@@ -62,6 +62,7 @@ Item {
             Text {
                 Layout.fillWidth: true
                 text: root.labelText
+                textFormat: Text.PlainText
                 color: root.fgColor
                 font.family: root.fontFamily
                 font.pixelSize: 14
@@ -72,6 +73,7 @@ Item {
                 Layout.fillWidth: true
                 visible: root.subText !== ""
                 text: root.subText
+                textFormat: Text.PlainText
                 color: root.subfgColor
                 font.family: root.fontFamily
                 font.pixelSize: 12
@@ -83,6 +85,7 @@ Item {
             Layout.maximumWidth: Math.round(root.width * 0.48)
             horizontalAlignment: Text.AlignRight
             text: root.valueText
+            textFormat: Text.PlainText
             visible: text !== ""
             color: root.subfgColor
             font.family: root.fontFamily

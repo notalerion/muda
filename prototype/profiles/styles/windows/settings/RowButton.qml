@@ -80,6 +80,7 @@ Rectangle {
             Text {
                 Layout.fillWidth: true
                 text: root.titleText
+                textFormat: Text.PlainText
                 color: root.fgColor
                 font.family: root.fontFamily
                 font.pixelSize: 14
@@ -90,6 +91,7 @@ Rectangle {
                 Layout.fillWidth: true
                 visible: root.subText !== ""
                 text: root.subText
+                textFormat: Text.PlainText
                 color: root.subfgColor
                 font.family: root.fontFamily
                 font.pixelSize: 12

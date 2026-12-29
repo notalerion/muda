@@ -250,7 +250,8 @@ local function load_kept_displays()
         return
     end
     for key, s in pairs(data.screens) do
-        if type(s) == "table" and tonumber(s.width) and tonumber(s.height) and tonumber(s.rate) and tonumber(s.x) and tonumber(s.y) then
+        -- One of several equal screens (desc:TEXT#SUM@CONNECTOR): the shell tells them apart a moment later
+        if not key:match("^desc:.*#%x+$") and not key:match("^desc:.*@[%w-]+$") and type(s) == "table" and tonumber(s.width) and tonumber(s.height) and tonumber(s.rate) and tonumber(s.x) and tonumber(s.y) then
             pcall(hl.monitor, {
                 output    = key,
                 mode      = string.format("%dx%d@%.3f", s.width, s.height, s.rate),
@@ -279,6 +280,8 @@ require("hyprland.rules")
 require("hyprland.gestures")
 require("hyprland.minimize")
 require("hyprland.keybinds")
+local shown, trouble = pcall(function() require("hyprland.displays").start() end)
+if not shown then notify("Main display is off: " .. tostring(trouble), "warning") end
 
 -- User configs (record user animation/curve overrides before profiles load)
 if maybe_create(home .. "/.config/caelestia/hypr-user.lua") then

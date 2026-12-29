@@ -177,7 +177,9 @@ return {
         end)
 
         if ctx.replace_bind then
-            ctx.replace_bind("SUPER + V", hl.dsp.event("muda-shell>>toggle>>clipboard"))
+            for _, key in ipairs(require("hyprland.windows_keys").shared()) do
+                ctx.replace_bind(key[1], key[2], key[3], key[4])
+            end
         end
 
         if not paint(ctx) then

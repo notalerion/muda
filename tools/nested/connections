@@ -9,6 +9,11 @@ WORDS: cable on|off, internet full|portal|limited|none, stick on|off (the Wi-Fi 
 wifi on|off, wifi-switch on|off (the hardware one), nm on|off, bluez on|off, bluetooth on|off,
 bt-adapter on|off, join SSID (as if known), leave, last-secret (prints ok or wrong, never the word)
 
+"Harbour Office" (eap) wants user "ana@uni.test" with the same password. eap MODE says how it behaves: ok, unknown
+(certificate of nobody known), old (TLS 1.0 only), mac (refuses a made-up address). What the real programs would
+write in the journal goes to /tmp/journal, which the journalctl of the sandbox prints.
+"last-profile" prints the newest profile without its secrets.
+
 The password of every locked network is in PASSWORD below; the keyboard asks for a code.
 """
 import asyncio
@@ -135,7 +140,7 @@ class Network(Service):
     def __init__(self):
         super().__init__(NM, "/org/freedesktop")
         self.n, self.agents, self.settings, self.last_secret = 10, {}, {}, "none"
-        self.internet = 4
+        self.internet, self.eap = 4, "ok"
         none = V("o", "/")
         self.objects = {
             NMP: {NM: {
@@ -272,7 +277,11 @@ class Network(Service):
         if gone():
             return
         self.state(dev, 50)
-        if dev == self.WIFI and self.aps[ap][1] != "open":
+        if dev == self.WIFI and self.aps[ap][1] == "eap":
+            await asyncio.sleep(wait)
+            if not self.radius(con):
+                return self.down(dev, 30, 8)
+        elif dev == self.WIFI and self.aps[ap][1] != "open":
             sec = self.settings[con].setdefault("802-11-wireless-security", {})
             for again in (False, True, True):
                 psk = sec.get("psk", V("s", "")).value
@@ -304,6 +313,31 @@ class Network(Service):
             self.set(dev, NM + ".Device.Wireless", ActiveAccessPoint=ap)
         self.state(dev, 100)
         self.overall()
+
+    def radius(self, con):
+        s = self.settings[con]
+        x = {k: v.value for k, v in s.get("802-1x", {}).items()}
+        open("/tmp/journal", "w").close()  # only this try, as --since would give
+        log = lambda line: open("/tmp/journal", "a").write(f"wlan0: {line}\n")
+        cert = "subject='/C=PT/O=Uni/CN=%s' hash=" + "ab" * 32
+        log("CTRL-EVENT-EAP-PEER-CERT depth=1 " + cert % "Uni Root CA")
+        log("CTRL-EVENT-EAP-PEER-CERT depth=0 " + cert % "radius.uni.test")
+        if self.eap == "mac" and s["802-11-wireless"].get("cloned-mac-address", V("s", "")).value != "permanent" and "assigned-mac-address" not in s["802-11-wireless"]:
+            log("CTRL-EVENT-ASSOC-REJECT bssid=02:00:00:00:01:06 status_code=1")
+            return False
+        if self.eap == "old" and not x.get("phase1-auth-flags", 0) & 0x60:
+            log("OpenSSL: openssl_handshake - SSL_connect error:0A000102:SSL routines::unsupported protocol")
+            log("CTRL-EVENT-EAP-FAILURE EAP authentication failed")
+            return False
+        if self.eap == "unknown" and (x.get("system-ca-certs") and not x.get("ca-cert")):
+            log("CTRL-EVENT-EAP-TLS-CERT-ERROR reason=1 depth=1 subject='/C=PT/O=Uni/CN=Uni Root CA' err='self-signed certificate in certificate chain'")
+            log("CTRL-EVENT-EAP-FAILURE EAP authentication failed")
+            return False
+        if (x.get("identity"), x.get("password")) != ("ana@uni.test", PASSWORD):
+            log("EAP-MSCHAPV2: failure message: '' (retry not allowed, error 691)")
+            log("CTRL-EVENT-EAP-FAILURE EAP authentication failed")
+            return False
+        return True
 
     async def ask(self, con, new):
         """The secret of a client that offered to ask the user, as NetworkManager does it."""
@@ -367,7 +401,7 @@ class Network(Service):
         return "ao", [list(self.settings)]
 
     async def on_GetSettings(self, m):
-        return "a{sa{sv}}", [{g: {k: v for k, v in p.items() if k != "psk"} for g, p in self.settings[m.path].items()}]
+        return "a{sa{sv}}", [{g: {k: v for k, v in p.items() if k not in ("psk", "password")} for g, p in self.settings[m.path].items()}]
 
     async def on_GetSecrets(self, m):
         g = m.body[0]
@@ -381,11 +415,14 @@ class Network(Service):
 
     async def on_Update2(self, m):
         old = self.settings[m.path].get("802-11-wireless-security", {}).get("psk")
+        word = self.settings[m.path].get("802-1x", {}).get("password")
         if m.body[0]:
             self.settings[m.path] = m.body[0]
             sec = m.body[0].get("802-11-wireless-security")
             if sec is not None and "psk" not in sec and old:
                 sec["psk"] = old
+            if word and "802-1x" in m.body[0]:
+                m.body[0]["802-1x"].setdefault("password", word)
         self.signal(m.path, self.CON, "Updated")
         return ("a{sv}", [{}]) if m.member == "Update2" else None
 
@@ -593,6 +630,11 @@ class Control(Service):
             net.up(next(p for p, s in net.settings.items() if s["connection"]["id"].value == arg), net.WIFI, wait=0.1)
         elif what == "leave":
             net.down(net.WIFI)
+        elif what == "eap":
+            net.eap = arg
+        elif what == "last-profile":
+            s = list(net.settings.values())[-1]
+            return " ".join(f"{g}.{k}={v.value!r}" for g in ("802-11-wireless", "802-11-wireless-security", "802-1x", "proxy") for k, v in s.get(g, {}).items() if k not in ("psk", "password", "ssid"))
         elif what == "last-secret":
             return net.last_secret
         else:
@@ -608,10 +650,14 @@ async def serve(start, command):
     for words in ["cable on", "join Blue Heron", *start]:
         await control.do(words)
     await asyncio.sleep(0.4)
+    os.makedirs("/tmp/bin", exist_ok=True)
+    with open("/tmp/bin/journalctl", "w") as f:
+        f.write("#!/bin/sh\ntail -n 6 /tmp/journal 2>/dev/null\n")
+    os.chmod("/tmp/bin/journalctl", 0o755)
     env = {**os.environ, "DBUS_SYSTEM_BUS_ADDRESS": ADDRESS, "MUDA_FAKE_BUS": ADDRESS,
            # nmcli takes secrets only from a NetworkManager of root, or on the session bus
            "LIBNM_USE_SESSION_BUS": "1",
-           "PATH": ":".join(p for p in os.environ["PATH"].split(":") if not p.endswith("tools/nested/bin"))}
+           "PATH": "/tmp/bin:" + ":".join(p for p in os.environ["PATH"].split(":") if not p.endswith("tools/nested/bin"))}
     p = await asyncio.create_subprocess_exec(*command, env=env)
     return await p.wait()
 

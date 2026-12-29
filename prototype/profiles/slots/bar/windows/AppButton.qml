@@ -14,6 +14,11 @@ BarButton {
     property alias tryCustomIcon: iconWidget.tryCustomIcon
     property real pressedScale: 5 / 6
     property bool springBack: false
+    // From the options, not from its own height, which follows the icon
+    readonly property int barHeight: ({ small: 36, large: 60 })[root.options?.get("height")] ?? 48
+    property int iconSize: Math.min(root.barHeight - 12, root.options?.get("iconSize") ?? 24)
+    // Place on the bar: the button and the room around its icon
+    readonly property int slotWidth: Math.max(40, root.barHeight - 4, root.iconSize + 16)
     // Beside the icon, when the buttons are not combined
     property string label: ""
     property int labelWidth: 108
@@ -28,7 +33,7 @@ BarButton {
     stacked: root.multiple
     leftInset: 2
     rightInset: 2
-    implicitWidth: root.label !== "" ? 32 + root.labelWidth + 20 : Math.max(40, height - topInset - bottomInset + leftInset + rightInset)
+    implicitWidth: root.label !== "" ? 32 + root.labelWidth + 20 : root.slotWidth
 
     onDownChanged: {
         const spring = root.springBack && !root.down;
@@ -71,11 +76,12 @@ BarButton {
 
         WText {
             visible: root.label !== ""
-            x: 32
+            x: root.iconSize + 8
             width: root.labelWidth
             anchors.verticalCenter: parent.verticalCenter
             text: root.label
             elide: Text.ElideRight
+            color: root.fg
         }
 
         WAppIcon {
@@ -84,6 +90,9 @@ BarButton {
             anchors.left: parent.left
             anchors.verticalCenter: parent.verticalCenter
             iconName: root.iconName
+            implicitSize: root.iconSize
+            dark: root.dark
+            color: root.fg
             transform: Translate {
                 id: lift
             }

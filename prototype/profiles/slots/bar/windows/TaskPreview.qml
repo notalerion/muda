@@ -32,16 +32,14 @@ PopupWindow {
     property real ambientShadowWidth: 1
 
     function close(): void {
-        openAnim.stop();
+        motion.reset();
         root.visible = false;
     }
 
     function open(): void {
         if (!root.visible) {
-            previewSlide.y = root.barAtBottom ? 16 : -16;
-            previewBody.opacity = 0;
             root.visible = true;
-            openAnim.restart();
+            motion.open();
         }
     }
 
@@ -95,27 +93,13 @@ PopupWindow {
             id: previewBody
 
             anchors.fill: parent
+            opacity: motion.fade
             transform: Translate {
-                id: previewSlide
+                y: (1 - motion.progress) * (root.barAtBottom ? 16 : -16)
             }
 
-            ParallelAnimation {
-                id: openAnim
-
-                NumberAnimation {
-                    target: previewSlide
-                    property: "y"
-                    to: 0
-                    duration: 250
-                    easing.type: Easing.BezierSpline
-                    easing.bezierCurve: [0, 0, 0, 1, 1, 1]
-                }
-                NumberAnimation {
-                    target: previewBody
-                    property: "opacity"
-                    to: 1
-                    duration: 120
-                }
+            PanelMotion {
+                id: motion
             }
 
             WAmbientShadow {

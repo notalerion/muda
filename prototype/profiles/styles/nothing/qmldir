@@ -1,10 +1,13 @@
 singleton GlyphFontStore 1.0 GlyphFontStore.qml
+singleton Motion 1.0 Motion.qml
+PanelMotion 1.0 PanelMotion.qml
 DotIcon 1.0 DotIcon.qml
 DotMark 1.0 DotMark.qml
 GlyphAppIcon 1.0 GlyphAppIcon.qml
 GlyphAppImage 1.0 GlyphAppImage.qml
 GlyphDotAvatar 1.0 GlyphDotAvatar.qml
 GlyphFonts 1.0 GlyphFonts.qml
+GlyphMenu 1.0 GlyphMenu.qml
 GlyphLabel 1.0 GlyphLabel.qml
 GlyphNum 1.0 GlyphNum.qml
 GlyphPalette 1.0 GlyphPalette.qml
@@ -12,3 +15,7 @@ GlyphRing 1.0 GlyphRing.qml
 GlyphSegments 1.0 GlyphSegments.qml
 GlyphTheme 1.0 GlyphTheme.qml
 PanelLife 1.0 PanelLife.qml
+KeyPanel 1.0 KeyPanel.qml
+KeyText 1.0 KeyText.qml
+KeyIcon 1.0 KeyIcon.qml
+KeySearch 1.0 KeySearch.qml

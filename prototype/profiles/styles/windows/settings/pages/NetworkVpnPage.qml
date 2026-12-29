@@ -115,6 +115,27 @@ Page {
         }
     }
 
+    LinkRow {
+        id: importing
+
+        property string answer: ""
+
+        page: root
+        arrow: false
+        icon: "plus"
+        title: root.tr("Import a file")
+        sub: importing.answer || root.tr("WireGuard (.conf) or OpenVPN (.ovpn)")
+
+        PushButton {
+            anchors.right: parent.right
+            anchors.rightMargin: 16
+            anchors.verticalCenter: parent.verticalCenter
+            page: root
+            text: root.tr("Select a file")
+            onClicked: root.net.pickFile("vpn", path => root.net.importVpn(path, r => importing.answer = r.success ? root.tr("Added: %1").arg(r.name) : r.error))
+        }
+    }
+
     Repeater {
         model: root.net?.vpns ?? []
 

@@ -78,7 +78,7 @@ Rectangle {
 
         Behavior on color {
             ColorAnimation {
-                duration: 167
+                duration: Motion.panelOut
             }
         }
 
@@ -95,12 +95,12 @@ Rectangle {
 
             Behavior on opacity {
                 NumberAnimation {
-                    duration: 167
+                    duration: Motion.panelOut
                 }
             }
             Behavior on scale {
                 NumberAnimation {
-                    duration: 250
+                    duration: Motion.menuIn
                     easing.type: Easing.BezierSpline
                     easing.bezierCurve: [0.1, 0.9, 0.2, 1, 1, 1]
                 }

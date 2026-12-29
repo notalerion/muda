@@ -5,6 +5,8 @@ singleton Looks 1.0 Looks.qml
 singleton NotificationUtils 1.0 NotificationUtils.qml
 singleton StringUtils 1.0 StringUtils.qml
 singleton WIcons 1.0 WIcons.qml
+singleton Motion 1.0 Motion.qml
+PanelMotion 1.0 PanelMotion.qml
 AcrylicButton 1.0 AcrylicButton.qml
 AcrylicRectangle 1.0 AcrylicRectangle.qml
 AirplaneToggle 1.0 AirplaneToggle.qml
@@ -95,3 +97,4 @@ WToolTip 1.0 WToolTip.qml
 WToolTipContent 1.0 WToolTipContent.qml
 WUserAvatar 1.0 WUserAvatar.qml
 PanelLife 1.0 PanelLife.qml
+WKeyPanel 1.0 WKeyPanel.qml

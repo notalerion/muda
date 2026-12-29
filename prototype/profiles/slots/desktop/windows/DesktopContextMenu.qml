@@ -9,9 +9,12 @@ WContextMenu {
     id: root
 
     required property var services
-    required property string targetType // "desktop" | "item" | "recycleBin"
+    required property string targetType // "desktop" | "item" | "recycleBin" | "drive" | "pc"
     required property var target
     required property int targetCount
+    // Size, order and arranging of this screen, and whether there are others
+    property var view: ({})
+    property bool severalScreens: false
 
     readonly property var files: root.services?.files ?? null
     readonly property bool isDir: Boolean(root.target?.isDir)
@@ -55,6 +58,17 @@ WContextMenu {
                 root.line,
                 { id: "properties", label: root.tr("Properties"), icon: "properties", shortcut: "Alt+Enter" }
             ];
+        if (root.targetType === "pc")
+            return [
+                { id: "open", label: root.tr("Open"), image: root.themed("computer"), shortcut: "Enter" },
+                root.line,
+                { id: "properties", label: root.tr("Properties"), icon: "properties", shortcut: "Alt+Enter" }
+            ];
+        if (root.targetType === "drive")
+            return [
+                { id: "open", label: root.tr("Open"), image: root.themed(String(root.target?.iconName ?? "")), shortcut: "Enter" },
+                { id: "eject", label: root.tr("Eject") }
+            ];
         if (root.targetType === "item")
             return root.classic ? root.oldItemRows() : root.itemRows();
         return root.classic ? root.oldDesktopRows() : root.desktopRows();
@@ -94,21 +108,33 @@ WContextMenu {
     }
 
     function viewRows(): var {
-        const size = String(root.files?.iconSize ?? "medium");
+        const size = String(root.view.iconSize ?? "medium");
         return [
             { id: "view.large", label: root.tr("Large icons"), icon: "large-icons", radio: size === "large", shortcut: "Ctrl+Shift+2" },
             { id: "view.medium", label: root.tr("Medium icons"), icon: "medium-icons", radio: size === "medium", shortcut: "Ctrl+Shift+3" },
             { id: "view.small", label: root.tr("Small icons"), icon: "small-icons", radio: size === "small", shortcut: "Ctrl+Shift+4" },
             root.line,
-            { id: "view.autoArrange", label: root.tr("Auto arrange icons"), icon: "auto-arrange", checked: Boolean(root.files?.autoArrange) },
-            { id: "view.alignGrid", label: root.tr("Align icons to grid"), icon: "align-grid", checked: root.files?.alignToGrid !== false },
+            { id: "view.autoArrange", label: root.tr("Auto arrange icons"), icon: "auto-arrange", checked: Boolean(root.view.autoArrange) },
+            { id: "view.alignGrid", label: root.tr("Align icons to grid"), icon: "align-grid", checked: root.view.alignToGrid !== false },
             root.line,
-            { id: "view.showIcons", label: root.tr("Show desktop icons"), icon: "desktop-icons", checked: root.files?.showIcons !== false }
+            { id: "view.showIcons", label: root.tr("Show desktop icons"), icon: "desktop-icons", checked: root.view.showIcons !== false }
+        ].concat(root.severalScreens ? root.screenRows() : []);
+    }
+
+    function screenRows(): var {
+        const on = String(root.files?.iconsOn ?? "own");
+        return [
+            root.line,
+            { id: "view.on.own", label: root.tr("Icons on every display, each its own"), radio: on === "own" },
+            { id: "view.on.main", label: root.tr("Icons on the main display only"), radio: on === "main" },
+            { id: "view.on.same", label: root.tr("Same icons on all displays"), radio: on === "same" },
+            root.line,
+            { id: "view.alike", label: root.tr("Same view on all displays"), checked: !root.files?.perScreen }
         ];
     }
 
     function sortRows(): var {
-        const by = String(root.files?.sortBy ?? "name");
+        const by = String(root.view.sortBy ?? "name");
         return [["name", root.tr("Name")], ["size", root.tr("Size")], ["type", root.tr("Item type")], ["mtime", root.tr("Date modified")]]
             .map(([key, label]) => ({ id: `sort.${key}`, label: label, radio: by === key }));
     }

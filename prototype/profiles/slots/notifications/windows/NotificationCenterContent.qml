@@ -20,21 +20,17 @@ Item {
     property bool force2CharDayOfWeek: true
     property real visualMargin: 12
     property bool startOpen: false
-    property real openProgress: 0
+    property alias openProgress: motion.progress
 
     function open(): void {
-        closeAnim.stop();
         calendarWidget.resetToToday();
         notifPaneContent.resetScroll();
-        root.openProgress = 0;
-        openAnim.start();
+        motion.open();
         root.forceActiveFocus();
     }
 
     function close(): void {
-        openAnim.stop();
-        if (!closeAnim.running)
-            closeAnim.start();
+        motion.close();
     }
 
     Component.onCompleted: {
@@ -53,31 +49,11 @@ Item {
         }
     }
 
-    PropertyAnimation {
-        id: openAnim
+    PanelMotion {
+        id: motion
 
-        target: root
-        property: "openProgress"
-        to: 1
-        duration: 250
-        easing.type: Easing.BezierSpline
-        easing.bezierCurve: [0, 0, 0, 1, 1, 1]
-    }
-
-    SequentialAnimation {
-        id: closeAnim
-
-        PropertyAnimation {
-            target: root
-            property: "openProgress"
-            to: 0
-            duration: 167
-            easing.type: Easing.BezierSpline
-            easing.bezierCurve: [1, 0, 1, 1, 1, 1]
-        }
-        ScriptAction {
-            script: root.closed()
-        }
+        solid: true
+        onClosed: root.closed()
     }
 
     Item {
@@ -91,7 +67,7 @@ Item {
         }
         implicitWidth: contentLayout.implicitWidth
         implicitHeight: contentLayout.implicitHeight
-        opacity: root.openProgress
+        opacity: motion.fade
         transform: Translate {
             x: (1 - root.openProgress) * (panelContent.implicitWidth + root.visualMargin)
         }

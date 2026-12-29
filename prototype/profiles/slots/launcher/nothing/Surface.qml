@@ -736,7 +736,7 @@ PanelWindow {
         root.triggerEntry(cur);
     }
 
-    visible: root.committed && root.open
+    visible: root.committed && (root.open || motion.running)
     color: "transparent"
 
     anchors {
@@ -758,6 +758,7 @@ PanelWindow {
     }
 
     onOpenChanged: {
+        root.move();
         if (root.open) {
             root.warmed = true;
             root.queryText = "";
@@ -805,8 +806,23 @@ PanelWindow {
         }
     }
 
+    // Short and straight, see styles/nothing/Motion
+    PanelMotion {
+        id: motion
+    }
+
+    function move(): void {
+        Motion.services = root.services;
+        if (root.open && root.committed)
+            motion.open();
+        else
+            motion.close();
+    }
+
     Loader {
         id: contentLoader
+
+        opacity: motion.fade
 
         anchors.fill: parent
         active: root.committed && (root.warmed || root.open)
@@ -873,6 +889,9 @@ PanelWindow {
             height: root.panelHeight
             radius: root.cornerRadius
             color: pal.s1
+            transform: Translate {
+                y: (1 - motion.progress) * 12
+            }
             border {
                 width: 1
                 color: pal.s3
