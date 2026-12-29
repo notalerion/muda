@@ -84,6 +84,9 @@ that pixels, below 0 from the other side.
 
 A film as wallpaper: put it in the folder of the wallpapers. It stops while windows cover it.
 
+Which part of the wallpaper a screen shows: "Wallpaper" in "Edit desktop widgets", "Adjust" in Settings, or the call
+`widgets adjustWallpaper`. Kept for each screen and picture (`shell/services/WallpaperFit.qml`), drawn by `FittedVisual.qml`.
+
 ## `w`
 
 |What|For|

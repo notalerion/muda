@@ -64,6 +64,7 @@ Variants {
                 active: Config.background.wallpaperEnabled
 
                 sourceComponent: WallpaperImpl {
+                    screenName: win.modelData.name
                     source: {
                         Wallpapers.current;
                         Wallpapers.screenWallpapers;

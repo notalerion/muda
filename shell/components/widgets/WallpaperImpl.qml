@@ -1,7 +1,6 @@
 import QtQuick
 import Caelestia
 import Caelestia.Config
-import Caelestia.Multimedia
 import Caelestia.Scheme
 import Caelestia.Shaders
 import Caelestia.State
@@ -20,6 +19,7 @@ Item {
     }
 
     property string source: Wallpapers.current
+    property string screenName
     property bool playing: true
     property ShaderEffectSource currentCapture: capture1
     property real transitionProgress: 1
@@ -94,10 +94,11 @@ Item {
         }
     }
 
-    Visual {
+    FittedVisual {
         id: live
 
         anchors.fill: parent
+        screenName: root.screenName
         playing: PersistentState.wallpaperPlaying && root.playing
         unloadDelay: 10000
         animate: false

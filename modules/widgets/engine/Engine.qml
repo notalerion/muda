@@ -123,6 +123,7 @@ Scope {
     // --- Arranging the desktop (Arrange.qml) ---
 
     property bool arranging: false
+    property bool adjusting: false // the wallpaper (Backdrop.qml)
     property var before: [] // what the desktop was, for Undo
     readonly property bool zoomed: root.items.some(i => (i.desktop?.zoom ?? 1) !== 1)
 
@@ -351,12 +352,24 @@ Scope {
         }
     }
 
+    LazyLoader {
+        active: root.adjusting && !root.locked
+
+        Backdrop {
+            engine: root
+        }
+    }
+
     // muda widgets arrange
     IpcHandler {
         target: "widgets"
 
         function arrange(): void {
             root.arrange(!root.arranging);
+        }
+
+        function adjustWallpaper(): void {
+            root.adjusting = !root.adjusting;
         }
     }
 }

@@ -100,6 +100,14 @@ Page {
         button: root.tr("Browse photos")
         onPressed: root.wall?.browse(root.screen)
     }
+    ButtonRow {
+        page: root
+        icon: "wallpaper"
+        title: root.tr("Position of the picture")
+        sub: root.tr("Drag it on each display to the part you want to see")
+        button: root.tr("Adjust")
+        onPressed: root.services.widgets.engine.adjusting = true
+    }
 
     Label {
         page: root

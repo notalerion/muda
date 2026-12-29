@@ -598,6 +598,15 @@ PanelWindow {
                     selected: false
                     onClicked: root.resetScreenOverride()
                 }
+
+                GlyphChip {
+                    labelText: root.tr("move picture")
+                    selected: false
+                    onClicked: {
+                        root.applyAndClose();
+                        root.services.widgets.engine.adjusting = true;
+                    }
+                }
             }
 
             // Orientation & folder filter chips

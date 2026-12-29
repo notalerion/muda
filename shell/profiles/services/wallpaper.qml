@@ -4,7 +4,9 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Caelestia.Scheme
+import qs.components.widgets
 import qs.modules.launcher.services
+import qs.services as Shell
 
 QtObject {
     id: root
@@ -100,6 +102,18 @@ QtObject {
                 out.push(item);
         }
         return out;
+    }
+
+    // The wallpaper of a screen (screenName) as it is seen there, and which part of it that is
+    readonly property Component picture: FittedVisual {}
+
+    function fitOf(screenName: string, path: string): var {
+        return Shell.WallpaperFit.read(screenName, path);
+    }
+
+    // null: the middle again
+    function setFit(screenName: string, path: string, fit: var): void {
+        Shell.WallpaperFit.put(screenName, path, fit);
     }
 
     property var chooser: null // opens the picker of pictures

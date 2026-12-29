@@ -656,6 +656,15 @@ PanelWindow {
                         }
                     }
 
+                    WinFilterTab {
+                        labelText: root.tr("Adjust position")
+                        selected: false
+                        onClicked: {
+                            root.applyAndClose();
+                            root.services.widgets.engine.adjusting = true;
+                        }
+                    }
+
                     Rectangle {
                         anchors.verticalCenter: parent.verticalCenter
                         width: 1

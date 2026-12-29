@@ -112,23 +112,18 @@ Variants {
         }
 
         // The wallpaper again, so that no window is in the way
-        Image {
+        Loader {
             id: ground
 
-            readonly property var walls: root.engine.services?.wallpaper
-            readonly property string path: String(walls?.forScreen?.(win.name) || walls?.current || "").replace(/^file:\/\//, "")
-
             anchors.fill: parent
-            source: path !== "" ? "file://" + path : ""
-            sourceSize: Qt.size(win.width, win.height)
-            fillMode: Image.PreserveAspectCrop
-            asynchronous: true
+            sourceComponent: root.engine.services?.wallpaper?.picture ?? null
+            onLoaded: ground.item.screenName = win.name
         }
 
         Rectangle {
             anchors.fill: parent
             color: "#000000"
-            opacity: ground.status === Image.Ready ? 0.15 : 0.6
+            opacity: ground.item?.ready ? 0.15 : 0.6
         }
 
         MouseArea {
@@ -530,6 +525,17 @@ Variants {
                 flat: !win.choosing
                 on: win.choosing
                 onClicked: win.choosing = !win.choosing
+            }
+
+            Btn {
+                text: root.engine.tr("Wallpaper")
+                icon: "crop"
+                flat: true
+                hint: root.engine.tr("Move the wallpaper")
+                onClicked: {
+                    root.engine.adjusting = true;
+                    root.engine.arrange(false);
+                }
             }
 
             Btn {

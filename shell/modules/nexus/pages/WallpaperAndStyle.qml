@@ -9,6 +9,7 @@ import Caelestia.Scheme
 import qs.components
 import qs.components.controls
 import qs.components.widgets
+import qs.modules.nexus
 import qs.modules.nexus.common
 
 PageBase {
@@ -96,6 +97,19 @@ PageBase {
                 verticalPadding: Tokens.padding.medium
                 disabled: !Config.background.wallpaperEnabled
                 onClicked: root.nState.openSubPage(1) // Wallpaper page
+            }
+
+            IconTextButton {
+                icon: "crop"
+                text: Tr.tr("Adjust")
+                font: Tokens.font.body.large
+                isRound: true
+                shapeMorph: true
+                type: IconTextButton.Tonal
+                horizontalPadding: Tokens.padding.extraLarge
+                verticalPadding: Tokens.padding.medium
+                disabled: !Config.background.wallpaperEnabled
+                onClicked: SettingsKit.services.widgets.engine.adjusting = true
             }
 
             IconTextButton {
