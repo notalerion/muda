@@ -102,7 +102,15 @@ hl.env("ELECTRON_OZONE_PLATFORM_HINT", "auto")
 -- XDG specifications
 -- The login opened KWallet (pam_kwallet): programs keep their passwords there. Browsers choose where to look
 -- by the name of the desktop, and in the wrong place every site is signed out
-_G.MUDA_KWALLET = (os.getenv("PAM_KWALLET5_LOGIN") or "") ~= ""
+-- A login without a password (autologin) does not open it, yet the passwords are still there
+local function has_wallet()
+    local data = os.getenv("XDG_DATA_HOME")
+    data = data and data ~= "" and data or (os.getenv("HOME") or "") .. "/.local/share"
+    local file = io.open(data .. "/kwalletd/kdewallet.kwl")
+    if file then file:close() end
+    return file ~= nil
+end
+_G.MUDA_KWALLET = (os.getenv("PAM_KWALLET5_LOGIN") or "") ~= "" or has_wallet()
 hl.env("XDG_CURRENT_DESKTOP", _G.MUDA_KWALLET and "Hyprland:KDE" or "Hyprland")
 if _G.MUDA_KWALLET then hl.env("KDE_SESSION_VERSION", "6") end
 hl.env("XDG_SESSION_TYPE", "wayland")
