@@ -106,13 +106,13 @@ Scope {
     }
 
     readonly property bool active: Boolean(root.polkitAgent && root.polkitAgent.isActive && root.polkitAgent.flow)
-    readonly property string message: active ? String(root.polkitAgent.flow.message ?? "") : ""
-    readonly property string prompt: active ? String(root.polkitAgent.flow.inputPrompt ?? "") : ""
-    readonly property bool responseVisible: active ? Boolean(root.polkitAgent.flow.responseVisible) : false
-    readonly property string iconName: active ? String(root.polkitAgent.flow.iconName ?? "") : ""
-    readonly property string actionId: active ? String(root.polkitAgent.flow.actionId ?? "") : ""
+    readonly property string message: active ? String(root.polkitAgent?.flow?.message ?? "") : ""
+    readonly property string prompt: active ? String(root.polkitAgent?.flow?.inputPrompt ?? "") : ""
+    readonly property bool responseVisible: active ? Boolean(root.polkitAgent?.flow?.responseVisible) : false
+    readonly property string iconName: active ? String(root.polkitAgent?.flow?.iconName ?? "") : ""
+    readonly property string actionId: active ? String(root.polkitAgent?.flow?.actionId ?? "") : ""
     // Whose password is asked
-    readonly property string identity: active ? String(root.polkitAgent.flow.selectedIdentity?.displayName ?? "") : ""
+    readonly property string identity: active ? String(root.polkitAgent?.flow?.selectedIdentity?.displayName ?? "") : ""
     // pkexec names the program between quotes. Name and picture only come from what root installed
     readonly property string programPath: /[`'"\u2018\u201c](\/[^`'"\u2019\u201d]+)['"\u2019\u201d]/.exec(root.message)?.[1] ?? ""
     property var program: ({})
@@ -148,6 +148,16 @@ Scope {
         if (f.failed)
             return Tr.tr("Authentication failed");
         return "";
+    }
+
+    // What was asked last: the words stay while the window fades out
+    property var asked: ({})
+    readonly property var asks: [root.message, root.prompt, root.iconName, root.actionId, root.identity, root.program]
+    onAsksChanged: Qt.callLater(root.keep)
+
+    function keep(): void {
+        if (root.active)
+            root.asked = { message: root.message, prompt: root.prompt, iconName: root.iconName, actionId: root.actionId, identity: root.identity, programPath: root.programPath, programName: root.programName, programIcon: root.programIcon };
     }
 
     function submit(pw) {

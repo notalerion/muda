@@ -33,6 +33,9 @@ PanelWindow {
     readonly property int hostWidth: root.width > 0 ? root.width : (root.screen?.width ?? 1920)
     readonly property int hostHeight: root.height > 0 ? root.height : (root.screen?.height ?? 1080)
 
+    readonly property int phoneWidth: 280
+    readonly property bool phoneBeside: Boolean(root.services?.near) && root.services.near.beside
+
     // 0 below the taskbar, 1 open
     readonly property real rise: motion.progress
 
@@ -152,6 +155,26 @@ PanelWindow {
                 onClicked: root.bus.close("launcher", root.screenName)
             }
 
+            // The phone beside the menu, both in the middle together; only when switched on in Settings
+            StartPhone {
+                id: phoneCard
+
+                readonly property bool wanted: root.phoneBeside && menuContent.clampedWidth + root.phoneWidth + 32 <= root.hostWidth
+
+                visible: phoneCard.wanted
+                shown: phoneCard.wanted && root.open
+                width: root.phoneWidth
+                height: menuContent.height
+                x: menuContent.x + menuContent.width + 8
+                y: menuContent.y
+                services: root.services
+                opacity: motion.fade
+                transform: Translate {
+                    y: (1 - root.rise) * (root.barAtBottom ? 1 : -1) * (menuContent.height + root.barOffset)
+                }
+                onLeave: root.bus.close("launcher", root.screenName)
+            }
+
             StartMenuContent {
                 id: menuContent
 
@@ -160,7 +183,7 @@ PanelWindow {
 
                 width: menuContent.clampedWidth
                 height: menuContent.clampedHeight
-                x: root.leftAlignApps ? 12 : Math.round((root.hostWidth - menuContent.width) / 2)
+                x: root.leftAlignApps ? 12 : Math.round((root.hostWidth - menuContent.width - (phoneCard.wanted ? root.phoneWidth + 8 : 0)) / 2)
                 y: root.barAtBottom
                     ? Math.max(12, root.hostHeight - menuContent.height - root.barOffset)
                     : Math.min(root.barOffset, Math.max(12, root.hostHeight - menuContent.height - 12))

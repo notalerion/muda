@@ -15,24 +15,25 @@ Rectangle {
     property string dialogScreenName: ""
     signal dismissRequested()
 
+    // The last question while the window fades out
+    readonly property var ask: contentRoot.services?.polkit?.active ? contentRoot.services.polkit : contentRoot.services?.polkit?.asked ?? contentRoot.services?.polkit ?? null
     readonly property bool responseVisible: Boolean(contentRoot.services?.polkit?.responseVisible)
-    readonly property string iconName: String(contentRoot.services?.polkit?.iconName ?? "")
-    readonly property string rawMessage: String(contentRoot.services?.polkit?.message ?? "").trim()
-    readonly property string rawPrompt: String(contentRoot.services?.polkit?.prompt ?? "").trim()
+    readonly property string iconName: String(contentRoot.ask?.iconName ?? "")
+    readonly property string rawMessage: String(contentRoot.ask?.message ?? "").trim()
+    readonly property string rawPrompt: String(contentRoot.ask?.prompt ?? "").trim()
     readonly property string errorText: String(contentRoot.services?.polkit?.error ?? "").trim()
     readonly property string myScreenName: String((QsWindow.window as QsWindow)?.screen?.name ?? "")
     readonly property bool showDialogHere: contentRoot.dialogScreenName === "" || contentRoot.myScreenName === "" || contentRoot.myScreenName === contentRoot.dialogScreenName
     readonly property bool canSubmit: contentRoot.rawPrompt === "" || inputField.text.length > 0
     readonly property color errorColor: Looks.dark ? "#FF99A4" : "#C42B1C"
 
+    // Set by the window, once it is on the screen
     property bool shown: false
     property bool detailsShown: false
-    readonly property string actionId: String(contentRoot.services?.polkit?.actionId ?? "")
-    readonly property string identity: String(contentRoot.services?.polkit?.identity ?? "")
-    readonly property string programPath: String(contentRoot.services?.polkit?.programPath ?? "")
-    readonly property string programName: String(contentRoot.services?.polkit?.programName ?? "")
-
-    Component.onCompleted: contentRoot.shown = true
+    readonly property string actionId: String(contentRoot.ask?.actionId ?? "")
+    readonly property string identity: String(contentRoot.ask?.identity ?? "")
+    readonly property string programPath: String(contentRoot.ask?.programPath ?? "")
+    readonly property string programName: String(contentRoot.ask?.programName ?? "")
 
     onRawMessageChanged: contentRoot.detailsShown = false
 
@@ -78,7 +79,7 @@ Rectangle {
 
         Behavior on color {
             ColorAnimation {
-                duration: Motion.panelOut
+                duration: contentRoot.shown ? Motion.panelOut : Motion.fade * 1.5
             }
         }
 
@@ -91,11 +92,11 @@ Rectangle {
 
             visible: contentRoot.showDialogHere
             opacity: contentRoot.shown ? 1 : 0
-            scale: contentRoot.shown ? 1 : 0.94
+            scale: contentRoot.shown ? 1 : 0.92
 
             Behavior on opacity {
                 NumberAnimation {
-                    duration: Motion.panelOut
+                    duration: contentRoot.shown ? Motion.panelOut : Motion.fade * 1.5
                 }
             }
             Behavior on scale {
@@ -249,7 +250,7 @@ Rectangle {
                                     id: shieldAppIcon
 
                                     anchors.centerIn: parent
-                                    iconName: String(contentRoot.services?.polkit?.programIcon ?? "") || contentRoot.iconName || "security-high"
+                                    iconName: String(contentRoot.ask?.programIcon ?? "") || contentRoot.iconName || "security-high"
                                     services: contentRoot.services
                                     implicitSize: 32
                                     tryCustomIcon: false

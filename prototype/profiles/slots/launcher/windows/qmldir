@@ -8,3 +8,4 @@ StartCategories 1.0 StartCategories.qml
 StartRecommended 1.0 StartRecommended.qml
 SettingsPages 1.0 SettingsPages.qml
 StartPins 1.0 StartPins.qml
+StartPhone 1.0 StartPhone.qml

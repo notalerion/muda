@@ -61,13 +61,24 @@ Item {
                 color: Look.bad
                 text: root.near.shut ? Tr.tr("Closed in the mode Strict of Security.") : !root.near.phoneInstalled ? Tr.tr("%1 is not installed.").arg("kdeconnect") : root.near.error
             }
+            LookText {
+                visible: root.near.walled
+                width: parent.width
+                text: Tr.tr("The firewall of this computer keeps phones out.")
+            }
+            LookButton {
+                visible: root.near.walled
+                primary: true
+                text: Tr.tr("Let phones in")
+                onClicked: root.near.openWall()
+            }
             Repeater {
                 model: root.near.others
 
                 Pairing {}
             }
             LookText {
-                visible: root.near.phoneOn && root.near.others.length === 0
+                visible: root.near.phoneOn && !root.near.walled && root.near.others.length === 0
                 width: parent.width
                 text: Tr.tr("Looking for phones… This computer is called %1.").arg(root.near.phones.name || root.near.name)
             }
@@ -168,6 +179,24 @@ Item {
                     horizontalAlignment: Text.AlignHCenter
                     soft: true
                     text: root.phone ? root.near.lineOf(root.phone) : ""
+                }
+            }
+            // Several phones: which one
+            Flow {
+                visible: root.near.paired.length > 1
+                width: parent.width
+                spacing: 6
+
+                Repeater {
+                    model: root.near.paired
+
+                    LookButton {
+                        required property var modelData
+
+                        primary: modelData.id === root.phone?.id
+                        text: modelData.name
+                        onClicked: root.chosen = modelData.id
+                    }
                 }
             }
             Grid {

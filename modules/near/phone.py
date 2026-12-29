@@ -12,6 +12,7 @@
   phone.py allow ID PLUGIN on|off    one of ALLOWED
   phone.py name NAME                 how phones see this computer
   phone.py search                    look for devices again
+  phone.py open-wall                 lets phones through firewalld or ufw; the system asks for the password
   phone.py webcam                    the camera of a phone on USB as a webcam, until this is stopped
   phone.py qr                        { ok, rows of 0 and 1 }: where the phone finds the app
   phone.py bluetooth                 { ok, devices: [{ id, name, icon }] }: paired ones that take files
@@ -20,6 +21,7 @@
 An error is a word that the service translates: missing:PROGRAM, off, gone, or the text of the system.
 """
 
+import functools
 import json
 import os
 import re
@@ -148,9 +150,35 @@ def lacks():
     return [p for p in ("sshfs", "scrcpy", "qrencode") if not shutil.which(p)]
 
 
+@functools.cache
+def wall():
+    """The firewall of the system that runs, if it is not Muda's own; "" when there is none."""
+    for unit in ("firewalld", "ufw"):
+        if subprocess.run(["systemctl", "is-active", "--quiet", unit], check=False).returncode == 0:
+            return unit
+    return ""
+
+
+def open_wall():
+    """KDE Connect's ports, in the zone of the network in use; now and after a restart."""
+    if wall() == "firewalld":
+        route = subprocess.run(["ip", "-j", "route", "show", "default"], capture_output=True, text=True, check=False).stdout
+        card = (json.loads(route or "[]") or [{}])[0].get("dev", "")
+        zone = subprocess.run(["firewall-cmd", f"--get-zone-of-interface={card}"], capture_output=True, text=True, check=False).stdout.strip()
+        if not re.fullmatch(r"[A-Za-z0-9_-]+", zone):
+            raise Problem("wall")
+        line = 'firewall-cmd --zone="$1" --add-service=kdeconnect && firewall-cmd --permanent --zone="$1" --add-service=kdeconnect'
+    elif wall() == "ufw":
+        zone, line = "", "ufw allow 1714:1764/udp && ufw allow 1714:1764/tcp"
+    else:
+        return
+    if subprocess.run(["pkexec", "/bin/sh", "-c", line, "sh", zone], stdin=subprocess.DEVNULL, capture_output=True, check=False).returncode:
+        raise Problem("wall")
+
+
 def state(bus):
     on = bus.running()
-    s = {"ok": True, "installed": installed(), "running": on, "name": "", "devices": [], "lacks": lacks()}
+    s = {"ok": True, "installed": installed(), "running": on, "name": "", "devices": [], "lacks": lacks(), "wall": wall()}
     if on:
         try:
             s["name"] = bus.call(ROOT, DAEMON, "announcedName")[0]
@@ -324,6 +352,8 @@ def do(verb, rest):
         return files(bus, rest[0])
     elif verb == "allow" and len(rest) == 3 and rest[1] in ALLOWED:
         bus.call(device_path(rest[0]), DEVICE, "setPluginEnabled", GLib.Variant("(sb)", (f"kdeconnect_{rest[1]}", rest[2] == "on")))
+    elif verb == "open-wall":
+        open_wall()
     elif verb == "webcam":
         webcam()
     elif verb == "qr":

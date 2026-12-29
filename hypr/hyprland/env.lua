@@ -88,7 +88,9 @@ if not data_home or data_home == "" then
 end
 if data_home and data_home ~= "" then
     local apps_current = data_home .. "/muda/apps/current"
-    hl.env("XDG_DATA_DIRS", prepend_xdg_dir(apps_current, os.getenv("XDG_DATA_DIRS"), "/usr/local/share:/usr/share"))
+    -- Before the system: the names of the style, then our own programs that every style has
+    local own = prepend_xdg_dir(data_home .. "/muda/current/modules/apps/own", os.getenv("XDG_DATA_DIRS"), "/usr/local/share:/usr/share")
+    hl.env("XDG_DATA_DIRS", prepend_xdg_dir(apps_current, own, "/usr/local/share:/usr/share"))
     hl.env("XDG_CONFIG_DIRS", prepend_xdg_dir(apps_current .. "/xdg-config", os.getenv("XDG_CONFIG_DIRS"), "/etc/xdg"))
 end
 

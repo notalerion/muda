@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Phone
+Comment=Notifications, photos, files and clipboard of your phone
+Icon=kdeconnect
+Exec=muda phone
+TryExec=muda
+Terminal=false
+Categories=Network;
+Keywords=phone;mobile;android;iphone;link;kdeconnect;

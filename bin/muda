@@ -10,6 +10,7 @@
 #   muda security [status|mode NAME|open APP|check]
 #   muda device new|check|share|list|use|job   add a device, see docs/DEVICES.md
 #   muda near [FILES]       send them to a phone or computer nearby
+#   muda phone              the window of the phone
 #   muda care [status|repair AREA|clean|backup|versions PATH]   repair, cleaning, backup
 #   muda updates [look|run|check|status]   system, programs and firmware, see modules/updates
 #   muda first-start        the questions of the first start again
@@ -425,7 +426,7 @@ near() { # FILES: the window of the running shell
     local files
     files=$(python3 -c 'import json, os, sys; print(json.dumps([os.path.abspath(f) for f in sys.argv[1:]]))' "$@")
     # "files:" because qs takes an argument that starts with [ apart
-    qs ipc --pid "$(cat "$runtime/muda-shell.pid" 2>/dev/null)" call near send "files:$files"
+    qs ipc --pid "$(cat "$runtime/muda-shell.up" 2>/dev/null)" call near send "files:$files"
 }
 
 uninstall() {
@@ -891,6 +892,7 @@ case $action in
     updates) exec python3 "$tree/modules/updates/updates.py" "${@:-status}" ;;
     security) exec python3 "$tree/modules/security/security.py" "$@" ;;
     near) near "$@" ;;
+    phone) qs ipc --pid "$(cat "$runtime/muda-shell.up" 2>/dev/null)" call near phone ;;
     care) exec python3 -B "$tree/modules/care/care.py" "$@" ;;
     twindesk) twindesk "$@" ;;
     start-file) start_file "${1:-$share}" ;;

@@ -32,6 +32,23 @@ Page {
         on: Boolean(root.near?.phoneOn)
         onMoved: v => root.near.setPhone(v)
     }
+    SwitchRow {
+        page: root
+        enabled: Boolean(root.near?.phoneInstalled) && !root.shut
+        icon: "smartphone"
+        title: root.tr("Show mobile device in Start")
+        sub: root.tr("Its notifications, photos and files beside the menu")
+        on: Boolean(root.near?.beside)
+        onMoved: v => root.near.setBeside(v)
+    }
+    ButtonRow {
+        page: root
+        visible: Boolean(root.near?.phoneOn && root.near.walled)
+        icon: "smartphone"
+        title: root.tr("The firewall of this computer keeps phones out.")
+        button: root.tr("Let phones in")
+        onPressed: root.near.openWall()
+    }
     Repeater {
         model: root.near?.phoneOn ? root.near.others : []
 

@@ -72,6 +72,14 @@ PageBase {
         }
 
         RowButton {
+            visible: Boolean(root.near?.phoneOn && root.near.walled)
+            icon: "lock_open"
+            text: Tr.tr("Let phones in")
+            subtext: Tr.tr("The firewall of this computer keeps phones out.")
+            onClicked: root.near.openWall()
+        }
+
+        RowButton {
             visible: Boolean(root.near?.phoneOn)
             last: true
             icon: root.near?.paired.length > 0 ? "open_in_new" : "qr_code"

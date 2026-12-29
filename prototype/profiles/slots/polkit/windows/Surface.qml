@@ -66,14 +66,14 @@ Scope {
         Looks.sync(root.tokens, root.services, root.bus);
         if (root.shouldShow)
             root.lockedScreenName = root.pickDialogScreen();
+        polkitWindow.active = root.shouldShow;
     }
     onTokensChanged: Looks.sync(root.tokens, root.services, root.bus)
 
     onShouldShowChanged: {
         if (root.shouldShow)
             root.lockedScreenName = root.pickDialogScreen();
-        else
-            root.lockedScreenName = "";
+        polkitWindow.active = root.shouldShow; // after the screen is chosen
     }
 
     Connections {
@@ -122,7 +122,7 @@ Scope {
 
         services: root.services
         focusScreenName: root.lockedScreenName
-        active: root.shouldShow
+        active: false
 
         contentComponent: Component {
             WPolkitContent {

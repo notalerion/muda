@@ -53,6 +53,15 @@ Scope {
                         near: root.near
                     }
                 }
+                LookButton {
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.margins: 6
+                    plain: true
+                    icon: "close"
+                    Accessible.name: Tr.tr("Close")
+                    onClicked: root.near.close()
+                }
             }
         }
     }

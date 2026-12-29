@@ -129,6 +129,12 @@
       "preserveOriginal": true,
       "desktopIds": ["firefox", "chromium", "brave-browser", "vivaldi-stable", "librewolf", "google-chrome"],
       "wmClasses": ["firefox", "chromium", "brave-browser", "vivaldi-stable", "librewolf", "google-chrome"]
+    },
+    "phone": {
+      "name": "Phone",
+      "icon": "kdeconnect",
+      "desktopIds": ["muda-phone"],
+      "wmClasses": ["muda-phone"]
     }
   }
 }

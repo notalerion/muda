@@ -64,16 +64,34 @@ Scope {
         }
     }
 
-    Component.onCompleted: {
+    // Shown after the screen is chosen; it stays until its fade has ended
+    property bool open: false
+    property bool leaving: false
+
+    function sync(): void {
+        if (root.open === root.shouldShow)
+            return;
         if (root.shouldShow)
             root.lockedScreenName = root.pickDialogScreen();
+        root.leaving = !root.shouldShow;
+        root.open = root.shouldShow;
+        if (root.leaving)
+            gone.restart();
+        else
+            gone.stop();
     }
 
-    onShouldShowChanged: {
-        if (root.shouldShow)
-            root.lockedScreenName = root.pickDialogScreen();
-        else
-            root.lockedScreenName = "";
+    Component.onCompleted: {
+        Motion.services = root.services;
+        root.sync();
+    }
+    onShouldShowChanged: root.sync()
+
+    Timer {
+        id: gone
+
+        interval: Motion.panelOut + 50
+        onTriggered: root.leaving = false
     }
 
     onCommittedChanged: {
@@ -119,7 +137,7 @@ Scope {
     Loader {
         id: overlayLoader
 
-        active: root.shouldShow
+        active: root.open || root.leaving
 
         sourceComponent: Variants {
             model: Quickshell.screens
@@ -131,6 +149,9 @@ Scope {
 
                 required property ShellScreen modelData
                 readonly property bool isTargetScreen: root.lockedScreenName === "" || modelData.name === root.lockedScreenName
+
+                // The motion begins with a window that is on the screen
+                property bool ready: false
 
                 screen: modelData
                 color: "transparent"
@@ -145,10 +166,19 @@ Scope {
                 WlrLayershell.namespace: "muda-proto-polkit-nothing"
                 WlrLayershell.layer: WlrLayer.Overlay
                 WlrLayershell.exclusionMode: ExclusionMode.Ignore
-                WlrLayershell.keyboardFocus: win.isTargetScreen ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+                WlrLayershell.keyboardFocus: win.isTargetScreen && root.open ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+
+                FrameAnimation {
+                    running: !win.ready && win.backingWindowVisible
+                    onTriggered: {
+                        if (currentFrame >= 2)
+                            win.ready = true;
+                    }
+                }
 
                 NothingPolkitContent {
                     anchors.fill: parent
+                    shown: root.open && win.ready
                     services: root.services
                     theme: glyphTheme
                     showDialogHere: win.isTargetScreen

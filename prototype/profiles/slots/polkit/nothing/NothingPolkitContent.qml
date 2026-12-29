@@ -13,13 +13,16 @@ Item {
     required property var services
     required property GlyphTheme theme
     property bool showDialogHere: true
+    property bool shown: true
 
     signal dismissRequested()
 
+    // The last question while the window fades out
+    readonly property var ask: contentRoot.services?.polkit?.active ? contentRoot.services.polkit : contentRoot.services?.polkit?.asked ?? contentRoot.services?.polkit ?? null
     readonly property bool responseVisible: Boolean(contentRoot.services?.polkit?.responseVisible)
-    readonly property string iconName: String(contentRoot.services?.polkit?.iconName ?? "").trim()
-    readonly property string rawMessage: String(contentRoot.services?.polkit?.message ?? "").trim()
-    readonly property string rawPrompt: String(contentRoot.services?.polkit?.prompt ?? "").trim()
+    readonly property string iconName: String(contentRoot.ask?.iconName ?? "").trim()
+    readonly property string rawMessage: String(contentRoot.ask?.message ?? "").trim()
+    readonly property string rawPrompt: String(contentRoot.ask?.prompt ?? "").trim()
     readonly property string errorText: String(contentRoot.services?.polkit?.error ?? "").trim()
     readonly property bool hasError: contentRoot.errorText !== ""
     readonly property bool canSubmit: contentRoot.rawPrompt === "" || inputField.text.length > 0
@@ -69,6 +72,14 @@ Item {
     Rectangle {
         id: scrim
 
+        opacity: contentRoot.shown ? 1 : 0
+
+        Behavior on opacity {
+            NumberAnimation {
+                duration: contentRoot.shown ? Motion.panelIn : Motion.panelOut
+            }
+        }
+
         anchors.fill: parent
         color: contentRoot.theme.fade(contentRoot.theme.bg, contentRoot.theme.light ? 0.78 : 0.84)
 
@@ -82,6 +93,16 @@ Item {
             property real shakeOffset: 0
 
             visible: contentRoot.showDialogHere
+            scale: contentRoot.shown ? 1 : 0.94
+
+            Behavior on scale {
+                NumberAnimation {
+                    duration: Motion.glide
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: Motion.enter
+                }
+            }
+
             width: dialog.dialogWidth
             height: dialogCol.implicitHeight + 48
             radius: 28

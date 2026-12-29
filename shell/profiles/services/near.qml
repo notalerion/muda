@@ -37,6 +37,7 @@ Scope {
             return root.tr("%1 is not installed.").arg(word.slice(8));
         return ({
                 off: root.tr("The connection to phones is not running."),
+                wall: root.tr("The firewall was not changed."),
                 gone: root.tr("The device is no longer there."),
                 refused: root.tr("The other side said no."),
                 pin: root.tr("The other device asks for a PIN. Switch it off there, or accept there."),
@@ -132,6 +133,26 @@ Scope {
     readonly property bool phoneOn: Boolean(root.phones.running)
     readonly property bool phoneInstalled: root.phones.installed !== false
     readonly property var lacks: root.phones.lacks ?? []
+    // The card beside the Start menu of windows: only when the user wants it
+    readonly property bool beside: root.stored.beside === true
+
+    function setBeside(on: bool): void {
+        root.save({ beside: on });
+    }
+
+    // Another firewall runs and nobody opened it for phones. Asking it would want a password, so it is a guess:
+    // a phone that is seen, or a door opened here, ends it
+    readonly property bool walled: Boolean(root.phones.wall) && !root.stored.opened && root.devices.length === 0
+
+    function openWall(): void {
+        root.ask(["open-wall"], said => {
+            if (!said.ok)
+                return;
+            root.save({ opened: true });
+            root.search();
+        });
+    }
+
     // rows of 0 and 1: where a phone finds the app
     property var qr: []
 
