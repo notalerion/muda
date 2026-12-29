@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# Does `pointer` arrive where it says, on both outputs, and do states show in the shots?
+set -euo pipefail
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+[[ ${1:-} == inside ]] || exec "$here/session" "$here/test-pointer" inside
+
+. "$here/guard.sh"
+qs -p "$here/content/PointerProbe.qml" >/tmp/probe.log 2>&1 &
+for _ in {1..50}; do (($(hyprctl -j layers | grep -c '"namespace"') >= 2)) && break; sleep 0.1; done
+sleep 1
+# The top left corner of the button, then its last pixel, then the same on the turned output
+SHOT_PREFIX=test-pointer- "$here/pointer" move 100 100 shot hover down shot pressed up move 145 131 click right \
+    wheel 2 hwheel -1 double wait 600 down glide 300 300 up move 146 131 shot rest \
+    move 2020 100 shot hover2 click key ctrl+a >/dev/null
+sleep 0.5
+sed 's/\x1b\[[0-9;]*m//g' /tmp/probe.log | grep -o 'PROBE .*' | cut -d' ' -f2- >/tmp/got
+cat >/tmp/want <<'WANT'
+WAYLAND-1 press 1 0 0
+WAYLAND-1 release 1 0 0
+WAYLAND-1 press 2 45 31
+WAYLAND-1 release 2 45 31
+WAYLAND-1 wheel 0 -120
+WAYLAND-1 wheel 0 -120
+WAYLAND-1 wheel 120 0
+WAYLAND-1 press 1 45 31
+WAYLAND-1 release 1 45 31
+WAYLAND-1 press 1 45 31
+WAYLAND-1 double
+WAYLAND-1 release 1 45 31
+WAYLAND-1 press 1 45 31
+WAYLAND-1 release 1 200 200
+HEADLESS-2 press 1 0 0
+HEADLESS-2 release 1 0 0
+HEADLESS-2 key 65 67108864
+WANT
+failed=0
+diff /tmp/want /tmp/got || { echo "FAIL events (< expected, > got)"; failed=1; }
+colour() { # shot-output expected
+    local got
+    got=$(magick "$here/../../build/shots/test-pointer-$1.png" -format '%[hex:u.p{120,115}]' info:)
+    [[ ${got:0:6} == "$2" ]] || { echo "FAIL $1: $got, expected $2"; failed=1; }
+}
+colour hover-WAYLAND-1 00FF00
+colour pressed-WAYLAND-1 0000FF
+colour rest-WAYLAND-1 FF0000
+colour hover2-HEADLESS-2 00FF00
+for bad in "jump 1 1" "move 5" "move 5000 5" "click left 3"; do
+    # shellcheck disable=SC2086
+    ! "$here/pointer" $bad 2>/dev/null || { echo "FAIL accepted: $bad"; failed=1; }
+done
+((failed)) || echo "ok pointer: hover, press, drag, wheel, double click, keys, both outputs"
+exit "$failed"

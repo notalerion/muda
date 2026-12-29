@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Example configuration for the optional muda shared-input module.
+# Copy to $XDG_CONFIG_HOME/muda/shared-input.toml (untracked per-machine data).
+# Off by default: nothing binds or runs while enabled = false.
+
+enabled = false
+pointer = true
+# "both", "give" (send only; refuses incoming control, clipboard and files),
+# "receive" (accept only; never captures local input or sends), or "auto" (give on battery, receive otherwise).
+role = "both"
+port = 4242
+# "auto", "portal" (input-capture-portal), or "layer-shell".
+capture_backend = "auto"
+
+clipboard = true
+clipboard_port = 47001
+clipboard_max_mb = 10
+files = false
+file_max_mb = 25
+file_receive_dir = ""
+announce = false
+guard = true
+
+# Every peer must use pinned IP addresses and a confirmed SHA-256 certificate fingerprint.
+# Hostnames are refused because outgoing lan-mouse connections do not verify server certificates.
+# Addresses below use RFC 5737 / RFC 3849 documentation ranges; replace with pinned LAN or tunnel IPs.
+[[peers]]
+label = "peer-1"
+position = "right"
+ips = ["192.0.2.10", "2001:db8::10"]
+port = 4242
+fingerprint = "00:11:22:33:44:55:66:77:88:99:aa:bb:cc:dd:ee:ff:00:11:22:33:44:55:66:77:88:99:aa:bb:cc:dd:ee:ff"
+confirmed = true

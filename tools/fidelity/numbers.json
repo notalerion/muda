@@ -1,0 +1,1423 @@
+{
+  "taskbar": [
+    {
+      "what": "start logo box",
+      "shot": "try-windows-light-WAYLAND-1.png",
+      "region": [
+        764,
+        1034,
+        42,
+        37
+      ],
+      "real": {
+        "x": 8,
+        "y": 11,
+        "w": 23,
+        "h": 23
+      },
+      "source": "taskbar-3.png (100 %, Oct 2024, lossless)"
+    },
+    {
+      "what": "search glyph",
+      "shot": "try-windows-light-WAYLAND-1.png",
+      "region": [
+        808,
+        1034,
+        42,
+        37
+      ],
+      "real": {
+        "x": 9,
+        "y": 11,
+        "w": 22,
+        "h": 22
+      },
+      "source": "taskbar-3.png (100 %, Oct 2024, lossless)"
+    },
+    {
+      "what": "task view dark square",
+      "shot": "try-windows-light-WAYLAND-1.png",
+      "region": [
+        852,
+        1034,
+        42,
+        37
+      ],
+      "real": {
+        "x": 8,
+        "y": 17,
+        "w": 18,
+        "h": 16
+      },
+      "source": "taskbar-3.png (100 %, Oct 2024, lossless)"
+    },
+    {
+      "what": "app icon (Firefox, full-bleed)",
+      "shot": "try-windows-light-WAYLAND-1.png",
+      "region": [
+        940,
+        1034,
+        42,
+        37
+      ],
+      "real": {
+        "x": 8,
+        "y": 10,
+        "w": 24,
+        "h": 24
+      },
+      "source": "taskbar-3.png (100 %, Oct 2024, lossless)"
+    },
+    {
+      "what": "active pill",
+      "shot": "try-windows-light-WAYLAND-1.png",
+      "region": [
+        992,
+        1070,
+        24,
+        8
+      ],
+      "real": {
+        "x": 4,
+        "y": 2,
+        "w": 16,
+        "h": 3,
+        "ink": "#0078D4"
+      },
+      "source": "taskbar-3.png (100 %, Oct 2024, lossless)"
+    },
+    {
+      "what": "running dot",
+      "shot": "try-windows-light-WAYLAND-1.png",
+      "region": [
+        1084,
+        1070,
+        16,
+        8
+      ],
+      "real": {
+        "x": 5,
+        "y": 2,
+        "w": 6,
+        "h": 3
+      },
+      "source": "taskbar-3.png (100 %, Oct 2024, lossless)"
+    },
+    {
+      "what": "bell, unread",
+      "shot": "try-windows-light-WAYLAND-1.png",
+      "region": [
+        1880,
+        1040,
+        24,
+        32
+      ],
+      "real": {
+        "w": 12,
+        "h": 14
+      },
+      "source": "taskbar-3.png (100 %, Oct 2024, lossless)"
+    }
+  ],
+  "frame": [
+    {
+      "what": "light-focused minimise glyph",
+      "shot": "frame-light-focused-WAYLAND-1.png",
+      "region": [
+        1040,
+        103,
+        46,
+        28
+      ],
+      "real": {
+        "x": 19,
+        "y": 13,
+        "w": 10,
+        "h": 1,
+        "bg": "#F3F3F3",
+        "ink": "#000000"
+      },
+      "source": "frame-cmd.png (100 %, 22H2 build 22621)"
+    },
+    {
+      "what": "light-focused maximise glyph",
+      "shot": "frame-light-focused-WAYLAND-1.png",
+      "region": [
+        1086,
+        103,
+        46,
+        28
+      ],
+      "real": {
+        "x": 18,
+        "y": 8,
+        "w": 10,
+        "h": 10,
+        "bg": "#F3F3F3",
+        "ink": "#000000"
+      },
+      "source": "frame-cmd.png (100 %, 22H2 build 22621)"
+    },
+    {
+      "what": "light-focused close glyph",
+      "shot": "frame-light-focused-WAYLAND-1.png",
+      "region": [
+        1132,
+        103,
+        40,
+        28
+      ],
+      "real": {
+        "x": 18,
+        "y": 8,
+        "w": 10,
+        "h": 10,
+        "bg": "#F3F3F3"
+      },
+      "source": "frame-cmd.png (100 %, 22H2 build 22621)"
+    },
+    {
+      "what": "dark-focused minimise glyph",
+      "shot": "frame-dark-focused-WAYLAND-1.png",
+      "region": [
+        1040,
+        103,
+        46,
+        28
+      ],
+      "real": {
+        "x": 19,
+        "y": 13,
+        "w": 10,
+        "h": 1,
+        "bg": "#202020",
+        "ink": "#FFFFFF"
+      },
+      "source": "frame-dark.png (100 %, lossless)"
+    },
+    {
+      "what": "dark-focused maximise glyph",
+      "shot": "frame-dark-focused-WAYLAND-1.png",
+      "region": [
+        1086,
+        103,
+        46,
+        28
+      ],
+      "real": {
+        "x": 18,
+        "y": 8,
+        "w": 10,
+        "h": 10,
+        "bg": "#202020",
+        "ink": "#FFFFFF"
+      },
+      "source": "frame-dark.png (100 %, lossless)"
+    },
+    {
+      "what": "dark-focused close glyph",
+      "shot": "frame-dark-focused-WAYLAND-1.png",
+      "region": [
+        1132,
+        103,
+        40,
+        28
+      ],
+      "real": {
+        "x": 18,
+        "y": 8,
+        "w": 10,
+        "h": 10,
+        "bg": "#202020"
+      },
+      "source": "frame-dark.png (100 %, lossless)"
+    },
+    {
+      "what": "dark-unfocused minimise glyph",
+      "shot": "frame-dark-unfocused-WAYLAND-1.png",
+      "region": [
+        1040,
+        103,
+        46,
+        28
+      ],
+      "real": {
+        "x": 19,
+        "y": 13,
+        "w": 10,
+        "h": 1,
+        "bg": "#202020",
+        "ink": "#797979"
+      },
+      "source": "frame-dark.png (100 %, lossless)"
+    },
+    {
+      "what": "dark-unfocused maximise glyph",
+      "shot": "frame-dark-unfocused-WAYLAND-1.png",
+      "region": [
+        1086,
+        103,
+        46,
+        28
+      ],
+      "real": {
+        "x": 18,
+        "y": 8,
+        "w": 10,
+        "h": 10,
+        "bg": "#202020",
+        "ink": "#797979"
+      },
+      "source": "frame-dark.png (100 %, lossless)"
+    },
+    {
+      "what": "dark-unfocused close glyph",
+      "shot": "frame-dark-unfocused-WAYLAND-1.png",
+      "region": [
+        1132,
+        103,
+        40,
+        28
+      ],
+      "real": {
+        "x": 18,
+        "y": 8,
+        "w": 10,
+        "h": 10,
+        "bg": "#202020"
+      },
+      "source": "frame-dark.png (100 %, lossless)"
+    },
+    {
+      "what": "light-unfocused minimise glyph",
+      "shot": "frame-light-unfocused-WAYLAND-1.png",
+      "region": [
+        1040,
+        103,
+        46,
+        28
+      ],
+      "real": {
+        "x": 19,
+        "y": 13,
+        "w": 10,
+        "h": 1,
+        "bg": "#F3F3F3",
+        "ink": "#9B9B9B"
+      },
+      "source": "frame-border.png (scaled, colours only)"
+    },
+    {
+      "what": "light-unfocused maximise glyph",
+      "shot": "frame-light-unfocused-WAYLAND-1.png",
+      "region": [
+        1086,
+        103,
+        46,
+        28
+      ],
+      "real": {
+        "x": 18,
+        "y": 8,
+        "w": 10,
+        "h": 10,
+        "bg": "#F3F3F3",
+        "ink": "#9B9B9B"
+      },
+      "source": "frame-border.png (scaled, colours only)"
+    },
+    {
+      "what": "light-unfocused close glyph",
+      "shot": "frame-light-unfocused-WAYLAND-1.png",
+      "region": [
+        1132,
+        103,
+        40,
+        28
+      ],
+      "real": {
+        "x": 18,
+        "y": 8,
+        "w": 10,
+        "h": 10,
+        "bg": "#F3F3F3"
+      },
+      "source": "frame-border.png (scaled, colours only)"
+    },
+    {
+      "what": "dark app icon",
+      "shot": "frame-dark-focused-WAYLAND-1.png",
+      "region": [
+        203,
+        103,
+        24,
+        28
+      ],
+      "real": {
+        "x": 6,
+        "y": 5,
+        "w": 16,
+        "h": 16
+      },
+      "source": "frame-dark.png (100 %, lossless)"
+    },
+    {
+      "what": "dark title",
+      "shot": "frame-dark-focused-WAYLAND-1.png",
+      "region": [
+        228,
+        103,
+        250,
+        28
+      ],
+      "real": {
+        "x": 4,
+        "y": 9,
+        "h": 12
+      },
+      "source": "frame-cmd.png (100 %, 22H2 build 22621)"
+    },
+    {
+      "what": "dark close hover",
+      "shot": "frame-dark-hover-close-WAYLAND-1.png",
+      "region": [
+        1134,
+        111,
+        40,
+        20
+      ],
+      "real": {
+        "bg": "#C42B1C",
+        "ink": "#FFFFFF"
+      },
+      "source": "docs/tasks/46-strict.md",
+      "limit": {
+        "ink": 40
+      }
+    },
+    {
+      "what": "dark close hover plate",
+      "shot": "frame-dark-hover-close-WAYLAND-1.png",
+      "region": [
+        1100,
+        125,
+        60,
+        6
+      ],
+      "real": {
+        "x": 32
+      },
+      "source": "docs/tasks/46-strict.md"
+    },
+    {
+      "what": "dark minimise hover",
+      "shot": "frame-dark-hover-min-WAYLAND-1.png",
+      "region": [
+        1042,
+        121,
+        42,
+        8
+      ],
+      "real": {
+        "bg": "#2D2D2D"
+      },
+      "source": "Fluent SubtleFillSecondary; not captured",
+      "limit": {
+        "bg": 6
+      }
+    },
+    {
+      "what": "dark restore glyph",
+      "shot": "frame-dark-max-WAYLAND-1.png",
+      "region": [
+        1828,
+        2,
+        46,
+        26
+      ],
+      "real": {
+        "x": 18,
+        "w": 10,
+        "h": 10
+      },
+      "source": "SegoeIcons.ttf E923"
+    },
+    {
+      "what": "dark-turned minimise glyph",
+      "shot": "frame-dark-turned-HEADLESS-2.png",
+      "region": [
+        940,
+        103,
+        46,
+        28
+      ],
+      "real": {
+        "x": 19,
+        "y": 13,
+        "w": 10,
+        "h": 1
+      },
+      "source": "frame-dark.png (100 %, lossless)"
+    },
+    {
+      "what": "dark-turned maximise glyph",
+      "shot": "frame-dark-turned-HEADLESS-2.png",
+      "region": [
+        986,
+        103,
+        46,
+        28
+      ],
+      "real": {
+        "x": 18,
+        "y": 8,
+        "w": 10,
+        "h": 10
+      },
+      "source": "frame-dark.png (100 %, lossless)"
+    },
+    {
+      "what": "dark-turned close glyph",
+      "shot": "frame-dark-turned-HEADLESS-2.png",
+      "region": [
+        1032,
+        103,
+        40,
+        28
+      ],
+      "real": {
+        "x": 18,
+        "y": 8,
+        "w": 10,
+        "h": 10
+      },
+      "source": "frame-dark.png (100 %, lossless)"
+    },
+    {
+      "what": "light app icon",
+      "shot": "frame-light-focused-WAYLAND-1.png",
+      "region": [
+        203,
+        103,
+        24,
+        28
+      ],
+      "real": {
+        "x": 6,
+        "y": 5,
+        "w": 16,
+        "h": 16
+      },
+      "source": "frame-dark.png (100 %, lossless)"
+    },
+    {
+      "what": "light title",
+      "shot": "frame-light-focused-WAYLAND-1.png",
+      "region": [
+        228,
+        103,
+        250,
+        28
+      ],
+      "real": {
+        "x": 4,
+        "y": 9,
+        "h": 12
+      },
+      "source": "frame-cmd.png (100 %, 22H2 build 22621)"
+    },
+    {
+      "what": "light close hover",
+      "shot": "frame-light-hover-close-WAYLAND-1.png",
+      "region": [
+        1134,
+        111,
+        40,
+        20
+      ],
+      "real": {
+        "bg": "#C42B1C",
+        "ink": "#FFFFFF"
+      },
+      "source": "docs/tasks/46-strict.md",
+      "limit": {
+        "ink": 40
+      }
+    },
+    {
+      "what": "light close hover plate",
+      "shot": "frame-light-hover-close-WAYLAND-1.png",
+      "region": [
+        1100,
+        125,
+        60,
+        6
+      ],
+      "real": {
+        "x": 32
+      },
+      "source": "docs/tasks/46-strict.md"
+    },
+    {
+      "what": "light minimise hover",
+      "shot": "frame-light-hover-min-WAYLAND-1.png",
+      "region": [
+        1042,
+        121,
+        42,
+        8
+      ],
+      "real": {
+        "bg": "#E5E5E5"
+      },
+      "source": "Fluent SubtleFillSecondary; not captured",
+      "limit": {
+        "bg": 6
+      }
+    },
+    {
+      "what": "light restore glyph",
+      "shot": "frame-light-max-WAYLAND-1.png",
+      "region": [
+        1828,
+        2,
+        46,
+        26
+      ],
+      "real": {
+        "x": 18,
+        "w": 10,
+        "h": 10
+      },
+      "source": "SegoeIcons.ttf E923"
+    },
+    {
+      "what": "light-turned minimise glyph",
+      "shot": "frame-light-turned-HEADLESS-2.png",
+      "region": [
+        940,
+        103,
+        46,
+        28
+      ],
+      "real": {
+        "x": 19,
+        "y": 13,
+        "w": 10,
+        "h": 1
+      },
+      "source": "frame-cmd.png (100 %, 22H2 build 22621)"
+    },
+    {
+      "what": "light-turned maximise glyph",
+      "shot": "frame-light-turned-HEADLESS-2.png",
+      "region": [
+        986,
+        103,
+        46,
+        28
+      ],
+      "real": {
+        "x": 18,
+        "y": 8,
+        "w": 10,
+        "h": 10
+      },
+      "source": "frame-cmd.png (100 %, 22H2 build 22621)"
+    },
+    {
+      "what": "light-turned close glyph",
+      "shot": "frame-light-turned-HEADLESS-2.png",
+      "region": [
+        1032,
+        103,
+        40,
+        28
+      ],
+      "real": {
+        "x": 18,
+        "y": 8,
+        "w": 10,
+        "h": 10
+      },
+      "source": "frame-cmd.png (100 %, 22H2 build 22621)"
+    },
+    {
+      "what": "dark close pressed",
+      "shot": "frame-dark-pressed-close-WAYLAND-1.png",
+      "region": [
+        1134,
+        111,
+        40,
+        20
+      ],
+      "real": {
+        "bg": "#B42A1C"
+      },
+      "source": "WinUI caption button: close colour at 90 %; not captured"
+    },
+    {
+      "what": "light close pressed",
+      "shot": "frame-light-pressed-close-WAYLAND-1.png",
+      "region": [
+        1134,
+        111,
+        40,
+        20
+      ],
+      "real": {
+        "bg": "#C93F32"
+      },
+      "source": "WinUI caption button: close colour at 90 %; not captured"
+    }
+  ],
+  "start": [
+    {
+      "what": "search glyph",
+      "shot": "try-windows-launcher-light-WAYLAND-1.png",
+      "region": [
+        685,
+        328,
+        26,
+        30
+      ],
+      "real": {
+        "x": 4,
+        "y": 8,
+        "w": 13,
+        "h": 13
+      },
+      "source": "start-4.png (100 %, 2023, lossless; panel corner at 120,14)"
+    },
+    {
+      "what": "chevron of All apps",
+      "shot": "try-windows-launcher-light-WAYLAND-1.png",
+      "region": [
+        1196,
+        402,
+        14,
+        18
+      ],
+      "real": {
+        "x": 6,
+        "y": 5,
+        "w": 4,
+        "h": 8
+      },
+      "source": "start-4.png (100 %, 2023, lossless; panel corner at 120,14)"
+    },
+    {
+      "what": "power glyph",
+      "shot": "try-windows-launcher-light-WAYLAND-1.png",
+      "region": [
+        1190,
+        970,
+        40,
+        36
+      ],
+      "real": {
+        "x": 11,
+        "y": 11,
+        "w": 14,
+        "h": 14
+      },
+      "source": "start-4.png (100 %, 2023, lossless; panel corner at 120,14)"
+    },
+    {
+      "what": "user name",
+      "shot": "try-windows-launcher-light-WAYLAND-1.png",
+      "region": [
+        740,
+        974,
+        44,
+        24
+      ],
+      "real": {
+        "x": 9
+      },
+      "source": "start-4.png (100 %, 2023, lossless; panel corner at 120,14)"
+    },
+    {
+      "what": "placeholder",
+      "shot": "try-windows-launcher-light-WAYLAND-1.png",
+      "region": [
+        714,
+        330,
+        40,
+        26
+      ],
+      "real": {
+        "x": 3,
+        "y": 8,
+        "h": 10,
+        "ink": "#8D8D8D"
+      },
+      "source": "start-4.png (100 %, 2023, lossless; panel corner at 120,14)"
+    },
+    {
+      "what": "title Pinned",
+      "shot": "try-windows-launcher-light-WAYLAND-1.png",
+      "region": [
+        690,
+        398,
+        80,
+        24
+      ],
+      "real": {
+        "x": 14,
+        "y": 7,
+        "h": 10
+      },
+      "source": "start-4.png (100 %, 2023, lossless; panel corner at 120,14)"
+    }
+  ],
+  "quickSettings": [
+    {
+      "what": "dark wifi tile box",
+      "shot": "try-windows-quickSettings-WAYLAND-1.png",
+      "region": [
+        1568,
+        652,
+        104,
+        56
+      ],
+      "real": {
+        "x": 4,
+        "y": 5,
+        "w": 96,
+        "h": 48
+      },
+      "source": "quicksettings-1.jpg (24H2 dark, 200 % scaled to 100 %)"
+    },
+    {
+      "what": "light wifi tile box",
+      "shot": "try-windows-quickSettings-light-WAYLAND-1.png",
+      "region": [
+        1568,
+        652,
+        104,
+        56
+      ],
+      "real": {
+        "x": 4,
+        "y": 5,
+        "w": 96,
+        "h": 48
+      },
+      "source": "quicksettings-1.jpg (24H2, 200 % scaled to 100 %)"
+    },
+    {
+      "what": "dark wifi glyph (16 px box)",
+      "shot": "try-windows-quickSettings-WAYLAND-1.png",
+      "region": [
+        1575,
+        660,
+        40,
+        40
+      ],
+      "real": {
+        "w": 12,
+        "h": 9,
+        "bg": "#4CC2FF"
+      },
+      "source": "docs/tasks/46-strict.md (16 px glyph); quicksettings-1.jpg",
+      "limit": {
+        "w": 0,
+        "h": 0
+      }
+    },
+    {
+      "what": "light wifi glyph (16 px box)",
+      "shot": "try-windows-quickSettings-light-WAYLAND-1.png",
+      "region": [
+        1575,
+        660,
+        40,
+        40
+      ],
+      "real": {
+        "w": 12,
+        "h": 9,
+        "bg": "#0067C0"
+      },
+      "source": "docs/tasks/46-strict.md (16 px glyph); WinUI AccentFillColorDefault",
+      "limit": {
+        "w": 0,
+        "h": 0
+      }
+    },
+    {
+      "what": "dark volume slider track",
+      "shot": "try-windows-quickSettings-WAYLAND-1.png",
+      "region": [
+        1620,
+        928,
+        120,
+        20
+      ],
+      "real": {
+        "h": 4,
+        "ink": "#4CC2FF"
+      },
+      "source": "quicksettings-1.jpg (24H2 dark, 200 % scaled to 100 %)"
+    },
+    {
+      "what": "light volume slider track",
+      "shot": "try-windows-quickSettings-light-WAYLAND-1.png",
+      "region": [
+        1620,
+        928,
+        120,
+        20
+      ],
+      "real": {
+        "h": 4,
+        "ink": "#0067C0"
+      },
+      "source": "WinUI Slider 4 px track, AccentFillColorDefault"
+    },
+    {
+      "what": "dark settings gear glyph (16 px box)",
+      "shot": "try-windows-quickSettings-WAYLAND-1.png",
+      "region": [
+        1865,
+        980,
+        30,
+        30
+      ],
+      "real": {
+        "w": 12,
+        "h": 12
+      },
+      "source": "docs/tasks/46-strict.md (16 px glyph)",
+      "limit": {
+        "w": 0,
+        "h": 0
+      }
+    },
+    {
+      "what": "light settings gear glyph (16 px box)",
+      "shot": "try-windows-quickSettings-light-WAYLAND-1.png",
+      "region": [
+        1865,
+        980,
+        30,
+        30
+      ],
+      "real": {
+        "w": 12,
+        "h": 12
+      },
+      "source": "docs/tasks/46-strict.md (16 px glyph)",
+      "limit": {
+        "w": 0,
+        "h": 0
+      }
+    }
+  ],
+  "notifications": [
+    {
+      "what": "dark today accent circle",
+      "shot": "try-windows-notifications-WAYLAND-1.png",
+      "region": [
+        1673,
+        922,
+        50,
+        50
+      ],
+      "real": {
+        "w": 40,
+        "h": 40,
+        "ink": "#4CC2FF"
+      },
+      "source": "notifications-1.png (100 %, lossless)"
+    },
+    {
+      "what": "light today accent circle",
+      "shot": "try-windows-notifications-light-WAYLAND-1.png",
+      "region": [
+        1673,
+        922,
+        50,
+        50
+      ],
+      "real": {
+        "w": 40,
+        "h": 40,
+        "ink": "#0067C0"
+      },
+      "source": "notifications-1.png (100 %, lossless); WinUI AccentFillColorDefault"
+    },
+    {
+      "what": "dark calendar collapse chevron",
+      "shot": "try-windows-notifications-WAYLAND-1.png",
+      "region": [
+        1862,
+        625,
+        38,
+        38
+      ],
+      "real": {
+        "x": 13,
+        "y": 19,
+        "w": 8,
+        "h": 4
+      },
+      "source": "notifications-1.png (100 %, lossless)"
+    },
+    {
+      "what": "light calendar collapse chevron",
+      "shot": "try-windows-notifications-light-WAYLAND-1.png",
+      "region": [
+        1862,
+        625,
+        38,
+        38
+      ],
+      "real": {
+        "x": 13,
+        "y": 19,
+        "w": 8,
+        "h": 4
+      },
+      "source": "notifications-1.png (100 %, lossless)"
+    }
+  ],
+  "osd": [
+    {
+      "what": "dark speaker glyph (16 px box)",
+      "shot": "try-windows-osd-WAYLAND-1.png",
+      "region": [
+        874,
+        982,
+        28,
+        28
+      ],
+      "real": {
+        "w": 14,
+        "h": 12
+      },
+      "source": "osd-1.png (150 % scaled to 100 %); docs/tasks/46-strict.md",
+      "limit": {
+        "w": 0,
+        "h": 0
+      }
+    },
+    {
+      "what": "light speaker glyph (16 px box)",
+      "shot": "try-windows-osd-light-WAYLAND-1.png",
+      "region": [
+        874,
+        982,
+        28,
+        28
+      ],
+      "real": {
+        "w": 14,
+        "h": 12
+      },
+      "source": "osd-1.png (150 % scaled to 100 %); docs/tasks/46-strict.md",
+      "limit": {
+        "w": 0,
+        "h": 0
+      }
+    },
+    {
+      "what": "dark progress bar",
+      "shot": "try-windows-osd-WAYLAND-1.png",
+      "region": [
+        912,
+        986,
+        60,
+        20
+      ],
+      "real": {
+        "h": 4,
+        "ink": "#4CC2FF"
+      },
+      "source": "osd-1.png (150 % scaled to 100 %); WinUI AccentFillColorDefault"
+    },
+    {
+      "what": "light progress bar",
+      "shot": "try-windows-osd-light-WAYLAND-1.png",
+      "region": [
+        912,
+        986,
+        60,
+        20
+      ],
+      "real": {
+        "h": 4,
+        "ink": "#0067C0"
+      },
+      "source": "osd-1.png (150 % scaled to 100 %)"
+    }
+  ],
+  "lock": [
+    {
+      "what": "sign-in password box width",
+      "shot": "p6-lock-signin-WAYLAND-1.png",
+      "region": [
+        806,
+        566,
+        308,
+        44
+      ],
+      "real": {
+        "w": 296,
+        "ink": "#FFFFFF"
+      },
+      "source": "upstream/win-ref/lock-1.jpg (sign-in password box 296x32)"
+    },
+    {
+      "what": "sign-in password bottom accent bar",
+      "shot": "p6-lock-signin-WAYLAND-1.png",
+      "region": [
+        810,
+        599,
+        300,
+        10
+      ],
+      "real": {
+        "w": 296,
+        "h": 2,
+        "ink": "#4CC2FF"
+      },
+      "source": "upstream/win-ref/lock-1.jpg + Fluent 2 dark accent #4CC2FF"
+    }
+  ],
+  "power": [
+    {
+      "what": "lock focus ring",
+      "shot": "p6-power-WAYLAND-1.png",
+      "region": [
+        834,
+        390,
+        252,
+        50
+      ],
+      "real": {
+        "bg": "#000000",
+        "w": 244,
+        "h": 44,
+        "ink": "#FFFFFF"
+      },
+      "source": "Windows 11 Ctrl+Alt+Del dark surface + 240x40 item w/ 2px focus ring"
+    },
+    {
+      "what": "cancel button label on dark surface",
+      "shot": "p6-power-WAYLAND-1.png",
+      "region": [
+        834,
+        646,
+        252,
+        44
+      ],
+      "real": {
+        "bg": "#000000",
+        "ink": "#FFFFFF"
+      },
+      "source": "Windows 11 Ctrl+Alt+Del dark surface"
+    }
+  ],
+  "screenshot": [
+    {
+      "what": "dark close icon",
+      "shot": "p6-screenshot-WAYLAND-1.png",
+      "region": [
+        1078,
+        24,
+        32,
+        32
+      ],
+      "real": {
+        "bg": "#202020",
+        "w": 12,
+        "h": 12,
+        "ink": "#FFFFFF"
+      },
+      "source": "Win11 Snipping Tool 48px dark toolbar, cross 12 px in the captures of windowscentral.com/how-get-started-snipping-tool-app-windows-11"
+    },
+    {
+      "what": "light toolbar interior",
+      "shot": "p6-screenshot-light-WAYLAND-1.png",
+      "region": [
+        800,
+        14,
+        320,
+        52
+      ],
+      "real": {
+        "w": 312,
+        "h": 46
+      },
+      "source": "Win11 Snipping Tool 48px toolbar (46px interior + 2px border)"
+    },
+    {
+      "what": "light close icon",
+      "shot": "p6-screenshot-light-WAYLAND-1.png",
+      "region": [
+        1078,
+        24,
+        32,
+        32
+      ],
+      "real": {
+        "bg": "#F3F3F3",
+        "w": 12,
+        "h": 12,
+        "ink": "#000000"
+      },
+      "source": "Win11 Snipping Tool 48px light toolbar, cross 12 px in the captures of windowscentral.com/how-get-started-snipping-tool-app-windows-11"
+    }
+  ],
+  "polkit": [
+    {
+      "what": "dark close glyph rest",
+      "shot": "p6-polkit-WAYLAND-1.png",
+      "region": [
+        1144,
+        368,
+        40,
+        24
+      ],
+      "real": {
+        "bg": "#202020",
+        "w": 10,
+        "h": 10,
+        "ink": "#FFFFFF"
+      },
+      "source": "docs/tasks/46-strict.md (46x32 close button, 10px glyph)"
+    },
+    {
+      "what": "dark close hover",
+      "shot": "p6-polkit-hover-close-WAYLAND-1.png",
+      "region": [
+        1144,
+        368,
+        40,
+        24
+      ],
+      "real": {
+        "bg": "#C42B1C",
+        "w": 10,
+        "h": 10,
+        "ink": "#FFFFFF"
+      },
+      "source": "docs/tasks/46-strict.md (#C42B1C hover w/ white 10px glyph)"
+    },
+    {
+      "what": "light close glyph rest",
+      "shot": "p6-polkit-light-WAYLAND-1.png",
+      "region": [
+        1144,
+        368,
+        40,
+        24
+      ],
+      "real": {
+        "bg": "#E6E6E6",
+        "w": 10,
+        "h": 10,
+        "ink": "#000000"
+      },
+      "source": "docs/tasks/46-strict.md (light UAC header + 10px glyph)"
+    },
+    {
+      "what": "dark password box focus accent",
+      "shot": "p6-polkit-WAYLAND-1.png",
+      "region": [
+        756,
+        608,
+        408,
+        12
+      ],
+      "real": {
+        "bg": "#2C2C2C",
+        "w": 408,
+        "h": 2,
+        "ink": "#4CC2FF"
+      },
+      "source": "Fluent 2 32px TextBox w/ 2px #4CC2FF focus bar"
+    },
+    {
+      "what": "light password box surface",
+      "shot": "p6-polkit-light-WAYLAND-1.png",
+      "region": [
+        756,
+        590,
+        408,
+        32
+      ],
+      "real": {
+        "bg": "#FFFFFF",
+        "w": 408
+      },
+      "source": "Fluent 2 light 32px TextBox"
+    }
+  ],
+  "settings": [
+    {
+      "what": "title bar text",
+      "shot": "part-settings-dark-WAYLAND-1.png",
+      "region": [
+        65,
+        34,
+        60,
+        24
+      ],
+      "real": {
+        "x": 7,
+        "y": 7,
+        "w": 42,
+        "h": 12
+      },
+      "source": "win-ref/settings/real-5.png, 100 %, its window starts at 1,1",
+      "limit": {
+        "w": 4,
+        "h": 1
+      }
+    },
+    {
+      "what": "empty account picture",
+      "shot": "part-settings-dark-WAYLAND-1.png",
+      "region": [
+        30,
+        70,
+        72,
+        72
+      ],
+      "real": {
+        "x": 7,
+        "y": 8,
+        "w": 60,
+        "h": 60
+      },
+      "source": "win-ref/settings/real-5.png, 100 %, its window starts at 1,1"
+    },
+    {
+      "what": "search text",
+      "shot": "part-settings-dark-WAYLAND-1.png",
+      "region": [
+        44,
+        168,
+        100,
+        20
+      ],
+      "real": {
+        "x": 5,
+        "y": 4,
+        "w": 81,
+        "h": 14
+      },
+      "source": "win-ref/settings/real-5.png, 100 %, its window starts at 1,1",
+      "limit": {
+        "w": 4,
+        "h": 1
+      }
+    },
+    {
+      "what": "search glass",
+      "shot": "part-settings-dark-WAYLAND-1.png",
+      "region": [
+        288,
+        168,
+        20,
+        20
+      ],
+      "real": {
+        "x": 5,
+        "y": 5,
+        "w": 10,
+        "h": 10
+      },
+      "source": "win-ref/settings/real-5.png, 100 %, its window starts at 1,1",
+      "limit": {
+        "w": 1,
+        "h": 1,
+        "x": 1,
+        "y": 1
+      }
+    },
+    {
+      "what": "row label Home",
+      "shot": "part-settings-dark-WAYLAND-1.png",
+      "region": [
+        76,
+        226,
+        60,
+        18
+      ],
+      "real": {
+        "x": 6,
+        "y": 4,
+        "w": 36,
+        "h": 10
+      },
+      "source": "win-ref/settings/real-5.png, 100 %, its window starts at 1,1",
+      "limit": {
+        "w": 4,
+        "h": 1
+      }
+    },
+    {
+      "what": "row label Bluetooth",
+      "shot": "part-settings-dark-WAYLAND-1.png",
+      "region": [
+        76,
+        306,
+        140,
+        18
+      ],
+      "real": {
+        "x": 6,
+        "y": 3,
+        "w": 123,
+        "h": 11
+      },
+      "source": "win-ref/settings/real-5.png, 100 %, its window starts at 1,1",
+      "limit": {
+        "w": 4,
+        "h": 1
+      }
+    },
+    {
+      "what": "row label Windows Update",
+      "shot": "part-settings-dark-WAYLAND-1.png",
+      "region": [
+        76,
+        666,
+        140,
+        18
+      ],
+      "real": {
+        "x": 5,
+        "y": 3,
+        "w": 106,
+        "h": 14
+      },
+      "source": "win-ref/settings/real-5.png, 100 %, its window starts at 1,1",
+      "limit": {
+        "w": 4,
+        "h": 1
+      }
+    },
+    {
+      "what": "selected bar (second row here, first there)",
+      "shot": "part-settings-dark-WAYLAND-1.png",
+      "region": [
+        34,
+        260,
+        8,
+        30
+      ],
+      "real": {
+        "x": 3,
+        "y": 6,
+        "w": 3,
+        "h": 16
+      },
+      "source": "win-ref/settings/real-5.png, 100 %, its window starts at 1,1"
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Part test: private Windows sounds and pointer theme import (free fallback when absent).
+# Pure synthetic PE/UWP/WAV/CUR/ANI/WIM check; requires no GPU or display.
+set -euo pipefail
+
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+exec bash "$root/modules/windows-icons/test.sh"

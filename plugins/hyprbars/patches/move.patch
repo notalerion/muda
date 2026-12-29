@@ -1,0 +1,34 @@
+--- a/hyprbars/main.cpp
++++ b/hyprbars/main.cpp
+@@ -20,6 +20,7 @@
+ 
+ #include "barDeco.hpp"
+ #include "globals.hpp"
++#include <hyprland/src/layout/LayoutManager.hpp>
+ 
+ extern "C" {
+ #include <lua.h>
+@@ -178,6 +179,15 @@
+     return 1;
+ }
+ 
++// For a window that draws its own title row but cannot ask to be moved (kitty): the pointer
++// takes hold of it, as with xdg_toplevel.move. Ends with the button, so only while one is held.
++int luaStartMove(lua_State* L) {
++    const auto WINDOW = Config::Lua::Bindings::Internal::windowFromLuaSelectorOrObject(L, 1, "hl.plugin.hyprbars.start_move");
++    if (WINDOW && validMapped(WINDOW) && g_pInputManager->hasHeldButtons() && !g_layoutManager->dragController()->target())
++        g_layoutManager->beginDragTarget(WINDOW->layoutTarget(), MBIND_MOVE);
++    return 0;
++}
++
+ // The bar keeps its presses from Hyprland, so binds never see them. This tells Lua when the
+ // mouse takes hold of a bar, or of the edge above it, and when it lets go. nil removes it.
+ int setLuaDragHook(lua_State* L) {
+@@ -278,6 +288,7 @@
+     HyprlandAPI::addLuaFunction(PHANDLE, "hyprbars", "set_icon", ::setLuaIcon);
+     HyprlandAPI::addLuaFunction(PHANDLE, "hyprbars", "has_bar", ::luaHasBar);
+     HyprlandAPI::addLuaFunction(PHANDLE, "hyprbars", "set_drag_hook", ::setLuaDragHook);
++    HyprlandAPI::addLuaFunction(PHANDLE, "hyprbars", "start_move", ::luaStartMove);
+ 
+     static auto P4 = Event::bus()->m_events.config.preReload.listen([&] { onPreConfigReload(); });
+     static auto P5 = Event::bus()->m_events.config.reloaded.listen([&] { onConfigReloaded(); });

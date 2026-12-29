@@ -1,0 +1,6 @@
+ActivityWidgetCard 1.0 ActivityWidgetCard.qml
+CalendarWidgetCard 1.0 CalendarWidgetCard.qml
+Surface 1.0 Surface.qml
+SystemWidgetCard 1.0 SystemWidgetCard.qml
+WeatherWidgetCard 1.0 WeatherWidgetCard.qml
+WidgetsContent 1.0 WidgetsContent.qml

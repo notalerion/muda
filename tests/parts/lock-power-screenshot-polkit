@@ -1,0 +1,294 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Piece 6 end-to-end sandbox test: lock, power, screenshot, polkit (windows style).
+# Proves open, click/type/drag, close, dark & light, both outputs (landscape + portrait),
+# independence with other windows slots removed, zero QML warnings, and fidelity numbers.
+set -euo pipefail
+
+root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
+. "$root/tools/nested/guard.sh"
+
+ptr="$root/tools/nested/pointer"
+shot="$root/tools/nested/shot"
+copy="/tmp/p6"
+rm -rf "$copy" /tmp/p6.log /tmp/p6-wp.log
+cp -r "$root/prototype/profiles" "$copy"
+
+# 1. Prove independence ("another part missing"): remove 9 unrelated windows slots, keep windows bar + our 4 slots
+rm -rf \
+    "$copy/slots/launcher/windows" \
+    "$copy/slots/quickSettings/windows" \
+    "$copy/slots/notifications/windows" \
+    "$copy/slots/osd/windows" \
+    "$copy/slots/taskView/windows" \
+    "$copy/slots/snap/windows" \
+    "$copy/slots/altTab/windows" \
+    "$copy/slots/widgets/windows" \
+    "$copy/slots/wallpaper/windows"
+
+python3 - "$copy/profiles/windows.json" <<'PY'
+import json, sys
+p = sys.argv[1]
+d = json.load(open(p))
+d["slots"] = {
+    "bar": {"impl": "windows"},
+    "lock": {"impl": "windows"},
+    "power": {"impl": "windows"},
+    "screenshot": {"impl": "windows"},
+    "polkit": {"impl": "windows"},
+}
+json.dump(d, open(p, "w"), indent=2)
+PY
+
+# Instrument capture.qml so we can assert exact screenshotArea coordinates after drag
+cat > "$copy/services/capture.qml" <<'QML'
+import QtQuick
+
+QtObject {
+    id: root
+    property string lastArea: ""
+    function screenshot(mode) { root.lastArea = JSON.stringify({ mode: String(mode) }); }
+    function screenshotArea(x, y, w, h, edit) { root.lastArea = JSON.stringify({ x: x, y: y, w: w, h: h, edit: Boolean(edit) }); }
+    function record(region, sound) {}
+    function recordArea(x, y, w, h, sound) {}
+    function colorPicker() {}
+}
+QML
+
+# Wire toggleable LockPreview into StubLockHost.qml
+cp "$root/tools/nested/content/LockPreview.qml" "$copy/"
+sed -i 's/model: part ? Quickshell.screens : \[\]/property bool activePreview: false\n    model: (activePreview \&\& part) ? Quickshell.screens : \[\]/' "$copy/LockPreview.qml"
+sed -i 's/^    function applyPart(comp, implName, tokens, loadError) {/    property alias showLock: preview.activePreview\n    LockPreview {\n        id: preview\n        services: root.services\n        bus: root.bus\n    }\n\n&\n        preview.part = comp;\n        preview.tokens = tokens || ({});/' "$copy/StubLockHost.qml"
+
+# Add tiny p6 IPC control handler + wallpaper/battery/wifi test state into copy/shell.qml
+python3 - "$copy/shell.qml" "$root/shell/assets/wallpaper.webp" <<'PY'
+import sys
+path, wp = sys.argv[1], sys.argv[2]
+src = open(path).read()
+ipc = f'''
+    IpcHandler {{
+        target: "p6"
+        function setLock(show: bool): string {{
+            stubLockHost.showLock = show;
+            return String(stubLockHost.showLock);
+        }}
+        function openSlot(slot: string): string {{
+            shellBus.open(slot, "");
+            return String(shellBus.isOpen(slot, ""));
+        }}
+        function closeSlot(slot: string): string {{
+            shellBus.close(slot, "");
+            return String(shellBus.isOpen(slot, ""));
+        }}
+        function isOpen(slot: string): string {{
+            return String(shellBus.isOpen(slot, ""));
+        }}
+        function setMode(m: string): string {{
+            shellServices.profile.setMode(m);
+            return String(shellServices.profile.mode);
+        }}
+        function lastCapture(): string {{
+            return String(shellServices.capture.lastArea);
+        }}
+    }}
+
+    Component.onCompleted: {{
+        shellServices.wallpaper.current = "{wp}";
+        shellServices.network.ssid = "Test network";
+        shellServices.power.hasBattery = true;
+        shellServices.power.batteryPercent = 80;
+        shellServices.wm.focusedMonitor = "WAYLAND-1";
+'''
+src = src.replace("    Component.onCompleted: {", ipc, 1)
+open(path, "w").write(src)
+PY
+
+# Launch wallpaper & isolated prototype shell
+export TEST_WALLPAPER="$root/shell/assets/wallpaper.webp"
+export QS_ICON_THEME=Qogir
+qs -p "$root/tools/nested/content/wallpaper.qml" >/tmp/p6-wp.log 2>&1 &
+wp_pid=$!
+export MUDA_PROFILE=windows
+qs -p "$copy" >/tmp/p6.log 2>&1 &
+qs_pid=$!
+trap 'kill "$qs_pid" "$wp_pid" 2>/dev/null || true' EXIT
+
+status() { qs ipc --pid "$qs_pid" call profile status 2>/dev/null | jq -c '[.profile, .state, .lastError]' 2>/dev/null || true; }
+ready=0
+for _ in {1..30}; do
+    kill -0 "$qs_pid" 2>/dev/null || { echo "FAIL: qs exited early"; cat /tmp/p6.log; exit 1; }
+    st="$(status)"
+    if [[ "$st" == *'"windows","ready",""'* ]]; then
+        ready=1
+        break
+    fi
+    sleep 0.25
+done
+[[ "$ready" -eq 1 ]] || { echo "FAIL: windows profile did not reach ready: $(status)"; cat /tmp/p6.log; exit 1; }
+sleep 0.6
+
+# Fast level-0 PNG capture helpers (10x faster than zlib level 6 on CPU/vgem)
+ipc() { qs ipc --pid "$qs_pid" call p6 "$@"; }
+shot1() { grim -l 0 -o WAYLAND-1 "$root/build/shots/$1-WAYLAND-1.png"; }
+shot2() { grim -l 0 -o WAYLAND-1 "$root/build/shots/$1-WAYLAND-1.png"; grim -l 0 -o HEADLESS-2 "$root/build/shots/$1-HEADLESS-2.png"; }
+wait_closed() {
+    local slot="$1" msg="$2"
+    for _ in {1..15}; do
+        [[ "$(ipc isOpen "$slot")" == "false" ]] && return 0
+        sleep 0.2
+    done
+    echo "FAIL: $msg"
+    echo "--- /tmp/p6.log ---"
+    tail -n 30 /tmp/p6.log || true
+    exit 1
+}
+
+# --- 1. LOCK (curtain -> click sign-in -> type password -> Escape clear -> Escape curtain) ---
+ipc setLock true >/dev/null
+sleep 1.5
+shot2 p6-lock
+"$ptr" move 500 500 wait 100 move 960 540 wait 200 click wait 1200 >/dev/null
+shot1 p6-lock-signin
+"$ptr" type secret wait 450 >/dev/null
+shot1 p6-lock-typed
+"$ptr" key Escape wait 200 key Escape wait 800 >/dev/null
+shot1 p6-lock-esc
+ipc setLock false >/dev/null
+sleep 0.3
+
+# --- 2. POWER (open -> Down focus move -> click Cancel closes -> light mode stays dark -> Escape closes) ---
+ipc openSlot power >/dev/null
+sleep 1.1
+shot2 p6-power
+"$ptr" move 960 200 wait 150 key Down wait 450 >/dev/null
+shot1 p6-power-down
+"$ptr" move 960 200 wait 50 move 960 668 wait 300 click >/dev/null
+wait_closed power "power did not close on Cancel click"
+
+ipc setMode light >/dev/null
+ipc openSlot power >/dev/null
+sleep 0.9
+shot1 p6-power-light
+"$ptr" key Escape >/dev/null
+wait_closed power "power did not close on Escape in light mode"
+ipc setMode dark >/dev/null
+
+# --- 3. SCREENSHOT (dark drag -> exact capture + auto-close; light open -> click close button) ---
+ipc openSlot screenshot >/dev/null
+sleep 1.1
+shot2 p6-screenshot
+"$ptr" move 500 500 wait 50 move 400 300 wait 150 down glide 900 650 shot p6-screenshot-drag up >/dev/null
+wait_closed screenshot "screenshot did not close after drag"
+# Taken only once the closed layer has faded out
+for _ in {1..15}; do cap="$(ipc lastCapture)"; [[ -n "$cap" ]] && break; sleep 0.2; done
+echo "screenshot capture: $cap"
+python3 - "$cap" <<'PY'
+import json, sys
+d = json.loads(sys.argv[1])
+assert abs(d["x"] - 400) <= 2 and abs(d["y"] - 300) <= 2, f"bad origin: {d}"
+assert abs(d["w"] - 500) <= 2 and abs(d["h"] - 350) <= 2, f"bad size: {d}"
+PY
+
+ipc setMode light >/dev/null
+ipc openSlot screenshot >/dev/null
+sleep 1.1
+shot1 p6-screenshot-light
+"$ptr" move 1094 40 wait 150 click >/dev/null
+wait_closed screenshot "screenshot did not close on Close button click"
+ipc setMode dark >/dev/null
+
+# --- 4. POLKIT (dark open -> 46x32 hover #C42B1C -> press & release close; light open -> Escape closes) ---
+wait_polkit_painted() {
+    local want_r="$1"
+    for _ in {1..16}; do
+        shot1 p6-polkit-probe
+        if python3 - "$root/build/shots/p6-polkit-probe-WAYLAND-1.png" "$want_r" <<'PY'
+import sys, numpy as np
+from PIL import Image
+px = np.asarray(Image.open(sys.argv[1]).convert("RGB"))[520, 960].astype(int)
+w = int(sys.argv[2])
+raise SystemExit(0 if all(abs(int(c) - w) <= 6 for c in px) else 1)
+PY
+        then
+            rm -f "$root/build/shots/p6-polkit-probe-WAYLAND-1.png"
+            return 0
+        fi
+        sleep 0.25
+    done
+    rm -f "$root/build/shots/p6-polkit-probe-WAYLAND-1.png"
+}
+
+ipc openSlot polkit >/dev/null
+wait_polkit_painted 44
+sleep 0.3
+shot2 p6-polkit
+# Keep move -> hover shot -> down -> pressed shot -> up in ONE pointer session so wl_pointer never drops hover
+"$ptr" move 500 500 wait 100 move 1164 379 wait 800 shot p6-polkit-hover-close down shot p6-polkit-pressed-close up >/dev/null
+wait_closed polkit "polkit did not close on 46x32 Close button click"
+
+ipc setMode light >/dev/null
+ipc openSlot polkit >/dev/null
+wait_polkit_painted 255
+sleep 0.3
+shot1 p6-polkit-light
+"$ptr" key Escape >/dev/null
+wait_closed polkit "polkit did not close on Escape in light mode"
+
+# --- 5. Behavioural pixel checks across BOTH outputs (landscape WAYLAND-1 + portrait HEADLESS-2) ---
+python3 - "$root/build/shots" <<'PY'
+import sys, numpy as np
+from PIL import Image
+S = sys.argv[1]
+
+def arr(name):
+    return np.asarray(Image.open(f"{S}/{name}").convert("RGB")).astype(int)
+
+# Lock: both outputs show white clock text on curtain; typing changes password box; Escape returns to curtain
+for out in ("WAYLAND-1", "HEADLESS-2"):
+    a = arr(f"p6-lock-{out}.png")
+    h, w, _ = a.shape
+    top_white = ((a[int(h*0.08):int(h*0.25), int(w*0.25):int(w*0.75)] > 235).all(axis=2)).sum()
+    assert top_white > 400, f"lock curtain missing clock on {out} (white={top_white})"
+
+signin = arr("p6-lock-signin-WAYLAND-1.png")
+typed = arr("p6-lock-typed-WAYLAND-1.png")
+box_diff = np.abs(typed[570:606, 812:1108] - signin[570:606, 812:1108]).max(axis=2)
+assert (box_diff > 40).sum() > 80, "typing password did not render masked dots in lock password box"
+esc = arr("p6-lock-esc-WAYLAND-1.png")
+assert ((esc[80:250, 500:1420] > 235).all(axis=2)).sum() > 400, "double Escape did not return lock to curtain"
+
+# Power: both outputs dark + white focus ring; Down moves focus ring; light mode stays #000000
+for out in ("WAYLAND-1", "HEADLESS-2"):
+    p = arr(f"p6-power-{out}.png")
+    assert (p[10, 10] < 5).all(), f"power bg not black on {out}: {p[10, 10]}"
+p0 = arr("p6-power-WAYLAND-1.png")
+p1 = arr("p6-power-down-WAYLAND-1.png")
+assert (np.abs(p1[370:470, 830:1090] - p0[370:470, 830:1090]).max(axis=2) > 80).sum() > 200, "Down key did not move power focus ring"
+pl = arr("p6-power-light-WAYLAND-1.png")
+assert (pl[10, 10] < 5).all(), f"power bg not black in light mode: {pl[10, 10]}"
+
+# Screenshot: toolbar on both outputs, drag cutout shows crisp #FFFFFF border near (400,300)-(900,650)
+drag = arr("p6-screenshot-drag-WAYLAND-1.png")
+top_border = max((drag[y, 405:895] > 240).all(axis=1).mean() for y in (299, 300, 301))
+assert top_border > 0.95, f"screenshot drag top border missing ({top_border:.2f})"
+assert (arr("p6-screenshot-HEADLESS-2.png")[16:64, 460:740].max() > 180), "screenshot toolbar missing on HEADLESS-2"
+
+# Polkit: dialog on WAYLAND-1, scrim-only on HEADLESS-2; close glyph & #C42B1C hover
+pk_h2 = arr("p6-polkit-HEADLESS-2.png")
+# Center of portrait HEADLESS-2 should NOT contain the light/dark UAC dialog (#2C2C2C flat box)
+assert not ((pk_h2[960, 600] == [44, 44, 44]).all()), "polkit dialog unexpectedly rendered on unfocused HEADLESS-2"
+print("behavioural pixel checks: PASS")
+PY
+
+# --- 6. Check zero QML warnings/errors (ignore expected vgem/portal/textinput noise) ---
+errs="$(sed 's/\x1b\[[0-9;]*m//g' /tmp/p6.log | grep -E 'WARN|ERROR' | grep -vE 'portal|textinput|QFontDatabase|wayland\.buffer' || true)"
+if [[ -n "$errs" ]]; then
+    echo "FAIL: QML warnings/errors in /tmp/p6.log:"
+    echo "$errs"
+    exit 1
+fi
+
+# --- 7. Fidelity check ---
+python3 "$root/tools/fidelity/check" lock power screenshot polkit
+
+echo "PASS: Piece 6 (lock, power, screenshot, polkit) verified"

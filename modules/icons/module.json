@@ -1,0 +1,56 @@
+{
+  "format": 1,
+  "name": "icons",
+  "description": "Nothing monochrome and dot-matrix icon themes (Muda-Nothing and Muda-Nothing-Light)",
+  "provides": "icons",
+  "needs": ["python3", "rsvg-convert"],
+  "userFiles": [],
+  "settings": [
+    {
+      "key": "appStyle",
+      "type": "choice",
+      "default": "line",
+      "label": "App icon style",
+      "description": "Line symbol on a circle tile (default), dot-matrix on tile, or original app icon",
+      "choices": [
+        { "value": "line", "label": "Line" },
+        { "value": "dots", "label": "Dots" },
+        { "value": "original", "label": "Original" }
+      ],
+      "profileOverride": true
+    },
+    {
+      "key": "dotDensity",
+      "type": "choice",
+      "default": "24",
+      "label": "Dot grid density",
+      "description": "Number of dots across the symbol when dot-matrix mode is active (24+ px)",
+      "choices": [
+        { "value": "24", "label": "24 dots" },
+        { "value": "32", "label": "32 dots" }
+      ],
+      "profileOverride": true
+    },
+    {
+      "key": "perAppOverrides",
+      "type": "string",
+      "default": "",
+      "label": "Per-app style overrides",
+      "description": "Comma-separated icon=line|dots|original overrides (e.g. firefox=dots,steam=original)",
+      "profileOverride": true
+    },
+    {
+      "key": "autoConvert",
+      "type": "bool",
+      "default": true,
+      "label": "Convert new apps automatically",
+      "description": "Convert icons of newly installed apps via event-driven path trigger",
+      "profileOverride": false
+    }
+  ],
+  "hooks": {
+    "apply": "hook-apply.sh",
+    "undo": "hook-undo.sh",
+    "check": "hook-check.sh"
+  }
+}

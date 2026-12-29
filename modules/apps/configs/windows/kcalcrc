@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# muda windows-style Standard Calculator layout overlay for KCalc (never overwrites user kcalcrc). Colours: configs/windows-dark, -light.
+# Weights in the short Qt form: 50 regular, 63 semibold.
+[Font]
+ButtonFont=Selawik,13,-1,5,50,0,0,0,0,0
+DisplayFont=Selawik,26,-1,5,63,0,0,0,0,0
+
+[General]
+CalculatorMode=simple
+ShowBitset=false
+ShowConstants=false
+ShowHistory=false
+
+[MainWindow]
+MenuBar=Disabled
+StatusBar=Disabled
+ToolBarsMovable=Disabled

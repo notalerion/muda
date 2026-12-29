@@ -1,0 +1,6 @@
+upstream/
+.agents-out
+/build/
+machine.local.*
+.hcom/
+__pycache__/

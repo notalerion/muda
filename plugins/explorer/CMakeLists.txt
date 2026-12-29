@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+cmake_minimum_required(VERSION 3.20)
+project(muda-explorer CXX)
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_AUTOMOC ON)
+find_package(Qt6 REQUIRED COMPONENTS Widgets)
+find_package(KF6KIO REQUIRED)
+find_package(KF6I18n REQUIRED)
+add_library(muda-explorer MODULE explorer.cpp)
+set_target_properties(muda-explorer PROPERTIES PREFIX "")
+target_compile_options(muda-explorer PRIVATE -Wall -Wextra)
+target_link_libraries(muda-explorer PRIVATE Qt6::Widgets KF6::KIOCore KF6::KIOWidgets KF6::KIOFileWidgets KF6::I18n)

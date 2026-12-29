@@ -1,0 +1,62 @@
+{
+  "format": 1,
+  "name": "pointer",
+  "description": "Shake the cursor to find it",
+  "provides": "pointer",
+  "needs": ["hyprctl", "plugin:dynamic-cursors.so"],
+  "userFiles": [],
+  "settings": [
+    {
+      "key": "threshold",
+      "type": "real",
+      "default": 6.0,
+      "label": "Shake sensitivity",
+      "description": "Lower values trigger with less movement",
+      "min": 1.0,
+      "max": 12.0,
+      "step": 0.5
+    },
+    {
+      "key": "base",
+      "type": "real",
+      "default": 4.0,
+      "label": "Initial scale",
+      "min": 1.0,
+      "max": 8.0,
+      "step": 0.5
+    },
+    {
+      "key": "speed",
+      "type": "real",
+      "default": 4.0,
+      "label": "Growth speed",
+      "min": 0.5,
+      "max": 10.0,
+      "step": 0.5
+    },
+    {
+      "key": "limit",
+      "type": "real",
+      "default": 8.0,
+      "label": "Maximum scale",
+      "min": 2.0,
+      "max": 12.0,
+      "step": 0.5
+    },
+    {
+      "key": "timeout",
+      "type": "int",
+      "default": 600,
+      "label": "Shrink delay",
+      "min": 100,
+      "max": 2000,
+      "step": 50,
+      "unit": "ms"
+    }
+  ],
+  "hooks": {
+    "apply": "apply.sh",
+    "undo": "undo.sh",
+    "check": "check.sh"
+  }
+}

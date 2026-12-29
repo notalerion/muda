@@ -1,0 +1,66 @@
+{
+  "name": "nothing",
+  "mode": "dark",
+  "tokens": {
+    "bg": "#000000",
+    "surface": "#111111",
+    "fg": "#ffffff",
+    "muted": "#666666",
+    "accent": "#d71921",
+    "border": "#262626"
+  },
+  "slots": {
+    "bar": {
+      "impl": "nothing",
+      "tokens": {
+        "thickness": 28,
+        "radius": 0
+      }
+    },
+    "launcher": {
+      "impl": "nothing",
+      "tokens": {
+        "width": 820,
+        "height": 560,
+        "radius": 36,
+        "offset": 96
+      }
+    },
+    "power": {
+      "impl": "nothing"
+    },
+    "lock": {
+      "impl": "nothing"
+    },
+    "notifications": {
+      "impl": "nothing"
+    },
+    "osd": {
+      "impl": "nothing"
+    },
+    "quickSettings": {
+      "impl": "nothing"
+    },
+    "wallpaper": {
+      "impl": "nothing"
+    },
+    "altTab": {
+      "impl": "nothing"
+    },
+    "taskView": {
+      "impl": "nothing"
+    },
+    "widgets": {
+      "impl": "nothing"
+    },
+    "screenshot": {
+      "impl": "nothing"
+    },
+    "polkit": {
+      "impl": "nothing"
+    },
+    "clipboard": {
+      "impl": "nothing"
+    }
+  }
+}

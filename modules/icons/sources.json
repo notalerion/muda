@@ -1,0 +1,33 @@
+{
+  "format": 1,
+  "sources": {
+    "monotile": {
+      "url": "https://github.com/TheKimi7/monotile",
+      "commit": "9d45541fa8e207a18207ccdab1b06594183eb7cb",
+      "license": "GPL-3.0-or-later",
+      "localPath": "upstream/pieces/monotile",
+      "role": "base_apps_folders_mimes_devices_poster"
+    },
+    "dotware": {
+      "url": "https://github.com/BocchiTheRockEnjoyer/dotware",
+      "commit": "efbf1aca624bc9823f843bb853029f6be2e3ea03",
+      "license": "GPL-3.0",
+      "localPath": "upstream/pieces/dotware",
+      "role": "base_actions_status_tray_dots"
+    },
+    "arcticons": {
+      "url": "https://github.com/Arcticons-Team/Arcticons-Linux",
+      "commit": "d7df545293b73e7a1b8a5ef7d4ff5fb4bafc7543",
+      "license": "GPL-3.0",
+      "localPath": "upstream/pieces/Arcticons-Linux",
+      "role": "outlined_linux_apps_and_shapes"
+    },
+    "lawnicons": {
+      "url": "https://github.com/LawnchairLauncher/lawnicons",
+      "commit": "7b6ef5c0340bb3d9e84104b2f92ce04722858937",
+      "license": "Apache-2.0",
+      "localPath": "upstream/pieces/lawnicons",
+      "role": "outlined_brand_glyphs"
+    }
+  }
+}

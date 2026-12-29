@@ -1,0 +1,490 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-only
+# Part test: windows Alt+Tab (prototype/profiles/slots/altTab/windows/*)
+# Proves: qmllint, single Alt+Tab + release closes and activates MRU window,
+# MRU back-and-forth toggle, stationary pointer does not steal selection,
+# real pointer hover + click, keyboard navigation + scrolling, address-backed
+# selection when window list mutates, monitor focus change while open releases
+# Exclusive keyboard, formatTitle app name mapping, both outputs (landscape +
+# portrait), dark + light modes, pixel/colour measurements + overlay/difference
+# images, and standalone operation when all other optional slots are absent.
+set -eEuo pipefail
+trap 'echo "FAIL [altTab]: error at line $LINENO (status $?)" >&2' ERR
+
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+root=$(cd "$here/../.." && pwd)
+. "$root/tools/nested/guard.sh"
+
+fail() {
+    echo "FAIL [altTab]: $*" >&2
+    if [[ -f /tmp/part-alttab.log ]]; then
+        echo "--- /tmp/part-alttab.log ---" >&2
+        tail -n 40 /tmp/part-alttab.log >&2 || true
+    fi
+    exit 1
+}
+
+echo "[altTab] step 1: qmllint"
+# 1. Static QML lint (0 warnings/errors)
+/usr/lib/qt6/bin/qmllint \
+    "$root/prototype/profiles/slots/altTab/windows/Surface.qml" \
+    "$root/prototype/profiles/slots/altTab/windows/AltTabContent.qml" \
+    "$root/prototype/profiles/slots/altTab/windows/AltTabCard.qml"
+
+# 2. Prepare isolated prototype copy with TestContent + live Hyprland wm bridge + testbus IPC
+export TEST_WALLPAPER="$root/shell/assets/wallpaper.webp"
+export MUDA_MODULES_ROOT="$root/modules"
+export QS_ICON_THEME=Win11-dark
+copy=/tmp/part-alttab-proto
+rm -rf "$copy"
+cp -r "$root/prototype/profiles" "$copy"
+cp "$root/tools/nested/content/TestContent.qml" "$copy/"
+
+python3 - "$copy" <<'PY'
+import pathlib, sys
+copy = pathlib.Path(sys.argv[1])
+
+shell = (copy / "shell.qml").read_text()
+shell = shell.replace(
+    "    Services {\n",
+    "    TestContent {\n        services: shellServices\n        bus: shellBus\n    }\n\n    Services {\n",
+    1,
+)
+ipc_addition = """
+    IpcHandler {
+        target: "testbus"
+
+        function nextHold(): string {
+            shellBus.emit("altTab.next", "", { holdAlt: true });
+            return "ok";
+        }
+        function prevHold(): string {
+            shellBus.emit("altTab.prev", "", { holdAlt: true });
+            return "ok";
+        }
+        function commit(): string {
+            shellBus.emit("altTab.commit", "", null);
+            return "ok";
+        }
+        function cancel(): string {
+            shellBus.emit("altTab.cancel", "", null);
+            return "ok";
+        }
+        function openOn(scr: string): string {
+            shellBus.open("altTab", scr);
+            return "ok";
+        }
+        function closeOn(scr: string): string {
+            shellBus.close("altTab", scr);
+            return "ok";
+        }
+        function setMode(m: string): string {
+            shellServices.profile.setMode(m);
+            return shellServices.profile.mode;
+        }
+        function checkTitles(): string {
+            return shellServices.apps.formatTitle("org.kde.kcalc", "KCalc")
+                + "|" + shellServices.apps.formatTitle("org.kde.kwrite", "notes.txt — KWrite");
+        }
+    }
+"""
+idx = shell.rfind("}")
+shell = shell[:idx] + ipc_addition + "}\n"
+(copy / "shell.qml").write_text(shell)
+
+svc_wm = copy / "services/wm.qml"
+if svc_wm.exists():
+    svc_wm.write_text("""import QtQuick
+import Quickshell
+
+QtObject {
+    id: root
+
+    property var workspaces: [1, 2, 3, 4, 5]
+    property int activeWorkspaceId: 1
+    property string focusedMonitor: ""
+    property var toplevels: []
+
+    function normAddr(addr) {
+        const clean = String(addr ?? "").replace(/^(?:address:)?(?:0x)?/i, "");
+        return clean ? ("address:0x" + clean) : "";
+    }
+
+    function activeWorkspaceFor(screenName) {
+        return activeWorkspaceId;
+    }
+
+    function focusWorkspace(wsId) {
+        const n = Number(wsId) || 1;
+        activeWorkspaceId = n;
+        Quickshell.execDetached(["hyprctl", "eval", `hl.dispatch(hl.dsp.focus({ workspace = "${n}" }))`]);
+    }
+
+    function focusWindow(addr) {
+        const sel = normAddr(addr);
+        if (sel)
+            Quickshell.execDetached(["hyprctl", "eval", `hl.dispatch(hl.dsp.focus({ window = "${sel}" }))`]);
+    }
+
+    function restoreWindow(addr) {
+        focusWindow(addr);
+    }
+
+    function closeWindow(addr) {
+        const sel = normAddr(addr);
+        if (sel)
+            Quickshell.execDetached(["hyprctl", "eval", `hl.dispatch(hl.dsp.window.close({ window = "${sel}" }))`]);
+    }
+
+    function minimizeWindow(addr) {}
+    function moveWindowToWorkspace(addr, wsId) {
+        const sel = normAddr(addr);
+        const n = Number(wsId) || 1;
+        if (sel)
+            Quickshell.execDetached(["hyprctl", "eval", `hl.dispatch(hl.dsp.window.move({ workspace = "${n}", window = "${sel}", follow = false }))`]);
+    }
+    function pinWindow(addr) {}
+    function snapWindow(addr, zone) {}
+}
+""")
+PY
+
+export MUDA_NO_BLUR=1
+
+qs_pid=""
+extra_pids=()
+cleanup() {
+    [[ -n "$qs_pid" ]] && kill "$qs_pid" 2>/dev/null || true
+    for p in "${extra_pids[@]:-}"; do
+        [[ -n "$p" ]] && kill "$p" 2>/dev/null || true
+    done
+}
+trap cleanup EXIT
+
+qs -p "$root/tools/nested/content/wallpaper.qml" >/tmp/part-alttab-wp.log 2>&1 &
+extra_pids+=("$!")
+
+hyprctl eval 'hl.window_rule({ match = { class = ".*" }, float = true })' >/dev/null
+hyprctl eval 'hl.window_rule({ match = { title = "AT_One" }, move = { 100, 90 }, size = { 700, 440 } })' >/dev/null
+hyprctl eval 'hl.window_rule({ match = { title = "AT_Two" }, move = { 540, 180 }, size = { 760, 480 } })' >/dev/null
+hyprctl eval 'hl.window_rule({ match = { title = "AT_Three" }, move = { 1120, 110 }, size = { 620, 500 } })' >/dev/null
+hyprctl eval 'hl.window_rule({ match = { title = "AT_Four" }, move = { 260, 420 }, size = { 680, 420 } })' >/dev/null
+hyprctl eval 'hl.window_rule({ match = { title = "AT_Five" }, move = { 920, 420 }, size = { 640, 400 } })' >/dev/null
+
+focus_monitor() {
+    local mon=$1
+    hyprctl eval "hl.dispatch(hl.dsp.focus({ monitor = '$mon' }))" >/dev/null
+}
+focus_monitor WAYLAND-1
+
+cat >/tmp/part-alttab-wins.qml <<'QML'
+import QtQuick
+import Quickshell
+
+ShellRoot {
+    Variants {
+        model: [
+            { t: "AT_One", c: "#1e293b", w: 700, h: 440 },
+            { t: "AT_Two", c: "#f8fafc", w: 760, h: 480 },
+            { t: "AT_Three", c: "#1e1b4b", w: 620, h: 500 },
+            { t: "AT_Four", c: "#0f172a", w: 680, h: 420 },
+            { t: "AT_Five", c: "#312e81", w: 640, h: 400 }
+        ]
+        FloatingWindow {
+            id: win
+            required property var modelData
+            property bool alive: false
+            title: modelData.t
+            visible: alive
+            implicitWidth: modelData.w
+            implicitHeight: modelData.h
+            color: modelData.c
+            Component.onCompleted: Qt.callLater(() => { win.alive = true; })
+            onClosed: alive = false
+            Text {
+                anchors.centerIn: parent
+                text: win.modelData.t
+                font.pixelSize: 28
+                color: win.modelData.c === "#f8fafc" ? "#0f172a" : "#f8fafc"
+            }
+        }
+    }
+}
+QML
+
+win_count() { hyprctl -j clients | jq length; }
+active_title() { hyprctl -j activewindow | jq -r '.title // ""'; }
+layer_open_on() {
+    local out=$1
+    hyprctl -j layers | jq -e --arg o "$out" '.[$o].levels["3"] // [] | any(.namespace == "muda-proto-altTab-windows")' >/dev/null 2>&1
+}
+wait_layer() {
+    local out=$1 want=$2
+    for _ in {1..50}; do
+        if [[ $want == open ]] && layer_open_on "$out"; then return 0; fi
+        if [[ $want == closed ]] && ! layer_open_on "$out"; then return 0; fi
+        sleep 0.1
+    done
+    return 1
+}
+focus_by_title() {
+    local title=$1
+    local addr
+    addr=$(hyprctl -j clients | jq -r --arg t "$title" '.[] | select(.title == $t) | .address' | head -n1)
+    [[ -n "$addr" ]] || fail "window $title not found"
+    hyprctl eval "hl.dispatch(hl.dsp.focus({ window = 'address:$addr' }))" >/dev/null
+    for _ in {1..40}; do
+        [[ $(active_title) == "$title" ]] && return 0
+        sleep 0.05
+    done
+    fail "could not focus $title (active=$(active_title))"
+}
+close_by_title() {
+    local title=$1
+    local addr
+    addr=$(hyprctl -j clients | jq -r --arg t "$title" '.[] | select(.title == $t) | .address' | head -n1)
+    [[ -n "$addr" ]] || fail "window $title not found for close"
+    hyprctl eval "hl.dispatch(hl.dsp.window.close({ window = 'address:$addr' }))" >/dev/null
+}
+
+echo "[altTab] step 2: spawning 5 SHM test windows"
+qs -p /tmp/part-alttab-wins.qml >/tmp/part-alttab-wins.log 2>&1 &
+extra_pids+=("$!")
+for _ in {1..100}; do (($(win_count) >= 5)) && break; sleep 0.1; done
+(($(win_count) == 5)) || fail "expected 5 test windows, got $(win_count)"
+
+# Park pointer stationary over a non-MRU card area BEFORE establishing MRU focus chain (#5848 item 4)
+"$root/tools/nested/pointer" move 1280 390 wait 100
+
+# Establish explicit MRU order: AT_One (oldest) -> AT_Two -> AT_Five -> AT_Three -> AT_Four (current=0, prev=AT_Three=1)
+for t in AT_One AT_Two AT_Five AT_Three AT_Four; do
+    focus_by_title "$t"
+    sleep 0.08
+done
+[[ $(active_title) == "AT_Four" ]] || fail "initial active window is $(active_title), expected AT_Four"
+
+MUDA_PROFILE=windows qs -p "$copy" >/tmp/part-alttab.log 2>&1 &
+qs_pid=$!
+st=""
+for _ in {1..60}; do
+    st=$(qs ipc --pid "$qs_pid" call profile status 2>/dev/null || true)
+    [[ $st == *'"ready"'* ]] && break
+    sleep 0.25
+done
+[[ $st == *'"ready"'* ]] || fail "windows profile did not reach ready: $st"
+sleep 0.4
+[[ $(qs ipc --pid "$qs_pid" call testbus checkTitles | tr -d '"') == "Calculator|notes.txt — Notepad" ]] || fail "formatTitle did not map KCalc/KWrite to Calculator/Notepad"
+
+# 3. Single Alt+Tab + release closes switcher AND activates MRU #1 (AT_Three), ignoring stationary pointer (#5848 items 1, 2, 4)
+echo "[altTab] step 3: single Alt+Tab + release"
+qs ipc --pid "$qs_pid" call testbus nextHold >/dev/null
+wait_layer WAYLAND-1 open || fail "altTab did not map on WAYLAND-1"
+! layer_open_on HEADLESS-2 || fail "altTab should open only on focused monitor WAYLAND-1"
+sleep 0.15
+qs ipc --pid "$qs_pid" call testbus commit >/dev/null
+wait_layer WAYLAND-1 closed || fail "altTab stayed open after single Alt+Tab + commit"
+for _ in {1..40}; do [[ $(active_title) == "AT_Three" ]] && break; sleep 0.05; done
+[[ $(active_title) == "AT_Three" ]] || fail "after 1st Alt+Tab expected MRU window AT_Three, got $(active_title)"
+
+# 4. Second single Alt+Tab + release toggles BACK to AT_Four (#5848 item 2: back-and-forth MRU)
+echo "[altTab] step 4: 2nd Alt+Tab back-and-forth MRU"
+sleep 0.12
+qs ipc --pid "$qs_pid" call testbus nextHold >/dev/null
+wait_layer WAYLAND-1 open || fail "altTab did not reopen on 2nd Alt+Tab"
+sleep 0.15
+qs ipc --pid "$qs_pid" call testbus commit >/dev/null
+wait_layer WAYLAND-1 closed || fail "altTab did not close on 2nd commit"
+for _ in {1..40}; do [[ $(active_title) == "AT_Four" ]] && break; sleep 0.05; done
+[[ $(active_title) == "AT_Four" ]] || fail "after 2nd Alt+Tab expected back-and-forth return to AT_Four, got $(active_title)"
+
+# 5. Multi-row Down/Up + Right + Return keyboard navigation via virtual keyboard (5 windows = 2 rows)
+echo "[altTab] step 5: keyboard navigation (Down/Up/Right/Return)"
+qs ipc --pid "$qs_pid" call testbus nextHold >/dev/null
+wait_layer WAYLAND-1 open || fail "altTab did not open for keyboard test"
+sleep 0.15
+"$root/tools/nested/pointer" key Down wait 100 key Up wait 100 key Right wait 120 key Return
+wait_layer WAYLAND-1 closed || fail "altTab did not close on Return key"
+for _ in {1..40}; do [[ $(active_title) == "AT_Five" ]] && break; sleep 0.05; done
+[[ $(active_title) == "AT_Five" ]] || fail "expected AT_Five after Down+Up+Right+Return, got $(active_title)"
+
+# 6. Address-backed selection survives window list mutation while open (#5848 item 5)
+echo "[altTab] step 6: address-backed selection on window close"
+focus_by_title "AT_Four"
+sleep 0.12
+# MRU is now: [AT_Four(0), AT_Five(1), AT_Three(2), AT_Two(3), AT_One(4)]
+qs ipc --pid "$qs_pid" call testbus nextHold >/dev/null
+wait_layer WAYLAND-1 open || fail "altTab did not open for address-stability test"
+sleep 0.15
+# Step Right twice from index 1 (AT_Five) -> index 3 (AT_Two)
+"$root/tools/nested/pointer" key Right wait 100 key Right wait 120
+# Close AT_Five (index 1 disappears while open, shifting AT_Two from index 3 to index 2!)
+close_by_title "AT_Five"
+for _ in {1..50}; do (($(win_count) == 4)) && break; sleep 0.08; done
+sleep 0.2
+qs ipc --pid "$qs_pid" call testbus commit >/dev/null
+wait_layer WAYLAND-1 closed || fail "altTab did not close after list mutation commit"
+for _ in {1..40}; do [[ $(active_title) == "AT_Two" ]] && break; sleep 0.05; done
+[[ $(active_title) == "AT_Two" ]] || fail "selection drifted on window close: expected AT_Two, got $(active_title)"
+
+# 7. Monitor focus moves to HEADLESS-2 while open on WAYLAND-1: cancel with screenName "" releases Exclusive keyboard (#5848 item 3)
+echo "[altTab] step 7: monitor focus change while open"
+focus_monitor WAYLAND-1
+qs ipc --pid "$qs_pid" call testbus nextHold >/dev/null
+wait_layer WAYLAND-1 open || fail "altTab did not open before monitor switch"
+focus_monitor HEADLESS-2
+sleep 0.12
+qs ipc --pid "$qs_pid" call testbus cancel >/dev/null
+wait_layer WAYLAND-1 closed || fail "altTab on WAYLAND-1 ignored cancel after focus moved to HEADLESS-2"
+focus_monitor WAYLAND-1
+
+# 8. Real pointer hover + click on WAYLAND-1 (single open monitor, as in real usage), then Dark & Light shots on both outputs
+echo "[altTab] step 8: hover + click and dark/light shots on both outputs"
+qs ipc --pid "$qs_pid" call testbus openOn WAYLAND-1 >/dev/null
+wait_layer WAYLAND-1 open || fail "altTab did not open on WAYLAND-1 for hover/click"
+sleep 0.3
+"$root/tools/nested/pointer" move 960 360 glide 1000 360 wait 150
+"$root/tools/nested/shot" part-altTab-hover
+"$root/tools/nested/pointer" move 1000 360 wait 80 click
+wait_layer WAYLAND-1 closed || fail "clicking hovered card did not close altTab on WAYLAND-1"
+
+qs ipc --pid "$qs_pid" call testbus openOn WAYLAND-1 >/dev/null
+qs ipc --pid "$qs_pid" call testbus openOn HEADLESS-2 >/dev/null
+wait_layer WAYLAND-1 open || fail "altTab did not open on WAYLAND-1"
+wait_layer HEADLESS-2 open || fail "altTab did not open on HEADLESS-2"
+sleep 0.35
+"$root/tools/nested/shot" part-altTab-dark
+qs ipc --pid "$qs_pid" call testbus closeOn WAYLAND-1 >/dev/null
+qs ipc --pid "$qs_pid" call testbus closeOn HEADLESS-2 >/dev/null
+wait_layer WAYLAND-1 closed || fail "altTab dark did not close on WAYLAND-1"
+wait_layer HEADLESS-2 closed || fail "altTab dark did not close on HEADLESS-2"
+
+qs ipc --pid "$qs_pid" call testbus setMode light >/dev/null
+sleep 0.2
+qs ipc --pid "$qs_pid" call testbus openOn WAYLAND-1 >/dev/null
+wait_layer WAYLAND-1 open || fail "altTab light did not open on WAYLAND-1"
+sleep 0.25
+"$root/tools/nested/pointer" key Escape
+wait_layer WAYLAND-1 closed || fail "altTab light did not close on Escape"
+
+qs ipc --pid "$qs_pid" call testbus openOn WAYLAND-1 >/dev/null
+qs ipc --pid "$qs_pid" call testbus openOn HEADLESS-2 >/dev/null
+wait_layer WAYLAND-1 open || fail "altTab light did not reopen on WAYLAND-1"
+wait_layer HEADLESS-2 open || fail "altTab light did not open on HEADLESS-2"
+sleep 0.35
+"$root/tools/nested/shot" part-altTab-light
+qs ipc --pid "$qs_pid" call testbus closeOn WAYLAND-1 >/dev/null
+qs ipc --pid "$qs_pid" call testbus closeOn HEADLESS-2 >/dev/null
+wait_layer WAYLAND-1 closed || fail "altTab light did not close on WAYLAND-1"
+wait_layer HEADLESS-2 closed || fail "altTab light did not close on HEADLESS-2"
+
+if sed 's/\x1b\[[0-9;]*m//g' /tmp/part-alttab.log | grep -E 'slots/altTab|ReferenceError|TypeError'; then
+    fail "QML warnings/errors logged for slots/altTab"
+fi
+
+kill "$qs_pid" 2>/dev/null || true
+wait "$qs_pid" 2>/dev/null || true
+qs_pid=""
+
+# 10. Pixel & colour fidelity verification on rendered shots + overlay/difference generation
+python3 - "$root" <<'PY'
+import pathlib, sys
+import numpy as np
+from PIL import Image, ImageChops
+
+root = pathlib.Path(sys.argv[1])
+shots = root / "build/shots"
+
+dark_w1 = np.asarray(Image.open(shots / "part-altTab-dark-WAYLAND-1.png").convert("RGB")).astype(int)
+dark_h2 = np.asarray(Image.open(shots / "part-altTab-dark-HEADLESS-2.png").convert("RGB")).astype(int)
+light_w1 = np.asarray(Image.open(shots / "part-altTab-light-WAYLAND-1.png").convert("RGB")).astype(int)
+hover_w1 = np.asarray(Image.open(shots / "part-altTab-hover-WAYLAND-1.png").convert("RGB")).astype(int)
+
+assert dark_w1.shape == (1080, 1920, 3), f"unexpected WAYLAND-1 size {dark_w1.shape}"
+assert dark_h2.shape == (1920, 1200, 3), f"unexpected HEADLESS-2 portrait size {dark_h2.shape}"
+
+def count_colour(arr, rgb, tol=6):
+    return int((np.abs(arr - np.array(rgb)).max(axis=2) <= tol).sum())
+
+ring_dark_w1 = count_colour(dark_w1, [0x4C, 0xC2, 0xFF], tol=6)
+ring_dark_h2 = count_colour(dark_h2, [0x4C, 0xC2, 0xFF], tol=6)
+ring_light_w1 = count_colour(light_w1, [0x00, 0x67, 0xC0], tol=8) + count_colour(light_w1, [0x00, 0x78, 0xD4], tol=8)
+
+assert ring_dark_w1 > 800, f"dark selection ring (#4CC2FF) missing on WAYLAND-1 ({ring_dark_w1} px)"
+assert ring_dark_h2 > 800, f"dark selection ring (#4CC2FF) missing on HEADLESS-2 ({ring_dark_h2} px)"
+assert ring_light_w1 > 800, f"light selection ring missing on WAYLAND-1 ({ring_light_w1} px)"
+
+# Isolate the switcher pane above the taskbar by subtracting dark from light (cancels background windows)
+pane_diff = np.abs(light_w1[120:950, :, :] - dark_w1[120:950, :, :]).max(axis=2) > 120
+pane_cols = np.where(pane_diff.sum(axis=0) > 400)[0]
+assert len(pane_cols) > 400, "could not locate switcher panel bounds"
+left_x, right_x = int(pane_cols.min()), int(pane_cols.max())
+center_x = (left_x + right_x) / 2.0
+assert abs(center_x - 959.5) <= 1.5, f"switcher pane not horizontally centered: [{left_x}, {right_x}] center={center_x}"
+
+hover_diff = int(np.abs(hover_w1[230:550, 750:1170] - dark_w1[230:550, 750:1170]).max(axis=2).sum())
+assert hover_diff > 500, f"hover state produced no visual change on hovered card (diff={hover_diff})"
+
+ref_path = root / "upstream/win-ref/alttab-1.jpg"
+if ref_path.is_file():
+    ref_img = Image.open(ref_path).convert("RGB")
+    ours_img = Image.open(shots / "part-altTab-dark-WAYLAND-1.png").convert("RGB")
+    if ref_img.size == ours_img.size:
+        Image.blend(ref_img, ours_img, 0.5).save(shots / "overlay-altTab.png")
+        ImageChops.difference(ref_img, ours_img).save(shots / "difference-altTab.png")
+PY
+
+if python3 -c 'import json,sys; sys.exit(0 if "altTab" in json.load(open(sys.argv[1])) else 1)' "$root/tools/fidelity/numbers.json"; then
+    python3 "$root/tools/fidelity/check" altTab
+fi
+
+# 11. Independence check: altTab works with every other slot folder deleted
+indep=/tmp/part-alttab-indep
+rm -rf "$indep"
+cp -r "$root/prototype/profiles" "$indep"
+for d in "$indep"/slots/*; do
+    [[ $(basename "$d") == "altTab" ]] || rm -rf "$d"
+done
+cat >"$indep/profiles/windows.json" <<'JSON'
+{
+  "name": "windows",
+  "mode": "dark",
+  "tokens": {
+    "bg": "#202020",
+    "surface": "#2d2d2d",
+    "fg": "#f3f3f3",
+    "muted": "#9a9a9a",
+    "accent": "#0078d4",
+    "border": "#3a3a3a",
+    "transparency": true,
+    "fontFamily": "Selawik"
+  },
+  "slots": {
+    "altTab": { "impl": "windows" }
+  }
+}
+JSON
+cat >"$indep/profiles/default.json" <<'JSON'
+{
+  "name": "default",
+  "mode": "dark",
+  "tokens": {},
+  "slots": {}
+}
+JSON
+
+MUDA_PROFILE=windows MUDA_TEST_OPEN_SLOTS=windows:altTab qs -p "$indep" >/tmp/part-alttab-indep.log 2>&1 &
+qs_pid=$!
+st=""
+for _ in {1..30}; do
+    st=$(qs ipc --pid "$qs_pid" call profile status 2>/dev/null || true)
+    [[ $st == *'"ready"'* ]] && break
+    sleep 0.2
+done
+[[ $st == *'"ready"'* ]] || fail "standalone altTab (all other slots deleted) failed: $st"
+wait_layer WAYLAND-1 open || fail "standalone altTab did not map on WAYLAND-1"
+wait_layer HEADLESS-2 open || fail "standalone altTab did not map on HEADLESS-2"
+if sed 's/\x1b\[[0-9;]*m//g' /tmp/part-alttab-indep.log | grep -E 'WARN|ERROR' | grep -vE 'portal|textinput'; then
+    fail "standalone altTab logged warnings/errors"
+fi
+
+echo "PASS: altTab"

@@ -1,0 +1,126 @@
+#!/usr/bin/env bash
+# Part test: split Services.qml (shell/profiles/services/*.qml + prototype/profiles/services/*.qml)
+# Runs inside tools/nested/session; self-contained (depends only on default slots + temp polkit test profile).
+set -euo pipefail
+
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+export QML_IMPORT_PATH="$root/build/prefix/lib/qt6/qml"
+export LD_LIBRARY_PATH="$root/build/prefix/lib:${LD_LIBRARY_PATH:-}"
+
+# 1. Verify qmllint on prototype split services (0 warnings)
+/usr/lib/qt6/bin/qmllint "$root/prototype/profiles/Services.qml" "$root"/prototype/profiles/services/*.qml
+
+# Build a minimal self-contained profiles root in /tmp with default + polkit-test
+tmp_profiles=/tmp/part-services-profiles
+rm -rf "$tmp_profiles"
+mkdir -p "$tmp_profiles/profiles" "$tmp_profiles/slots/polkit/stub"
+cp -r "$root/prototype/profiles/styles" "$tmp_profiles/"
+cp -r "$root/prototype/profiles/slots/bar" "$tmp_profiles/slots/"
+cp -r "$root/prototype/profiles/slots/launcher" "$tmp_profiles/slots/"
+cp -r "$root/prototype/profiles/slots/power" "$tmp_profiles/slots/"
+cp -r "$root/prototype/profiles/slots/lock" "$tmp_profiles/slots/"
+cat >"$tmp_profiles/profiles/default.json" <<'EOF'
+{
+  "name": "default",
+  "mode": "dark",
+  "tokens": { "bg": "#181926", "surface": "#24273a", "fg": "#cad3f5", "muted": "#6e738d", "accent": "#8aadf4", "border": "#363a4f" },
+  "slots": {
+    "bar": { "impl": "default", "tokens": { "thickness": 44, "radius": 10 } },
+    "launcher": { "impl": "default", "tokens": { "width": 420, "height": 320, "radius": 14, "offset": 56 } },
+    "power": { "impl": "default", "tokens": { "radius": 12 } },
+    "lock": { "impl": "default" }
+  }
+}
+EOF
+cat >"$tmp_profiles/slots/polkit/slot.json" <<'EOF'
+{ "scope": "global", "mustMap": false }
+EOF
+cat >"$tmp_profiles/slots/polkit/stub/Surface.qml" <<'EOF'
+import QtQuick
+import Quickshell
+Scope {
+    required property var tokens
+    required property var services
+    required property var bus
+    property bool committed: false
+    readonly property bool surfaceReady: true
+    readonly property bool mustMap: false
+    readonly property bool backingWindowVisible: false
+    readonly property string surfaceNamespace: ""
+    readonly property int reportedExclusiveZone: 0
+}
+EOF
+cat >"$tmp_profiles/profiles/polkit-test.json" <<'EOF'
+{
+  "name": "polkit-test",
+  "extends": "default",
+  "mode": "dark",
+  "slots": {
+    "polkit": { "impl": "stub" }
+  }
+}
+EOF
+
+export MUDA_PROFILES_ROOT="$tmp_profiles"
+
+# 2. Prototype shell loads default cleanly via split stub services
+MUDA_PROFILE=default qs -p "$root/prototype/profiles" >/tmp/part-services-proto.log 2>&1 &
+pid=$!
+trap 'kill $pid 2>/dev/null || true' EXIT
+st=""
+for _ in {1..40}; do
+    st=$(qs ipc --pid "$pid" call profile status 2>/dev/null || true)
+    [[ $st == *'"ready"'* ]] && break
+    sleep 0.5
+done
+[[ $st == *'"ready"'* ]] || { echo "FAIL: prototype shell not ready: $st" >&2; cat /tmp/part-services-proto.log >&2; exit 1; }
+if grep -E '@profiles/services/|ReferenceError|not a type' /tmp/part-services-proto.log; then
+    echo "FAIL: prototype services errors found" >&2
+    exit 1
+fi
+kill "$pid" 2>/dev/null || true
+wait "$pid" 2>/dev/null || true
+
+# 3. Real shell loads default cleanly via split services
+MUDA_PROFILE=default qs -p "$root/shell" >/tmp/part-services-real.log 2>&1 &
+pid=$!
+st=""
+for _ in {1..40}; do
+    st=$(qs ipc --pid "$pid" call profile status 2>/dev/null || true)
+    [[ $st == *'"ready"'* ]] && break
+    sleep 0.5
+done
+sleep 1.5
+[[ $st == *'"ready"'* ]] || { echo "FAIL: real shell not ready: $st" >&2; cat /tmp/part-services-real.log >&2; exit 1; }
+if grep -E '@profiles/services/|@profiles/Services.qml' /tmp/part-services-real.log | grep -E 'ReferenceError|TypeError|not a type|ERROR'; then
+    echo "FAIL: real shell services errors found" >&2
+    exit 1
+fi
+kill "$pid" 2>/dev/null || true
+wait "$pid" 2>/dev/null || true
+
+# 4. Missing PolkitHost URL still boots shell, warns once, stays off across reswitch
+rm -rf /tmp/part-services-missing
+cp -r "$root/shell" /tmp/part-services-missing
+sed -i 's|../PolkitHost.qml|../MissingPolkitHost.qml|g' /tmp/part-services-missing/profiles/services/polkit.qml
+MUDA_PROFILE=polkit-test qs -p /tmp/part-services-missing >/tmp/part-services-missing.log 2>&1 &
+pid=$!
+st=""
+for _ in {1..40}; do
+    st=$(qs ipc --pid "$pid" call profile status 2>/dev/null || true)
+    [[ $st == *'"ready"'* ]] && break
+    sleep 0.5
+done
+sleep 2.2
+[[ $st == *'"ready"'* ]] || { echo "FAIL: missing-polkit shell not ready: $st" >&2; cat /tmp/part-services-missing.log >&2; exit 1; }
+qs ipc --pid "$pid" call profile switchTo default >/dev/null 2>&1 || true
+sleep 0.5
+qs ipc --pid "$pid" call profile switchTo polkit-test >/dev/null 2>&1 || true
+sleep 2.0
+warns=$(grep -c 'PolkitHost failed to load' /tmp/part-services-missing.log || true)
+[[ $warns -eq 1 ]] || { echo "FAIL: expected 1 PolkitHost warning, got $warns" >&2; cat /tmp/part-services-missing.log >&2; exit 1; }
+kill "$pid" 2>/dev/null || true
+wait "$pid" 2>/dev/null || true
+trap - EXIT
+
+echo "PASS: services-split (prototype, real shell, missing-polkit)"

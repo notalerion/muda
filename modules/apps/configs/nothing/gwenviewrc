@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# muda nothing-style edge-to-edge Gallery layout overlay for Gwenview (never overwrites user gwenviewrc).
+[General]
+ListThumbnails=false
+SideBarIsVisible=false
+SideBarIsVisibleViewPage=false
+StatusBarVisibleBrowsePage=false
+StatusBarVisibleViewPage=false
+ThumbnailBarIsVisible=false
+
+[MainWindow]
+MenuBar=Disabled
+StatusBar=Disabled
+ToolBarsMovable=Disabled
+
+[MainWindow][Toolbar mainToolBar]
+IconSize=16
+ToolButtonStyle=IconOnly

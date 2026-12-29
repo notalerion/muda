@@ -1,0 +1,10 @@
+[Unit]
+Description=Convert newly installed app icons for Muda-Nothing
+ConditionPathExists=%h/.local/share/muda/current/modules/icons/build.py
+ConditionPathExists=%h/.local/share/muda/icons/current
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 "%h/.local/share/muda/current/modules/icons/build.py" sync-installed --only-if-active
+Nice=10
+IOSchedulingClass=idle

@@ -1,0 +1,7 @@
+*.so
+*.so.new
+*.built-for
+*.built-for.new
+.built-for
+build.log
+.build.lock

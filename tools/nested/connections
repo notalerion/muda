@@ -1,0 +1,638 @@
+#!/usr/bin/env python3
+"""Inside a session: a made-up NetworkManager and BlueZ on the bus of the sandbox, so the real
+nmcli, bluetoothctl and Quickshell run with nothing real behind them.
+
+  tools/nested/connections [--start WORDS]... CMD [ARGS...]   run CMD with both services
+  tools/nested/connections do WORDS...                        change something meanwhile
+
+WORDS: cable on|off, internet full|portal|limited|none, stick on|off (the Wi-Fi adapter),
+wifi on|off, wifi-switch on|off (the hardware one), nm on|off, bluez on|off, bluetooth on|off,
+bt-adapter on|off, join SSID (as if known), leave, last-secret (prints ok or wrong, never the word)
+
+The password of every locked network is in PASSWORD below; the keyboard asks for a code.
+"""
+import asyncio
+import os
+import sys
+import time
+import uuid
+
+from dbus_fast import Message, MessageType, Variant as V
+from dbus_fast.aio import MessageBus
+
+PASSWORD = "correct horse"
+NM, NMP = "org.freedesktop.NetworkManager", "/org/freedesktop/NetworkManager"
+BZ, HCI = "org.bluez", "/org/bluez/hci0"
+PROPS, OM = "org.freedesktop.DBus.Properties", "org.freedesktop.DBus.ObjectManager"
+FAKE = "org.muda.Fake"
+# name, strength, MHz, kind
+APS = [("Blue Heron", 88, 5180, "wpa2"), ("Blue Heron", 61, 2437, "wpa2"), ("Lighthouse 5G", 72, 5500, "wpa3"),
+       ("Cafe: Corner", 55, 2412, "open"), ("Maple Street 12", 43, 2462, "wpa2"), ("Printer-Setup", 24, 2437, "open"),
+       ("Harbour Office", 18, 5240, "eap")]
+# address, name, icon, paired, connected, battery, how it pairs
+BT = [("AA:BB:CC:00:00:01", "WH-1000XM5", "audio-headphones", 1, 1, 70, ""), ("AA:BB:CC:00:00:02", "MX Master 3S", "input-mouse", 1, 1, 45, ""),
+      ("AA:BB:CC:00:00:03", "Xbox Wireless Controller", "input-gaming", 1, 0, None, ""), ("AA:BB:CC:00:00:04", "Pixel 9", "phone", 0, 0, None, "confirm"),
+      ("AA:BB:CC:00:00:05", "Keychron K3", "input-keyboard", 0, 0, None, "display"), ("AA:BB:CC:00:00:06", "Kitchen speaker", "audio-speakers", 0, 0, None, "")]
+
+
+class Failure(Exception):
+    pass
+
+
+class Service:
+    """Objects as plain dictionaries: path -> interface -> property -> Variant."""
+
+    def __init__(self, name, root):
+        self.name, self.root, self.objects, self.bus = name, root, {}, None
+
+    async def start(self):
+        if not self.bus:
+            self.bus = await MessageBus(bus_address=ADDRESS).connect()
+            self.bus.add_message_handler(self.handle)
+            await self.bus.request_name(self.name)
+
+    def stop(self):
+        if self.bus:
+            self.bus.disconnect()
+        self.bus = None
+
+    def signal(self, path, iface, member, sig="", body=()):
+        if self.bus:
+            self.bus.send(Message(message_type=MessageType.SIGNAL, path=path, interface=iface, member=member, signature=sig, body=list(body)))
+
+    def add(self, path, ifaces):
+        self.objects.setdefault(path, {}).update(ifaces)
+        self.signal(self.root, OM, "InterfacesAdded", "oa{sa{sv}}", [path, ifaces])
+        return path
+
+    def remove(self, path):
+        if path in self.objects:
+            self.signal(self.root, OM, "InterfacesRemoved", "oas", [path, list(self.objects.pop(path))])
+
+    def get(self, path, iface, key):
+        return self.objects[path][iface][key].value
+
+    def set(self, path, iface, **values):
+        props = self.objects[path][iface]
+        changed = {k: V(props[k].signature, v) for k, v in values.items() if props[k].value != v}
+        if changed:
+            props.update(changed)
+            self.signal(path, PROPS, "PropertiesChanged", "sa{sv}as", [iface, changed, []])
+
+    def handle(self, m):
+        if m.message_type != MessageType.METHOD_CALL or m.interface in ("org.freedesktop.DBus.Peer", "org.freedesktop.DBus.Introspectable"):
+            return None
+        asyncio.ensure_future(self.answer(m))
+        return True
+
+    async def answer(self, m):
+        try:
+            sig, body = await self.call(m) or ("", [])
+            reply = Message.new_method_return(m, sig, body)
+        except Failure as e:
+            reply = Message.new_error(m, e.args[0], e.args[1])
+        except Exception as e:  # noqa: BLE001 - a client must always get its answer
+            print(f"connections: {m.interface}.{m.member} on {m.path}: {e!r}", file=sys.stderr)
+            reply = Message.new_error(m, "org.freedesktop.DBus.Error.Failed", repr(e))
+        if self.bus and m.message_type == MessageType.METHOD_CALL:
+            self.bus.send(reply)
+
+    async def call(self, m):
+        o = self.objects.get(m.path, {})
+        if m.member == "GetManagedObjects":
+            return "a{oa{sa{sv}}}", [self.objects]
+        if m.interface == PROPS:
+            iface = m.body[0]
+            if m.member == "GetAll":
+                return "a{sv}", [o.get(iface, {})]
+            if m.member == "Get":
+                if m.body[1] not in o.get(iface, {}):
+                    raise Failure("org.freedesktop.DBus.Error.UnknownProperty", m.body[1])
+                return "v", [o[iface][m.body[1]]]
+            return await self.write(m.path, iface, m.body[1], m.body[2].value)
+        f = getattr(self, "on_" + m.member, None)
+        if not f or not o and m.path not in ("/org/bluez", NMP + "/AgentManager"):
+            raise Failure("org.freedesktop.DBus.Error.UnknownMethod", f"{m.interface}.{m.member}")
+        return await f(m)
+
+    async def write(self, path, iface, key, value):
+        self.set(path, iface, **{key: value})
+
+
+def ip4(address, gateway):
+    return {NM + ".IP4Config": {
+        "AddressData": V("aa{sv}", [{"address": V("s", address), "prefix": V("u", 24)}]), "Gateway": V("s", gateway),
+        "Addresses": V("aau", []), "Routes": V("aau", []), "RouteData": V("aa{sv}", []), "Nameservers": V("au", []),
+        "NameserverData": V("aa{sv}", [{"address": V("s", gateway)}, {"address": V("s", "9.9.9.9")}]),
+        "Domains": V("as", []), "Searches": V("as", []), "DnsOptions": V("as", []), "DnsPriority": V("i", 100), "WinsServerData": V("as", [])}}
+
+
+class Network(Service):
+    ETH, WIFI = NMP + "/Devices/1", NMP + "/Devices/2"
+    DEV, AC = NM + ".Device", NM + ".Connection.Active"
+    CON = NM + ".Settings.Connection"
+
+    def __init__(self):
+        super().__init__(NM, "/org/freedesktop")
+        self.n, self.agents, self.settings, self.last_secret = 10, {}, {}, "none"
+        self.internet = 4
+        none = V("o", "/")
+        self.objects = {
+            NMP: {NM: {
+                **{k: V("ao", []) for k in ("Devices", "AllDevices", "Checkpoints", "ActiveConnections")},
+                **{k: V("b", True) for k in ("NetworkingEnabled", "WirelessEnabled", "WirelessHardwareEnabled", "WwanEnabled", "WwanHardwareEnabled", "ConnectivityCheckAvailable", "ConnectivityCheckEnabled")},
+                "RadioFlags": V("u", 1), "PrimaryConnection": none, "PrimaryConnectionType": V("s", ""), "ActivatingConnection": none,
+                "Metered": V("u", 4), "Startup": V("b", False), "Version": V("s", "1.58.1"), "VersionInfo": V("au", [0x013A0100]), "Capabilities": V("au", []),
+                "State": V("u", 20), "Connectivity": V("u", 1), "ConnectivityCheckUri": V("s", ""), "GlobalDnsConfiguration": V("a{sv}", {})}},
+            NMP + "/Settings": {NM + ".Settings": {"Connections": V("ao", []), "Hostname": V("s", "nested"), "CanModify": V("b", True), "VersionId": V("t", 1)}},
+            NMP + "/AgentManager": {NM + ".AgentManager": {}},
+            NMP + "/DnsManager": {NM + ".DnsManager": {"Mode": V("s", "default"), "RcManager": V("s", "file"), "Configuration": V("aa{sv}", [])}},
+        }
+        self.device(self.ETH, "enp5s0", 1, "02:00:00:00:00:01", {NM + ".Device.Wired": {
+            "HwAddress": V("s", "02:00:00:00:00:01"), "PermHwAddress": V("s", "02:00:00:00:00:01"), "Speed": V("u", 1000),
+            "S390Subchannels": V("as", []), "Carrier": V("b", True)}})
+        self.wired = self.save({"connection": {"id": V("s", "Wired connection 1"), "type": V("s", "802-3-ethernet")}})
+        self.stick(True)
+        for ssid in ("Blue Heron", "Old flat"):
+            self.save(self.wifi_settings(ssid, "wpa2", PASSWORD))
+
+    def device(self, path, name, kind, mac, extra):
+        none = V("o", "/")
+        self.add(path, {**extra, self.DEV: {
+            "Udi": V("s", "/sys/devices/" + name), "Path": V("s", "pci-0"), "Interface": V("s", name), "IpInterface": V("s", name), "Driver": V("s", "fake"),
+            "DriverVersion": V("s", ""), "FirmwareVersion": V("s", ""), "Capabilities": V("u", 3), "State": V("u", 30), "StateReason": V("(uu)", [30, 0]),
+            "ActiveConnection": none, "Ip4Config": none, "Dhcp4Config": none, "Ip6Config": none, "Dhcp6Config": none, "Managed": V("b", True),
+            "Autoconnect": V("b", True), "FirmwareMissing": V("b", False), "NmPluginMissing": V("b", False), "DeviceType": V("u", kind),
+            "AvailableConnections": V("ao", []), "PhysicalPortId": V("s", ""), "Mtu": V("u", 1500), "Metered": V("u", 4), "LldpNeighbors": V("aa{sv}", []),
+            "Real": V("b", True), "Ip4Connectivity": V("u", 1), "Ip6Connectivity": V("u", 1), "InterfaceFlags": V("u", 0x10003),
+            "HwAddress": V("s", mac), "Ports": V("ao", [])}})
+        self.set(NMP, NM, Devices=[*self.get(NMP, NM, "Devices"), path], AllDevices=[*self.get(NMP, NM, "Devices"), path])
+
+    def stick(self, on):
+        if on and self.WIFI not in self.objects:
+            self.aps = {}
+            for i, (ssid, strength, freq, kind) in enumerate(APS):
+                rsn = {"open": 0, "wpa2": 0x188, "wpa3": 0x488, "eap": 0x288}[kind]
+                p = self.add(f"{NMP}/AccessPoint/{i + 1}", {NM + ".AccessPoint": {
+                    "Flags": V("u", 1 if rsn else 0), "WpaFlags": V("u", 0), "RsnFlags": V("u", rsn), "Ssid": V("ay", ssid.encode()),
+                    "Frequency": V("u", freq), "HwAddress": V("s", f"02:00:00:00:01:{i:02X}"), "Mode": V("u", 2), "MaxBitrate": V("u", 540000),
+                    "Bandwidth": V("u", 80), "Strength": V("y", strength), "LastSeen": V("i", 10)}})
+                self.aps[p] = (ssid, kind)
+            self.device(self.WIFI, "wlan0", 2, "02:00:00:00:00:02", {NM + ".Device.Wireless": {
+                "HwAddress": V("s", "02:00:00:00:00:02"), "PermHwAddress": V("s", "02:00:00:00:00:02"), "Mode": V("u", 2), "Bitrate": V("u", 540000),
+                "AccessPoints": V("ao", list(self.aps)), "ActiveAccessPoint": V("o", "/"), "WirelessCapabilities": V("u", 0xFFF), "LastScan": V("x", 1)}})
+        elif not on and self.WIFI in self.objects:
+            self.down(self.WIFI)
+            left = [d for d in self.get(NMP, NM, "Devices") if d != self.WIFI]
+            self.set(NMP, NM, Devices=left, AllDevices=left)
+            self.signal(NMP, NM, "DeviceRemoved", "o", [self.WIFI])
+            for p in [self.WIFI, *self.aps]:
+                self.remove(p)
+
+    @staticmethod
+    def wifi_settings(ssid, kind, psk=""):
+        s = {"connection": {"id": V("s", ssid), "type": V("s", "802-11-wireless")}, "802-11-wireless": {"ssid": V("ay", ssid.encode())}}
+        if kind != "open":
+            s["802-11-wireless"]["security"] = V("s", "802-11-wireless-security")
+            s["802-11-wireless-security"] = {"key-mgmt": V("s", {"wpa2": "wpa-psk", "wpa3": "sae", "eap": "wpa-eap"}[kind]), "psk": V("s", psk)}
+        return s
+
+    def save(self, s):
+        self.n += 1
+        path = f"{NMP}/Settings/{self.n}"
+        s["connection"].setdefault("uuid", V("s", str(uuid.uuid4())))
+        s.setdefault("ipv4", {"method": V("s", "auto")})
+        s.setdefault("ipv6", {"method": V("s", "auto")})
+        self.settings[path] = s
+        self.add(path, {self.CON: {"Unsaved": V("b", False), "Flags": V("u", 0), "Filename": V("s", ""), "VersionId": V("t", 1)}})
+        self.set(NMP + "/Settings", NM + ".Settings", Connections=list(self.settings))
+        self.signal(NMP + "/Settings", NM + ".Settings", "NewConnection", "o", [path])
+        self.available()
+        return path
+
+    def available(self):
+        for d, kind in ((self.ETH, "802-3-ethernet"), (self.WIFI, "802-11-wireless")):
+            if d in self.objects:
+                self.set(d, self.DEV, AvailableConnections=[p for p, s in self.settings.items() if s["connection"]["type"].value == kind])
+
+    def state(self, dev, state, reason=0):
+        old = self.get(dev, self.DEV, "State")
+        self.set(dev, self.DEV, State=state, StateReason=[state, reason])
+        self.signal(dev, self.DEV, "StateChanged", "uuu", [state, old, reason])
+
+    def overall(self):
+        active = [a for a in self.get(NMP, NM, "ActiveConnections") if self.get(a, self.AC, "State") == 2]
+        first = next((a for a in active if self.ETH in self.get(a, self.AC, "Devices")), active[0] if active else "/")
+        for a in active:
+            self.set(a, self.AC, Default=a == first)
+        self.set(NMP, NM, PrimaryConnection=first, PrimaryConnectionType=self.get(first, self.AC, "Type") if active else "",
+                 State=(70 if self.internet == 4 else 60) if active else 20, Connectivity=self.internet if active else 1)
+
+    def down(self, dev, state=30, reason=39):
+        ac = self.get(dev, self.DEV, "ActiveConnection")
+        if ac != "/":
+            self.set(ac, self.AC, State=4)
+            self.signal(ac, self.AC, "StateChanged", "uu", [4, 9 if reason == 7 else 2])
+            self.set(NMP, NM, ActiveConnections=[a for a in self.get(NMP, NM, "ActiveConnections") if a != ac])
+            self.set(dev, self.DEV, ActiveConnection="/", Ip4Config="/")
+            asyncio.get_running_loop().call_later(0.3, self.remove, ac)
+        if dev == self.WIFI:
+            self.set(dev, NM + ".Device.Wireless", ActiveAccessPoint="/")
+        if reason == 7:
+            self.state(dev, 120, 7)
+        self.state(dev, state, reason)
+        self.overall()
+
+    def up(self, con, dev, ap="/", wait=0.8):
+        s = self.settings[con]
+        if dev in ("/", ""):
+            dev = self.WIFI if s["connection"]["type"].value == "802-11-wireless" else self.ETH
+        if dev not in self.objects or self.get(dev, self.DEV, "State") < 30:
+            raise Failure(NM + ".UnknownDevice", "No suitable device found for this connection.")
+        if dev == self.WIFI and ap == "/":
+            ssid = s["802-11-wireless"]["ssid"].value
+            ap = next((p for p, a in self.aps.items() if a[0].encode() == ssid), "/")
+            if ap == "/":
+                raise Failure(NM + ".UnknownConnection", "The Wi-Fi network could not be found")
+        self.down(dev, 40)
+        self.n += 1
+        ac = self.add(f"{NMP}/ActiveConnection/{self.n}", {self.AC: {
+            "Connection": V("o", con), "SpecificObject": V("o", ap), "Id": s["connection"]["id"], "Uuid": s["connection"]["uuid"], "Type": s["connection"]["type"],
+            "Devices": V("ao", [dev]), "State": V("u", 1), "StateFlags": V("u", 0), "Default": V("b", False), "Default6": V("b", False),
+            "Ip4Config": V("o", "/"), "Dhcp4Config": V("o", "/"), "Ip6Config": V("o", "/"), "Dhcp6Config": V("o", "/"), "Vpn": V("b", False),
+            "Controller": V("o", "/"), "Master": V("o", "/")}})
+        self.set(NMP, NM, ActiveConnections=[*self.get(NMP, NM, "ActiveConnections"), ac])
+        self.set(dev, self.DEV, ActiveConnection=ac)
+        asyncio.ensure_future(self.activate(con, dev, ap, ac, wait))
+        return ac
+
+    async def activate(self, con, dev, ap, ac, wait):
+        gone = lambda: dev not in self.objects or self.get(dev, self.DEV, "ActiveConnection") != ac
+        await asyncio.sleep(wait / 2)
+        if gone():
+            return
+        self.state(dev, 50)
+        if dev == self.WIFI and self.aps[ap][1] != "open":
+            sec = self.settings[con].setdefault("802-11-wireless-security", {})
+            for again in (False, True, True):
+                psk = sec.get("psk", V("s", "")).value
+                if psk == PASSWORD:
+                    break
+                if psk:
+                    self.last_secret = "wrong"
+                    await asyncio.sleep(wait)
+                self.state(dev, 60)
+                got = await self.ask(con, again or bool(psk))
+                if not got or gone():
+                    return None if gone() else self.down(dev, 30, 7)
+                sec["psk"] = V("s", got)
+            else:
+                return self.down(dev, 30, 7)
+            self.last_secret = "ok"
+        self.state(dev, 70)
+        await asyncio.sleep(wait / 2)
+        if gone():
+            return
+        wired = dev == self.ETH
+        s4 = self.settings[con]["ipv4"]
+        fixed = [a["address"].value for a in s4["address-data"].value] if "address-data" in s4 and s4["address-data"].value else []
+        cfg = self.add(f"{NMP}/IP4Config/{1 if wired else 2}", ip4(fixed[0] if fixed else "192.0.2.20" if wired else "198.51.100.34", "192.0.2.1" if wired else "198.51.100.1"))
+        self.set(ac, self.AC, State=2, Ip4Config=cfg)
+        self.signal(ac, self.AC, "StateChanged", "uu", [2, 1])
+        self.set(dev, self.DEV, Ip4Config=cfg)
+        if not wired:
+            self.set(dev, NM + ".Device.Wireless", ActiveAccessPoint=ap)
+        self.state(dev, 100)
+        self.overall()
+
+    async def ask(self, con, new):
+        """The secret of a client that offered to ask the user, as NetworkManager does it."""
+        plain = {g: {k: v for k, v in p.items() if k != "psk"} for g, p in self.settings[con].items()}
+        for sender in reversed(list(self.agents)):
+            r = await self.bus.call(Message(destination=sender, path=NMP + "/SecretAgent", interface=NM + ".SecretAgent", member="GetSecrets",
+                                            signature="a{sa{sv}}osasu", body=[plain, con, "802-11-wireless-security", [], 1 | (2 if new else 0) | 4]))
+            if r.message_type == MessageType.METHOD_RETURN:
+                psk = r.body[0].get("802-11-wireless-security", {}).get("psk")
+                if psk and psk.value:
+                    return psk.value
+            else:
+                self.agents.pop(sender, None)
+        return ""
+
+    async def write(self, path, iface, key, value):
+        self.set(path, iface, **{key: value})
+        if key == "WirelessEnabled" and self.WIFI in self.objects:
+            self.radio()
+
+    def radio(self):
+        on = self.get(NMP, NM, "WirelessEnabled") and self.get(NMP, NM, "WirelessHardwareEnabled")
+        if self.WIFI not in self.objects:
+            return
+        if not on:
+            self.down(self.WIFI, 20)
+            self.set(self.WIFI, NM + ".Device.Wireless", AccessPoints=[])
+        else:
+            self.set(self.WIFI, NM + ".Device.Wireless", AccessPoints=list(self.aps))
+            if self.get(self.WIFI, self.DEV, "State") < 30:
+                self.state(self.WIFI, 30)
+
+    async def on_GetPermissions(self, m):
+        return "a{ss}", [{f"{NM}.{p}": "yes" for p in ("enable-disable-network", "enable-disable-wifi", "network-control", "settings.modify.system", "settings.modify.own", "wifi.scan")}]
+
+    async def on_CheckConnectivity(self, m):
+        return "u", [self.get(NMP, NM, "Connectivity")]
+
+    async def on_GetDevices(self, m):
+        return "ao", [self.get(NMP, NM, "Devices")]
+
+    async def on_GetAccessPoints(self, m):
+        return "ao", [self.get(self.WIFI, NM + ".Device.Wireless", "AccessPoints")]
+
+    on_GetAllAccessPoints = on_GetAccessPoints
+
+    async def on_RequestScan(self, m):
+        await asyncio.sleep(0.6)
+        w = NM + ".Device.Wireless"
+        self.set(self.WIFI, w, LastScan=time.clock_gettime_ns(time.CLOCK_BOOTTIME) // 1000000)
+
+    async def on_RegisterWithCapabilities(self, m):
+        self.agents[m.sender] = True
+
+    on_Register = on_RegisterWithCapabilities
+
+    async def on_Unregister(self, m):
+        self.agents.pop(m.sender, None)
+
+    async def on_ListConnections(self, m):
+        return "ao", [list(self.settings)]
+
+    async def on_GetSettings(self, m):
+        return "a{sa{sv}}", [{g: {k: v for k, v in p.items() if k != "psk"} for g, p in self.settings[m.path].items()}]
+
+    async def on_GetSecrets(self, m):
+        g = m.body[0]
+        return "a{sa{sv}}", [{g: {k: v for k, v in self.settings[m.path].get(g, {}).items() if k == "psk"}}]
+
+    async def on_AddConnection(self, m):
+        return "o", [self.save(m.body[0])]
+
+    async def on_AddConnection2(self, m):
+        return "oa{sv}", [self.save(m.body[0]), {}]
+
+    async def on_Update2(self, m):
+        old = self.settings[m.path].get("802-11-wireless-security", {}).get("psk")
+        if m.body[0]:
+            self.settings[m.path] = m.body[0]
+            sec = m.body[0].get("802-11-wireless-security")
+            if sec is not None and "psk" not in sec and old:
+                sec["psk"] = old
+        self.signal(m.path, self.CON, "Updated")
+        return ("a{sv}", [{}]) if m.member == "Update2" else None
+
+    on_Update = on_Update2
+
+    async def on_Delete(self, m):
+        for d in (self.ETH, self.WIFI):
+            ac = self.get(d, self.DEV, "ActiveConnection") if d in self.objects else "/"
+            if ac != "/" and self.get(ac, self.AC, "Connection") == m.path:
+                self.down(d)
+        del self.settings[m.path]
+        self.signal(m.path, self.CON, "Removed")
+        self.set(NMP + "/Settings", NM + ".Settings", Connections=list(self.settings))
+        self.remove(m.path)
+        self.available()
+
+    async def on_ActivateConnection(self, m):
+        con, dev, ap = m.body
+        if con == "/":
+            kind = "802-11-wireless" if dev == self.WIFI else "802-3-ethernet"
+            con = next(p for p, s in self.settings.items() if s["connection"]["type"].value == kind)
+        return "o", [self.up(con, dev, ap)]
+
+    async def on_AddAndActivateConnection(self, m):
+        s, dev, ap = m.body[:3]
+        s.setdefault("connection", {}).setdefault("type", V("s", "802-11-wireless" if dev == self.WIFI else "802-3-ethernet"))
+        if dev == self.WIFI:
+            ssid, kind = self.aps[ap]
+            s["connection"].setdefault("id", V("s", ssid))
+            full = self.wifi_settings(ssid, kind)
+            for g in full:
+                s[g] = {**full[g], **s.get(g, {})}
+        con = self.save(s)
+        ac = self.up(con, dev, ap)
+        return ("ooa{sv}", [con, ac, {}]) if m.member.endswith("2") else ("oo", [con, ac])
+
+    on_AddAndActivateConnection2 = on_AddAndActivateConnection
+
+    async def on_DeactivateConnection(self, m):
+        for d in self.get(m.body[0], self.AC, "Devices"):
+            self.down(d)
+
+    async def on_Disconnect(self, m):
+        if self.get(m.path, self.DEV, "ActiveConnection") == "/":
+            raise Failure(NM + ".Device.NotActive", "This device is not active")
+        self.down(m.path)
+
+
+class Bluetooth(Service):
+    ADAPTER, DEVICE = BZ + ".Adapter1", BZ + ".Device1"
+
+    def __init__(self):
+        super().__init__(BZ, "/")
+        self.agent, self.found = None, set()
+        self.objects = {"/org/bluez": {BZ + ".AgentManager1": {}, BZ + ".ProfileManager1": {}}}
+        self.adapter(True)
+
+    def path(self, address):
+        return f"{HCI}/dev_{address.replace(':', '_')}"
+
+    def adapter(self, on):
+        if on and HCI not in self.objects:
+            self.add(HCI, {self.ADAPTER: {
+                "Address": V("s", "AA:BB:CC:00:00:00"), "AddressType": V("s", "public"), "Name": V("s", "nested"), "Alias": V("s", "nested"), "Class": V("u", 0),
+                "Powered": V("b", True), "PowerState": V("s", "on"), "Discoverable": V("b", False), "DiscoverableTimeout": V("u", 180), "Pairable": V("b", True),
+                "PairableTimeout": V("u", 0), "Discovering": V("b", False), "UUIDs": V("as", []), "Modalias": V("s", ""), "Roles": V("as", ["central"])}})
+            for d in BT:
+                if d[3]:
+                    self.device(d)
+        elif not on:
+            for p in sorted(self.objects, reverse=True):
+                if p.startswith(HCI):
+                    self.remove(p)
+
+    def device(self, d):
+        address, name, icon, paired, connected, battery, _ = d
+        p = self.path(address)
+        if p in self.objects:
+            return
+        self.add(p, {self.DEVICE: {
+            "Address": V("s", address), "AddressType": V("s", "public"), "Name": V("s", name), "Alias": V("s", name), "Class": V("u", 0), "Appearance": V("q", 0),
+            "Icon": V("s", icon), "Paired": V("b", bool(paired)), "Bonded": V("b", bool(paired)), "Trusted": V("b", bool(paired)), "Blocked": V("b", False),
+            "LegacyPairing": V("b", False), "RSSI": V("n", -50), "Connected": V("b", False), "UUIDs": V("as", []), "Adapter": V("o", HCI), "ServicesResolved": V("b", False)}})
+        if connected:
+            self.connect(p, battery)
+
+    def connect(self, p, battery=80):
+        self.set(p, self.DEVICE, Connected=True, ServicesResolved=True)
+        if battery is not None:
+            self.add(p, {BZ + ".Battery1": {"Percentage": V("y", battery), "Source": V("s", "")}})
+
+    def disconnect(self, p):
+        self.set(p, self.DEVICE, Connected=False, ServicesResolved=False)
+        if self.objects[p].pop(BZ + ".Battery1", None):
+            self.signal("/", OM, "InterfacesRemoved", "oas", [p, [BZ + ".Battery1"]])
+
+    async def write(self, path, iface, key, value):
+        if key == "Powered":
+            self.set(path, iface, Powered=value, PowerState="on" if value else "off", Discovering=False)
+            for p in [p for p in self.objects if p.startswith(HCI + "/")]:
+                if not value:
+                    self.disconnect(p)
+        else:
+            self.set(path, iface, **{key: value})
+
+    async def on_RegisterAgent(self, m):
+        self.agent = (m.sender, m.body[0])
+
+    async def on_RequestDefaultAgent(self, m):
+        pass
+
+    async def on_UnregisterAgent(self, m):
+        self.agent = None
+
+    async def on_RegisterProfile(self, m):
+        pass
+
+    async def on_SetDiscoveryFilter(self, m):
+        pass
+
+    async def on_StartDiscovery(self, m):
+        if not self.get(HCI, self.ADAPTER, "Powered"):
+            raise Failure(BZ + ".Error.NotReady", "Resource Not Ready")
+        self.set(HCI, self.ADAPTER, Discovering=True)
+        asyncio.ensure_future(self.discover())
+
+    async def discover(self):
+        for d in BT:
+            await asyncio.sleep(0.3)
+            if HCI not in self.objects or not self.get(HCI, self.ADAPTER, "Discovering"):
+                return
+            if not d[3]:
+                self.device(d)
+
+    async def on_StopDiscovery(self, m):
+        self.set(HCI, self.ADAPTER, Discovering=False)
+
+    async def on_RemoveDevice(self, m):
+        self.remove(m.body[0])
+
+    async def on_Connect(self, m):
+        await asyncio.sleep(0.8)
+        if "Xbox" in self.get(m.path, self.DEVICE, "Name"):
+            raise Failure(BZ + ".Error.Failed", "br-connection-page-timeout")
+        self.connect(m.path)
+
+    async def on_Disconnect(self, m):
+        await asyncio.sleep(0.3)
+        self.disconnect(m.path)
+
+    async def on_CancelPairing(self, m):
+        self.cancelled = True
+
+    async def on_Pair(self, m):
+        how = next(d[6] for d in BT if self.path(d[0]) == m.path)
+        if how and not self.agent:
+            raise Failure(BZ + ".Error.AuthenticationFailed", "Authentication Failed")
+        if how:
+            sender, path = self.agent
+            member, sig, body = ("RequestConfirmation", "ou", [m.path, 384156]) if how == "confirm" else ("DisplayPasskey", "ouq", [m.path, 902417, 0])
+            r = await self.bus.call(Message(destination=sender, path=path, interface=BZ + ".Agent1", member=member, signature=sig, body=body))
+            if r.message_type != MessageType.METHOD_RETURN:
+                raise Failure(BZ + ".Error.AuthenticationRejected", "Authentication Rejected")
+        await asyncio.sleep(4 if how == "display" else 0.8)
+        self.set(m.path, self.DEVICE, Paired=True, Bonded=True)
+
+
+class Control(Service):
+    def __init__(self, net, blue):
+        super().__init__(FAKE, "/")
+        self.net, self.blue, self.objects = net, blue, {"/": {FAKE: {}}}
+
+    async def on_Do(self, m):
+        return "s", [await self.do(m.body[0])]
+
+    async def do(self, words):
+        what, _, arg = words.partition(" ")
+        net, blue, on = self.net, self.blue, arg == "on"
+        if what == "cable":
+            net.set(net.ETH, NM + ".Device.Wired", Carrier=on, Speed=1000 if on else 0)
+            if on:
+                net.state(net.ETH, 30)
+                net.up(net.wired, net.ETH, wait=0.1)
+            else:
+                net.down(net.ETH, 20, 40)
+        elif what == "internet":
+            net.internet = {"none": 1, "portal": 2, "limited": 3, "full": 4}[arg]
+            net.overall()
+        elif what == "stick":
+            net.stick(on)
+            net.available()
+        elif what == "wifi":
+            await net.write(NMP, NM, "WirelessEnabled", on)
+        elif what == "wifi-switch":
+            net.set(NMP, NM, WirelessHardwareEnabled=on)
+            net.radio()
+        elif what in ("nm", "bluez"):
+            service = net if what == "nm" else blue
+            await service.start() if on else service.stop()
+        elif what == "bluetooth":
+            await blue.write(HCI, blue.ADAPTER, "Powered", on)
+        elif what == "bt-adapter":
+            blue.adapter(on)
+        elif what == "join":
+            net.up(next(p for p, s in net.settings.items() if s["connection"]["id"].value == arg), net.WIFI, wait=0.1)
+        elif what == "leave":
+            net.down(net.WIFI)
+        elif what == "last-secret":
+            return net.last_secret
+        else:
+            raise Failure(FAKE + ".Error", f"unknown words: {words}")
+        return "ok"
+
+
+async def serve(start, command):
+    net, blue = Network(), Bluetooth()
+    control = Control(net, blue)
+    for s in (net, blue, control):
+        await s.start()
+    for words in ["cable on", "join Blue Heron", *start]:
+        await control.do(words)
+    await asyncio.sleep(0.4)
+    env = {**os.environ, "DBUS_SYSTEM_BUS_ADDRESS": ADDRESS, "MUDA_FAKE_BUS": ADDRESS,
+           # nmcli takes secrets only from a NetworkManager of root, or on the session bus
+           "LIBNM_USE_SESSION_BUS": "1",
+           "PATH": ":".join(p for p in os.environ["PATH"].split(":") if not p.endswith("tools/nested/bin"))}
+    p = await asyncio.create_subprocess_exec(*command, env=env)
+    return await p.wait()
+
+
+async def ask(words):
+    bus = await MessageBus(bus_address=ADDRESS).connect()
+    r = await bus.call(Message(destination=FAKE, path="/", interface=FAKE, member="Do", signature="s", body=[words]))
+    print(r.body[0] if r.body else "")
+    return r.message_type == MessageType.ERROR
+
+
+if __name__ == "__main__":
+    args = sys.argv[1:]
+    if not args or not os.path.exists("/run/muda-nested"):
+        sys.exit(__doc__ if not args else "connections: only inside tools/nested/session")
+    if args[0] == "do":
+        ADDRESS = os.environ["MUDA_FAKE_BUS"]
+        sys.exit(asyncio.run(ask(" ".join(args[1:]))))
+    first = []
+    while args[0] == "--start":
+        first.append(args[1])
+        args = args[2:]
+    ADDRESS = os.environ["DBUS_SESSION_BUS_ADDRESS"]
+    sys.exit(asyncio.run(serve(first, args)))

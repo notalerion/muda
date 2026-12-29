@@ -1,0 +1,6 @@
+{
+  "extends": "windows",
+  "tokens": {
+    "accent": "#d71921"
+  }
+}

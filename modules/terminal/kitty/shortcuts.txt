@@ -1,0 +1,29 @@
+muda terminal (kitty) shortcuts
+================================
+
+Clipboard
+  Ctrl+C              Copy if text selected, else send SIGINT
+  Ctrl+V              Paste from clipboard
+  Ctrl+Shift+C / V    Always copy / paste
+
+Tabs & panes
+  Ctrl+Shift+T        New tab (same directory)
+  Ctrl+Shift+W        Close pane (confirms if a command is running)
+  Ctrl+Tab            Next tab
+  Ctrl+Shift+Tab      Previous tab
+  Alt+1..9            Jump to tab 1..9
+  Ctrl+Shift+N        New window (same directory)
+
+Splits & layout
+  Alt+Shift+D         Split pane (auto)
+  Alt+Shift+Plus      Split right (vertical split)
+  Alt+Shift+Minus     Split down (horizontal split)
+  Alt+Arrows          Focus neighboring pane
+  Alt+Shift+Arrows    Resize active pane
+  Alt+Z               Toggle pane zoom (stack layout)
+
+View & help
+  Ctrl+Plus / Minus   Increase / decrease font size
+  Ctrl+0              Reset font size
+  Ctrl+Shift+F        Search scrollback
+  F1                  Show this shortcut list

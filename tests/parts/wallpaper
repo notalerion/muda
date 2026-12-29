@@ -1,0 +1,366 @@
+#!/usr/bin/env bash
+# Part test: WP (Wallpapers) — per-screen & portrait wallpaper, per-profile wallpaper memory,
+# live preview + Escape reset + Enter/click commit, dark & light modes, both landscape (WAYLAND-1)
+# and rotated portrait (HEADLESS-2) outputs, Windows 11 strict 46x32 #C42B1C close button hover & click,
+# and running cleanly when all optional slots (launcher, notifications, quickSettings, osd, lock, power) are missing.
+. "$(dirname "${BASH_SOURCE[0]}")/../../tools/nested/guard.sh"
+set -euo pipefail
+
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+pointer="$root/tools/nested/pointer"
+shot_tool="$root/tools/nested/shot"
+
+fail() {
+    echo "FAIL wallpaper: $*" >&2
+    if [[ -f /tmp/part-wallpaper-qs.log ]]; then
+        echo "--- quickshell log ---" >&2
+        tail -n 40 /tmp/part-wallpaper-qs.log >&2 || true
+    fi
+    exit 1
+}
+
+# 1. Static qmllint check (must exit 0 with zero warnings/output)
+lint_out=$(/usr/lib/qt6/bin/qmllint \
+    "$root/prototype/profiles/services/wallpaper.qml" \
+    "$root/prototype/profiles/slots/wallpaper/nothing/Surface.qml" \
+    "$root/prototype/profiles/slots/wallpaper/default/Surface.qml" \
+    "$root/prototype/profiles/slots/wallpaper/windows/Surface.qml" 2>&1) || fail "qmllint exited non-zero: $lint_out"
+[[ -z "$lint_out" ]] || fail "qmllint warnings: $lint_out"
+
+# 2. Generate test wallpaper corpus (landscape, rotated portrait, and subfolder landscape)
+media_dir=/tmp/part-wall-media
+rm -rf "$media_dir"
+mkdir -p "$media_dir/nature"
+python3 - "$media_dir" <<'PY'
+import sys
+from pathlib import Path
+from PIL import Image
+
+base = Path(sys.argv[1])
+Image.new("RGB", (1600, 900), (30, 58, 138)).save(base / "01-aurora-wide.png")
+Image.new("RGB", (900, 1600), (180, 83, 9)).save(base / "02-amber-tall.png")
+Image.new("RGB", (1600, 900), (6, 95, 70)).save(base / "nature" / "03-forest-wide.png")
+PY
+
+# 3. Build isolated profile root with ONLY bar + wallpaper (all other optional slots missing!)
+work=/tmp/part-wallpaper-proto
+rm -rf "$work"
+mkdir -p "$work/profiles" "$work/slots"
+cp "$root"/prototype/profiles/*.qml "$work/"
+cp -r "$root/prototype/profiles/services" "$work/"
+cp -r "$root/prototype/profiles/styles" "$work/"
+cp -r "$root/prototype/profiles/slots/bar" "$work/slots/"
+cp -r "$root/prototype/profiles/slots/wallpaper" "$work/slots/"
+
+for p in default nothing windows; do
+    for m in dark light; do
+        if [[ $p == default ]]; then
+            bar_json='{ "impl": "default", "tokens": { "thickness": 44, "radius": 10 } }'
+            if [[ $m == dark ]]; then
+                bg='#181926' surf='#24273a' fg='#cad3f5' mut='#6e738d' acc='#8aadf4' brd='#363a4f'
+            else
+                bg='#eff1f5' surf='#e6e9ef' fg='#4c4f69' mut='#6c6f85' acc='#1e66f5' brd='#ccd0da'
+            fi
+        elif [[ $p == nothing ]]; then
+            bar_json='{ "impl": "nothing", "tokens": { "thickness": 28, "radius": 0 } }'
+            if [[ $m == dark ]]; then
+                bg='#000000' surf='#111111' fg='#ffffff' mut='#666666' acc='#d71921' brd='#262626'
+            else
+                bg='#e9e9e9' surf='#ffffff' fg='#0b0b0b' mut='#6e6e6e' acc='#d71921' brd='#d9d9d9'
+            fi
+        else
+            bar_json='{ "impl": "windows", "tokens": { "thickness": 48, "radius": 4, "showWidgets": true } }'
+            if [[ $m == dark ]]; then
+                bg='#202020' surf='#2d2d2d' fg='#f3f3f3' mut='#9a9a9a' acc='#0078d4' brd='#3a3a3a'
+            else
+                bg='#f3f3f3' surf='#ffffff' fg='#1a1a1a' mut='#5d5d5d' acc='#0067c0' brd='#e5e5e5'
+            fi
+        fi
+        pname=$p
+        [[ $m == dark ]] || pname="${p}-light"
+        cat >"$work/profiles/$pname.json" <<JSON
+{
+  "name": "$pname",
+  "mode": "$m",
+  "tokens": {
+    "bg": "$bg",
+    "surface": "$surf",
+    "fg": "$fg",
+    "muted": "$mut",
+    "accent": "$acc",
+    "border": "$brd"
+  },
+  "slots": {
+    "bar": $bar_json,
+    "wallpaper": { "impl": "$p" }
+  }
+}
+JSON
+    done
+done
+
+# Barless profile to verify wallpaper also works when even bar is absent
+cat >"$work/profiles/windows-nobar.json" <<'JSON'
+{
+  "name": "windows-nobar",
+  "mode": "dark",
+  "tokens": {
+    "bg": "#202020",
+    "surface": "#2d2d2d",
+    "fg": "#f3f3f3",
+    "muted": "#9a9a9a",
+    "accent": "#0078d4",
+    "border": "#3a3a3a"
+  },
+  "slots": {
+    "wallpaper": { "impl": "windows" }
+  }
+}
+JSON
+
+# Seed wallpaper entries + test IPC probe in isolated shell.qml
+cat >"$work/WallProbe.qml" <<'QML'
+import QtQuick
+import Quickshell
+import Quickshell.Io
+
+Scope {
+    id: probe
+    required property var services
+    required property var bus
+
+    Component.onCompleted: {
+        const base = "/tmp/part-wall-media";
+        services.wallpaper.entries = [
+            {
+                id: `${base}/01-aurora-wide.png`,
+                path: `${base}/01-aurora-wide.png`,
+                relativePath: "01-aurora-wide.png",
+                name: "01-aurora-wide.png",
+                baseName: "01-aurora-wide",
+                category: "",
+                orientation: "landscape",
+                isImage: true
+            },
+            {
+                id: `${base}/02-amber-tall.png`,
+                path: `${base}/02-amber-tall.png`,
+                relativePath: "02-amber-tall.png",
+                name: "02-amber-tall.png",
+                baseName: "02-amber-tall",
+                category: "",
+                orientation: "portrait",
+                isImage: true
+            },
+            {
+                id: `${base}/nature/03-forest-wide.png`,
+                path: `${base}/nature/03-forest-wide.png`,
+                relativePath: "nature/03-forest-wide.png",
+                name: "03-forest-wide.png",
+                baseName: "03-forest-wide",
+                category: "nature",
+                orientation: "landscape",
+                isImage: true
+            }
+        ];
+        services.wallpaper.setWallpaper(`${base}/01-aurora-wide.png`, "", true);
+    }
+
+    IpcHandler {
+        target: "walltest"
+
+        function openOn(screenName: string): string {
+            probe.bus.open("wallpaper", screenName);
+            return "ok";
+        }
+
+        function closeOn(screenName: string): string {
+            probe.bus.close("wallpaper", screenName);
+            return "ok";
+        }
+
+        function state(): string {
+            return JSON.stringify({
+                profile: probe.services.profile.name,
+                current: probe.services.wallpaper.current,
+                currentCommitted: probe.services.wallpaper.currentCommitted,
+                committed: probe.services.wallpaper.committed,
+                wayland1: probe.services.wallpaper.forScreen("WAYLAND-1"),
+                headless2: probe.services.wallpaper.forScreen("HEADLESS-2"),
+                overrideH2: probe.services.wallpaper.hasScreenOverride("HEADLESS-2")
+            });
+        }
+    }
+}
+QML
+
+sed -i '0,/^    Services {/s//    WallProbe {\n        services: shellServices\n        bus: shellBus\n    }\n\n    Services {/' "$work/shell.qml"
+
+[[ ! -d $root/upstream/win-ref/native/fonts ]] || {
+    mkdir -p ~/.local/share/fonts
+    ln -sf "$root/upstream/win-ref/native/fonts" ~/.local/share/fonts/win-native
+}
+hyprctl dismissnotify >/dev/null 2>&1 || true
+
+MUDA_PROFILE=nothing qs -p "$work" >/tmp/part-wallpaper-qs.log 2>&1 &
+qs_pid=$!
+trap 'kill $qs_pid 2>/dev/null || true' EXIT
+
+qs_call() { qs ipc --pid "$qs_pid" call "$@"; }
+
+wait_profile_ready() {
+    local want=$1 st=""
+    for _ in {1..150}; do
+        st=$(qs_call profile status 2>/dev/null || true)
+        if jq -e --arg p "$want" '.profile == $p and .state == "ready"' >/dev/null 2>&1 <<<"$st"; then
+            return 0
+        fi
+        sleep 0.1
+    done
+    fail "timed out waiting for profile '$want' ready (got: $st)"
+}
+
+has_layer() {
+    local mon=$1 ns=$2
+    hyprctl -j layers | jq -e --arg m "$mon" --arg ns "$ns" '
+        .[$m].levels | to_entries | map(.value // []) | add | any(.namespace == $ns)
+    ' >/dev/null 2>&1
+}
+
+wait_layer() {
+    local mon=$1 ns=$2 want=$3
+    for _ in {1..125}; do
+        if [[ $want == true ]]; then
+            has_layer "$mon" "$ns" && return 0
+        else
+            ! has_layer "$mon" "$ns" && return 0
+        fi
+        sleep 0.08
+    done
+    fail "expected layer $ns on $mon to be mapped=$want"
+}
+
+wait_profile_ready "nothing"
+# At idle, wallpaper overlay must NOT be mapped on either monitor
+wait_layer "WAYLAND-1" "muda-proto-wallpaper-nothing" false
+wait_layer "HEADLESS-2" "muda-proto-wallpaper-nothing" false
+
+# 4. Nothing dark: open on both outputs, preview + Escape reset, then browse & Enter commit
+qs_call walltest openOn "" >/dev/null
+wait_layer "WAYLAND-1" "muda-proto-wallpaper-nothing" true
+wait_layer "HEADLESS-2" "muda-proto-wallpaper-nothing" true
+"$shot_tool" "part-wallpaper-nothing-dark" >/dev/null
+
+# Move focus to WAYLAND-1, preview next wallpaper with Right arrow, then Escape -> must revert preview & close
+"$pointer" move 960 540 wait 150 key Right wait 250 >/dev/null
+st=$(qs_call walltest state)
+jq -e '.committed == false and (.wayland1 | endswith("02-amber-tall.png"))' >/dev/null <<<"$st" ||
+    fail "Right-arrow live preview did not stage on WAYLAND-1: $st"
+
+"$pointer" key Escape wait 250 >/dev/null
+wait_layer "WAYLAND-1" "muda-proto-wallpaper-nothing" false
+qs_call walltest closeOn "" >/dev/null
+wait_layer "HEADLESS-2" "muda-proto-wallpaper-nothing" false
+st=$(qs_call walltest state)
+jq -e '.committed == true and (.wayland1 | endswith("01-aurora-wide.png"))' >/dev/null <<<"$st" ||
+    fail "Escape did not revert uncommitted preview: $st"
+
+# Re-open on WAYLAND-1, step twice to 03-forest-wide.png and commit with Return
+qs_call walltest openOn "WAYLAND-1" >/dev/null
+wait_layer "WAYLAND-1" "muda-proto-wallpaper-nothing" true
+"$pointer" move 960 540 wait 150 click wait 150 key Right wait 150 key Right wait 150 key Return wait 250 >/dev/null
+wait_layer "WAYLAND-1" "muda-proto-wallpaper-nothing" false
+st=$(qs_call walltest state)
+jq -e '.committed == true and (.wayland1 | endswith("03-forest-wide.png"))' >/dev/null <<<"$st" ||
+    fail "Return did not commit global wallpaper on nothing: $st"
+
+# Open on rotated portrait HEADLESS-2 (defaults to perScreenMode=true), select portrait 02-amber-tall.png & commit
+qs_call walltest openOn "HEADLESS-2" >/dev/null
+wait_layer "HEADLESS-2" "muda-proto-wallpaper-nothing" true
+"$pointer" move 2400 900 wait 150 click wait 180 key Left wait 180 key Return wait 250 >/dev/null
+wait_layer "HEADLESS-2" "muda-proto-wallpaper-nothing" false
+st=$(qs_call walltest state)
+jq -e '(.wayland1 | endswith("03-forest-wide.png")) and (.headless2 | endswith("02-amber-tall.png")) and .overrideH2 == true' >/dev/null <<<"$st" ||
+    fail "Rotated portrait HEADLESS-2 did not commit independent portrait wallpaper: $st"
+
+# 5. Nothing light mode check on both outputs
+qs_call profile switchTo "nothing-light" >/dev/null
+wait_profile_ready "nothing-light"
+qs_call walltest openOn "" >/dev/null
+wait_layer "WAYLAND-1" "muda-proto-wallpaper-nothing" true
+wait_layer "HEADLESS-2" "muda-proto-wallpaper-nothing" true
+"$shot_tool" "part-wallpaper-nothing-light" >/dev/null
+qs_call walltest closeOn "" >/dev/null
+
+# 6. Windows dark: verify independent profile wallpaper, strict 46x32 #C42B1C close button hover & click
+qs_call profile switchTo "windows" >/dev/null
+wait_profile_ready "windows"
+st=$(qs_call walltest state)
+jq -e '.overrideH2 == false' >/dev/null <<<"$st" ||
+    fail "Switching to windows leaked nothing's per-screen override: $st"
+
+qs_call walltest openOn "" >/dev/null
+wait_layer "WAYLAND-1" "muda-proto-wallpaper-windows" true
+wait_layer "HEADLESS-2" "muda-proto-wallpaper-windows" true
+"$shot_tool" "part-wallpaper-windows-dark" >/dev/null
+
+# Centered 760x560 winFrame on 1920x1080 WAYLAND-1 sits at x=580, y=236; 46x32 close button is x=1294..1340, y=236..268
+"$pointer" move 1317 252 wait 250 shot "part-wallpaper-windows-close-hover" click wait 300 >/dev/null
+python3 - "$root/build/shots/part-wallpaper-windows-close-hover-WAYLAND-1.png" <<'PY' || fail "Windows close button hover colour/geometry check failed"
+import sys
+from PIL import Image
+
+img = Image.open(sys.argv[1]).convert("RGB")
+# Sample flat area inside the 46x32 close button away from the centered 10x10 X glyph
+r, g, b = img.getpixel((1302, 246))
+if not (abs(r - 0xC4) <= 6 and abs(g - 0x2B) <= 6 and abs(b - 0x1C) <= 6):
+    raise SystemExit(f"close hover pixel at (1302,246) was #{r:02X}{g:02X}{b:02X}, expected ~#C42B1C")
+# Verify 1 px outside right/top edge of winFrame is NOT filled red (46x32 bounds check)
+or_r, or_g, or_b = img.getpixel((1290, 246))
+if abs(or_r - 0xC4) <= 10 and abs(or_g - 0x2B) <= 10:
+    raise SystemExit(f"close hover leaked left of 46 px width at x=1290: #{or_r:02X}{or_g:02X}{or_b:02X}")
+PY
+
+# Clicking the 46x32 close button must close WAYLAND-1 picker
+wait_layer "WAYLAND-1" "muda-proto-wallpaper-windows" false
+
+# 7. Windows light mode on both outputs + barless independence sub-check
+qs_call profile switchTo "windows-light" >/dev/null
+wait_profile_ready "windows-light"
+qs_call walltest openOn "" >/dev/null
+wait_layer "WAYLAND-1" "muda-proto-wallpaper-windows" true
+wait_layer "HEADLESS-2" "muda-proto-wallpaper-windows" true
+"$shot_tool" "part-wallpaper-windows-light" >/dev/null
+qs_call walltest closeOn "" >/dev/null
+
+qs_call profile switchTo "windows-nobar" >/dev/null
+wait_profile_ready "windows-nobar"
+qs_call walltest openOn "WAYLAND-1" >/dev/null
+wait_layer "WAYLAND-1" "muda-proto-wallpaper-windows" true
+qs_call walltest closeOn "WAYLAND-1" >/dev/null
+wait_layer "WAYLAND-1" "muda-proto-wallpaper-windows" false
+
+# 8. Default style: open on both outputs, click outside backdrop to dismiss
+qs_call profile switchTo "default" >/dev/null
+wait_profile_ready "default"
+qs_call walltest openOn "" >/dev/null
+wait_layer "WAYLAND-1" "muda-proto-wallpaper-default" true
+wait_layer "HEADLESS-2" "muda-proto-wallpaper-default" true
+"$pointer" move 40 120 wait 150 click wait 250 >/dev/null
+wait_layer "WAYLAND-1" "muda-proto-wallpaper-default" false
+
+# 9. Switch BACK to nothing -> verify both global (03-forest-wide) and rotated portrait (02-amber-tall) came back!
+qs_call profile switchTo "nothing" >/dev/null
+wait_profile_ready "nothing"
+st=$(qs_call walltest state)
+jq -e '(.wayland1 | endswith("03-forest-wide.png")) and (.headless2 | endswith("02-amber-tall.png")) and .overrideH2 == true' >/dev/null <<<"$st" ||
+    fail "Per-profile global + per-screen wallpapers did not come back on switching back to nothing: $st"
+
+# 10. Verify zero QML warnings or errors in Quickshell log
+bad_logs=$(sed 's/\x1b\[[0-9;]*m//g' /tmp/part-wallpaper-qs.log | grep -E 'WARN|ERROR|ReferenceError|TypeError' | grep -vE 'portal|textinput' || true)
+[[ -z "$bad_logs" ]] || fail "QML warnings/errors in log: $bad_logs"
+
+kill "$qs_pid" 2>/dev/null || true
+wait "$qs_pid" 2>/dev/null || true
+trap - EXIT
+echo "PASS: wallpaper (default/nothing/windows, dark/light, per-screen portrait, per-profile restore, Win11 close hover+click)"

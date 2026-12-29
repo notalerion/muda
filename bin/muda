@@ -1,0 +1,717 @@
+#!/usr/bin/env bash
+# Install, update and repair the desktop. How it works and why: docs/LTS.md.
+#
+#   muda install [--channel stable|dev] [--from REPO] [--yes]
+#   muda update [--channel stable|dev] [--yes]
+#   muda rollback           use the release before this one
+#   muda doctor             what is installed, what is missing, what does not fit
+#   muda uninstall [--yes]
+#
+# Without --yes nothing outside ~/.local/share/muda changes; it only shows what would.
+#
+# Used by the session itself:
+#   muda session            which release to use, and whether its plugins fit
+#   muda shell start|stop|restart
+#   muda shell safe|retry   start it with less (Super+Shift+Escape), or with everything again
+#   muda start-file         print what install writes to ~/.config/hypr/hyprland.lua
+#   muda rebuild            build the current release again for the updated system
+#   muda twindesk build|remove   the program behind Settings > Shared desk (118 MB of downloads)
+set -euo pipefail
+
+tree=$(dirname "$(dirname "$(realpath "${BASH_SOURCE[0]}")")")
+# An installed copy knows where it lives, whatever XDG_DATA_HOME says today
+share=${XDG_DATA_HOME:-$HOME/.local/share}/muda
+[[ $tree != */releases/* ]] || share=${tree%/releases/*}
+share=${MUDA_SHARE:-$share}
+releases=$share/releases
+state=${XDG_STATE_HOME:-$HOME/.local/state}/muda
+config=${XDG_CONFIG_HOME:-$HOME/.config}
+user=${MUDA_USER_DIR:-$config/muda}
+hypr=$config/hypr
+command_link=$HOME/.local/bin/muda
+runtime=${XDG_RUNTIME_DIR:-/run/user/$UID}
+keep=3 # current and the two before it
+need_gb=6
+
+say() { echo "muda: $*"; }
+die() { echo "muda: $*" >&2; exit 1; }
+
+tell() { # icon text: on the screen, even without a shell
+    say "$2"
+    hyprctl notify "$1" 15000 0 "muda: $2" >/dev/null 2>&1 || true
+}
+
+# --- Releases ---
+
+# What our compiled pieces depend on. One line each; an empty value means it does not run.
+versions() {
+    local qs core=''
+    echo "hyprland $(Hyprland --version-json 2>/dev/null | sed -n 's/.*"abiHash": *"\([^"]*\)".*/\1/p')"
+    if qs=$(command -v qs); then
+        core=$(ldd "$qs" 2>/dev/null | sed -n 's/.*libQt6Core[^ ]* => \([^ ]*\).*/\1/p')
+        [[ ! $core ]] || core=$(basename "$(realpath "$core")")
+    fi
+    echo "qt ${core#libQt6Core.so.}"
+    echo "quickshell $(qs --version 2>/dev/null | head -n1)"
+}
+
+built_for() { cat "$1/build/built-for" 2>/dev/null || true; }
+is_ok() { [[ -e $1/build/ok ]]; }
+current() { realpath -e "$share/current" 2>/dev/null; }
+commit_of() { git -C "$1" rev-parse HEAD; }
+
+# Libraries that went away in a system update
+missing_libs() { # release
+    find "$1/build/prefix" -name '*.so*' -type f -exec ldd {} + 2>/dev/null |
+        sed -n 's/^[[:space:]]*\([^ ]*\) => not found.*/\1/p' | sort -u
+}
+
+lock() {
+    mkdir -p "$share"
+    exec 9>"$share/lock"
+    flock -n 9 || die "another muda is building or updating"
+}
+
+activate() { # release
+    local id=${1##*/}
+    ln -s "releases/$id" "$share/current.new.$$"
+    mv -T "$share/current.new.$$" "$share/current"
+    # Oldest first, the current one last
+    { grep -vxF "$id" "$share/history" 2>/dev/null || true; echo "$id"; } >"$share/history.new"
+    mv "$share/history.new" "$share/history"
+    if [[ -f $1/tools/build/warm-qmlc.sh ]]; then
+        bash "$1/tools/build/warm-qmlc.sh" "$1" "${XDG_CACHE_HOME:-$HOME/.cache}" 9>&- || true
+    fi
+}
+
+prune() { # keeps the last ones used, and the one a running session uses
+    local dir id
+    for dir in "$releases"/*/; do
+        id=$(basename "$dir")
+        tail -n "$keep" "$share/history" | grep -qxF "$id" && continue
+        grep -qsxF "${dir%/}" "$runtime"/muda-session && continue
+        rm -rf "${dir%/}"
+    done
+    tail -n "$keep" "$share/history" >"$share/history.new"
+    mv "$share/history.new" "$share/history"
+}
+
+# Builds and checks a commit in its own folder; sets `built`. Does not touch `current`.
+build() { # commit
+    local commit=$1 now dir free plugin log
+    now=$(versions)
+    dir=$releases/${commit:0:10}-$(sha256sum <<<"$now" | cut -c1-8)
+    built=$dir
+    if is_ok "$dir"; then
+        say "already built: ${dir##*/}"
+        return
+    fi
+    free=$(df --output=avail -BG "$share" | tail -n1 | tr -dc 0-9)
+    ((free >= need_gb)) || die "building needs $need_gb GB free, there are $free"
+
+    rm -rf "$dir" # left over from a build that did not finish
+    mkdir -p "$releases" "$share/src"
+    git clone -q --no-checkout "$share/repo" "$dir"
+    git -C "$dir" checkout -q --detach "$commit"
+    mkdir -p "$dir/build"
+    ln -s "$share/src" "$dir/build/src" # downloads are shared, so a rebuild works offline
+    mkdir -p "$share/twindesk"
+    ln -s "$share/twindesk" "$dir/build/twindesk" # built once for all releases, see twindesk()
+    echo "$now" >"$dir/build/built-for"
+
+    # Minutes of building are for nothing when the checks after it cannot run
+    if [[ -e $dir/tools/nested/session ]] && ! "$dir/tools/nested/session" true >"$dir/build/sandbox.log" 2>&1 9>&-; then
+        tail -n 3 "$dir/build/sandbox.log" >&2
+        die "the sandbox for the checks does not run here, nothing changed"
+    fi
+
+    log=$dir/build/build.log
+    say "building ${dir##*/}; log: $log"
+    nice "$dir/tools/build/build.sh" >"$log" 2>&1 9>&- || {
+        tail -n 20 "$log" >&2
+        rm -rf "$dir/build/obj" # some GB; the log stays
+        die "the build failed, nothing changed; log: $log"
+    }
+    for plugin in "$dir"/plugins/*/; do
+        if [[ -e $plugin/build.sh ]]; then set -- bash "$plugin/build.sh"; else set -- make -C "$plugin"; fi
+        nice "$@" >>"$log" 2>&1 9>&- || say "optional plugin $(basename "$plugin") does not build here, going on without it"
+    done
+    find "$dir/build/prefix" -name '*.so*' -type f -exec strip -g {} + 2>>"$log" || true
+    rm -rf "$dir/build/obj" "$dir/build/tmp"
+
+    say "checking it in the sandbox"
+    "$dir/tools/check-all" --release 9>&- || die "the checks failed, nothing changed"
+    touch "$dir/build/ok"
+}
+
+# --- Outside our own folders ---
+
+start_file() { # share folder
+    printf -- '-- muda start file, written by `muda install`. Your settings go in ~/.config/caelestia/hypr-user.lua.\nlocal share = %s\n' "[==[$1]==]"
+    cat <<'LUA'
+
+local quoted = "'" .. share:gsub("'", "'\\''") .. "'"
+local function ask()
+    local pipe = assert(io.popen("MUDA_SHARE=" .. quoted .. " " .. quoted .. "/current/bin/muda session 2>/dev/null"))
+    local release, plugins = pipe:read("l"), pipe:read("l")
+    pipe:close()
+    return assert(release), plugins
+end
+
+local ok, release, plugins = pcall(ask)
+if not ok then
+    release, plugins = share .. "/current", "no"
+end
+
+-- Put a folder first in a path variable, once
+local function prepend(name, dir, default)
+    local old = os.getenv(name)
+    if not old or old == "" then old = default end
+    if (":" .. old .. ":"):find(":" .. dir .. ":", 1, true) then return end
+    hl.env(name, dir .. ":" .. old)
+end
+
+hl.env("MUDA_SHARE", share)
+hl.env("MUDA_RELEASE", release)
+prepend("PATH", release .. "/bin", "/usr/local/bin:/usr/bin:/bin")
+prepend("XDG_CONFIG_DIRS", release .. "/build/prefix/etc/xdg", "/etc/xdg")
+
+_G.MUDA_PLUGINS = plugins == "yes"
+local loaded, err = pcall(dofile, release .. "/hypr/hyprland.lua")
+
+if not loaded then
+    local terminal = [[sh -c 'for t in foot kitty alacritty konsole xterm; do command -v $t >/dev/null && exec $t; done']]
+    pcall(hl.notification.create, {
+        text    = "muda: the desktop did not load. Super+Return: terminal (try `muda doctor` or `muda rollback`). Super+Shift+E: log out.\n" .. tostring(err),
+        timeout = 60000,
+        icon    = "error",
+    })
+    pcall(function() hl.bind("SUPER + Return", hl.dsp.exec_cmd(terminal)) end)
+    pcall(function() hl.bind("SUPER + SHIFT + E", hl.dsp.exit()) end)
+    pcall(function() hl.on("hyprland.start", function() hl.exec_cmd(terminal) end) end)
+end
+LUA
+}
+
+is_ours() { [[ -f $hypr/hyprland.lua ]] && head -n1 "$hypr/hyprland.lua" | grep -q '^-- muda start file'; }
+hyprland_runs() { compgen -G "$runtime/hypr/*/.socket.sock" >/dev/null; }
+
+# Shows what has to change outside; does it when $yes is set
+outside() {
+    local move='' write='' link=''
+    if ! is_ours; then
+        write=1
+        [[ ! -e $hypr && ! -L $hypr ]] || move=1
+    elif ! cmp -s "$hypr/hyprland.lua" <(start_file "$share"); then
+        write=1
+    fi
+    [[ $(readlink "$command_link" 2>/dev/null) == "$share/current/bin/muda" ]] || link=1
+
+    if [[ $link && ( -e $command_link || -L $command_link ) ]]; then
+        say "$command_link exists and is not ours: left alone"
+        link=''
+    fi
+    [[ $move$write$link ]] || return 0
+    [[ $yes ]] || say "outside our own folders this would change (do it with --yes):"
+    [[ ! $move ]] || echo "  move   $hypr -> $hypr.before-muda"
+    [[ ! $write ]] || echo "  write  $hypr/hyprland.lua"
+    [[ ! $link ]] || echo "  link   $command_link -> $share/current/bin/muda"
+    [[ $yes ]] || return 0
+
+    if [[ $move ]]; then
+        [[ ! -e $hypr.before-muda && ! -L $hypr.before-muda ]] || die "$hypr.before-muda already exists; move it away first"
+        ! hyprland_runs || die "Hyprland is running and would load the change at once. Log out and run this from a text console (Ctrl+Alt+F3)"
+        mv -T "$hypr" "$hypr.before-muda"
+    fi
+    if [[ $write ]]; then
+        mkdir -p "$hypr/scheme"
+        [[ ! -e $hypr/hyprland.lua ]] || cp "$hypr/hyprland.lua" "$hypr/hyprland.lua.old"
+        start_file "$share" >"$hypr/hyprland.lua.new"
+        mv "$hypr/hyprland.lua.new" "$hypr/hyprland.lua"
+    fi
+    if [[ $link ]]; then
+        mkdir -p "$(dirname "$command_link")"
+        ln -s "$share/current/bin/muda" "$command_link"
+    fi
+    say "done"
+}
+
+# --- Commands ---
+
+yes='' channel='' from=''
+options() {
+    while (($#)); do
+        case $1 in
+            --yes) yes=1; shift ;;
+            --channel) channel=${2:-}; [[ $channel == stable || $channel == dev ]] || die "--channel is stable or dev"; shift 2 ;;
+            --from) from=${2:?--from needs a repository}; shift 2 ;;
+            *) die "unknown option: $1" ;;
+        esac
+    done
+}
+
+fetch() { # sets `wanted` to the newest commit of the channel
+    local branch=stable
+    if [[ $from || ! -d $share/repo ]]; then
+        from=${from:-$(git -C "$tree" remote get-url origin 2>/dev/null || echo "$tree")}
+        rm -rf "$share/repo"
+        git init -q --bare "$share/repo"
+        git -C "$share/repo" remote add origin "$from"
+    fi
+    [[ $channel ]] || channel=$(cat "$share/channel" 2>/dev/null || echo stable)
+    [[ $channel == stable ]] || branch=main
+    git -C "$share/repo" fetch -q origin '+refs/heads/*:refs/heads/*' || die "cannot fetch from $(git -C "$share/repo" remote get-url origin)"
+    wanted=$(git -C "$share/repo" rev-parse -q --verify "refs/heads/$branch") || die "the source has no '$branch' branch (channel $channel)"
+}
+
+update() { # both install and update
+    local old='' built wanted
+    old=$(current) || true
+    lock
+    fetch
+    if [[ $old && $(commit_of "$old") != "$wanted" ]]; then
+        say "changes:"
+        git -C "$share/repo" log --oneline --no-decorate -n 20 "$(commit_of "$old")..$wanted" 2>/dev/null | sed 's/^/  /' || true
+    fi
+    build "$wanted"
+    echo "$channel" >"$share/channel"
+    if [[ $built == "$old" ]]; then
+        say "nothing new on $channel"
+    else
+        activate "$built"
+        prune
+        say "ready: ${built##*/} ($channel). It is used from the next login."
+    fi
+    # Only who has it gets the version of this release
+    if [[ -e $share/twindesk/current && -e $built/modules/twindesk/build ]]; then
+        MUDA_TWINDESK_BUILD=$share/twindesk nice "$built/modules/twindesk/build" 9>&- >/dev/null ||
+            say "TwinDesk was not built again, the one from before stays"
+    fi
+    outside
+}
+
+rollback() {
+    local -a ids
+    local i
+    lock
+    mapfile -t ids < <(cat "$share/history" 2>/dev/null)
+    for ((i = ${#ids[@]} - 2; i >= 0; i--)); do
+        is_ok "$releases/${ids[i]}" || continue
+        # The one we leave becomes the oldest, so a second rollback goes further back
+        printf '%s\n' "${ids[-1]}" "${ids[@]:0:${#ids[@]}-1}" >"$share/history"
+        activate "$releases/${ids[i]}"
+        say "back to ${ids[i]}. It is used from the next login."
+        [[ $(built_for "$releases/${ids[i]}") == "$(versions)" ]] ||
+            say "it was built for an older system: it is rebuilt at the next login, or now with 'muda rebuild'"
+        return
+    done
+    die "there is no earlier release"
+}
+
+rebuild() {
+    local now built
+    now=$(current) || die "nothing is installed"
+    lock
+    build "$(commit_of "$now")"
+    [[ $built == "$now" ]] || { activate "$built"; prune; }
+    tell 5 "rebuilt for the updated system. Log out and in to use it."
+}
+
+# "name source" of each module that is switched on. Fails when the list cannot be read
+enabled_modules() {
+    [[ -e $user/modules.json || -L $user/modules.json ]] || return 0
+    python3 -I - "$user/modules.json" <<'PY'
+import json, sys
+try:
+    data = json.load(open(sys.argv[1], encoding="utf-8"))
+    assert data["format"] == 1, "unknown format"
+    lines = [f"{name} {entry['source']}" for name, entry in sorted(data.get("enabled", {}).items())]
+except Exception as error:
+    sys.exit(f"{type(error).__name__}: {error}")
+print("\n".join(lines))
+PY
+}
+
+# Modules write in the user's files, and only the engine, which is in the release, can undo that
+modules_off() {
+    local modules name source release folder answer
+    modules=$(enabled_modules) || die "cannot read $user/modules.json, so the modules cannot be undone; nothing removed"
+    [[ $modules ]] || return 0
+    release=$(current) || die "modules are on but no release is active to undo them; nothing removed"
+    # First look at all of them, so that a missing one stops this before anything changes
+    while read -r name source; do
+        folder=$release/modules/$name
+        [[ $source != user ]] || folder=$user/modules/$name
+        [[ -e $folder/module.json ]] ||
+            die "module $name is on but $folder is gone, so it cannot be undone. Bring it back, or clean up by hand and take it out of $user/modules.json; nothing removed"
+    done <<<"$modules"
+    while read -r name source; do
+        echo "  undo   module $name"
+        [[ $yes ]] || continue
+        answer=$(python3 "$release/shell/profiles/modules_engine.py" disable "$name" --profile "$(cat "$user/profile" 2>/dev/null || true)" </dev/null) ||
+            die "module $name could not be undone, nothing removed: $answer"
+    done <<<"$modules"
+}
+
+uninstall() {
+    local name
+    [[ ! $yes || ! -d $share ]] || lock
+    ! hyprland_runs || [[ ! $yes ]] || die "Hyprland is running. Log out and run this from a text console (Ctrl+Alt+F3)"
+    [[ $yes ]] || say "this would change (do it with --yes):"
+    if is_ours && [[ -e $hypr.after-muda && ( -e $hypr.before-muda || -L $hypr.before-muda ) ]]; then
+        die "$hypr.after-muda already exists; move it away first"
+    fi
+    modules_off
+    if is_ours; then
+        if [[ -e $hypr.before-muda || -L $hypr.before-muda ]]; then
+            echo "  move   $hypr -> $hypr.after-muda"
+            echo "  move   $hypr.before-muda -> $hypr"
+            [[ ! $yes ]] || { mv -T "$hypr" "$hypr.after-muda"; mv -T "$hypr.before-muda" "$hypr"; }
+        else
+            echo "  remove $hypr/hyprland.lua"
+            [[ ! $yes ]] || rm "$hypr/hyprland.lua"
+        fi
+    fi
+    if [[ $(readlink "$command_link" 2>/dev/null) == "$share/current/bin/muda" ]]; then
+        echo "  remove $command_link"
+        [[ ! $yes ]] || rm "$command_link"
+    fi
+    # By name: other things may live there too, such as private icons
+    for name in current releases repo src twindesk history channel lock; do
+        [[ -e $share/$name || -L $share/$name ]] || continue
+        echo "  remove $share/$name"
+        [[ ! $yes ]] || rm -rf "${share:?}/$name"
+    done
+    if [[ $yes && -d $share ]]; then rmdir "$share" 2>/dev/null || echo "  keep   $share: $(ls -A "$share" | tr '\n' ' ')"; fi
+    echo "  keep   your settings in $user and $config/caelestia"
+}
+
+# --- Safe loading ---
+# $state/starting names the release while it starts; the shell removes it after 20 s on the screen
+# (run_shell). Still there at the next login: that start failed, and this one goes with less.
+# $state/safe: level, release, reason. It stays until `muda shell retry` or another release.
+#   1 no compositor plugins, no modules or styles of the user's own
+#   2 the default style without modules
+#   3 only a bar with a way out (shell/rescue)
+
+safe_level() { # release
+    local level='' release=''
+    { read -r level; read -r release; } 2>/dev/null <"$state/safe" || true
+    if [[ $release == "$1" && $level == [123] ]]; then echo "$level"; else echo 0; fi
+}
+
+safer() { # release reason: one step
+    local level
+    level=$(safe_level "$1")
+    mkdir -p "$state"
+    printf '%s\n' "$((level < 3 ? level + 1 : 3))" "$1" "$2" >"$state/safe"
+}
+
+# Whether this Hyprland has the plugins, from now on
+plugins_now() { # yes|no
+    local pin=$runtime/muda-session
+    [[ -r $pin && $(tail -n 1 "$pin") != "$1" ]] || return 0
+    printf '%s\n' "$(head -n 2 "$pin")" "$1" >"$pin.new" && mv "$pin.new" "$pin"
+    hyprctl reload >/dev/null 2>&1 || true
+}
+
+tell_safe() { # level
+    local text
+    case $1 in
+        1) text="Started without compositor plugins and without your own modules and styles" ;;
+        2) text="Started with the default style and without modules" ;;
+        *) return 0 ;; # that bar says it itself
+    esac
+    if ! command -v notify-send >/dev/null; then tell 0 "$text. Everything again: muda shell retry"; return; fi
+    # The shell shows it, and needs a moment before it can
+    setsid bash -c 'gdbus wait --session --timeout 20 org.freedesktop.Notifications; [[ $(notify-send -a muda -u critical -A retry="Try again with everything" "Safe mode" "$1: $2.") != retry ]] || exec "$0" shell retry' \
+        "$tree/bin/muda" "$text" "$(tail -n 1 "$state/safe")" >/dev/null 2>&1 </dev/null &
+}
+
+# First line: the release. Second: yes when its compositor plugins fit this Hyprland.
+# The answer stays the same for as long as this Hyprland runs, whatever is updated meanwhile.
+session() {
+    local id=${HYPRLAND_INSTANCE_SIGNATURE:-} pin=$runtime/muda-session release fits=no
+    if [[ $id && -r $pin && $(head -n1 "$pin") == "$id" ]]; then
+        tail -n 2 "$pin"
+        return
+    fi
+    release=$(current) || die "nothing is installed"
+    [[ $(built_for "$release" | head -n1) != "$(versions | head -n1)" ]] || fits=yes
+    if [[ $id ]]; then
+        [[ $(cat "$state/starting" 2>/dev/null) != "$release" ]] || safer "$release" "the last start did not finish" || true
+        { mkdir -p "$state" && echo "$release" >"$state/starting"; } 2>/dev/null || true
+        [[ $(safe_level "$release") == 0 ]] || fits=no
+    fi
+    [[ ! $id || ! -d ${pin%/*} ]] || printf '%s\n' "$id" "$release" "$fits" >"$pin"
+    printf '%s\n' "$release" "$fits"
+}
+
+# Built when the user asks for it. An installed release keeps it beside the releases, so that an
+# update does not download it again; build() links to it
+twindesk() {
+    local script=$tree/modules/twindesk/build
+    [[ -e $script ]] || die "this release has no TwinDesk"
+    if [[ $tree == */releases/* ]]; then
+        export MUDA_TWINDESK_BUILD=$share/twindesk
+        # Releases from before this command have no link
+        [[ -e $tree/build/twindesk || -L $tree/build/twindesk ]] || ln -s "$share/twindesk" "$tree/build/twindesk"
+    fi
+    case ${1:-} in
+        build) nice "$script" ;;
+        remove)
+            python3 -I "$tree/modules/twindesk/twindesk.py" status | grep -q '"running": false' ||
+                die "TwinDesk is running; switch Shared desk off first"
+            "$script" --remove
+            ;;
+        *) die "twindesk build or remove" ;;
+    esac
+}
+
+# `qs list` also succeeds when nothing runs
+shell_runs() { qs -p "$(shell_dir "$1")" list -j 2>/dev/null | grep -q '"pid"'; }
+shell_dir() { echo "$1/build/prefix/etc/xdg/quickshell/caelestia"; }
+
+# The parent of the shell for as long as it runs. When the shell ends by itself, it starts again
+run_shell() { # folder release
+    local pid up=$runtime/muda-shell.up ends=$runtime/muda-shell.ends now
+    qs -p "$1" &
+    pid=$!
+    echo "$pid" >"$runtime/muda-shell.pid"
+    ( # on the screen for long enough: this start was a good one
+        sleep "${MUDA_SETTLE:-20}"
+        [[ $(cat "$up" 2>/dev/null) != "$pid" ]] || ! kill -0 "$pid" 2>/dev/null || rm -f "$state/starting"
+    ) &
+    wait "$pid" || true
+    # Not shown yet is for start_shell; `muda shell stop` takes the file away
+    [[ $(cat "$up" 2>/dev/null) == "$pid" ]] || return 0
+    rm -f "$up"
+    sleep 1
+    hyprctl version >/dev/null 2>&1 || return 0 # logged out
+    now=$(date +%s)
+    { awk -v since=$((now - 60)) '$1 > since' "$ends" 2>/dev/null || true; echo "$now"; } >"$ends.new"
+    mv "$ends.new" "$ends"
+    if (($(wc -l <"$ends") > 3)); then
+        rm -f "$ends"
+        safer "$2" "the shell ended four times in a minute"
+        plugins_now no
+    fi
+    MUDA_RELEASE=$2 exec "$tree/bin/muda" shell start
+}
+
+start_shell() { # release; true once it shows
+    local r=$1 pid='' log=$state/shell.log level dir wanted
+    wanted=${MUDA_RELEASE:-$(current)} # an older one may have to stand in for it
+    level=$(safe_level "$wanted")
+    dir=$(shell_dir "$r")
+    ((level < 3)) || dir=$r/shell/rescue
+    mkdir -p "$state"
+    rm -f "$runtime"/muda-shell.{pid,up}
+    (
+        qml=$r/build/prefix/lib/qt6/qml
+        export QML_IMPORT_PATH=$qml${QML_IMPORT_PATH:+:$QML_IMPORT_PATH}
+        export QML2_IMPORT_PATH=$QML_IMPORT_PATH
+        export MUDA_THEMES_SCRIPT=$r/themes/apply.py
+        export MUDA_MODULES_ROOT=$r/modules MUDA_RELEASE=$r
+        [[ ! -d $r/prototype/profiles ]] || export MUDA_PROFILES_ROOT=$r/prototype/profiles
+        export MUDA_SAFE=$level
+        ((level < 2)) || export MUDA_PROFILE=none
+        exec setsid "$tree/bin/muda" shell run "$dir" "$wanted"
+    ) >"$log" 2>&1 </dev/null &
+    for _ in {1..150}; do
+        sleep 0.1
+        [[ $pid ]] || pid=$(cat "$runtime/muda-shell.pid" 2>/dev/null) || continue
+        kill -0 "$pid" 2>/dev/null || return 1
+        ! hyprctl -j layers 2>/dev/null | grep -q "\"pid\": $pid\b" || break
+    done
+    [[ $pid ]] || return 1
+    # Alive but nothing on screen: the user may have turned everything off
+    echo "$pid" >"$runtime/muda-shell.up"
+}
+
+# The programs of ~/.config/autostart and /etc/xdg/autostart. Plasma and GNOME start them through
+# their own systemd target, Hyprland has none. It ends the session target itself at logout
+login_apps() {
+    local unit=muda-session.target dir=$runtime/systemd/user mark=$runtime/muda-login-apps # muda-session belongs to session()
+    [[ ${HYPRLAND_INSTANCE_SIGNATURE:-} ]] && command -v systemctl >/dev/null || return 0
+    if systemctl --user is-active --quiet graphical-session.target; then
+        # Ours but of another Hyprland: that one crashed and could not end it.
+        # Stopping the target of anybody else, such as uwsm, would end the session
+        systemctl --user is-active --quiet "$unit" || return 0
+        [[ -e $mark && $(<"$mark") != "$HYPRLAND_INSTANCE_SIGNATURE" ]] || return 0
+        timeout 10 systemctl --user stop graphical-session.target || true
+    fi
+    echo "$HYPRLAND_INSTANCE_SIGNATURE" >"$mark"
+    mkdir -p "$dir"
+    cat >"$dir/$unit" <<'U'
+[Unit]
+Description=Muda desktop session
+BindsTo=graphical-session.target
+Wants=graphical-session-pre.target xdg-desktop-autostart.target
+After=graphical-session-pre.target
+Before=graphical-session.target xdg-desktop-autostart.target
+U
+    systemctl --user import-environment XDG_MENU_PREFIX XDG_CONFIG_DIRS XDG_SESSION_TYPE 2>/dev/null || true
+    systemctl --user daemon-reload && systemctl --user --no-block start "$unit" ||
+        say "the programs that start at login could not be started" >&2
+}
+
+shell() {
+    local action=${1:-start} release r started='' dir
+    release=${MUDA_RELEASE:-$(current)} || die "nothing is installed"
+    # Called from a shell in safe mode: its style is ours, not what the user asked for
+    [[ $action == run || ! ${MUDA_SAFE+set} ]] || export MUDA_PROFILE=${MUDA_PROFILE_ASKED:-}
+    [[ $action == run ]] || export MUDA_PROFILE_ASKED=${MUDA_PROFILE:-}
+    case $action in
+        start) ;;
+        run) run_shell "$2" "$3"; return ;;
+        stop | restart | safe | retry)
+            rm -f "$runtime/muda-shell.up"
+            for dir in "$releases"/*/; do
+                qs -p "$(shell_dir "${dir%/}")" kill >/dev/null 2>&1 || true
+                [[ ! -e $dir/shell/rescue ]] || qs -p "${dir%/}/shell/rescue" kill >/dev/null 2>&1 || true
+            done
+            [[ $action != stop ]] || return 0
+            # Closing takes a moment, and a start that still sees the old one does nothing
+            for _ in {1..50}; do shell_runs "$release" || break; sleep 0.1; done
+            if [[ $action == safe ]]; then
+                safer "$release" "you asked for it"
+                plugins_now no
+            elif [[ $action == retry ]]; then
+                rm -f "$state/safe" "$runtime/muda-shell.ends"
+                echo "$release" >"$state/starting"
+                [[ $(built_for "$release" | head -n1) != "$(versions | head -n1)" ]] || plugins_now yes
+            fi
+            ;;
+        *) die "shell start, stop, restart, safe or retry" ;;
+    esac
+
+    ! shell_runs "$release" || { say "the shell is running"; return; }
+    local -a tries=("$release")
+    while read -r r; do
+        [[ $releases/$r == "$release" ]] || ! is_ok "$releases/$r" || tries+=("$releases/$r")
+    done < <(tac "$share/history" 2>/dev/null)
+    for r in "${tries[@]}"; do
+        if start_shell "$r"; then started=$r; break; fi
+        # The chosen style may be what breaks it
+        if MUDA_PROFILE=none start_shell "$r"; then
+            started=$r
+            tell 0 "the shell only starts without your style; choose another one in Settings"
+            break
+        fi
+    done
+
+    if [[ ! $started ]]; then
+        tell 3 "the shell does not start. A terminal opens with what is wrong."
+        for r in foot kitty alacritty konsole xterm; do
+            command -v "$r" >/dev/null || continue
+            setsid "$r" -e bash -c '"$0" doctor; exec bash' "$tree/bin/muda" >/dev/null 2>&1 &
+            break
+        done
+    elif [[ $started != "$release" ]]; then
+        tell 0 "the shell of this release does not start, using the one of ${started##*/}"
+    fi
+    [[ ! $started ]] || tell_safe "$(safe_level "$release")"
+    # After the shell, so that its tray is there for them
+    [[ $action != start ]] || login_apps
+    # Only a changed system is worth a rebuild
+    if [[ $(built_for "$release") != "$(versions)" || $(missing_libs "$release") ]]; then
+        tell 1 "Hyprland, Qt or Quickshell changed. Rebuilding in the background for the next login."
+        mkdir -p "$state"
+        setsid bash -c 'nice -n 19 "$0" rebuild || hyprctl notify 3 15000 0 "muda: the rebuild failed, see $1"' \
+            "$tree/bin/muda" "$state/rebuild.log" >"$state/rebuild.log" 2>&1 </dev/null &
+    fi
+    [[ $started ]]
+}
+
+doctor() {
+    local bad=0 now release name what
+    need() { # program what-for
+        command -v "$1" >/dev/null || { echo "  MISSING  $1: $2"; bad=1; }
+    }
+    echo "System"
+    now=$(versions)
+    while read -r name what; do
+        if [[ $what ]]; then echo "  $name $what"; else echo "  MISSING  $name: not installed, or it does not run (built for another Qt?)"; bad=1; fi
+    done <<<"$now"
+
+    echo "Needed to build and check"
+    for name in git cmake ninja make g++ pkg-config; do need "$name" "building"; done
+    for name in bwrap kwin_wayland jq dbus-run-session hyprctl; do need "$name" "the sandbox checks before an update"; done
+    if ! grep -qs '^vgem ' /proc/modules; then
+        echo "  MISSING  vgem: the checks must not touch the real graphics card. As root, once:"
+        echo "           echo vgem > /etc/modules-load.d/vgem.conf && modprobe vgem"
+        bad=1
+    fi
+    ((bad)) || echo "  all there"
+
+    echo "Optional"
+    while read -r name what; do
+        command -v "$name" >/dev/null || echo "  without $name: $what"
+    done <<'LIST'
+caelestia no screenshot, recording, clipboard and emoji keys
+wl-paste no clipboard history
+cliphist no clipboard history
+fuzzel no clipboard and emoji pickers
+gammastep no night light
+notify-send no messages from scripts
+Xwayland no older (X11) programs, many games among them
+LIST
+    # portal: what programs ask the desktop for
+    while read -r name what; do
+        [[ -e /usr/share/xdg-desktop-portal/portals/$name.portal ]] || echo "  without xdg-desktop-portal-$name: $what"
+    done <<'LIST'
+hyprland no screen sharing in Discord, OBS and browsers
+gtk no file chooser in Flatpak programs, and they do not follow dark mode
+LIST
+    compgen -G "/usr/lib/polkit-*/polkit-*-agent-1" >/dev/null || compgen -G "/usr/lib/polkit-*-agent-1" >/dev/null ||
+        echo "  without a polkit agent: no password prompt in styles that have none of their own"
+
+    echo "Release"
+    if release=$(current); then
+        case $(safe_level "$release") in
+            0) echo "  starts with everything" ;;
+            1) echo "  SAFE 1   no compositor plugins, modules or styles of your own" ;;
+            2) echo "  SAFE 2   default style, no modules, no compositor plugins" ;;
+            3) echo "  SAFE 3   only a bar with a way out" ;;
+        esac
+        [[ $(safe_level "$release") == 0 ]] || echo "           because $(tail -n 1 "$state/safe"); everything again: muda shell retry"
+        echo "  ${release##*/} ($(cat "$share/channel" 2>/dev/null || echo "no channel"))"
+        [[ $(built_for "$release") == "$now" ]] || { echo "  STALE    built for another system; run 'muda rebuild'"; bad=1; }
+        what=$(missing_libs "$release" | tr '\n' ' ')
+        [[ ! $what ]] || { echo "  BROKEN   libraries gone: $what- run 'muda rebuild'"; bad=1; }
+        for name in minimize-request/minimize-request.so ../build/plugins/dynamic-cursors.so; do
+            [[ -e $release/plugins/$name ]] || echo "  without plugin $(basename "$name" .so)"
+        done
+        echo "  kept: $(tac "$share/history" | tail -n +2 | tr '\n' ' ')"
+        is_ours || { echo "  NOT USED $hypr/hyprland.lua is not ours; run 'muda install'"; bad=1; }
+        [[ ! -e $config/quickshell/caelestia ]] || echo "  $config/quickshell/caelestia hides our shell from the caelestia command"
+    else
+        echo "  nothing installed"
+        release=$tree
+    fi
+    if [[ -e $release/shell/profiles/modules_engine.py ]]; then
+        echo "Modules"
+        python3 "$release/shell/profiles/modules_engine.py" doctor 2>&1 | sed 's/^/  /' || true
+    fi
+    return "$bad"
+}
+
+usage() { sed -n '4,8s/^# *//p' "${BASH_SOURCE[0]}"; }
+
+action=${1:-help}
+(($# == 0)) || shift
+case $action in
+    install | update)
+        options "$@"
+        [[ $action == install || -e $share/current ]] || die "nothing is installed; use 'muda install'"
+        update
+        ;;
+    uninstall) options "$@"; uninstall ;;
+    rollback | rebuild | doctor | session) "$action" ;;
+    shell) shell "$@" ;;
+    twindesk) twindesk "$@" ;;
+    start-file) start_file "${1:-$share}" ;;
+    help | -h | --help) usage ;;
+    *) usage >&2; exit 2 ;;
+esac

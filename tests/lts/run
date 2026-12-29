@@ -1,0 +1,282 @@
+#!/usr/bin/env bash
+# bin/muda in temporary folders, with stand-ins for Hyprland, Quickshell and the build.
+# Touches nothing outside its folder. Run: tests/lts/run
+set -uo pipefail
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+T=$(mktemp -d)
+trap 'rm -rf "$T"' EXIT
+failed=0
+
+unset MUDA_USER_DIR MUDA_REPO_ROOT MUDA_MODULES_ROOT MUDA_STATE_DIR MUDA_SHARE MUDA_RELEASE HYPRLAND_INSTANCE_SIGNATURE XDG_CONFIG_DIRS QML_IMPORT_PATH QML2_IMPORT_PATH
+export HOME=$T/home XDG_DATA_HOME=$T/home/.local/share XDG_CONFIG_HOME=$T/home/.config
+export XDG_STATE_HOME=$T/home/.local/state XDG_RUNTIME_DIR=$T/run
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@localhost GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@localhost
+export PATH=$T/bin:/usr/bin
+share=$XDG_DATA_HOME/muda hypr=$XDG_CONFIG_HOME/hypr
+mkdir -p "$HOME" "$XDG_RUNTIME_DIR" "$T/bin"
+
+ok() { # name command...
+    local name=$1
+    shift
+    if "$@" >"$T/out" 2>&1; then echo "ok    $name"; else echo "FAIL  $name"; sed 's/^/      /' "$T/out"; failed=1; fi
+}
+no() { local name=$1; shift; ok "$name" bash -c '! "$@"' _ "$@"; }
+says() { # name text command...
+    local name=$1 text=$2
+    shift 2
+    "$@" >"$T/said" 2>&1
+    ok "$name" grep -qF -- "$text" "$T/said"
+    grep -qF -- "$text" "$T/said" || sed 's/^/      /' "$T/said"
+}
+
+# Stand-ins. hyprctl reports a layer for every running stand-in shell.
+echo abi1 >"$T/abi"
+cat >"$T/bin/Hyprland" <<S
+#!/bin/sh
+echo '{'; echo "\"abiHash\": \"\$(cat $T/abi)\","; echo '}'
+S
+cat >"$T/bin/qs" <<S
+#!/bin/bash
+[[ \$1 != --version ]] || { echo "Quickshell test"; exit; }
+name=\$(cat "\$2/shell.qml")
+case \${3:-} in
+    list) # the real one succeeds either way
+        if kill -0 "\$(cat $T/pid.\$name 2>/dev/null)" 2>/dev/null; then echo '[{ "pid": 1 }]'; else echo "No running instances"; fi; exit ;;
+    kill) kill "\$(cat $T/pid.\$name)" 2>/dev/null; exit ;;
+esac
+[[ \$name != bad ]] || exit 1
+[[ \$name != styled || \${MUDA_PROFILE:-} == none ]] || exit 1
+echo "\$\$" >$T/pid.\$name
+env >$T/env.\$name
+exec sleep 60
+S
+cat >"$T/bin/hyprctl" <<S
+#!/bin/bash
+[[ \$1 != notify ]] || { echo "\$*" >>$T/notes; exit; }
+for f in $T/pid.*; do echo "\"pid\": \$(cat \$f)"; done
+S
+cat >"$T/bin/systemctl" <<S
+#!/bin/bash
+echo "\$*" >>$T/systemctl
+case "\$*" in
+    *is-active*muda-session.target) [[ -e $T/session-ours ]] ;;
+    *is-active*) [[ -e $T/session-on ]] ;;
+    *"stop graphical-session.target") rm -f $T/session-on $T/session-ours ;;
+    *"start muda-session.target") touch $T/session-on $T/session-ours ;;
+esac
+S
+chmod +x "$T"/bin/*
+
+# A source with our command and a build that takes no time
+src=$T/src
+mkdir -p "$src"/{bin,tools/build,plugins/broken,hypr,themes,prototype/profiles}
+cp "$root/bin/muda" "$src/bin/"
+echo 'all: ; false' >"$src/plugins/broken/Makefile"
+touch "$src/hypr/hyprland.lua" "$src/prototype/profiles/x"
+printf '/build/\n' >"$src/.gitignore"
+cat >"$src/tools/build/build.sh" <<'S'
+#!/usr/bin/env bash
+root=$(cd "$(dirname "$0")/../.." && pwd)
+mkdir -p "$root/build/prefix/etc/xdg/quickshell/caelestia" "$root/build/obj"
+[[ ! -e $root/no-build ]] || exit 1
+cp "$root/name" "$root/build/prefix/etc/xdg/quickshell/caelestia/shell.qml"
+S
+printf '#!/usr/bin/env bash\n[[ $1 == --release && ! -e $(dirname "$0")/../no-check ]]\n' >"$src/tools/check-all"
+chmod +x "$src"/tools/check-all "$src"/tools/build/build.sh
+git -C "$src" init -q -b main
+release() { # name [extra file]
+    rm -f "$src"/no-*
+    echo "$1" >"$src/name"
+    [[ ! ${2:-} ]] || touch "$src/$2"
+    git -C "$src" add -A && git -C "$src" commit -qm "$1"
+}
+muda() { "$share/current/bin/muda" "$@"; }
+export -f muda; export share
+now() { cat "$share/current/name"; }
+is() { [[ $1 == "$2" ]] || { echo "got '$1', wanted '$2'"; return 1; }; }
+
+# The real module engine, with modules that write one line in a file of the user
+mkdir -p "$src/shell/profiles"; cp "$root/shell/profiles/modules_engine.py" "$src/shell/profiles/"
+module() { # folder name
+    mkdir -p "$1/$2"
+    cat >"$1/$2/module.json" <<J
+{ "format": 1, "name": "$2", "description": "test", "provides": "$2", "needs": [], "settings": [],
+  "userFiles": [{ "path": "~/.zshrc", "reason": "test" }], "hooks": { "apply": "apply.sh", "undo": "undo.sh" } }
+J
+    printf '#!/bin/sh\necho "line of %s" >>"$HOME/.zshrc"\n' "$2" >"$1/$2/apply.sh"
+    printf '#!/bin/sh\n[ ! -e "$HOME/stuck" ] || { echo "file is busy" >&2; exit 1; }\nsed -i "/^line of %s$/d" "$HOME/.zshrc"\n' "$2" >"$1/$2/undo.sh"
+    chmod +x "$1/$2"/*.sh
+}
+module "$src/modules" ours
+
+release one
+mkdir -p "$hypr"
+echo mine >"$hypr/hyprland.conf"
+
+says "stable needs a stable branch" "no 'stable' branch" "$src/bin/muda" install
+says "install without --yes shows the move" "move   $hypr -> $hypr.before-muda" "$src/bin/muda" install --channel dev
+ok "and changes nothing outside" is "$(cd "$HOME" && find . -path ./.local/share/muda -prune -o -type f -print; ls -A .local)" "$(printf './.config/hypr/hyprland.conf\nshare')"
+ok "an optional plugin that does not build is only reported" grep -q "optional plugin broken" "$T/said"
+ok "but the release is there" is "$(now)" one
+ok "build leftovers are gone" test ! -e "$share/current/build/obj"
+
+mkdir -p "$XDG_RUNTIME_DIR/hypr/x" && touch "$XDG_RUNTIME_DIR/hypr/x/.socket.sock"
+says "no move while Hyprland runs" "Hyprland is running" muda install --yes
+ok "the old folder is still there" test -e "$hypr/hyprland.conf"
+rm -r "$XDG_RUNTIME_DIR/hypr"
+ok "install --yes" muda install --yes
+ok "the old folder moved whole" is "$(cat "$hypr.before-muda/hyprland.conf")" mine
+ok "the start file is valid Lua" luac5.4 -p "$hypr/hyprland.lua"
+ok "the command is linked" "$HOME/.local/bin/muda" help
+says "install again changes nothing" "nothing new on dev" muda install --yes
+
+release two no-build
+says "a failed build is reported" "the build failed, nothing changed" muda update
+ok "and the old release stays" is "$(now)" one
+ok "without its leftovers" bash -c '! compgen -G "$share/releases/*/build/obj"'
+mkdir -p "$src/tools/nested"; printf '#!/bin/sh\necho no vgem; exit 1\n' >"$src/tools/nested/session"; chmod +x "$src/tools/nested/session"
+release nobox
+says "without a sandbox nothing is built" "does not run here, nothing changed" muda update
+ok "and the old release stays" is "$(now)" one
+
+rm -r "$src/tools/nested"
+release three no-check
+says "failed checks are reported" "the checks failed, nothing changed" muda update
+ok "and the old release stays" is "$(now)" one
+release four
+says "update lists the changes" "four" muda update
+ok "update" is "$(now)" four
+mkdir -p "$XDG_CONFIG_HOME/muda/styles/mine" "$src/prototype/profiles/styles/new"
+echo mine >"$XDG_CONFIG_HOME/muda/styles/mine/x"; echo new >"$src/prototype/profiles/styles/new/x"
+release five; muda update >/dev/null 2>&1
+release six; muda update >/dev/null 2>&1
+ok "a style that comes with an update is there" test -e "$share/current/prototype/profiles/styles/new/x"
+ok "and the user's own is untouched" is "$(cat "$XDG_CONFIG_HOME/muda/styles/mine/x")" mine
+ok "current and two before it are kept" is "$(cat "$share"/releases/*/name | sort | tr '\n' ' ')" "five four six "
+
+ok "rollback" muda rollback
+ok "goes back one" is "$(now)" five
+ok "a second rollback" muda rollback
+ok "goes back further" is "$(now)" four
+muda update >/dev/null 2>&1
+ok "update returns to the newest" is "$(now)" six
+
+export HYPRLAND_INSTANCE_SIGNATURE=s1
+says "plugins fit" yes muda session
+first=$(muda session | head -n1)
+echo abi2 >"$T/abi"
+says "a running session keeps its answer after a system update" yes muda session
+muda rollback >/dev/null 2>&1
+ok "and after a rollback" is "$(muda session | head -n1)" "$first"
+export HYPRLAND_INSTANCE_SIGNATURE=s2
+says "the next login loads no old plugins" no muda session
+says "doctor says it is stale" STALE muda doctor
+
+before=$(realpath "$share/current")
+ok "the shell starts" muda shell start
+says "it does not start twice" "the shell is running" muda shell start
+ok "with our libraries" grep -q "^QML_IMPORT_PATH=$share/releases/.*/build/prefix/lib/qt6/qml$" "$T/env.four"
+for _ in {1..100}; do [[ $(realpath "$share/current") == "$before" ]] || break; sleep 0.1; done
+ok "it was rebuilt in the background" is "$(head -n1 "$share/current/build/built-for")" "hyprland abi2"
+ok "from the same commit" is "$(now)" four
+ok "and says so" grep -q "Rebuilding in the background" "$T/notes"
+ok "the old build stays for now" test -e "$before/build/ok"
+export HYPRLAND_INSTANCE_SIGNATURE=s3
+says "after the next login plugins load again" yes muda session
+ok "the shell stops" muda shell stop
+no "really" bash -c 'kill -0 "$(cat "$1")" 2>/dev/null' _ "$T/pid.four"
+
+# Safe loading: s3 was stopped at once, so its start did not finish
+export HYPRLAND_INSTANCE_SIGNATURE=s4 MUDA_SETTLE=1
+says "after a start that did not finish there are no plugins" no muda session
+says "doctor says why" "the last start did not finish" muda doctor
+ok "that shell starts" muda shell start
+ok "and knows it" grep -qx MUDA_SAFE=1 "$T/env.four"
+for _ in {1..30}; do [[ -e $XDG_STATE_HOME/muda/starting ]] || break; sleep 0.1; done
+export HYPRLAND_INSTANCE_SIGNATURE=s5
+says "a good start does not go further" no muda session
+says "it is the same step" "SAFE 1" muda doctor
+ok "everything again" muda shell retry
+says "has the plugins" yes muda session
+first=$(cat "$T/pid.four"); kill "$first"
+for _ in {1..40}; do [[ $(cat "$T/pid.four") == "$first" ]] || break; sleep 0.1; done
+ok "a shell that ends starts again" bash -c '[[ $1 != "$2" ]] && kill -0 "$1"' _ "$(cat "$T/pid.four")" "$first"
+muda shell stop; unset MUDA_SETTLE
+
+release bad; muda update >/dev/null 2>&1
+ok "a shell that does not start is replaced" muda shell start
+ok "by the one before it" bash -c 'kill -0 "$(cat "$1")"' _ "$T/pid.four"
+ok "and says so" grep -q "using the one of" "$T/notes"
+muda shell stop
+
+muda shell stop; rm -f "$T"/{systemctl,session-on,session-ours} # an earlier case was a session too
+answer=$(HYPRLAND_INSTANCE_SIGNATURE=x muda session 2>/dev/null)
+HYPRLAND_INSTANCE_SIGNATURE=x muda shell start >/dev/null 2>&1
+ok "Hyprland still gets its release after it" test -n "$answer" -a "$answer" = "$(HYPRLAND_INSTANCE_SIGNATURE=x muda session 2>/dev/null)"
+ok "the first start of a session starts the programs of the user" grep -q "start muda-session.target" "$T/systemctl"
+ok "with a unit systemd accepts" bash -c '[[ -s $1 ]] || exit 1; ! command -v systemd-analyze || ! systemd-analyze --user verify "$1" 2>&1 | grep -i "muda-session"' _ "$XDG_RUNTIME_DIR/systemd/user/muda-session.target"
+muda shell stop; rm "$T/systemctl"
+HYPRLAND_INSTANCE_SIGNATURE=x muda shell start >/dev/null 2>&1
+ok "a second one looks" grep -q is-active "$T/systemctl"
+no "and starts nothing" grep -q "start muda-session.target" "$T/systemctl"
+muda shell stop; rm "$T/systemctl"
+HYPRLAND_INSTANCE_SIGNATURE=y muda shell start >/dev/null 2>&1
+ok "after a crash of Hyprland the old session is ended" grep -q "stop graphical-session.target" "$T/systemctl"
+ok "and the programs start again" grep -q "start muda-session.target" "$T/systemctl"
+muda shell stop; rm "$T/systemctl" "$T/session-ours"
+HYPRLAND_INSTANCE_SIGNATURE=z muda shell start >/dev/null 2>&1
+no "a session of somebody else (uwsm) is not touched" grep -qE "(stop|start) " "$T/systemctl"
+muda shell stop; rm -f "$XDG_RUNTIME_DIR"/muda-{session,login-apps}
+release styled; muda update >/dev/null 2>&1
+ok "a style that breaks the shell is left out" muda shell start
+ok "and the shell of this release runs" bash -c 'kill -0 "$(cat "$1")"' _ "$T/pid.styled"
+ok "and says so" grep -q "only starts without your style" "$T/notes"
+muda shell stop
+
+git -C "$src" branch stable main~2
+says "channel stable" "(stable)" muda update --channel stable
+ok "uses the stable branch" is "$(now)" six
+
+echo "own line" >"$HOME/.zshrc"
+module "$XDG_CONFIG_HOME/muda/modules" theirs
+engine() { python3 "$share/current/shell/profiles/modules_engine.py" "$@"; }
+ok "two modules are on" bash -c "$(declare -f engine); engine enable ours --consent && engine enable theirs --consent && [[ \$(wc -l <'$HOME/.zshrc') == 3 ]]"
+says "uninstall names the modules it turns off" "undo   module theirs" muda uninstall
+ok "and does not do it yet" grep -q "line of ours" "$HOME/.zshrc"
+stops() { # name text: a real uninstall ends there and everything is still installed
+    says "uninstall stops when $1" "$2" "$HOME/.local/bin/muda" uninstall --yes
+    ok "and removes nothing" test -e "$hypr/hyprland.lua" -a -e "$share/current/build/ok" -a -e "$HOME/.local/bin/muda"
+}
+rm -rf "$XDG_RUNTIME_DIR/hypr"
+touch "$HOME/stuck"; stops "a module cannot be undone" "file is busy"; rm "$HOME/stuck"
+mv "$XDG_CONFIG_HOME/muda/modules/theirs" "$T/theirs"
+stops "the folder of a module is gone" "theirs is gone"
+ok "nor turns off the others" grep -q "line of ours" "$HOME/.zshrc"
+mv "$T/theirs" "$XDG_CONFIG_HOME/muda/modules/theirs"
+cp "$XDG_CONFIG_HOME/muda/modules.json" "$T/list"; echo '{ broken' >"$XDG_CONFIG_HOME/muda/modules.json"
+stops "the list of modules is damaged" "cannot read"
+cp "$T/list" "$XDG_CONFIG_HOME/muda/modules.json"
+
+says "uninstall without --yes only shows" "remove $share/releases" muda uninstall
+ok "and changes nothing" test -e "$share/current/build/ok"
+mkdir -p "$share/private"; echo icon >"$share/private/x"
+says "uninstall sees Hyprland without XDG_RUNTIME_DIR" "Hyprland is running" \
+    bwrap --dev-bind / / --tmpfs /run --dir "/run/user/$UID/hypr/x" --ro-bind /dev/null "/run/user/$UID/hypr/x/.socket.sock" \
+    env -u XDG_RUNTIME_DIR "$HOME/.local/bin/muda" uninstall --yes
+ok "and removes nothing" test -e "$hypr/hyprland.lua" -a -e "$share/current/build/ok"
+says "uninstall waits for nobody" "another muda" flock "$share/lock" "$HOME/.local/bin/muda" uninstall --yes
+ok "uninstall --yes" "$HOME/.local/bin/muda" uninstall --yes
+ok "the modules are undone, the user's own line stays" is "$(cat "$HOME/.zshrc")" "own line"
+ok "the old folder is back" is "$(cat "$hypr/hyprland.conf")" mine
+ok "the user's own style stays" is "$(cat "$XDG_CONFIG_HOME/muda/styles/mine/x")" mine
+ok "private files stay" is "$(cat "$share/private/x")" icon
+ok "nothing of ours is left" bash -c '! [[ -e $1/current || -e $1/releases || -L $2 ]]' _ "$share" "$HOME/.local/bin/muda"
+
+mkdir -p "$HOME/dots"; echo linked >"$HOME/dots/hyprland.conf"
+rm -r "$hypr" "$hypr".*; ln -s "$HOME/dots" "$hypr"
+"$src/bin/muda" install --channel dev --yes >/dev/null 2>&1
+ok "a linked folder is not written through" is "$(ls "$HOME/dots")" hyprland.conf
+"$HOME/.local/bin/muda" uninstall --yes >/dev/null 2>&1
+ok "and the link comes back" is "$(readlink "$hypr")" "$HOME/dots"
+exit "$failed"

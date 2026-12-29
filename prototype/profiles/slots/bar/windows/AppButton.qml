@@ -1,0 +1,102 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Adapted from end-4/dots-hyprland (modules/waffle/bar/AppButton.qml), GPL-3.0.
+pragma ComponentBehavior: Bound
+
+import QtQuick
+import "../../../styles/windows"
+
+BarButton {
+    id: root
+
+    required property string iconName
+    property bool multiple: false
+    property bool separateLightDark: false
+    property alias tryCustomIcon: iconWidget.tryCustomIcon
+    property real pressedScale: 5 / 6
+    property bool springBack: false
+    // Beside the icon, when the buttons are not combined
+    property string label: ""
+    property int labelWidth: 108
+
+    // A new window: up and back. Minimized: down and back
+    function hop(by: real): void {
+        hopAnim.stop();
+        hopTo.to = by;
+        hopAnim.start();
+    }
+
+    stacked: root.multiple
+    leftInset: 2
+    rightInset: 2
+    implicitWidth: root.label !== "" ? 32 + root.labelWidth + 20 : Math.max(40, height - topInset - bottomInset + leftInset + rightInset)
+
+    onDownChanged: {
+        const spring = root.springBack && !root.down;
+        scaleAnim.duration = root.down ? 150 : (spring ? 350 : 200);
+        scaleAnim.easing.type = spring ? Easing.OutBack : Easing.BezierSpline;
+        scaleAnim.easing.overshoot = 2.5;
+        scaleAnim.easing.bezierCurve = root.down
+            ? Looks.transition.easing.bezierCurve.easeIn
+            : Looks.transition.easing.bezierCurve.easeOut;
+        iconWidget.scale = root.down ? root.pressedScale : 1;
+    }
+
+    contentItem: Item {
+        id: buttonContent
+
+        anchors.centerIn: parent
+        implicitHeight: iconWidget.implicitHeight
+        implicitWidth: iconWidget.implicitWidth + (root.label !== "" ? 8 + root.labelWidth : 0)
+
+        SequentialAnimation {
+            id: hopAnim
+
+            NumberAnimation {
+                id: hopTo
+
+                target: lift
+                property: "y"
+                duration: 130
+                easing.type: Easing.OutCubic
+            }
+            NumberAnimation {
+                target: lift
+                property: "y"
+                to: 0
+                duration: 320
+                easing.type: Easing.OutBack
+                easing.overshoot: 2.5
+            }
+        }
+
+        WText {
+            visible: root.label !== ""
+            x: 32
+            width: root.labelWidth
+            anchors.verticalCenter: parent.verticalCenter
+            text: root.label
+            elide: Text.ElideRight
+        }
+
+        WAppIcon {
+            id: iconWidget
+
+            anchors.left: parent.left
+            anchors.verticalCenter: parent.verticalCenter
+            iconName: root.iconName
+            transform: Translate {
+                id: lift
+            }
+
+            Behavior on scale {
+                NumberAnimation {
+                    id: scaleAnim
+
+                    easing.type: Easing.BezierSpline
+                }
+            }
+
+            separateLightDark: root.separateLightDark
+        }
+    }
+}

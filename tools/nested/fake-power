@@ -1,0 +1,271 @@
+#!/usr/bin/env python3
+"""Inside a session: a made-up logind, UPower and power-profiles-daemon on the sandbox's own
+bus, so that sleep, lid, battery and power modes can be tried. Nothing real is reached.
+
+  export DBUS_SYSTEM_BUS_ADDRESS=$DBUS_SESSION_BUS_ADDRESS
+  tools/nested/fake-power [--laptop] [--limit=upower|asusd] [--no-sleep] [--no-hibernate] LOG &
+
+Every call that would do something is one line in LOG, such as "Suspend" or "inhibit block
+handle-power-key...". Steer it over the bus: object /test, interface test.Power on
+org.freedesktop.login1: Battery(percent, on_battery), Lid(closed), Sleep(), Wake(), Block(on).
+Suspend waits for delay inhibitors like the real one, at most 5 s, then sleeps until Wake().
+"""
+import os
+import sys
+import time
+
+if not os.path.exists("/run/muda-nested"):
+    sys.exit("fake-power: only inside tools/nested/session")
+
+import dbus
+import dbus.mainloop.glib
+import dbus.service
+from gi.repository import GLib
+
+args = sys.argv[1:]
+laptop, no_sleep, no_hibernate = (o in args for o in ("--laptop", "--no-sleep", "--no-hibernate"))
+limit = next((a[8:] for a in args if a.startswith("--limit=")), "")
+log = open(args[-1], "a", buffering=1)
+start = time.monotonic()
+
+
+def say(text):
+    log.write(f"{time.monotonic() - start:.2f} {text}\n")
+
+
+dbus.mainloop.glib.DBusGMainLoop(set_as_default=True)
+bus = dbus.SessionBus()
+PROPS = "org.freedesktop.DBus.Properties"
+
+
+class Thing(dbus.service.Object):
+    """An object with properties of one interface."""
+
+    def __init__(self, path, iface, props):
+        super().__init__(bus, path)
+        self.iface, self.props = iface, props
+
+    def set(self, **new):
+        self.props.update(new)
+        self.PropertiesChanged(self.iface, new, [])
+
+    @dbus.service.method(PROPS, in_signature="ss", out_signature="v")
+    def Get(self, iface, name):
+        return self.props[name]
+
+    @dbus.service.method(PROPS, in_signature="s", out_signature="a{sv}")
+    def GetAll(self, iface):
+        return self.props
+
+    @dbus.service.method(PROPS, in_signature="ssv")
+    def Set(self, iface, name, value):
+        say(f"set {name} {value}")
+        self.set(**{name: value})
+
+    @dbus.service.signal(PROPS, signature="sa{sv}as")
+    def PropertiesChanged(self, iface, changed, invalidated):
+        pass
+
+
+LOGIN = "org.freedesktop.login1.Manager"
+SESSION = "org.freedesktop.login1.Session"
+
+
+class Session(Thing):
+    @dbus.service.signal(SESSION)
+    def Lock(self):
+        pass
+
+    @dbus.service.signal(SESSION)
+    def Unlock(self):
+        pass
+
+    @dbus.service.method(SESSION)
+    def Terminate(self):
+        say("Terminate")
+
+
+class Login(Thing):
+    holders = {}
+    asleep = False
+
+    def changed(self):
+        blocked = sorted({w for what, _, _, mode in self.holders.values() if mode == "block" for w in what.split(":")})
+        self.set(BlockInhibited=":".join(blocked), NCurrentInhibitors=dbus.UInt64(len(self.holders)))
+
+    @dbus.service.method(LOGIN, in_signature="ssss", out_signature="h")
+    def Inhibit(self, what, who, why, mode):
+        ours, theirs = os.pipe()
+        say(f"inhibit {mode} {what}")
+        self.holders[ours] = (str(what), str(who), str(why), str(mode))
+
+        def gone(fd, condition):
+            del self.holders[ours]
+            say(f"release {mode} {what}")
+            os.close(ours)
+            self.changed()
+            return False
+
+        GLib.io_add_watch(ours, GLib.IO_HUP, gone)
+        GLib.idle_add(self.changed)
+        fd = dbus.types.UnixFd(theirs)
+        os.close(theirs)
+        return fd
+
+    @dbus.service.method(LOGIN, out_signature="a(ssssuu)")
+    def ListInhibitors(self):
+        return dbus.Array([(*h, dbus.UInt32(1000), dbus.UInt32(1)) for h in self.holders.values()], signature="(ssssuu)")
+
+    @dbus.service.method(LOGIN, in_signature="s", out_signature="o")
+    def GetSession(self, name):
+        return dbus.ObjectPath("/org/freedesktop/login1/session/test")
+
+    @dbus.service.method(LOGIN, out_signature="s")
+    def CanSuspend(self):
+        return "na" if no_sleep else "yes"
+
+    @dbus.service.method(LOGIN, out_signature="s")
+    def CanHibernate(self):
+        return "na" if no_sleep or no_hibernate else "yes"
+
+    def sleep(self, how, interactive):
+        if any(mode == "block" and "sleep" in what.split(":") for what, _, _, mode in self.holders.values()):
+            say(f"{how} refused{' (would ask for a password)' if interactive else ''}")
+            raise dbus.DBusException("blocked", name="org.freedesktop.login1.BlockedByInhibitorLock")
+        say(how)
+        self.asleep = True
+        self.PrepareForSleep(True)
+        until = time.monotonic() + 5
+
+        def wait():
+            held = any(mode == "delay" and "sleep" in what.split(":") for what, _, _, mode in self.holders.values())
+            if held and time.monotonic() < until:
+                return True
+            say("asleep, too early" if held else "asleep")
+            return False
+
+        GLib.timeout_add(20, wait)
+
+    @dbus.service.method(LOGIN, in_signature="b")
+    def Suspend(self, interactive):
+        self.sleep("Suspend", interactive)
+
+    @dbus.service.method(LOGIN, in_signature="b")
+    def Hibernate(self, interactive):
+        self.sleep("Hibernate", interactive)
+
+    @dbus.service.method(LOGIN, in_signature="b")
+    def SuspendThenHibernate(self, interactive):
+        self.sleep("SuspendThenHibernate", interactive)
+
+    @dbus.service.method(LOGIN, in_signature="b")
+    def PowerOff(self, interactive):
+        say("PowerOff")
+
+    @dbus.service.method(LOGIN, in_signature="b")
+    def Reboot(self, interactive):
+        say("Reboot")
+
+    @dbus.service.signal(LOGIN, signature="b")
+    def PrepareForSleep(self, start):
+        pass
+
+
+UP = "org.freedesktop.UPower"
+
+
+class UPower(Thing):
+    @dbus.service.method(UP, out_signature="ao")
+    def EnumerateDevices(self):
+        return dbus.Array([cell] if limit == "upower" else [], signature="o")
+
+    @dbus.service.method(UP, out_signature="o")
+    def GetDisplayDevice(self):
+        return dbus.ObjectPath("/org/freedesktop/UPower/devices/DisplayDevice")
+
+
+class Cell(Thing):
+    @dbus.service.method(UP + ".Device", in_signature="b")
+    def EnableChargeThreshold(self, on):
+        say(f"limit {'on' if on else 'off'}")
+        self.set(ChargeThresholdEnabled=on)
+
+
+ASUS = "xyz.ljones.Platform"
+
+
+class Asusd(Thing):
+    @dbus.service.method(ASUS)
+    def OneShotFullCharge(self):
+        say("one shot")
+        self.set(ChargeControlEndThreshold=dbus.Byte(100))
+
+
+class Test(dbus.service.Object):
+    @dbus.service.method("test.Power", in_signature="db")
+    def Battery(self, percent, on_battery):
+        display.set(Percentage=percent, State=dbus.UInt32(2 if on_battery else 1))
+        upower.set(OnBattery=on_battery)
+
+    @dbus.service.method("test.Power", in_signature="b")
+    def Lid(self, closed):
+        upower.set(LidIsClosed=closed)
+
+    @dbus.service.method("test.Power")
+    def Sleep(self):
+        login.sleep("Suspend", False)
+
+    @dbus.service.method("test.Power")
+    def Wake(self):
+        say("awake")
+        login.asleep = False
+        login.PrepareForSleep(False)
+
+    @dbus.service.method("test.Power", in_signature="b")
+    def Block(self, on):
+        if on:
+            login.holders[-1] = ("sleep:idle", "Backup", "Copying files", "block")
+        else:
+            login.holders.pop(-1, None)
+        login.changed()
+
+
+names = [dbus.service.BusName(n, bus) for n in ("org.freedesktop.login1", UP, "net.hadess.PowerProfiles", "org.freedesktop.UPower.PowerProfiles")]
+login = Login("/org/freedesktop/login1", LOGIN, {"BlockInhibited": "", "NCurrentInhibitors": dbus.UInt64(0)})
+session = Session("/org/freedesktop/login1/session/test", SESSION, {})
+upower = UPower("/org/freedesktop/UPower", UP, {
+    "DaemonVersion": "1.91.5", "OnBattery": laptop, "LidIsPresent": laptop, "LidIsClosed": False})
+display = Thing("/org/freedesktop/UPower/devices/DisplayDevice", UP + ".Device", {
+    "Type": dbus.UInt32(2 if laptop else 0), "PowerSupply": laptop, "IsPresent": laptop, "Percentage": 64.0 if laptop else 0.0,
+    "State": dbus.UInt32(2 if laptop else 0), "TimeToEmpty": dbus.Int64(9240 if laptop else 0), "TimeToFull": dbus.Int64(0),
+    "Energy": 32.0, "EnergyFull": 50.0, "EnergyFullDesign": 57.0, "EnergyRate": 12.0, "IconName": "", "NativePath": "", "Model": "",
+    "Capacity": 88.0, "UpdateTime": dbus.UInt64(0)})
+
+
+cell = Cell("/org/freedesktop/UPower/devices/battery_BAT0", UP + ".Device", {
+    "Type": dbus.UInt32(2), "PowerSupply": True, "NativePath": "BAT0", "ChargeThresholdSupported": True,
+    "ChargeThresholdEnabled": False, "ChargeStartThreshold": dbus.UInt32(0xffffffff), "ChargeEndThreshold": dbus.UInt32(80)})
+if limit == "asusd":
+    names.append(dbus.service.BusName("xyz.ljones.Asusd", bus))
+    asusd = Asusd("/xyz/ljones", ASUS, {"ChargeControlEndThreshold": dbus.Byte(100)})
+
+
+class Profiles(Thing):
+    """The daemon has two names for one setting."""
+
+    @dbus.service.method(PROPS, in_signature="ssv")
+    def Set(self, iface, name, value):
+        say(f"set {name} {value}")
+        for p in profiles:
+            p.set(**{name: value})
+
+
+profiles = [
+    Profiles(path, name, {
+        "ActiveProfile": "balanced", "PerformanceDegraded": "", "PerformanceInhibited": "",
+        "Profiles": dbus.Array([dbus.Dictionary({"Profile": p, "Driver": "fake"}, signature="sv") for p in ("power-saver", "balanced", "performance")]),
+        "ActiveProfileHolds": dbus.Array([], signature="a{sv}")})
+    for path, name in (("/net/hadess/PowerProfiles", "net.hadess.PowerProfiles"), ("/org/freedesktop/UPower/PowerProfiles", "org.freedesktop.UPower.PowerProfiles"))]
+test = Test(bus, "/test")
+say("ready")
+GLib.MainLoop().run()

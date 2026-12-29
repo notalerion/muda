@@ -1,0 +1,99 @@
+{
+  "logo": {
+    "type": "file-raw",
+    "source": "__FETCH_DIR__/windows-logo.txt",
+    "padding": {
+      "top": 1,
+      "left": 2
+    }
+  },
+  "display": {
+    "separator": " ➜ ",
+    "color": {
+      "keys": "blue"
+    }
+  },
+  "modules": [
+    {
+      "id": "title",
+      "type": "custom",
+      "format": "\u001b[1;38;2;170;235;255mWindows 11\u001b[0m"
+    },
+    {
+      "id": "separator",
+      "type": "separator"
+    },
+    {
+      "id": "os",
+      "type": "custom",
+      "key": "OS",
+      "format": "Windows 11 Pro"
+    },
+    {
+      "id": "kernel",
+      "type": "custom",
+      "key": "Kernel",
+      "format": "10.0.26100.3476"
+    },
+    {
+      "id": "uptime",
+      "type": "uptime",
+      "key": "Uptime"
+    },
+    {
+      "id": "shell",
+      "type": "custom",
+      "key": "Shell",
+      "format": "PowerShell 7.5"
+    },
+    {
+      "id": "terminal",
+      "type": "custom",
+      "key": "Terminal",
+      "format": "Windows Terminal"
+    },
+    {
+      "id": "de",
+      "type": "custom",
+      "key": "DE",
+      "format": "Fluent"
+    },
+    {
+      "id": "wm",
+      "type": "custom",
+      "key": "WM",
+      "format": "Desktop Window Manager"
+    },
+    {
+      "id": "resolution",
+      "type": "display",
+      "key": "Resolution"
+    },
+    {
+      "id": "cpu",
+      "type": "cpu",
+      "key": "CPU"
+    },
+    {
+      "id": "gpu",
+      "type": "gpu",
+      "key": "GPU"
+    },
+    {
+      "id": "memory",
+      "type": "memory",
+      "key": "Memory"
+    },
+    {
+      "id": "disk",
+      "type": "disk",
+      "key": "Disk",
+      "folders": "/"
+    },
+    "break",
+    {
+      "id": "colors",
+      "type": "colors"
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+[Unit]
+Description=Watch desktop application directories for new icons (muda)
+ConditionPathExists=%h/.local/share/muda/current/modules/icons/build.py
+ConditionPathExists=%h/.local/share/muda/icons/current
+
+[Path]
+PathChanged=%h/.local/share/applications
+PathChanged=/usr/share/applications
+PathChanged=/var/lib/flatpak/exports/share/applications
+PathChanged=%h/.local/share/flatpak/exports/share/applications
+PathChanged=%h/.config/muda/icons/overrides/nothing
+Unit=muda-icons-watch.service
+
+[Install]
+WantedBy=default.target

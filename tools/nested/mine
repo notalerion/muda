@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Run a command on the last commit plus only your files, so that nobody's half-done work is in it.
+#
+#   tools/nested/mine PATH[,PATH...] CMD [ARGS...]
+#
+# PATHs are files or folders of the project; one that you deleted is deleted there too.
+# CMD sees that tree in the place of the project. build/ is the shared one: compiled code
+# is whatever tools/build/build.sh installed last. Nothing else in the project is touched.
+set -euo pipefail
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+(($# >= 2)) || { sed -n '4p' "$0" | cut -c5- >&2; exit 2; }
+# The sandbox itself is always the current one, never an older one that could reach the GPU
+IFS=, read -ra paths <<<"$1,tools/nested"
+shift
+
+mkdir -p "$root/build/mine"
+tree=$(mktemp -d "$root/build/mine/XXXXXX")
+trap 'rm -rf "$tree"' EXIT
+git -C "$root" archive HEAD | tar -x -C "$tree"
+for path in "${paths[@]}"; do
+    path=${path#"$root/"} path=${path#./} path=${path%/}
+    [[ $path && /$path/ != *"/../"* && $path != /* && ! $path =~ ^(build|upstream|\.git)(/|$) ]] ||
+        { echo "mine: not a path of the project: $path" >&2; exit 2; }
+    [[ -e $root/$path || -e $tree/$path ]] || { echo "mine: no such file: $path" >&2; exit 2; }
+    rm -rf "${tree:?}/$path"
+    [[ -e $root/$path ]] || continue
+    mkdir -p "$(dirname "$tree/$path")"
+    cp -a "$root/$path" "$tree/$path"
+done
+echo "On $(git -C "$root" log -1 --format='%h %s') plus: ${paths[*]}" >&2
+
+mkdir -p "$tree"/{build,.git,upstream}
+upstream=()
+[[ ! -d $root/upstream ]] || upstream=(--ro-bind "$root/upstream" "$root/upstream")
+status=0
+bwrap --die-with-parent --dev-bind / / --bind "$tree" "$root" --bind "$root/build" "$root/build" \
+    --ro-bind "$root/.git" "$root/.git" "${upstream[@]}" --chdir "$root" "$@" || status=$?
+exit "$status"

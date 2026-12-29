@@ -1,0 +1,121 @@
+#!/usr/bin/env bash
+# Part test: sleep, screen off, buttons, lid, battery saver and keep awake (shell/services/Power.qml,
+# shell/daemons/PowerControl.qml, IdleMonitors.qml) against a made-up logind, UPower and
+# power-profiles-daemon on the sandbox's own bus. Nothing real can sleep, lock or change.
+set -euo pipefail
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+[[ -e /run/muda-nested ]] || { echo "power: only inside tools/nested/session" >&2; exit 2; }
+eval "$("$root/tools/build/env.sh")"
+# Settings of its own: build/run is shared by all sandboxes
+export XDG_CONFIG_HOME=/tmp/power/config XDG_STATE_HOME=/tmp/power/state XDG_CACHE_HOME=/tmp/power/cache
+mkdir -p "$XDG_CONFIG_HOME/caelestia"
+cfg=$XDG_CONFIG_HOME/caelestia/shell.json
+export DBUS_SYSTEM_BUS_ADDRESS=$DBUS_SESSION_BUS_ADDRESS
+export MUDA_PROFILES_ROOT=$root/prototype/profiles MUDA_PROFILE=windows
+
+log=/tmp/power/logind out=/tmp/power/shell
+: >"$log"
+fail() { echo "FAIL: $*" >&2; tail -n 15 "$log" >&2; grep -aE 'WARN|ERROR' "$out" | tail -n 15 >&2; cp "$log" "$out" "$root/build/nested/" 2>/dev/null; exit 1; }
+ok() { echo "ok: $*"; }
+fake() { gdbus call --session --dest org.freedesktop.login1 --object-path /test --method "test.Power.$1" "${@:2}" >/dev/null; }
+until_() { # seconds, what, command...
+    local n=$(($1 * 5)) what=$2; shift 2
+    for ((; n > 0; n--)); do "$@" >/dev/null 2>&1 && { ok "$what"; return; }; sleep 0.2; done
+    fail "$what"
+}
+has() { grep -qE "$1" "$log"; }
+dpms() { hyprctl -j monitors | jq -e "all(.dpmsStatus == $1)"; }
+locked() { [[ $(hyprctl -j locked | jq .locked) == "$1" ]]; }
+ipc() { qs ipc --pid "$shell" call "$@"; }
+press() { hyprctl dispatch "hl.dsp.global('caelestia:$1')" >/dev/null; }
+profile() { gdbus call --session --dest net.hadess.PowerProfiles --object-path /net/hadess/PowerProfiles --method org.freedesktop.DBus.Properties.Get net.hadess.PowerProfiles ActiveProfile | grep -q "'$1'"; }
+
+start() { # fake options...
+    "$root/tools/nested/fake-power" "$@" "$log" & fake_pid=$!
+    until_ 5 "made-up services $*" has ready
+    qs -p "$root/shell" >"$out" 2>&1 & shell=$!
+    until_ 30 "shell runs" eval 'ipc idleInhibitor isEnabled'
+}
+stop() { kill "$shell" "$fake_pid"; wait "$shell" "$fake_pid" 2>/dev/null || true; : >"$log"; }
+
+part=${1:-all} # laptop or pc: only that half
+if [[ $part != pc ]]; then
+# --- a laptop, with an own list of times from before (the shell's shortest time is a minute)
+cat >"$cfg" <<'J'
+{ "general": { "idle": { "timeouts": [
+  { "timeout": 240, "idleAction": "lock" },
+  { "timeout": 1200, "idleAction": ["systemctl", "suspend"], "inhibitWhenCharging": true },
+  { "timeout": 2, "idleAction": ["touch", "/tmp/power/own-command"] } ] } } }
+J
+start --laptop
+until_ 5 "buttons and lid are held" has 'inhibit block handle-power-key:handle-suspend-key:handle-hibernate-key:handle-lid-switch'
+until_ 5 "sleep waits for us" has 'inhibit delay sleep'
+until_ 5 "old times taken over" jq -e '.general.power | .version == 1 and .battery.lock == 240 and .battery.sleep == 1200 and .battery.screenOff == 0 and .ac.lock == 240 and (.ac.sleep // 0) == 0' "$cfg"
+jq -e '.general.idle.timeouts | length == 3' "$cfg" >/dev/null || fail "the old list must stay"
+until_ 10 "an own command still runs" test -e /tmp/power/own-command
+
+# --- a program that asks for a screen that stays on, over D-Bus, and one that blocks sleep in logind
+idle_again() { rm -f /tmp/power/own-command; "$root/tools/nested/pointer" move 500 500 move 520 520 >/dev/null; }
+python3 - <<'PY' &
+import dbus, time
+bus = dbus.SessionBus()
+saver = dbus.Interface(bus.get_object("org.freedesktop.ScreenSaver", "/org/freedesktop/ScreenSaver"), "org.freedesktop.ScreenSaver")
+print("cookie", saver.Inhibit("Test player", "Playing a video"), flush=True)
+open("/tmp/power/asked", "w").close()
+time.sleep(60)
+PY
+player=$!
+until_ 5 "a program can ask over D-Bus" test -e /tmp/power/asked
+idle_again; sleep 4; [[ ! -e /tmp/power/own-command ]] || fail "idle in spite of the program"
+kill "$player"; until_ 8 "idle again when the program is gone" test -e /tmp/power/own-command
+fake Block true; sleep 0.5; idle_again; sleep 4; [[ ! -e /tmp/power/own-command ]] || fail "idle in spite of logind"
+fake Block false; until_ 8 "idle again after logind" test -e /tmp/power/own-command
+
+# --- battery saver goes on below 20 % and back
+profile balanced || fail "starts balanced"
+fake Battery 19 true; until_ 5 "saver on at 19 %" profile power-saver
+fake Battery 30 false; until_ 5 "back to balanced on power" profile balanced
+fake Battery 64 true
+
+# --- keep awake for a time
+ipc idleInhibitor minutes 60 >/dev/null; [[ $(ipc idleInhibitor isEnabled) == true ]] || fail "keep awake on"
+ipc idleInhibitor disable; [[ $(ipc idleInhibitor isEnabled) == false ]] || fail "keep awake off"
+ok "keep awake"
+
+# --- lid: nothing with an outside screen; here every screen counts as outside
+fake Lid true; sleep 3; ! has '^[0-9.]+ (Suspend|Hibernate)' || fail "lid with an outside screen must do nothing"
+fake Lid false; ok "lid with an outside screen does nothing"
+
+# --- sleep button: locked and covered before the machine sleeps, screens back after it
+place() { hyprctl -j monitors | jq -c 'map([.name, .x, .y, .transform, .scale]) | sort'; }
+before=$(place)
+press sleepButton
+until_ 6 "asks for sleep" has ' Suspend$'
+until_ 6 "sleeps in time" has ' asleep$'
+! has 'too early' || fail "slept before the lock was there"
+locked true || fail "not locked before sleep"
+hyprctl output remove HEADLESS-2 >/dev/null; sleep 0.5; hyprctl output create headless HEADLESS-2 >/dev/null; sleep 0.5
+fake Wake
+until_ 5 "screens on after sleep" dpms true
+[[ $(place) == "$before" ]] || fail "screens moved: $before -> $(place)"
+locked true || fail "must still be locked after sleep"
+[[ $(grep -c 'inhibit delay sleep' "$log") == 2 ]] || fail "must hold sleep again after waking"
+ok "same places, still locked"
+stop
+fi
+
+if [[ $part != laptop ]]; then
+# --- a PC that can sleep but not hibernate; screen off by the power button, back by the mouse
+cat >"$cfg" <<<'{ "general": { "power": { "version": 1, "ac": { "powerButton": "screenOff", "sleepButton": "hibernate" } } } }'
+hyprctl dispatch 'hl.dsp.dpms({ action = "enable" })' >/dev/null
+start --no-hibernate
+until_ 5 "buttons are held" has 'inhibit block handle-power-key'
+press powerButton; until_ 5 "power button: screens off" dpms false
+sleep 2; "$root/tools/nested/pointer" move 300 300 move 420 400 >/dev/null
+until_ 5 "mouse: screens on" dpms true
+press sleepButton; until_ 5 "no hibernate: sleeps instead" has ' Suspend$'
+grep -qE 'PowerOff|Reboot|Terminate|set ActiveProfile' "$log" && fail "did something nobody asked for"
+if grep -aE 'ReferenceError|TypeError|is not (defined|a type)' "$out" | grep -E 'Power|Idle|Dim'; then fail "QML errors"; fi
+stop
+fi
+echo "PASS power ($part)"

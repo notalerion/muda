@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# Second half of `session`: starts the compositors, then the command. Not for direct use.
+. "$(dirname "$0")/guard.sh"
+set -euo pipefail
+config=$1 logs=$2
+shift 2
+# Kept apart while it runs, because several sessions run at once
+own=/tmp/session-logs
+mkdir "$own"
+trap 'cp "$own"/*.log "$logs"/ 2>/dev/null || true' EXIT
+
+if [[ $config == dots ]]; then
+    # The dots create files next to themselves and in ~/.config/caelestia
+    mkdir -p ~/.config/caelestia
+    cp -r "$(dirname "$0")/../../hypr" ~/.config/hypr
+    # hypr/ looks for the optional compositor plugins in the folders beside it
+    ln -s "$(realpath "$(dirname "$0")/../../build")" "$(realpath "$(dirname "$0")/../../plugins")" \
+        "$(realpath "$(dirname "$0")/../../modules")" ~/.config/
+    cat >~/.config/hypr/machine.local.lua <<'LUA'
+return { monitors = {
+    { output = "WAYLAND-1", mode = "1920x1080@60", position = "0x0", scale = 1 },
+    { output = "HEADLESS-2", mode = "1920x1200@60", position = "1920x0", scale = 1, transform = 1 },
+} }
+LUA
+    config=~/.config/hypr/hyprland.lua
+fi
+
+# Free fonts that the styles use, collected in build/fonts. Programs read the list once, at start
+mkdir -p ~/.local/share/fonts
+for font in "$(realpath "$(dirname "$0")/../../build")"/fonts/*; do
+    [[ ! -e $font ]] || ln -s "$font" ~/.local/share/fonts/
+done
+
+wait_for() { # what command...
+    local what=$1
+    shift
+    for _ in {1..150}; do
+        "$@" >/dev/null 2>&1 && return
+        sleep 0.1
+    done
+    echo "session: $what did not start" >&2
+    cp "$XDG_RUNTIME_DIR"/hypr/*/hyprland.log "$own/hyprland-more.log" 2>/dev/null || true
+    tail -n 6 "$own"/*.log | cut -c1-300 >&2
+    exit 1
+}
+
+# Hyprland has no headless-only mode: an invisible KWin is its screen
+XDG_RUNTIME_DIR=/run/kwin kwin_wayland --virtual --socket host --width 1920 --height 1080 \
+    --no-lockscreen --no-global-shortcuts >"$own/kwin.log" 2>&1 &
+wait_for KWin test -S /run/kwin/host
+
+HYPRLAND_NO_CRASHREPORTER=1 HYPRLAND_NO_SD_NOTIFY=1 WAYLAND_DISPLAY=/run/kwin/host \
+    Hyprland -c "$config" >"$own/hyprland.log" 2>&1 &
+wait_for Hyprland compgen -G "$XDG_RUNTIME_DIR/hypr/*/.socket.sock"
+wait_for "the Hyprland display" compgen -G "$XDG_RUNTIME_DIR/wayland-*.lock"
+
+HYPRLAND_INSTANCE_SIGNATURE=$(ls "$XDG_RUNTIME_DIR/hypr" | head -n1)
+WAYLAND_DISPLAY=$(basename "$XDG_RUNTIME_DIR"/wayland-*.lock .lock)
+export HYPRLAND_INSTANCE_SIGNATURE WAYLAND_DISPLAY QT_QPA_PLATFORM=wayland
+
+wait_for "Hyprland IPC" hyprctl -j monitors
+hyprctl output create headless HEADLESS-2 >/dev/null
+wait_for "the second output" sh -c 'hyprctl -j monitors | jq -e "length == 2"'
+
+status=0
+"$@" || status=$?
+exit "$status"

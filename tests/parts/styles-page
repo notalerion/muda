@@ -1,0 +1,339 @@
+#!/usr/bin/env bash
+# Part test: S2 Styles settings page (shell/modules/nexus/pages/StylesPage.qml + pages/styles/*)
+# Runs static/contract checks (or --offline for static-only), plus full live nested-session checks
+# (all three styles, dark & light, both outputs, broken style marking, mix+colour+save with extends,
+# reserved "none" refusal, live switch, pixel & contrast checks) when invoked in tools/nested/session.
+set -euo pipefail
+
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+offline_only=0
+if [[ "${1:-}" == "--offline" ]]; then
+    offline_only=1
+fi
+
+styles_page="$root/shell/modules/nexus/pages/StylesPage.qml"
+styles_dir="$root/shell/modules/nexus/pages/styles"
+page_reg="$root/shell/modules/nexus/PageRegistry.qml"
+comp_reg="$root/shell/modules/nexus/PageCompRegistry.qml"
+
+# 1. Static QML lint (0 errors, 0 non-import warnings)
+qml_files=(
+    "$styles_page"
+    "$styles_dir/StylesBridge.qml"
+    "$styles_dir/StylePreviewCard.qml"
+    "$styles_dir/LiveMixPreview.qml"
+    "$page_reg"
+    "$comp_reg"
+)
+for f in "${qml_files[@]}"; do
+    [[ -f "$f" ]] || { echo "FAIL: missing required file $f" >&2; exit 1; }
+done
+
+lint_args=(-I /usr/lib/qt6/qml)
+if [[ -d "$root/build/prefix/lib/qt6/qml" ]]; then
+    lint_args=(-I "$root/build/prefix/lib/qt6/qml" "${lint_args[@]}")
+fi
+lint_raw=$(/usr/lib/qt6/bin/qmllint "${lint_args[@]}" "${qml_files[@]}" 2>&1 || true)
+lint_bad=$(printf '%s\n' "$lint_raw" | grep -E '^Error:|^Warning:' | grep -v 'Unqualified access\|Failed to import\|Warnings occurred' || true)
+if [[ -n "$lint_bad" ]]; then
+    echo "FAIL: qmllint reported errors/warnings in StylesPage files:" >&2
+    echo "$lint_bad" >&2
+    exit 1
+fi
+
+# 2. Structural, registry, style-agnosticism, review-safety, and S3 contract checks
+python3 - "$root" "$styles_page" "$styles_dir" "$page_reg" "$comp_reg" <<'PY'
+import re
+import sys
+from pathlib import Path
+
+root = Path(sys.argv[1])
+styles_page = Path(sys.argv[2])
+styles_dir = Path(sys.argv[3])
+page_reg = Path(sys.argv[4])
+comp_reg = Path(sys.argv[5])
+
+page_src = styles_page.read_text(encoding="utf-8")
+bridge_src = (styles_dir / "StylesBridge.qml").read_text(encoding="utf-8")
+card_src = (styles_dir / "StylePreviewCard.qml").read_text(encoding="utf-8")
+preview_src = (styles_dir / "LiveMixPreview.qml").read_text(encoding="utf-8")
+reg_src = page_reg.read_text(encoding="utf-8")
+comp_src = comp_reg.read_text(encoding="utf-8")
+
+# 2a. Import & PageBase.contentChild safety (regression guard for Variants & single contentChild)
+if "import Quickshell" not in page_src:
+    raise SystemExit("FAIL: StylesPage.qml missing 'import Quickshell' needed for Variants")
+if "readonly property StylesBridge bridge:" not in page_src:
+    raise SystemExit("FAIL: StylesPage.qml must bind StylesBridge as a property, not PageBase.contentChild")
+
+# 2b. Style-agnosticism: UI and bridge must NEVER branch on style names ("windows" / "nothing")
+for label, src in [
+    ("StylesPage.qml", page_src),
+    ("StylesBridge.qml", bridge_src),
+    ("StylePreviewCard.qml", card_src),
+    ("LiveMixPreview.qml", preview_src),
+]:
+    no_comments = re.sub(r"//.*", "", src)
+    for forbidden in ('"windows"', '"nothing"', "'windows'", "'nothing'"):
+        if forbidden in no_comments:
+            raise SystemExit(f"FAIL: {label} hardcodes style name {forbidden}; must be style-agnostic")
+
+# 2c. Partial-kit contrast compliance: custom cards opt in with useKitChrome: true and read SettingsKit
+for label, src in [("StylePreviewCard.qml", card_src), ("LiveMixPreview.qml", preview_src)]:
+    no_comments = re.sub(r"//.*", "", src)
+    if "useKitChrome: true" not in no_comments:
+        raise SystemExit(f"FAIL: {label} must set useKitChrome: true for dark/light kit contrast")
+    if "SettingsKit.active" not in no_comments or "SettingsKit.colorValue" not in no_comments:
+        raise SystemExit(f"FAIL: {label} must adapt text/chrome colours via SettingsKit")
+
+# 2d. Review S4-styles-page.md security requirements:
+# (1) Single save path via ProfileManager.saveUserProfile — no styles_helper.py or Process writers
+if (styles_dir / "styles_helper.py").exists():
+    raise SystemExit("FAIL: styles_helper.py must be removed (review S4 point 1)")
+for forbidden in ("styles_helper", "Quickshell.Io", "Process {", "deleteUserStyle"):
+    if forbidden in bridge_src:
+        raise SystemExit(f"FAIL: StylesBridge.qml must not contain {forbidden} (review S4 point 1)")
+
+# (2) Replacing an existing user style warns and requires explicit confirmation
+if "Replaces your style %1" not in page_src or "replaceConfirmed" not in page_src:
+    raise SystemExit("FAIL: StylesPage.qml must warn and confirm before replacing an existing user style (review S4 point 2)")
+if "isExistingUserStyle" not in bridge_src:
+    raise SystemExit("FAIL: StylesBridge.qml must expose isExistingUserStyle (review S4 point 2)")
+
+# (3) Refuse reserved name "none"
+if "isReservedName" not in bridge_src or "draftNameIsReserved" not in page_src:
+    raise SystemExit('FAIL: StylesPage/StylesBridge must refuse reserved name "none" (review S4 point 3)')
+
+# 2e. Registry parity: index 0..10 preserved, Styles appended at index 11
+reg_active = re.sub(r"//.*", "", reg_src)
+comp_active = re.sub(r"//.*", "", comp_src)
+reg_entries = re.findall(r'category:\s*"[^"]+"', reg_active)
+comp_entries = re.findall(r'^\s{8}Component\s*\{', comp_active, flags=re.MULTILINE)
+if len(reg_entries) != len(comp_entries):
+    raise SystemExit(f"FAIL: PageRegistry ({len(reg_entries)}) != PageCompRegistry ({len(comp_entries)})")
+if len(reg_entries) < 12:
+    raise SystemExit(f"FAIL: expected at least 12 registered pages, got {len(reg_entries)}")
+if 'id: "styles"' not in reg_src or "StylesPage {}" not in comp_src:
+    raise SystemExit("FAIL: StylesPage missing from PageRegistry.qml or PageCompRegistry.qml")
+if reg_src.index('"Audio"') > reg_src.index('id: "styles"'):
+    raise SystemExit("FAIL: Styles must be appended after existing pages so indices 0..10 do not shift")
+
+# 2f. S3 ProfileHost contract wiring
+for method in ("handler.list", "handler.listSlots", "handler.saveUserProfile", "handler.switchTo", "handler.setMode"):
+    if method not in bridge_src:
+        raise SystemExit(f"FAIL: StylesBridge.qml does not wire S3 ProfileHost method {method}")
+
+print("OK: offline checks passed (qmllint, style-agnosticism, review S4 safety, registry parity, S3 wiring)")
+PY
+
+if ((offline_only == 1)); then
+    echo "PASS: styles-page (offline suite)"
+    exit 0
+fi
+
+# 3. Live nested-session check (all 3 styles, dark & light, both outputs, save+switch, broken/none refusal, pixels)
+eval "$("$root/tools/build/env.sh")"
+export MUDA_PROFILES_ROOT="$root/prototype/profiles"
+if [[ -d /usr/share/icons/Win11-dark ]]; then
+    export QS_ICON_THEME=Win11-dark
+fi
+
+tmp_user=$(mktemp -d /tmp/part-styles-page.XXXXXX)
+mkdir -p "$tmp_user/profiles" "$tmp_user/styles" "$tmp_user/slots"
+printf '{broken json\n' >"$tmp_user/profiles/broken-user.json"
+export MUDA_USER_DIR="$tmp_user"
+export MUDA_PROFILE=windows
+export MUDA_NEXUS_PAGE=11
+
+log="$root/build/nested/part-styles-page.log"
+rm -f "$log"
+t0=$(date +%s)
+step() { echo "[+$(( $(date +%s) - t0 ))s] $*"; }
+step "starting qs on windows (MUDA_NEXUS_PAGE=11)"
+qs -p "$root/shell" >"$log" 2>&1 &
+pid=$!
+trap 'kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; rm -rf "$tmp_user"' EXIT
+
+wait_profile_ready() {
+    local want=$1
+    local st=""
+    for _ in {1..40}; do
+        st=$(qs ipc --pid "$pid" call profile status 2>/dev/null || true)
+        [[ $st == *"\"profile\":\"${want}\""* && $st == *'"ready"'* ]] && return 0
+        sleep 0.5
+    done
+    echo "FAIL: shell did not reach ${want}/ready: $st" >&2
+    tail -n 30 "$log" >&2
+    exit 1
+}
+
+wait_profile_ready windows
+step "windows ready"
+
+# Wait for S3 FolderListModel + partFinder to settle and verify list + broken-user marking
+plist=""
+for _ in {1..15}; do
+    plist=$(qs ipc --pid "$pid" call profile list 2>/dev/null || true)
+    [[ $plist == *'"broken-user"'* && $plist == *'"windows"'* ]] && break
+    sleep 0.4
+done
+step "profile list ok"
+python3 - "$plist" <<'PY'
+import json, sys
+items = json.loads(sys.argv[1])
+by = {x["name"]: x for x in items}
+for n in ("default", "windows", "nothing"):
+    assert n in by and by[n]["state"] == "ok", f"missing/not ok {n}: {by.get(n)}"
+assert "broken-user" in by and by["broken-user"]["state"] == "broken" and by["broken-user"]["error"], f"broken-user not marked broken: {by.get('broken-user')}"
+PY
+
+# Verify reserved name "none" is refused and broken-user switch is refused
+snone=$(qs ipc --pid "$pid" call profile saveUserProfile none '{"name":"none","extends":"windows"}' || true)
+[[ $snone == *'"ok":false'* ]] || { echo "FAIL: saveUserProfile must refuse 'none': $snone" >&2; exit 1; }
+sw_bad=$(qs ipc --pid "$pid" call profile switchTo broken-user || true)
+[[ $sw_bad == *'"ok":false'* ]] || { echo "FAIL: broken-user should have been refused: $sw_bad" >&2; exit 1; }
+
+# Save a mixed + recoloured user style via ProfileHost IPC (verifies extends + minimal overrides)
+mix_json='{"name":"live-mix","extends":"windows","mode":"light","tokens":{"accent":"#d71921"},"slots":{"bar":{"impl":"nothing"}}}'
+sres=$(qs ipc --pid "$pid" call profile saveUserProfile live-mix "$mix_json")
+[[ $sres == *'"ok":true'* ]] || { echo "FAIL: saveUserProfile failed: $sres" >&2; exit 1; }
+[[ -f "$tmp_user/profiles/live-mix.json" ]] || { echo "FAIL: live-mix.json not saved in user dir" >&2; exit 1; }
+
+# Open Nexus directly on StylesPage (index 11) on both outputs
+ws2=$(hyprctl -j monitors | jq -r '.[] | select(.name=="HEADLESS-2") | .activeWorkspace.id')
+[[ -n "$ws2" ]] || { echo "FAIL: HEADLESS-2 monitor not found" >&2; exit 1; }
+
+step "opening 2 Nexus windows"
+qs ipc --pid "$pid" call nexus open >/dev/null 2>&1 || true
+for _ in {1..20}; do
+    (($(hyprctl -j clients | jq 'length') >= 1)) && break
+    sleep 0.3
+done
+qs ipc --pid "$pid" call nexus open >/dev/null 2>&1 || true
+for _ in {1..20}; do
+    (($(hyprctl -j clients | jq 'length') >= 2)) && break
+    sleep 0.3
+done
+
+clients=$(hyprctl -j clients)
+count=$(echo "$clients" | jq 'length')
+((count >= 2)) || { echo "FAIL: expected 2 Nexus windows, got $count" >&2; exit 1; }
+hyprctl eval "local ws = hl.get_windows(); if #ws >= 2 then hl.dispatch(hl.dsp.window.move({ window = ws[2], workspace = ${ws2}, follow = false })) end" >/dev/null
+sleep 1.2
+step "Nexus open on both outputs"
+
+clients=$(hyprctl -j clients)
+read -r w1x w1y w1w w1h < <(echo "$clients" | jq -r '[.[] | select(.monitor==0)][0] | "\(.at[0]) \(.at[1]) \(.size[0]) \(.size[1])"')
+read -r w2x w2y w2w w2h < <(echo "$clients" | jq -r '[.[] | select(.monitor==1)][0] | "\(.at[0]) \(.at[1]) \(.size[0]) \(.size[1])"')
+[[ -n "${w1w:-}" && -n "${w2w:-}" && "$w1w" != "null" && "$w2w" != "null" ]] || {
+    echo "FAIL: Nexus windows not present on both monitors: $clients" >&2
+    exit 1
+}
+
+# Capture windows dark on both outputs
+"$root/tools/nested/shot" part-styles-windows-dark >/dev/null
+step "shot windows-dark"
+
+# Switch to windows light mode (opposite Caelestia dark scheme) and capture both outputs
+qs ipc --pid "$pid" call profile setMode light >/dev/null
+sleep 1.2
+"$root/tools/nested/shot" part-styles-windows-light >/dev/null
+step "shot windows-light"
+
+# Switch to the saved mixed user profile and verify mixed bar=nothing is live
+sw_mix=$(qs ipc --pid "$pid" call profile switchTo live-mix)
+[[ $sw_mix == *'"ok":true'* ]] || { echo "FAIL: switchTo live-mix failed: $sw_mix" >&2; exit 1; }
+wait_profile_ready live-mix
+sleep 1.0
+"$root/tools/nested/shot" part-styles-live-mix >/dev/null
+step "shot live-mix"
+
+# Switch through nothing and default while StylesPage stays open
+qs ipc --pid "$pid" call profile switchTo nothing >/dev/null
+wait_profile_ready nothing
+sleep 1.0
+"$root/tools/nested/shot" part-styles-nothing >/dev/null
+step "shot nothing"
+
+qs ipc --pid "$pid" call profile switchTo default >/dev/null
+wait_profile_ready default
+sleep 1.0
+"$root/tools/nested/shot" part-styles-default >/dev/null
+step "shot default"
+
+kill "$pid" 2>/dev/null || true
+wait "$pid" 2>/dev/null || true
+rm -rf "$tmp_user"
+trap - EXIT
+
+# 4. Pixel & contrast assertions across styles and both outputs
+python3 - "$root/build/shots" "$w1x" "$w1y" "$w1w" "$w1h" "$w2x" "$w2y" "$w2w" "$w2h" <<'PY'
+import sys
+from pathlib import Path
+import numpy as np
+from PIL import Image
+
+shots = Path(sys.argv[1])
+w1x, w1y, w1w, w1h = map(int, sys.argv[2:6])
+w2x, w2y, w2w, w2h = map(int, sys.argv[6:10])
+w2x_local = w2x - 1920 if w2x >= 1920 else w2x
+
+def rgb_dist(a, b):
+    return max(abs(int(a[i]) - int(b[i])) for i in range(3))
+
+def hex_rgb(h):
+    return tuple(int(h[i:i+2], 16) for i in (1, 3, 5))
+
+def median_rgb(img, x, y, w, h):
+    patch = np.asarray(img.crop((x, y, x + w, y + h)))
+    return tuple(int(np.median(patch[:, :, c])) for c in range(3))
+
+def assert_color(label, got, want_hex, tol=5):
+    want = hex_rgb(want_hex)
+    d = rgb_dist(got, want)
+    if d > tol:
+        raise SystemExit(f"FAIL: {label}: got #{got[0]:02X}{got[1]:02X}{got[2]:02X}, want {want_hex} (diff {d} > {tol})")
+
+dark1 = Image.open(shots / "part-styles-windows-dark-WAYLAND-1.png").convert("RGB")
+dark2 = Image.open(shots / "part-styles-windows-dark-HEADLESS-2.png").convert("RGB")
+light1 = Image.open(shots / "part-styles-windows-light-WAYLAND-1.png").convert("RGB")
+light2 = Image.open(shots / "part-styles-windows-light-HEADLESS-2.png").convert("RGB")
+noth1 = Image.open(shots / "part-styles-nothing-WAYLAND-1.png").convert("RGB")
+def1 = Image.open(shots / "part-styles-default-WAYLAND-1.png").convert("RGB")
+
+# Windows dark & light bg on both outputs + StylePreviewCard surface color
+assert_color("windows dark WAYLAND-1 bg", median_rgb(dark1, w1x + 40, w1y + 700, 120, 80), "#202020")
+assert_color("windows dark HEADLESS-2 bg", median_rgb(dark2, w2x_local + 40, w2y + 900, 120, 80), "#202020")
+assert_color("windows light WAYLAND-1 bg", median_rgb(light1, w1x + 40, w1y + 700, 120, 80), "#F3F3F3")
+assert_color("windows light HEADLESS-2 bg", median_rgb(light2, w2x_local + 40, w2y + 900, 120, 80), "#F3F3F3")
+assert_color("windows dark StylePreviewCard surface", median_rgb(dark1, w1x + 620, w1y + 165, 160, 40), "#2B2B2B")
+assert_color("windows light StylePreviewCard surface", median_rgb(light1, w1x + 620, w1y + 165, 160, 40), "#FBFBFB")
+
+# Verify StylesPage actually rendered preview cards & readable ink in both dark and light modes
+c_dark = np.asarray(dark1.crop((w1x + 310, w1y + 60, w1x + min(w1w - 20, 1100), w1y + min(w1h - 20, 680))), dtype=int)
+c_light = np.asarray(light1.crop((w1x + 310, w1y + 60, w1x + min(w1w - 20, 1100), w1y + min(w1h - 20, 680))), dtype=int)
+dark_ink = int((np.abs(c_dark - np.array([32, 32, 32])).max(axis=2) >= 70).sum())
+light_ink = int((np.abs(c_light - np.array([251, 251, 251])).max(axis=2) >= 70).sum())
+if dark_ink < 1500:
+    raise SystemExit(f"FAIL: StylesPage dark content looks blank ({dark_ink} ink px)")
+if light_ink < 1500:
+    raise SystemExit(f"FAIL: StylesPage light content has too few dark ink pixels ({light_ink} px; contrast bug?)")
+
+# Verify nothing and default switched the live StylesPage appearance away from windows light
+noth_bg = median_rgb(noth1, w1x + 40, w1y + 700, 120, 80)
+def_bg = median_rgb(def1, w1x + 40, w1y + 700, 120, 80)
+if rgb_dist(noth_bg, hex_rgb("#F3F3F3")) < 40:
+    raise SystemExit(f"FAIL: switch to nothing left StylesPage on light bg #{noth_bg[0]:02X}{noth_bg[1]:02X}{noth_bg[2]:02X}")
+if rgb_dist(def_bg, hex_rgb("#F3F3F3")) < 40:
+    raise SystemExit(f"FAIL: switch to default left StylesPage on light bg #{def_bg[0]:02X}{def_bg[1]:02X}{def_bg[2]:02X}")
+
+print(f"OK: pixel & contrast checks passed (dark_ink={dark_ink}px, light_ink={light_ink}px, nothing_bg=#{noth_bg[0]:02X}{noth_bg[1]:02X}{noth_bg[2]:02X}, default_bg=#{def_bg[0]:02X}{def_bg[1]:02X}{def_bg[2]:02X})")
+PY
+
+# 5. Zero QML errors from StylesPage, pages/styles, or Nexus
+if sed 's/\x1b\[[0-9;]*m//g' "$log" | grep -E 'StylesPage|pages/styles|PageRegistry|PageCompRegistry|SettingsKit' | grep -E 'WARN|ERROR|TypeError|ReferenceError'; then
+    echo "FAIL: QML warnings/errors detected on StylesPage" >&2
+    exit 1
+fi
+
+echo "PASS: styles-page (offline + live windows dark/light, live-mix save+switch, none/broken refusal, nothing, default)"

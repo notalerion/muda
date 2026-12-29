@@ -1,0 +1,126 @@
+{
+  "format": 1,
+  "name": "apps",
+  "description": "Per-style names, icons, and layout overlays for everyday applications",
+  "provides": "apps",
+  "needs": ["python3"],
+  "settings": [
+    {
+      "key": "role_files_name",
+      "type": "string",
+      "default": "",
+      "label": "File manager name",
+      "description": "Leave empty to use the active style default (e.g. File Explorer in windows)",
+      "profileOverride": true
+    },
+    {
+      "key": "role_files_icon",
+      "type": "string",
+      "default": "",
+      "label": "File manager icon",
+      "description": "Freedesktop icon name or path; empty uses active style default",
+      "profileOverride": true
+    },
+    {
+      "key": "role_files_app",
+      "type": "string",
+      "default": "",
+      "label": "File manager app ID",
+      "description": "Desktop ID override (default: org.kde.dolphin)",
+      "profileOverride": false
+    },
+    {
+      "key": "role_terminal_name",
+      "type": "string",
+      "default": "",
+      "label": "Terminal name",
+      "description": "Leave empty to use the active style default (e.g. Terminal in windows)",
+      "profileOverride": true
+    },
+    {
+      "key": "role_terminal_icon",
+      "type": "string",
+      "default": "",
+      "label": "Terminal icon",
+      "description": "Freedesktop icon name or path; empty uses active style default",
+      "profileOverride": true
+    },
+    {
+      "key": "role_terminal_app",
+      "type": "string",
+      "default": "",
+      "label": "Terminal app ID",
+      "description": "Desktop ID override (default: kitty)",
+      "profileOverride": false
+    },
+    {
+      "key": "role_settings_name",
+      "type": "string",
+      "default": "",
+      "label": "Settings app name",
+      "description": "Leave empty to use the active style default (Settings)",
+      "profileOverride": true
+    },
+    {
+      "key": "role_settings_icon",
+      "type": "string",
+      "default": "",
+      "label": "Settings app icon",
+      "description": "Freedesktop icon name or path; empty uses active style default",
+      "profileOverride": true
+    },
+    {
+      "key": "role_text_editor_name",
+      "type": "string",
+      "default": "",
+      "label": "Text editor name",
+      "description": "Leave empty to use the active style default (e.g. Notepad in windows)",
+      "profileOverride": true
+    },
+    {
+      "key": "role_text_editor_app",
+      "type": "string",
+      "default": "",
+      "label": "Text editor app ID",
+      "description": "Desktop ID override (default: org.kde.kwrite)",
+      "profileOverride": false
+    },
+    {
+      "key": "role_calculator_name",
+      "type": "string",
+      "default": "",
+      "label": "Calculator name",
+      "description": "Leave empty to use the active style default (Calculator)",
+      "profileOverride": true
+    },
+    {
+      "key": "role_photos_name",
+      "type": "string",
+      "default": "",
+      "label": "Photos app name",
+      "description": "Leave empty to use the active style default (e.g. Photos in windows)",
+      "profileOverride": true
+    },
+    {
+      "key": "role_task_manager_name",
+      "type": "string",
+      "default": "",
+      "label": "Task manager name",
+      "description": "Leave empty to use the active style default (e.g. Task Manager in windows)",
+      "profileOverride": true
+    },
+    {
+      "key": "role_task_manager_app",
+      "type": "string",
+      "default": "",
+      "label": "Task manager app ID",
+      "description": "Desktop ID override (default: org.kde.plasma-systemmonitor)",
+      "profileOverride": false
+    }
+  ],
+  "hooks": {
+    "apply": "hook-apply.sh",
+    "undo": "hook-undo.sh",
+    "check": "hook-check.sh"
+  }
+}

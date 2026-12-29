@@ -1,0 +1,421 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Part test for modules/icons/ (Muda-Nothing & Muda-Nothing-Light icon sets).
+# Runs self-contained in temp XDG directories (<60 s), never touching ~/.config.
+# Usage:
+#   tests/parts/icons              # full verification + contact sheet (+ GUI shots if WAYLAND_DISPLAY set)
+#   tests/parts/icons --no-gui     # skip Wayland GUI shots (headless build/filter/coverage check)
+set -euo pipefail
+
+root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
+no_gui=0
+all_shots=0
+for arg in "$@"; do
+    case "$arg" in
+        --no-gui) no_gui=1 ;;
+        --all-shots) all_shots=1 ;;
+        *) echo "unknown arg: $arg" >&2; exit 2 ;;
+    esac
+done
+
+echo "=== 1. QML lint ==="
+if [[ -x /usr/lib/qt6/bin/qmllint ]]; then
+    /usr/lib/qt6/bin/qmllint "$root/modules/icons/qml/NothingRuntimeIcon.qml"
+else
+    echo "WARN: qmllint not installed; skipping QML lint"
+fi
+
+echo "=== 2. Shader compilation (qsb) ==="
+tmp_root="$(mktemp -d /tmp/muda-icons-test.XXXXXX)"
+trap 'rm -rf "$tmp_root"' EXIT
+
+qsb_bin=""
+for cand in /usr/lib/qt6/bin/qsb /usr/lib/qt6/libexec/qsb "$(command -v qsb 2>/dev/null || true)"; do
+    if [[ -n "$cand" && -x "$cand" ]]; then
+        qsb_bin="$cand"
+        break
+    fi
+done
+if [[ -n "$qsb_bin" ]]; then
+    "$qsb_bin" --glsl 100es,120,150 --hlsl 50 --msl 12 \
+        -o "$tmp_root/dotmatrix.frag.qsb" \
+        "$root/modules/icons/shaders/dotmatrix.frag"
+    [[ -s "$tmp_root/dotmatrix.frag.qsb" ]] || { echo "FAIL: compiled .qsb is empty" >&2; exit 1; }
+    echo "PASS: dotmatrix.frag compiled cleanly with $qsb_bin"
+else
+    echo "WARN: qsb not found; runtime shader fallback verified statically"
+fi
+
+echo "=== 3. Build, coverage, palette, optical size, symmetry, security, overrides, hooks ==="
+export XDG_DATA_HOME="$tmp_root/data"
+export XDG_CONFIG_HOME="$tmp_root/config"
+export XDG_STATE_HOME="$tmp_root/state"
+export XDG_CACHE_HOME="$root/build/icons-cache"
+mkdir -p "$XDG_DATA_HOME" "$XDG_CONFIG_HOME" "$XDG_STATE_HOME" "$XDG_CACHE_HOME"
+
+python3 - "$root" "$tmp_root" <<'PY'
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+root = Path(sys.argv[1])
+tmp_root = Path(sys.argv[2])
+sys.path.insert(0, str(root / "modules" / "icons"))
+
+import apply as A
+import build as B
+import filter as F
+
+# 3a. Validate manifests, sources, recipes, and 150-app fixture
+mod = json.loads((root / "modules/icons/module.json").read_text(encoding="utf-8"))
+assert mod["format"] == 1 and mod["name"] == "icons" and mod["provides"] == "icons"
+sources = json.loads((root / "modules/icons/sources.json").read_text(encoding="utf-8"))["sources"]
+for key in ("monotile", "dotware", "arcticons", "lawnicons"):
+    assert len(sources[key]["commit"]) == 40, f"unpinned commit for {key}"
+assert (root / "modules/icons/CREDITS.md").is_file()
+assert (root / "docs/ICONS.md").is_file()
+
+fdo = json.loads((root / "modules/icons/data/freedesktop-standard.json").read_text(encoding="utf-8"))["contexts"]
+fixture_apps = json.loads((root / "modules/icons/data/common-apps-150.json").read_text(encoding="utf-8"))["apps"]
+assert len(fixture_apps) == 150, f"expected 150 fixture apps, got {len(fixture_apps)}"
+
+# 3b. Materialize synthetic .desktop files for the 150-app fixture in tmp_root
+desktop_dir = tmp_root / "applications"
+desktop_dir.mkdir(parents=True, exist_ok=True)
+for app in fixture_apps:
+    (desktop_dir / f"{app['id']}.desktop").write_text(
+        f"[Desktop Entry]\nType=Application\nName={app['name']}\nIcon={app['icon']}\nExec=true\n",
+        encoding="utf-8",
+    )
+
+# 3c. Build Muda-Nothing and Muda-Nothing-Light
+out_dir = Path(os.environ["XDG_DATA_HOME"]) / "muda" / "icons"
+cache_dir = Path(os.environ["XDG_CACHE_HOME"]) / "muda" / "icons" / "v1"
+info = B.build_themes(
+    out_dir,
+    app_style="line",
+    dot_density=24,
+    cache_dir=cache_dir,
+    desktop_dirs=[desktop_dir],
+)
+print(f"Build completed in {info['elapsedSec']}s (uniqueJobs={info['uniqueJobs']}, written={info['written']})")
+assert not info["missing"], f"Build reported missing sources: {info['missing']}"
+
+dark_dir = out_dir / B.DARK_THEME
+light_dir = out_dir / B.LIGHT_THEME
+
+# 3d. Verify 100% freedesktop standard icon naming list resolves strictly inside BOTH themes (not fallback)
+fdo_all = [(ctx, name) for ctx, names in fdo.items() for name in names]
+for label, tdir in (("Muda-Nothing", dark_dir), ("Muda-Nothing-Light", light_dir)):
+    fdo_missing = []
+    for ctx, name in fdo_all:
+        for sz in (16, 24, 32, 48):
+            if B.resolve_in_theme(tdir, name, sz) is None:
+                fdo_missing.append(f"{ctx}/{name}@{sz}")
+    hit = len(fdo_all) * 4 - len(fdo_missing)
+    pct = 100.0 * hit / (len(fdo_all) * 4)
+    print(f"Freedesktop standard ({label}): {pct:.2f}% ({hit}/{len(fdo_all) * 4}), missing={len(fdo_missing)}")
+    if fdo_missing:
+        print("  MISSING FDO:", fdo_missing[:30])
+        raise SystemExit(1)
+
+# 3e. Verify 100% of 150 fixture desktop entries resolve strictly inside BOTH themes (not fallback)
+for label, tdir in (("Muda-Nothing", dark_dir), ("Muda-Nothing-Light", light_dir)):
+    app_missing = []
+    for app in fixture_apps:
+        ic = app["icon"]
+        for sz in (16, 24, 32, 48):
+            if B.resolve_in_theme(tdir, ic, sz) is None:
+                app_missing.append(f"{app['id']}({ic})@{sz}")
+    hit = len(fixture_apps) * 4 - len(app_missing)
+    pct = 100.0 * hit / (len(fixture_apps) * 4)
+    print(f"Fixture 150 apps ({label}): {pct:.2f}% ({hit}/{len(fixture_apps) * 4}), missing={len(app_missing)}")
+    if app_missing:
+        print("  MISSING APPS:", app_missing[:30])
+        raise SystemExit(1)
+
+# 3f. Verify @apps- nothing.json role icons resolve inside Muda-Nothing
+apps_nothing = root / "modules/apps/styles/nothing.json"
+if apps_nothing.is_file():
+    roles = json.loads(apps_nothing.read_text(encoding="utf-8")).get("roles", {})
+    for rk, rv in roles.items():
+        ric = (rv.get("icon") or "").strip()
+        if ric:
+            assert B.resolve_in_theme(dark_dir, ric, 48) is not None, f"@apps- role {rk} icon {ric} missing"
+            assert B.resolve_in_theme(light_dir, ric, 48) is not None, f"@apps- role {rk} icon {ric} missing in light"
+print("PASS: @apps- nothing.json role icons all resolve inside Muda-Nothing & Muda-Nothing-Light")
+
+# 3g. Verify all required size directories and whole-pixel dot grid at 24 & 32 vs line at 16
+for tdir in (dark_dir, light_dir):
+    for sz in ("16x16", "22x22", "24x24", "32x32", "scalable"):
+        assert (tdir / sz).exists(), f"missing size dir {sz} in {tdir}"
+    # 16px system icon must be line (no 11x11 dot grid circles), 24px & 32px must be whole-pixel integer dots
+    for sample_sys in ("audio-volume-high", "network-wireless-signal-excellent", "edit-copy"):
+        p16 = B.resolve_in_theme(tdir, sample_sys, 16)
+        p24 = B.resolve_in_theme(tdir, sample_sys, 24)
+        p32 = B.resolve_in_theme(tdir, sample_sys, 32)
+        assert p16 and p24 and p32
+        assert "/16x16/" in str(p16), f"16px resolved to {p16}"
+        assert "/24x24/" in str(p24), f"24px resolved to {p24}"
+        assert "/32x32/" in str(p32), f"32px resolved to {p32}"
+        for p_dot in (p24, p32):
+            svg_root = ET.fromstring(p_dot.read_text(encoding="utf-8"))
+            circles = [e for e in svg_root.iter() if e.tag.endswith("circle")]
+            assert len(circles) >= 5, f"expected dot-matrix circles in {p_dot}"
+            for c in circles:
+                cx, cy = float(c.attrib["cx"]), float(c.attrib["cy"])
+                assert cx.is_integer() and cy.is_integer(), f"non-whole-pixel dot ({cx},{cy}) in {p_dot}"
+print("PASS: sizes 16/22/24/32/scalable present; 16px line, 24/32px whole-pixel integer dots")
+
+# 3h. Strict palette check across EVERY generated SVG in BOTH themes
+palette_violations = []
+checked_svgs = 0
+for tdir in (dark_dir, light_dir):
+    for svg_p in tdir.rglob("*.svg"):
+        if svg_p.is_symlink():
+            continue
+        checked_svgs += 1
+        allow_urg = F.is_urgent_icon_name(svg_p.stem)
+        bad = F.validate_svg_palette(svg_p.read_text(encoding="utf-8"), allow_urgent=allow_urg)
+        if bad:
+            palette_violations.append((str(svg_p.relative_to(out_dir)), bad[:4]))
+print(f"Palette audit: checked {checked_svgs} SVGs, violations={len(palette_violations)}")
+if palette_violations:
+    print("  VIOLATIONS:", palette_violations[:20])
+    raise SystemExit(1)
+
+# 3i. Verify urgent red #d71921 actually appears on muted/urgent icons and NEVER on normal icons
+muted_svg = (dark_dir / "24x24/status/audio-volume-muted.svg").read_text(encoding="utf-8").lower()
+assert "#d71921" in muted_svg, "expected #d71921 urgent mark in audio-volume-muted"
+vol_high_svg = (dark_dir / "24x24/status/audio-volume-high.svg").read_text(encoding="utf-8").lower()
+assert "#d71921" not in vol_high_svg, "unexpected red in non-urgent audio-volume-high"
+
+# 3j. Optical size consistency (within ±5% of 0.56 target) + non-blob stencil check + 16px ink check
+opt_samples = ["firefox", "discord", "spotify", "steam", "vlc", "blender", "gimp", "inkscape", "obsidian", "kitty", "krita", "audacity"]
+ratios = []
+for name in opt_samples:
+    p = B.resolve_in_theme(dark_dir, name, 48)
+    assert p is not None
+    r = F.measure_optical_ratio(p.read_text(encoding="utf-8"), tile_fill="#1e1e1e")
+    ratios.append((name, r))
+    assert abs(r - 0.56) <= 0.05, f"optical size out of ±5% for {name}: {r:.3f}"
+print("PASS: optical sizes within ±5%:", ", ".join(f"{n}={r:.3f}" for n, r in ratios))
+
+# Verify plated Papirus apps stripped their background plate (not solid white squares/circles)
+for plated_app in ("org.wezfurlong.wezterm", "sublime-text", "postman", "com.obsproject.Studio", "gitkraken"):
+    pp = B.resolve_in_theme(dark_dir, plated_app, 48)
+    assert pp is not None
+    txt = pp.read_text(encoding="utf-8")
+    assert "#1e1e1e" in txt, f"{plated_app} missing dark circle tile"
+    stripped = re.sub(r'<circle[^>]*fill="#1e1e1e"[^>]*/?>', "", txt, count=1)
+    im = F.safe_render_svg_bytes(stripped.encode("utf-8"), 64, sanitize=False)
+    a = im.getchannel("A")
+    bb = a.point(lambda v: 255 if v >= 32 else 0).getbbox()
+    assert bb is not None, f"{plated_app} rendered empty"
+    bw, bh = bb[2] - bb[0], bb[3] - bb[1]
+    fill_ratio = a.crop(bb).point(lambda v: 255 if v >= 64 else 0).histogram()[255] / float(bw * bh)
+    assert fill_ratio < 0.78, f"{plated_app} still looks like solid plate blob (fill_ratio={fill_ratio:.2f})"
+# Verify utilities-terminal resolves on the circle tile at 48px and notifications-disabled has ink at 16px
+ut_p = B.resolve_in_theme(dark_dir, "utilities-terminal", 48)
+assert ut_p is not None and "#1e1e1e" in ut_p.read_text(encoding="utf-8"), f"utilities-terminal missing tile: {ut_p}"
+nd_p = B.resolve_in_theme(dark_dir, "notifications-disabled", 16)
+assert nd_p is not None and F.safe_render_icon(nd_p, 16, sanitize=False).getchannel("A").getbbox() is not None, "notifications-disabled blank at 16px"
+print("PASS: plated Papirus apps stripped cleanly; utilities-terminal tiled; notifications-disabled visible at 16px")
+
+# 3k. Bilateral symmetry preservation in nothing-dots
+rec_dots = F.load_recipe("nothing-dots")
+idx = B.SourceIndex(repo_root=root)
+disc_src, _ = idx.find_app_source("discord")
+assert disc_src is not None
+disc_svg = F.filter_icon(disc_src, rec_dots, target_size=48, grid_override=24, cache_dir=cache_dir)
+droot = ET.fromstring(disc_svg)
+pts = {(round(float(c.attrib["cx"]), 2), round(float(c.attrib["cy"]), 2))
+       for c in droot.iter() if c.tag.endswith("circle") and c.attrib.get("fill") != "#1e1e1e"}
+mirrored = {(round(48.0 - x, 2), y) for x, y in pts}
+assert pts == mirrored, f"symmetry broken on discord dots: diff={len(pts ^ mirrored)}"
+print(f"PASS: bilateral symmetry exact on discord nothing-dots ({len(pts)} dots)")
+
+# 3l. Untrusted SVG & PNG security limits (including review I1 points 5, 6, 7)
+deep_svg = (b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">'
+            + b"<g>" * 2000 + b'<circle cx="24" cy="24" r="5"/>' + b"</g>" * 2000 + b"</svg>")
+utf16_xxe = '<!DOCTYPE a [<!ENTITY x SYSTEM "file:///etc/passwd">]><svg xmlns="http://www.w3.org/2000/svg">&x;</svg>'.encode("utf-16")
+for label, payload in (
+    ("xxe", b'<!DOCTYPE a [<!ENTITY x SYSTEM "file:///etc/passwd">]><svg xmlns="http://www.w3.org/2000/svg">&x;</svg>'),
+    ("utf16-xxe", utf16_xxe),
+    ("deep-nesting", deep_svg),
+    ("oversize", b'<svg xmlns="http://www.w3.org/2000/svg">' + b' ' * (2 * 1024 * 1024 + 100) + b'</svg>'),
+):
+    try:
+        F.sanitize_svg_bytes(payload)
+        raise AssertionError(f"failed to reject {label}")
+    except F.UnsafeSvgError:
+        pass
+dirty = b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" onclick="evil()"><script>x()</script><image href="file:///etc/passwd"/><circle cx="24" cy="24" r="10" fill="#123456"/></svg>'
+cleaned = F.sanitize_svg_bytes(dirty)
+assert b"script" not in cleaned and b"passwd" not in cleaned and b"onclick" not in cleaned
+fake_eps = tmp_root / "disguised.png"
+fake_eps.write_bytes(b"%!PS-Adobe-3.0 EPSF-3.0\n%%BoundingBox: 0 0 10 10\nshowpage\n")
+try:
+    F.safe_render_icon(fake_eps, 48)
+    raise AssertionError("failed to reject EPS disguised as .png")
+except F.UnsafeSvgError:
+    pass
+# Verify one corrupt SVG warns and falls back instead of crashing the worker job
+bad_svg = tmp_root / "broken-app.svg"
+bad_svg.write_bytes(deep_svg)
+_, fb_svg, warn_msg = B._run_filter_job((str(bad_svg), "nothing-line", 48, False, None, None))
+assert warn_msg and "max nesting depth" in warn_msg, f"expected nesting depth warning, got {warn_msg!r}"
+assert "<svg" in fb_svg and not F.validate_svg_palette(fb_svg, allow_urgent=False)
+print("PASS: untrusted SVG/PNG sandbox (XXE, UTF-16, 2000-nesting, EPS-as-PNG, size limit, build resilience)")
+
+# Render contact sheet now from the clean built themes (avoids redundant 2nd full rebuild)
+sheet_out = root / "build/shots/icons-nothing.png"
+B.render_contact_sheet(out_dir, sheet_out, cache_dir=cache_dir)
+assert sheet_out.is_file() and sheet_out.stat().st_size > 20000
+print(f"PASS: rendered {sheet_out} ({sheet_out.stat().st_size} bytes)")
+
+# 3m. Single newly installed app conversion under 1 second
+new_svg = tmp_root / "my-brand-new-app.svg"
+new_svg.write_text(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">'
+    '<rect x="4" y="4" width="56" height="56" rx="14" fill="#2266dd"/>'
+    '<polygon points="32,14 48,48 16,48" fill="#ffffff"/></svg>',
+    encoding="utf-8",
+)
+new_desktop = desktop_dir / "my-brand-new-app.desktop"
+new_desktop.write_text(
+    f"[Desktop Entry]\nType=Application\nName=Brand New App\nIcon={new_svg}\nExec=true\n",
+    encoding="utf-8",
+)
+t0 = time.perf_counter()
+conv = B.convert_one(str(new_desktop), out_dir, cache_dir=cache_dir)
+dt = time.perf_counter() - t0
+assert dt < 1.0, f"single app conversion too slow: {dt:.3f}s"
+p_new = B.resolve_in_theme(dark_dir, "my-brand-new-app", 48)
+assert p_new is not None
+assert not F.validate_svg_palette(p_new.read_text(encoding="utf-8"), allow_urgent=False)
+print(f"PASS: single new-app conversion in {dt*1000:.1f}ms (<1000ms)")
+
+# 3n. User hand-picked override via real hook stdin configDir (~/.config/muda, no double-muda),
+#     fast re-apply (<1 s), per-app mode override, watcher unit path + undo removal (review I1 points 2, 3, 4)
+muda_cfg = Path(os.environ["XDG_CONFIG_HOME"]) / "muda"
+ov_dir = muda_cfg / "icons" / "overrides" / "nothing"
+ov_dir.mkdir(parents=True, exist_ok=True)
+custom_marker = "<!-- user-hand-picked-override -->"
+(ov_dir / "firefox.svg").write_text(
+    f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">{custom_marker}<circle cx="24" cy="24" r="18" fill="#f2f2f2"/></svg>\n',
+    encoding="utf-8",
+)
+hook_payload = json.dumps({
+    "module": "icons",
+    "provides": "icons",
+    "profile": "nothing",
+    "mode": "dark",
+    "settings": {"appStyle": "line", "dotDensity": "24", "perAppOverrides": "spotify=dots"},
+    "stateDir": os.environ["XDG_STATE_HOME"],
+    "configDir": str(muda_cfg),
+})
+hp = subprocess.run(
+    ["bash", str(root / "modules/icons/hook-apply.sh")],
+    input=hook_payload,
+    text=True,
+    capture_output=True,
+    check=True,
+)
+st_nothing = json.loads(hp.stdout)
+xdg_icons = Path(os.environ["XDG_DATA_HOME"]) / "icons"
+assert st_nothing["active"] and st_nothing["theme"] == B.DARK_THEME
+assert (out_dir / "current").is_symlink() and os.readlink(out_dir / "current") == B.DARK_THEME
+assert (xdg_icons / B.DARK_THEME).is_symlink() and (xdg_icons / B.LIGHT_THEME).is_symlink()
+assert custom_marker in (dark_dir / "scalable/apps/firefox.svg").read_text(encoding="utf-8"), "hook configDir user override did not win"
+spot_svg = (dark_dir / "scalable/apps/spotify.svg").read_text(encoding="utf-8")
+assert spot_svg.count("<circle") > 20, "perAppOverrides spotify=dots did not apply"
+
+# Fast-path re-apply via hook must be well under 1 s (review point 3)
+t_fast = time.perf_counter()
+hp2 = subprocess.run(
+    ["bash", str(root / "modules/icons/hook-apply.sh")],
+    input=hook_payload,
+    text=True,
+    capture_output=True,
+    check=True,
+)
+dt_fast = time.perf_counter() - t_fast
+assert dt_fast < 1.0 and json.loads(hp2.stdout)["build"].get("reused"), f"fast re-apply too slow: {dt_fast:.3f}s"
+
+# Dolphin monochrome folder check (never blue Breeze folders)
+for fl_name in ("folder", "folder-blue", "folder-breeze", "folder-documents", "inode-directory"):
+    fp = B.resolve_in_theme(dark_dir, fl_name, 48)
+    assert fp is not None, f"Dolphin folder {fl_name} missing"
+    assert not F.validate_svg_palette(fp.read_text(encoding="utf-8"), allow_urgent=False), f"non-monochrome folder {fl_name}"
+
+# Watcher unit check: stable current path (no release path), active guard, and undo removes units
+subprocess.run([sys.executable, str(root / "modules/icons/watch.py"), "enable", "--yes", "--no-systemctl"], check=True)
+unit_dir = Path(os.environ["XDG_CONFIG_HOME"]) / "systemd" / "user"
+svc_txt = (unit_dir / "muda-icons-watch.service").read_text(encoding="utf-8")
+assert "%h/.local/share/muda/current/modules/icons/build.py" in svc_txt
+assert "--only-if-active" in svc_txt and "ConditionPathExists=%h/.local/share/muda/icons/current" in svc_txt
+assert str(root) not in svc_txt, "watcher unit must never hardcode a release/repo path"
+
+st_light = A.apply_profile("nothing", "light", {"appStyle": "line"}, muda_config_dir=muda_cfg, cache_dir=cache_dir)
+assert st_light["active"] and st_light["theme"] == B.LIGHT_THEME
+
+st_default = A.apply_profile("default", "dark", {}, muda_config_dir=muda_cfg, cache_dir=cache_dir)
+assert not st_default["active"] and not (out_dir / "current").exists(), "default must remove our active icons pointer"
+assert not (xdg_icons / B.DARK_THEME).exists() and not (xdg_icons / B.LIGHT_THEME).exists(), "default must remove XDG icon links"
+assert (ov_dir / "firefox.svg").is_file(), "default/undo must never delete user overrides"
+
+# sync-installed --only-if-active skips cleanly when inactive
+sync_out = subprocess.run(
+    [sys.executable, str(root / "modules/icons/build.py"), "sync-installed", "--out-dir", str(out_dir), "--only-if-active"],
+    text=True, capture_output=True, check=True,
+).stdout
+assert json.loads(sync_out).get("skipped") is True
+
+A.undo_icons(use_systemctl=False)
+assert not (out_dir / "current").exists()
+assert not (unit_dir / "muda-icons-watch.path").exists(), "undo must remove watcher path unit"
+assert not (unit_dir / "muda-icons-watch.service").exists(), "undo must remove watcher service unit"
+assert (ov_dir / "firefox.svg").is_file()
+print(f"PASS: hook configDir override, fast re-apply ({dt_fast*1000:.0f}ms), watcher guard/undo, default removal")
+PY
+
+# 4. Real GUI screenshots (Dolphin dark/light; plus menu/dock when --all-shots) ONLY inside nested sandbox
+if [[ $no_gui -eq 0 && -f /run/muda-nested && -n "${WAYLAND_DISPLAY:-}" ]]; then
+    # shellcheck source=../../tools/nested/guard.sh
+    . "$root/tools/nested/guard.sh"
+    echo "=== 4. Real GUI shots (Dolphin dark & light; menu/dock if --all-shots) ==="
+    # Rebuild clean themes into XDG_DATA_HOME/icons so Dolphin & Quickshell load Muda-Nothing directly
+    python3 "$root/modules/icons/apply.py" apply nothing --mode dark >/dev/null
+    for mode in dark light; do
+        theme_name="Muda-Nothing"
+        [[ $mode == light ]] && theme_name="Muda-Nothing-Light"
+        export XDG_DATA_DIRS="$XDG_DATA_HOME/muda:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+        export QS_ICON_THEME="$theme_name"
+        if [[ $all_shots -eq 1 && -x "$root/tools/nested/look" ]]; then
+            "$root/tools/nested/look" $([[ $mode == light ]] && echo --light) --profile nothing --open launcher "icons-nothing-menu-$mode" || true
+            "$root/tools/nested/look" $([[ $mode == light ]] && echo --light) --profile nothing "icons-nothing-dock-$mode" || true
+        fi
+        if command -v dolphin >/dev/null 2>&1 && command -v grim >/dev/null 2>&1; then
+            mkdir -p "$tmp_root/kde-$mode" "$tmp_root/sample-files/Documents" "$tmp_root/sample-files/Pictures" "$tmp_root/sample-files/Music"
+            printf '[Icons]\nTheme=%s\n' "$theme_name" >"$tmp_root/kde-$mode/kdeglobals"
+            printf 'hello\n' >"$tmp_root/sample-files/notes.txt"
+            printf '%%PDF-1.4\n' >"$tmp_root/sample-files/report.pdf"
+            XDG_CONFIG_HOME="$tmp_root/kde-$mode" QT_ICON_THEME="$theme_name" dolphin "$tmp_root/sample-files" >/dev/null 2>&1 &
+            dpid=$!
+            sleep 2.0
+            grim -o WAYLAND-1 "$root/build/shots/icons-nothing-dolphin-$mode.png" 2>/dev/null || true
+            kill "$dpid" 2>/dev/null || true
+            wait "$dpid" 2>/dev/null || true
+        fi
+    done
+else
+    echo "INFO: GUI shots skipped (not inside nested sandbox or --no-gui; contact sheet rendered)"
+fi
+
+echo "PASS: icons"

@@ -1,0 +1,148 @@
+#!/usr/bin/env bash
+# The window frame of the windows style: looks (numbers from real captures, tools/fidelity),
+# caption buttons with a real pointer, who gets a bar, the turned output, and no plugin at all.
+# Three sandboxes at once, about 30 s; longer when others keep the places busy. Needs plugins/hyprbars/build.sh first.
+set -euo pipefail
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+root=$(cd "$here/../.." && pwd)
+
+if [[ ${1:-} != inside ]]; then
+    [[ -e $root/build/plugins/hyprbars.so ]] || { echo "frame: run plugins/hyprbars/build.sh first" >&2; exit 1; }
+    # Two runs would overwrite each other's shots
+    mkdir -p "$root/build/nested"
+    exec 9>"$root/build/nested/frame.lock"
+    flock -w 90 9 || { echo "frame: another run holds the lock" >&2; exit 1; }
+    rm -f "$root"/build/shots/frame-{dark,light}-*.png
+    logs=$(mktemp -d) failed=0
+    trap 'rm -r "$logs"' EXIT
+    declare -A pids
+    for case in dark light apps; do
+        MUDA_SESSION_LIMIT=120 "$root/tools/nested/session" --dots "$here/frame" inside "$case" >"$logs/$case" 2>&1 9>&- &
+        pids[$case]=$!
+    done
+    for case in dark light apps; do
+        wait "${pids[$case]}" || {
+            status=$? failed=1
+            echo "== $case failed$([[ $status != 124 ]] || echo ": out of time, the compositor may have died")"
+            tail -15 "$logs/$case"
+        }
+    done
+    "$root/tools/fidelity/check" frame || failed=1
+    # Hyprland shows errors as boxes in the top right corner, where the test has nothing
+    for mode in dark light; do
+        colours=$(magick "$root/build/shots/frame-$mode-focused-WAYLAND-1.png" -crop 700x90+1220+0 +repage -unique-colors -format %w info:)
+        ((colours < 40)) || { failed=1; echo "FAIL $mode: something in the top right corner, $colours colours"; }
+    done
+    if [[ -d $root/build/fonts/Selawik ]]; then # 164 px in frame-cmd.png
+        width=$("$root/tools/fidelity/check" --measure "$root/build/shots/frame-light-focused-WAYLAND-1.png" 228 103 250 28 | jq .w)
+        ((width >= 162 && width <= 166)) || { failed=1; echo "FAIL title: $width px wide, 164 in Windows"; }
+    fi
+    ((failed)) && { echo "frame: FAIL"; exit 1; }
+    echo "frame: PASS"
+    exit 0
+fi
+
+. "$root/tools/nested/guard.sh"
+case=$2 bad=0
+fail() { echo "FAIL $case: $*"; bad=1; }
+lua() { hyprctl eval "$1" >/dev/null; }
+# prints what the Lua expression gives
+value() { lua "local f = io.open('/tmp/value', 'w'); f:write(tostring((function() return $1 end)())); f:close()"; cat /tmp/value; }
+client() { hyprctl -j clients | jq -r --arg c "$1" ".[] | select(.class == \$c) | $2"; }
+until_true() { for _ in {1..60}; do eval "$1" && return; sleep 0.1; done; fail "$2"; }
+place() { # class x y w h
+    lua "for _, w in ipairs(hl.get_windows()) do if w.class == '$1' then
+        hl.dispatch(hl.dsp.window.resize({ window = w, x = $4, y = $5 }))
+        hl.dispatch(hl.dsp.window.move({ window = w, x = $2, y = $3 })) end end"
+}
+focus() { lua "for _, w in ipairs(hl.get_windows()) do if w.class == '$1' then hl.dispatch(hl.dsp.focus({ window = w })) end end"; }
+apply() { value "require('hyprland.profiles').apply('windows', nil, { mode = '$1', accent = '#4CC2FF' })"; }
+clean() { [[ -z $(hyprctl configerrors | tr -d '[:space:]') ]] || fail "config errors: $(hyprctl configerrors)"; }
+still() { lua 'hl.config({ animations = { enabled = false } })'; }
+pointer=$root/tools/nested/pointer
+
+mkdir -p ~/.local/share/applications
+# An icon that fills its square, so that its size can be measured
+echo '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="#ff00ff"/></svg>' >~/icon.svg
+printf '[Desktop Entry]\nType=Application\nName=T\nExec=true\nIcon=%s\n' ~/icon.svg >~/.local/share/applications/frametest.desktop
+term() { kitty -o confirm_os_window_close=0 -o cursor_blink_interval=0 -o background=#0c0c0c --class "$1" --title 'C:\Windows\system32\cmd.exe' sleep infinity >/dev/null 2>&1 & }
+
+if [[ $case == apps ]]; then
+    # Without the plugin: the style applies, windows open, no errors
+    so=~/.config/hypr/../build/plugins/hyprbars.so
+    hyprctl plugin unload "$so" >/dev/null
+    [[ $(hyprctl plugin list) != *hyprbars* ]] || fail "the plugin did not unload"
+    [[ $(apply dark) == true ]] || fail "the style does not apply without the plugin"
+    clean
+    term frametest
+    until_true '[[ $(client frametest .mapped) == true ]]' "no window without the plugin"
+    value "require('hyprland.profiles').reset()" >/dev/null
+
+    hyprctl plugin load "$so" >/dev/null
+    sleep 1 # loading reads the config again
+    lua 'hl.config({ plugin = { hyprbars = { enabled = false } } })' # as hyprland.lua does at start
+    [[ $(apply dark) == true ]] || fail "the style does not apply"
+    clean
+    echo hi >/tmp/notes.txt
+    kwrite /tmp/notes.txt >/dev/null 2>&1 &
+    # The style's names and icons (modules/apps): the picture must say Notepad, not KWrite
+    until_true '[[ -n $(client org.kde.kwrite .class) ]]' "kwrite did not open"
+    sleep 1; place org.kde.kwrite 201 132 977 480; focus org.kde.kwrite
+    $pointer move 1700 900 shot frame-apps-names >/dev/null
+    wanted='frametest=true org.kde.kwrite=true'
+    if [[ -x /usr/bin/zenity ]]; then zenity --info --text hi >/dev/null 2>&1 & wanted+=' zenity=false'; fi
+    if [[ -x /usr/bin/chromium ]]; then
+        chromium --no-sandbox --ozone-platform=wayland --user-data-dir=/tmp/c about:blank >/dev/null 2>&1 & wanted+=' chromium=false'; fi
+    if [[ -x /usr/bin/firefox ]]; then firefox --no-remote about:blank >/dev/null 2>&1 & wanted+=' firefox=false'; fi
+    for want in $wanted; do
+        class=${want%=*}
+        for _ in {1..200}; do [[ -n $(client "$class" .class) ]] && break; sleep 0.1; done
+        got=$(value "(function() for _, w in ipairs(hl.get_windows()) do if w.class == '$class' then return hl.plugin.hyprbars.has_bar(w) end end end)()")
+        [[ $got == "${want#*=}" ]] || fail "$class: our bar is $got, wanted ${want#*=}"
+    done
+    # Back to the default style: no bars left
+    value "require('hyprland.profiles').reset()" >/dev/null
+    [[ $(value "(function() for _, w in ipairs(hl.get_windows()) do if hl.plugin.hyprbars.has_bar(w) then return w.class end end return 'none' end)()") == none ]] ||
+        fail "a bar stays after leaving the style"
+    clean
+    exit $bad
+fi
+
+[[ $(apply "$case") == true ]] || fail "the style does not apply"
+still; clean
+hyprctl dismissnotify >/dev/null # Hyprland's own notice covers the corner
+term frametest; until_true '[[ -n $(client frametest .class) ]]' "frametest did not open"
+term other; until_true '[[ -n $(client other .class) ]]' "other did not open"
+sleep 0.5
+# The frame, with its border, starts at 200,101 and is 979 px wide like the reference
+place frametest 201 132 977 480; place other 201 732 977 280
+focus frametest
+$pointer move 1700 540 shot "frame-$case-focused" move 1060 116 shot "frame-$case-hover-min" \
+    move 1108 116 shot "frame-$case-hover-max" move 1177 103 shot "frame-$case-hover-close" \
+    down shot "frame-$case-pressed-close" move 1700 540 up >/dev/null
+[[ -n $(client frametest .class) ]] || fail "letting go outside the button still closes"
+focus other
+$pointer shot "frame-$case-unfocused" >/dev/null
+
+$pointer move 1108 116 click >/dev/null
+until_true '[[ $(client frametest .fullscreen) == 1 ]]' "maximise does nothing"
+[[ $(client frametest '[.at, .size] | flatten | @csv') == 0,30,1920,1050 ]] || fail "maximised to $(client frametest '[.at, .size] | flatten | @csv')"
+$pointer move 1700 540 shot "frame-$case-max" >/dev/null
+$pointer move 1850 0 click >/dev/null # the very top edge belongs to the button
+until_true '[[ $(client frametest .fullscreen) == 0 ]]' "restore does nothing"
+[[ $(client frametest '[.at, .size] | flatten | @csv') == 201,132,977,480 ]] || fail "restored to another place"
+$pointer move 700 116 double >/dev/null
+until_true '[[ $(client frametest .fullscreen) == 1 ]]' "double click on the title does nothing"
+$pointer move 700 15 double >/dev/null
+until_true '[[ $(client frametest .fullscreen) == 0 ]]' "double click does not restore"
+$pointer move 1060 116 click >/dev/null
+until_true '[[ $(client frametest .workspace.name) == special:minimized ]]' "minimise does nothing"
+value "require('hyprland.minimize').restore()" >/dev/null
+until_true '[[ $(client frametest .workspace.name) != special:minimized ]]' "does not come back"
+# On the turned output, then closed there
+place frametest 2121 132 877 480; focus frametest
+$pointer move 2500 1500 shot "frame-$case-turned" move 2980 116 click >/dev/null
+until_true '[[ -z $(client frametest .class) ]]' "close does nothing"
+[[ -n $(client other .class) ]] || fail "close took another window too"
+clean
+exit $bad

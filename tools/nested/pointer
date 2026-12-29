@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Inside a session: use the mouse and the keyboard. Steps run in order, in one go, so a
+# button stays pressed until `up` or the end.
+#
+#   tools/nested/pointer move 1900 16 shot hover down shot pressed up shot after
+#
+#   move X Y          to a place: pixels of the whole desktop. WAYLAND-1 starts at 0 0 and is
+#                     1920x1080, HEADLESS-2 (upright) starts at 1920 0 and is 1200x1920
+#   click [BUTTON]    left, right or middle; also `double [BUTTON]`
+#   down | up [BUTTON]
+#   drag X Y          press here, move there, let go; for a shot on the way: down, glide, shot
+#   glide X Y         like move, but passing every place between
+#   wheel N           notches, down is positive; `hwheel N` to the right
+#   key NAME          such as Tab, Escape or ctrl+shift+a
+#   type WORD         letters into the focused field
+#   wait MS
+#   shot NAME         waits 0.6 s for animations, then build/shots/NAME-<output>.png without the
+#                     pointer. In `try` and `look` their own shot name comes first
+. "$(dirname "$0")/guard.sh"
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+(($#)) || { sed -n '2,/^\. /{/^#/s/^# \{0,1\}//p}' "$0" >&2; exit 2; }
+
+# build/ is shared by all sessions, so build aside and move into place
+out=$here/../../build/nested/pointer
+if [[ ! -x $out || $here/content/pointer.c -nt $out || $here/content/virtual-pointer.xml -nt $out ]]; then
+    work=$(mktemp -d)
+    wayland-scanner client-header "$here/content/virtual-pointer.xml" "$work/virtual-pointer.h"
+    wayland-scanner private-code "$here/content/virtual-pointer.xml" "$work/virtual-pointer.c"
+    # shellcheck disable=SC2046
+    gcc -O2 -Wall -I"$work" "$here/content/pointer.c" "$work/virtual-pointer.c" -o "$work/pointer" \
+        $(pkg-config --cflags --libs wayland-client)
+    cp "$work/pointer" "$out.$$.$HOSTNAME"
+    mv "$out.$$.$HOSTNAME" "$out"
+fi
+
+# Size of the desktop: turned outputs swap width and height
+read -r width height < <(hyprctl -j monitors | jq -r '
+    map((if .transform % 2 == 1 then [.height, .width] else [.width, .height] end) as $s
+        | [.x + $s[0] / .scale, .y + $s[1] / .scale])
+    | "\(map(.[0]) | max | round) \(map(.[1]) | max | round)"')
+SHOT_TOOL=$here/shot exec "$out" "$width" "$height" "$@"

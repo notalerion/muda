@@ -1,0 +1,31 @@
+{
+  "format": 1,
+  "name": "nothing-dots",
+  "style": "nothing",
+  "variant": "dark",
+  "mode": "dots",
+  "canvas": 48,
+  "minDotSize": 24,
+  "fallbackLineRecipe": "nothing-line",
+  "tile": {
+    "shape": "circle",
+    "radius": 22.0,
+    "fill": "#1e1e1e"
+  },
+  "symbol": {
+    "opticalFraction": 0.56,
+    "strokeWidth": 2.0,
+    "ink": "#f2f2f2",
+    "muted": "#8c8c8c",
+    "urgent": "#d71921",
+    "allowUrgent": false
+  },
+  "dots": {
+    "grid": 24,
+    "radius": 0.40,
+    "threshold": 70,
+    "oddStroke": true,
+    "preserveSymmetry": true,
+    "coverageSizing": false
+  }
+}

@@ -1,0 +1,14 @@
+Kit 1.0 Kit.qml
+SettingsIcon 1.0 SettingsIcon.qml
+NavPane 1.0 NavPane.qml
+WindowFrame 1.0 WindowFrame.qml
+PageBase 1.0 PageBase.qml
+SectionHeader 1.0 SectionHeader.qml
+SliderRow 1.0 SliderRow.qml
+ToggleRow 1.0 ToggleRow.qml
+RowButton 1.0 RowButton.qml
+OptionRow 1.0 OptionRow.qml
+InfoRow 1.0 InfoRow.qml
+SelectRow 1.0 SelectRow.qml
+StepperRow 1.0 StepperRow.qml
+TextFieldRow 1.0 TextFieldRow.qml

@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Optional kitty remote control snippet.
+# Enable ONLY when another module needs live kitty IPC by copying/symlinking
+# into ${XDG_CONFIG_HOME:-~/.config}/muda/terminal/remote-control.conf.
+# Socket stays strictly inside the user's private $XDG_RUNTIME_DIR, never /tmp.
+
+allow_remote_control socket-only
+listen_on            unix:${XDG_RUNTIME_DIR}/muda-kitty

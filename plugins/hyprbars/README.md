@@ -1,0 +1,67 @@
+# hyprbars
+
+Optional title bar plugin for SSD windows (windows that do not draw their own
+title bar) when the `windows` or `nothing` profile is active.
+
+- **Upstream**: [`hyprwm/hyprland-plugins`](https://github.com/hyprwm/hyprland-plugins) (`hyprbars/`)
+- **License**: BSD-3-Clause (Copyright (c) 2023, Hypr Development)
+- **Pinned commit**: `2e03a09a92ba8b0adcd2840a69d84ffc2174b886` (verified for Hyprland `0.57.2`)
+
+## Behavior
+
+- `hypr/hyprland.lua` loads `build/plugins/hyprbars.so` only if the file exists
+  and `_G.MUDA_PLUGINS ~= false`. It starts disabled (`plugin.hyprbars.enabled = false`)
+  so `default` draws no title bars and reserves no space.
+- `hypr/profiles/windows.lua` enables `hyprbars` while the `windows` profile is
+  active and adds Minimize, Maximize and Close. Each acts on its own window: `%w`
+  in a command becomes that window's address.
+- A window that draws its own bar gets none of ours. The plugin asks the window
+  (xdg-decoration, KDE's decoration protocol, Motif hints), not a list of names;
+  `hyprbars:no_bar` is there for the few that answer wrongly.
+- `hypr/profiles/nothing.lua` enables it with `dots = true`: a 26 px bar with the app's name
+  in the dot font, and small dot-matrix buttons only while the pointer is over the bar.
+- Switching back to `default` disables `hyprbars` and its CSD rule.
+- **Without `build/plugins/hyprbars.so`**: the desktop and the `windows` profile
+  start and run normally with zero errors; SSD windows simply have no title bar
+  buttons.
+
+## Our patch: `patches/fluent.patch`
+
+Upstream draws round buttons with a text character and one shadow for all. The
+patch adds, only while `fluent = true`:
+
+- flat 46 px buttons with thin glyphs, hover, pressed and unfocused colours; the
+  mouse acts on release, over the same button; dialogs only get Close
+- only the left button drags and presses; the right one runs `on_right_click`
+  (the window menu: `hypr/hyprland/window_menu.lua`)
+- the app's icon (`hl.plugin.hyprbars.set_icon(window, file)`)
+- square content corners under the bar, and a two-layer shadow
+- `hl.plugin.hyprbars.has_bar(window)`
+- `hl.plugin.hyprbars.set_drag_hook(function(what, window))`: `"press"` when the mouse takes
+  hold of the bar or the edge above it, `"release"` when it lets go. Binds never see these
+  presses. Gone after a config reload, so set it again
+
+- with `dots` too: 24 px buttons on round plates, no app icon. The shapes are window-close,
+  window-minimize and view-fullscreen of the dotware set (GPL-3.0, `modules/icons/CREDITS.md`)
+  reduced to 5x5 dots; `buttons_on_hover` works with it
+
+New options: `fluent`, `dots`, `on_right_click`, `bar_color_inactive`, `col.text_inactive`,
+`col.button_hover`, `col.close_hover`, `col.shadow`, `col.shadow_inactive`.
+
+**Cost of keeping it**: about 1000 lines, most of them in a new file `fluent.cpp`;
+the rest touches the drawing and mouse code of `barDeco.cpp`. Every Hyprland update needs a
+new pinned commit and probably a repaired patch. It reads private members of
+Hyprland's two decoration protocols, which have no promise at all. If the patch does
+not apply, the build stops and the old `.so` is not loaded by the new Hyprland. A
+`.so` without the patch is ignored by the profile: no bars rather than round buttons.
+
+Work on it in a copy of the sources, then write the patch again with `git diff`.
+
+## Build
+
+```sh
+plugins/hyprbars/build.sh
+```
+
+This writes `build/plugins/hyprbars.so` without root. After upgrading Hyprland,
+update the pinned commit in `plugins/hyprbars/build.sh` and re-run it.

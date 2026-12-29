@@ -1,0 +1,7 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* palette() and greys that let the ground through: dark and light share this file */
+QToolBar { background: palette(window); border: none; spacing: 4px; padding: 6px 8px; }
+KFilePlacesView { border: none; min-width: 180px; selection-background-color: rgba(128, 128, 128, 25%); selection-color: palette(text); }
+KFilePlacesView::item { min-height: 32px; }
+KUrlNavigator { alternate-background-color: rgba(128, 128, 128, 14%); }
+StatusBarSpaceInfo { max-width: 0; max-height: 0; }

@@ -1,0 +1,109 @@
+diff --git a/shared/consent.js b/shared/consent.js
+index 5cba92a..7f64bc8 100644
+--- a/shared/consent.js
++++ b/shared/consent.js
+@@ -26,7 +26,7 @@ const { EventEmitter } = require('events');
+ const P = require('./protocol.js');
+ 
+ const T = P.T;
+-const { FRESH_OFF } = require('./pairsync-mesh.js');
++const { FRESH_OFF, OFF_HERE } = require('./pairsync-mesh.js');
+ 
+ class Consent extends EventEmitter {
+   constructor({ features, settings, selectedId, send = () => false, save = () => {} }) {
+@@ -49,6 +49,7 @@ class Consent extends EventEmitter {
+   }
+ 
+   get(id, feature, dir) {
++    if (OFF_HERE.has(feature)) return false;
+     const cur = this.flat(feature, dir);
+     if (!id || id === this.selectedId()) return !!cur;
+     const f = this.saved(id, feature);
+@@ -61,7 +62,7 @@ class Consent extends EventEmitter {
+   }
+ 
+   set(id, feature, dir, on) {
+-    if (!id || id === this.selectedId() || !this.features[feature] || !this.features[feature][dir]) return false;
++    if (OFF_HERE.has(feature) || !id || id === this.selectedId() || !this.features[feature] || !this.features[feature][dir]) return false;
+     const s = this.settings();
+     if (!s.pairSync || typeof s.pairSync !== 'object') s.pairSync = {};
+     const cur = s.pairSync[id] || { values: {} };
+diff --git a/shared/pairsync-mesh.js b/shared/pairsync-mesh.js
+index 1abe444..8246100 100644
+--- a/shared/pairsync-mesh.js
++++ b/shared/pairsync-mesh.js
+@@ -36,12 +36,26 @@ const GUARD = { terminal: 'out' }; // feature → our direction that lets the ot
+ // for that device only (Terminal; Sound, so turning sound on doesn't send it to every device of the mesh).
+ const FRESH_OFF = { terminal: ['out', 'in'], audio: ['out', 'in'] };
+ const ASK_MAX = 10;
++// muda: what Settings > Shared desk has off (MUDA_OFF, from twindesk.py). For these a pair says nothing: not a
++// saved one, not one another device sends. Else that device could switch files on here, and our page says off.
++const OFF_HERE = new Set(String(process.env.MUDA_OFF || '').split(' ').filter(Boolean));
++const OFF_VALUES = { cursor: ['keyboard'], files: [], clipboard: [] };
++function withoutOff(pair) {
++  if (!OFF_HERE.size || !pair || typeof pair !== 'object') return pair;
++  const out = { ...pair, values: { ...(pair.values || {}) } };
++  for (const f of OFF_HERE) {
++    delete out[f];
++    for (const k of OFF_VALUES[f] || []) delete out.values[k];
++  }
++  return out;
++}
+ 
+ class PairSyncMesh {
+   constructor(o) {
+     Object.assign(this, { guard: GUARD }, o);
+     if (!this.settings().pairSync || typeof this.settings().pairSync !== 'object') this.settings().pairSync = {};
+     if (!this.settings().pairAsk || typeof this.settings().pairAsk !== 'object') this.settings().pairAsk = {};
++    for (const [id, pair] of Object.entries(this.all)) this.all[id] = withoutOff(pair);
+     this.shownId = this.hub.selectedId || null; // whose pair the settings hold
+     this.mirroring = false;
+     this.bus.on(T.PAIR_SYNC, (m, from) => this._heard(m, from));
+@@ -78,7 +92,7 @@ class PairSyncMesh {
+ 
+   // A device's pair: its saved one, else the settings (a device met for the first time takes them).
+   pairOf(id) {
+-    return id === this.shownId ? this._snapshot(id) : this.all[id] || this._closed(this._snapshot(id));
++    return withoutOff(id === this.shownId ? this._snapshot(id) : this.all[id] || this._closed(this._snapshot(id)));
+   }
+ 
+   // A pair for a device met for the first time: the guarded switches off, whatever the settings have.
+@@ -174,6 +188,7 @@ class PairSyncMesh {
+   }
+ 
+   _keep(id, add) {
++    add = withoutOff(add);
+     const cur = this.all[id] || { values: {} };
+     if (!cur.values) cur.values = {};
+     for (const [k, v] of Object.entries(add.values || {})) if (v !== undefined) cur.values[k] = v;
+@@ -189,6 +204,7 @@ class PairSyncMesh {
+ 
+   // Into the settings, each with its side effects, without telling it back (check() sees no change).
+   _mirror(pair, id) {
++    pair = withoutOff(pair);
+     this.mirroring = true;
+     try {
+       for (const f of Object.keys(this.features)) {
+@@ -254,6 +270,7 @@ class PairSyncMesh {
+     let changed = false;
+     let fresh = false;
+     for (const f of Object.keys(this.features)) {
++      if (OFF_HERE.has(f)) continue;
+       for (const dir of ['out', 'in']) {
+         const v = now[f][dir];
+         const old = (was[f] || {})[dir];
+@@ -264,7 +281,7 @@ class PairSyncMesh {
+         this.bus.send(id, { t: T.PAIR_SYNC, feature: f, dir, on: v });
+       }
+     }
+-    for (const [k, v] of Object.entries(now.values)) {
++    for (const [k, v] of Object.entries(withoutOff(now).values)) {
+       const old = (was.values || {})[k];
+       if (v === undefined || v === old) continue;
+       if (old === undefined) { fresh = true; continue; }
+@@ -275,4 +292,4 @@ class PairSyncMesh {
+   }
+ }
+ 
+-module.exports = { PairSyncMesh, pairSyncMesh: (o) => new PairSyncMesh(o), GUARD, FRESH_OFF };
++module.exports = { PairSyncMesh, pairSyncMesh: (o) => new PairSyncMesh(o), GUARD, FRESH_OFF, OFF_HERE };

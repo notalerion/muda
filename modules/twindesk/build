@@ -1,0 +1,107 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Builds TwinDesk (GPL-3.0) from the one commit in source.json into build/twindesk/<commit>.
+#
+#   modules/twindesk/build            build, unless that commit is there already
+#   modules/twindesk/build --force    build again
+#   modules/twindesk/build --remove   delete everything this script made
+#
+# Contacts github.com and registry.npmjs.org, only while it runs. The source is checked by its
+# commit, the two downloads by the sums in source.json. The compiling runs without network,
+# and without the home directory. TwinDesk Pro (login and lock screen), the iPhone installer,
+# AirPlay's receiver and the phone tools are not taken along.
+set -euo pipefail
+here=$(cd "$(dirname "$(realpath "${BASH_SOURCE[0]}")")" && pwd)
+root=$(cd "$here/../.." && pwd)
+base=${MUDA_TWINDESK_BUILD:-$root/build/twindesk}
+
+# Settings shows these lines (shell/modules/nexus/SharedDesk.qml)
+steps=0
+step() { steps=$((steps + 1)); echo "twindesk: step $steps/5: $*" >&2; }
+die() { echo "twindesk: $*" >&2; exit 1; }
+want() { jq -er "$1" "$here/source.json"; }
+for tool in jq git curl gcc pkg-config python3 bwrap openssl sha256sum tar strip; do
+    command -v "$tool" >/dev/null || die "$tool is missing"
+done
+
+force=
+case ${1:-} in
+    '') ;;
+    --force) force=1 ;;
+    --remove)
+        [[ -e $base ]] || exit 0
+        [[ -d $base/downloads && -e $base/lock ]] || die "$base was not made by this script; nothing deleted"
+        rm -rf -- "$base"; exit ;;
+    *) sed -n '5,7s/^# *//p' "$0" >&2; exit 2 ;;
+esac
+
+commit=$(want .commit)
+[[ $commit =~ ^[0-9a-f]{40}$ ]] || die "source.json: the commit is not a full one"
+machine=$(uname -m)
+electron_url=$(want ".electron[\"$machine\"].url") || die "no Electron is pinned for $machine"
+out=$base/$commit
+# A changed patch is a changed program
+shopt -s nullglob
+patches=("$here"/patches/*.patch)
+stamp=$(cat "$here/source.json" "$here/build" "${patches[@]}" | sha256sum | cut -d' ' -f1)
+if [[ ! $force && $(cat "$out/muda-stamp" 2>/dev/null) == "$stamp" ]]; then
+    echo "$out"
+    exit
+fi
+
+mkdir -p "$base/downloads"
+exec 9>"$base/lock"
+flock 9
+work=$(mktemp -d "$base/work.XXXXXX")
+trap 'rm -rf -- "$work"' EXIT
+
+fetch() { # url file algorithm sum(hex)
+    [[ -f $2 && $(openssl dgst -"$3" -r "$2" | cut -d' ' -f1) == "$4" ]] && return
+    curl -sSfL --proto '=https' --retry 3 -o "$2.part" "$1"
+    [[ $(openssl dgst -"$3" -r "$2.part" | cut -d' ' -f1) == "$4" ]] || { rm -f "$2.part"; die "wrong checksum: $1"; }
+    mv "$2.part" "$2"
+}
+step "Downloading Electron (about 115 MB)"
+fetch "$electron_url" "$base/downloads/electron.zip" sha256 "$(want ".electron[\"$machine\"].sha256")"
+fetch "$(want .ws.url)" "$base/downloads/ws.tgz" sha512 "$(want .ws.sha512 | base64 -d | od -An -vtx1 | tr -d ' \n')"
+
+step "Downloading TwinDesk"
+git init -q "$work/src"
+git -C "$work/src" fetch -q --depth 1 "$(want .repository)" "$commit"
+git -C "$work/src" -c advice.detachedHead=false checkout -q FETCH_HEAD
+[[ $(git -C "$work/src" rev-parse HEAD) == "$commit" ]] || die "got another commit"
+for patch in "${patches[@]}"; do
+    git -C "$work/src" apply "$patch" || die "does not apply: ${patch##*/}"
+done
+
+step "Compiling its helper"
+# Their Rust part has no dependencies to download; without cargo they use a slower way themselves
+bwrap --unshare-all --die-with-parent --ro-bind /usr /usr --symlink usr/bin /bin --symlink usr/lib /lib \
+    --symlink usr/lib /lib64 --ro-bind /etc /etc --proc /proc --dev /dev --tmpfs /tmp --bind "$work" "$work" \
+    --clearenv --setenv PATH /usr/bin --setenv HOME /tmp --setenv CARGO_NET_OFFLINE true \
+    sh "$work/src/linux-helper/build.sh" >"$base/build.log" 2>&1 || { tail -n 15 "$base/build.log" >&2; die "the helper did not build"; }
+
+step "Unpacking"
+app=$work/app
+mkdir -p "$app/resources/app/linux-helper/bin" "$app/resources/app/node_modules/ws"
+python3 -I -m zipfile -e "$base/downloads/electron.zip" "$app"
+chmod 755 "$app/electron" "$app/chrome_crashpad_handler" "$app/chrome-sandbox"
+rm -f "$app/resources/default_app.asar"
+mv "$app/electron" "$app/twindesk"
+tar -xzf "$base/downloads/ws.tgz" -C "$app/resources/app/node_modules/ws" --strip-components=1
+src=$work/src
+cp -r "$src/linux" "$src/shared" "$src/LICENSE" "$src/THIRD_PARTY_NOTICES" "$app/resources/app/"
+cp "$src/linux-helper/bin/macshare-linuxhelper" "$src/linux-helper/bin/macshare-linuxhelper-multi" "$app/resources/app/linux-helper/bin/"
+strip "$app"/resources/app/linux-helper/bin/*
+(cd "$app/resources/app" && rm -rf linux/fullkvm shared/fullkvm linux/kde linux/installer linux/aur linux/scripts linux/test linux/mesh/test shared/test)
+jq '{name, productName, version, license, main: "linux/main.js"}' "$src/linux/package.json" >"$app/resources/app/package.json"
+printf '%s\n' "$stamp" >"$app/muda-stamp"
+
+step "Finishing"
+rm -rf -- "$out"
+mv "$app" "$out"
+ln -sfn "$commit" "$base/current"
+for old in "$base"/????????????????????????????????????????; do
+    [[ $old == "$out" ]] || rm -rf -- "$old"
+done
+echo "$out"

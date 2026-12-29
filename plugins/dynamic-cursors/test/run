@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+# Does the pointer grow when shaken, and does Hyprland start with a missing, foreign or
+# broken plugin? Everything runs in tools/nested/session. Needs build.sh first.
+set -euo pipefail
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+root=$(cd "$here/../../.." && pwd)
+
+if [[ ${1:-} != inside ]]; then
+    work=$root/build/plugins/test
+    mkdir -p "$work"
+    wayland-scanner client-header "$root/tools/nested/content/virtual-pointer.xml" "$work/virtual-pointer.h"
+    wayland-scanner private-code "$root/tools/nested/content/virtual-pointer.xml" "$work/virtual-pointer.c"
+    # shellcheck disable=SC2046
+    gcc -O2 -I"$work" "$here/shake.c" "$work/virtual-pointer.c" -o "$work/shake" $(pkg-config --cflags --libs wayland-client)
+    failed=0
+    for case in good missing foreign broken off settings; do
+        # A tree of its own, so that load.lua finds this case's plugin and not the real one
+        tree=$work/$case
+        rm -rf "$tree"
+        mkdir -p "$tree/plugins/dynamic-cursors" "$tree/build/plugins"
+        cp "$here/../load.lua" "$tree/plugins/dynamic-cursors/"
+        [[ $case == missing ]] || cp "$root"/build/plugins/dynamic-cursors.{so,built-for} "$tree/build/plugins/"
+        [[ $case != foreign ]] || echo 0123abcd >"$tree/build/plugins/dynamic-cursors.built-for"
+        [[ $case != broken ]] || head -c 5000 "$root/build/plugins/dynamic-cursors.so" >"$tree/build/plugins/dynamic-cursors.so"
+        mkdir "$tree/user"
+        case $case in
+            off) echo '{"format": 1, "enabled": {}, "disabled": {"pointer": true}}' >"$tree/user/modules.json" ;;
+            settings)
+                echo '{"format": 1, "enabled": {"other": {"source": "shipped"}}, "disabled": {"other": true}, "settings": {"pointer": {"base": 2}}}' >"$tree/user/modules.json"
+                echo '{"base": 2.0, "enabled": true, "limit": 2.0}' >"$tree/user/pointer.json" ;;
+        esac
+        printf 'local real = os.getenv\nos.getenv = function(n) return n == "MUDA_USER_DIR" and "%s" or real(n) end\n' \
+            "$tree/user" >"$tree/hyprland.lua"
+        printf 'dofile("%s")\ndofile("%s")\n' "$root/tools/nested/hyprland.lua" "$tree/plugins/dynamic-cursors/load.lua" >>"$tree/hyprland.lua"
+        "$root/tools/nested/session" --config "$tree/hyprland.lua" "$here/run" inside "$case" || failed=1
+    done
+    exit "$failed"
+fi
+
+. "$root/tools/nested/guard.sh"
+case=$2 shake=$root/build/plugins/test/shake
+fail() { echo "FAIL $case: $*"; exit 1; }
+[[ -z $(hyprctl configerrors | tr -d '[:space:]') ]] || fail "config errors: $(hyprctl configerrors)"
+loaded=no
+[[ $(hyprctl plugin list) != *dynamic-cursors* ]] || loaded=yes
+if [[ $case != good && $case != settings ]]; then
+    [[ $loaded == no ]] || fail "the plugin was loaded"
+    "$shake" 0.5 300
+    hyprctl -j monitors | jq -e 'length == 2' >/dev/null || fail "Hyprland is not usable"
+    echo "ok $case: Hyprland runs without the plugin"
+    exit
+fi
+[[ $loaded == yes ]] || fail "not loaded"
+
+# Height of the pointer: what differs between a shot with and one without it
+height() {
+    grim -c -o WAYLAND-1 -t ppm /tmp/with.ppm
+    grim -o WAYLAND-1 -t ppm /tmp/without.ppm
+    magick /tmp/with.ppm /tmp/without.ppm -compose difference -composite -threshold 4% -trim -format %h info:
+}
+"$shake" 0.1 0
+sleep 1
+normal=$(height)
+"$shake" 2 0 &
+sleep 1.6
+line=$(height)
+wait $!
+sleep 1
+"$shake" 2 300 &
+sleep 1.6
+shaken=$(height)
+wait $!
+sleep 2.5
+after=$(height)
+echo "pointer height: at rest $normal, slow line $line, shaken $shaken, afterwards $after"
+if [[ $case == settings ]]; then
+    ((shaken > normal * 3 / 2 && shaken < normal * 3)) || fail "the size from pointer.json is not used"
+    echo "ok $case"
+    exit
+fi
+((normal > 5 && line < normal * 2 && shaken > normal * 3 && after == normal)) || fail "wrong size"
+idle=$("$root/tools/nested/idle" "$(pgrep -x Hyprland)" 15 | jq .wakeups_per_second)
+echo "Hyprland at rest: $idle wakeups/s"
+jq -en "$idle < 15" >/dev/null || fail "the timer does not stop"
+echo "ok $case"

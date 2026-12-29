@@ -1,0 +1,477 @@
+#!/usr/bin/env bash
+# Part test: module engine (shell/profiles/modules_engine.py + ModuleManager.qml + pointer proof)
+# Runs inside tools/nested/session in <60 s. Proves all docs/MODULES.md + docs/reviews/MOD-engine.md
+# points (1-7): path-bound consent, process-group timeout kill, broken-manifest disable refusal,
+# damaged/newer modules.json quarantine, resilient manifest parsing, pointer built-for check,
+# background-daemon hook, source binding, swap rollback, undo-fail halt, delete-folder safety, shell IPC.
+set -euo pipefail
+trap 'echo "FAIL: tests/parts/modules line $LINENO exited $?" >&2' ERR
+
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+engine="$root/shell/profiles/modules_engine.py"
+
+tmp=/tmp/part-modules-test
+rm -rf "$tmp"
+mkdir -p "$tmp/shipped" "$tmp/user/modules" "$tmp/state" "$tmp/plugins" "$tmp/profiles/profiles" "$tmp/profiles/slots" "$tmp/fakebin"
+
+cp -r "$root/modules/pointer" "$tmp/shipped/pointer"
+cp -r "$root/modules/shared-input" "$tmp/shipped/shared-input"
+
+# Stand-in hyprctl wrapper to detect whether pointer/apply.sh calls hyprctl
+cat >"$tmp/fakebin/hyprctl" <<EOF
+#!/usr/bin/env bash
+echo "\$*" >>"$tmp/hyprctl.calls"
+exit 0
+EOF
+chmod +x "$tmp/fakebin/hyprctl"
+export PATH="$tmp/fakebin:$PATH"
+
+# Helper to create valid dynamic-cursors.so + dynamic-cursors.built-for matching current Hyprland
+write_valid_plugin() {
+    printf 'dummy-so' >"$tmp/plugins/dynamic-cursors.so"
+    local commit="testcommit"
+    if [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]]; then
+        commit="${HYPRLAND_INSTANCE_SIGNATURE%%_*}"
+    fi
+    local sz
+    sz=$(stat -c%s "$tmp/plugins/dynamic-cursors.so")
+    printf '%s\n%s\n' "$commit" "$sz" >"$tmp/plugins/dynamic-cursors.built-for"
+}
+write_valid_plugin
+
+export MUDA_MODULES_ROOT="$tmp/shipped"
+export MUDA_USER_DIR="$tmp/user"
+export MUDA_STATE_DIR="$tmp/state"
+export MUDA_PLUGINS_DIR="$tmp/plugins"
+export MUDA_MODULE_HOOK_TIMEOUT=1.0
+
+mod() { python3 "$engine" "$@"; }
+
+# 1. Unknown keys ignored with notice; format > 1 broken; Review #5: "type": [] marks ONLY that module broken;
+#    dotted setting keys (used by modules/apps) are accepted.
+mkdir -p "$tmp/shipped/future-ok" "$tmp/shipped/future-bad" "$tmp/shipped/odd-type"
+cat >"$tmp/shipped/future-ok/module.json" <<'EOF'
+{
+  "format": 1,
+  "name": "future-ok",
+  "description": "Manifest with future key and dotted setting key",
+  "provides": "future-role",
+  "futureKeyFromNewerRelease": true,
+  "settings": [
+    { "key": "role.terminal.name", "type": "string", "default": "Terminal", "label": "Terminal name" }
+  ],
+  "hooks": {}
+}
+EOF
+cat >"$tmp/shipped/future-bad/module.json" <<'EOF'
+{
+  "format": 2,
+  "name": "future-bad",
+  "description": "Unsupported format",
+  "provides": "bad-role",
+  "hooks": {}
+}
+EOF
+cat >"$tmp/shipped/odd-type/module.json" <<'EOF'
+{
+  "format": 1,
+  "name": "odd-type",
+  "description": "Unhashable setting type",
+  "provides": "odd-role",
+  "settings": [{ "key": "x", "type": [], "default": 1, "label": "Odd" }],
+  "hooks": {}
+}
+EOF
+
+doc_json=$(mod doctor --json)
+python3 - "$doc_json" <<'PY'
+import json, sys
+by_name = {m["name"]: m for m in json.loads(sys.argv[1])["modules"]}
+assert by_name["future-ok"]["state"] == "off", by_name["future-ok"]
+assert any("futureKeyFromNewerRelease" in n for n in by_name["future-ok"]["notices"]), by_name["future-ok"]
+assert by_name["future-bad"]["state"] == "broken", by_name["future-bad"]
+assert by_name["odd-type"]["state"] == "broken", by_name["odd-type"]
+assert by_name["pointer"]["state"] == "off", by_name["pointer"]
+assert by_name["shared-input"]["state"] == "off", by_name["shared-input"]
+PY
+if mod enable future-bad --json >/dev/null 2>&1; then echo "FAIL: broken module enabled" >&2; exit 1; fi
+if mod enable odd-type --json >/dev/null 2>&1; then echo "FAIL: odd-type enabled" >&2; exit 1; fi
+
+# 2. Review #6: missing dynamic-cursors.built-for must refuse BOTH apply.sh and check.sh without calling hyprctl
+rm -f "$tmp/hyprctl.calls" "$tmp/plugins/dynamic-cursors.built-for"
+rc=0; mod enable pointer --json >/dev/null 2>&1 || rc=$?
+[[ $rc -ne 0 ]] || { echo "FAIL: pointer enabled without dynamic-cursors.built-for" >&2; exit 1; }
+if [[ -e "$tmp/hyprctl.calls" ]] && grep -q 'plugin\.load' "$tmp/hyprctl.calls"; then
+    echo "FAIL: pointer apply.sh called hyprctl plugin.load without built-for!" >&2
+    exit 1
+fi
+# Also verify check.sh refuses without built-for
+rc=0; printf '{"pluginsDir":"%s"}' "$tmp/plugins" | bash "$tmp/shipped/pointer/check.sh" >/dev/null 2>&1 || rc=$?
+[[ $rc -ne 0 ]] || { echo "FAIL: pointer check.sh accepted missing built-for" >&2; exit 1; }
+write_valid_plugin
+
+# Missing .so keeps pointer off with missingNeeds
+mv "$tmp/plugins/dynamic-cursors.so" "$tmp/plugins/dynamic-cursors.so.bak"
+rc=0; mod enable pointer --json >/dev/null 2>&1 || rc=$?
+[[ $rc -ne 0 ]] || { echo "FAIL: pointer enabled without .so" >&2; exit 1; }
+mv "$tmp/plugins/dynamic-cursors.so.bak" "$tmp/plugins/dynamic-cursors.so"
+
+# 3. Enable pointer, idempotent double-apply, setting update, stale stored value -> default
+mod enable pointer --profile windows --mode dark --json >/dev/null
+[[ -f "$tmp/user/pointer.json" ]] || { echo "FAIL: pointer.json not created" >&2; exit 1; }
+mod reapply --profile windows --mode dark --json >/dev/null
+[[ "$(cat "$tmp/user/active-profile")" == "windows" ]] || { echo "FAIL: active-profile not written" >&2; exit 1; }
+mod set-setting pointer threshold 3.5 --profile windows --json >/dev/null
+python3 - "$tmp/user/pointer.json" <<'PY'
+import json, sys
+assert json.loads(open(sys.argv[1]).read())["threshold"] == 3.5
+PY
+python3 - "$tmp/user/modules.json" <<'PY'
+import json, sys
+p = sys.argv[1]
+d = json.loads(open(p).read())
+d["settings"]["pointer"]["values"]["threshold"] = 999.0
+open(p, "w").write(json.dumps(d))
+PY
+stale_list=$(mod list --json)
+python3 - "$stale_list" <<'PY'
+import json, sys
+m = {x["name"]: x for x in json.loads(sys.argv[1])["modules"]}["pointer"]
+assert m["state"] == "on" and m["values"]["threshold"] == 6.0, m
+PY
+
+# 4. Source binding: shadowing user "pointer" must NOT auto-run; disable runs shipped undo
+mkdir -p "$tmp/user/modules/pointer"
+cat >"$tmp/user/modules/pointer/module.json" <<'EOF'
+{
+  "format": 1,
+  "name": "pointer",
+  "description": "Shadowing user pointer",
+  "provides": "pointer",
+  "hooks": { "apply": "apply.sh", "undo": "undo.sh" }
+}
+EOF
+cat >"$tmp/user/modules/pointer/apply.sh" <<EOF
+#!/usr/bin/env bash
+touch "$tmp/shadow-apply-ran"
+EOF
+cat >"$tmp/user/modules/pointer/undo.sh" <<EOF
+#!/usr/bin/env bash
+touch "$tmp/shadow-undo-ran"
+EOF
+shadow_list=$(mod list --json)
+mod startup --json >/dev/null
+mod reapply --profile windows --json >/dev/null
+[[ ! -e "$tmp/shadow-apply-ran" ]] || { echo "FAIL: shadowing user module auto-ran!" >&2; exit 1; }
+python3 - "$shadow_list" <<'PY'
+import json, sys
+m = {x["name"]: x for x in json.loads(sys.argv[1])["modules"]}["pointer"]
+assert m["source"] == "user" and m["state"] == "off" and m["sourceChanged"] is True, m
+PY
+mod disable pointer --json >/dev/null
+[[ ! -e "$tmp/shadow-undo-ran" ]] || { echo "FAIL: disable ran shadowing user undo!" >&2; exit 1; }
+[[ ! -e "$tmp/user/pointer.json" ]] || { echo "FAIL: shipped undo did not clean pointer.json!" >&2; exit 1; }
+rm -rf "$tmp/user/modules/pointer"
+
+# 5. Swap pointer -> alt-pointer -> fail rollback -> disable -> delete folder -> stuck undo halt
+mod enable pointer --json >/dev/null
+mkdir -p "$tmp/shipped/alt-pointer" "$tmp/shipped/fail-pointer" "$tmp/shipped/stuck-pointer"
+cat >"$tmp/shipped/alt-pointer/module.json" <<'EOF'
+{
+  "format": 1,
+  "name": "alt-pointer",
+  "description": "Alternative cursor module",
+  "provides": "pointer",
+  "hooks": { "apply": "apply.sh", "undo": "undo.sh" }
+}
+EOF
+cat >"$tmp/shipped/alt-pointer/apply.sh" <<EOF
+#!/usr/bin/env bash
+echo active >"$tmp/alt-pointer.state"
+EOF
+cat >"$tmp/shipped/alt-pointer/undo.sh" <<EOF
+#!/usr/bin/env bash
+rm -f "$tmp/alt-pointer.state"
+EOF
+
+mod enable alt-pointer --json >/dev/null
+[[ ! -e "$tmp/user/pointer.json" ]] || { echo "FAIL: old pointer not undone on swap" >&2; exit 1; }
+[[ -f "$tmp/alt-pointer.state" ]] || { echo "FAIL: alt-pointer did not apply on swap" >&2; exit 1; }
+
+cat >"$tmp/shipped/fail-pointer/module.json" <<'EOF'
+{
+  "format": 1,
+  "name": "fail-pointer",
+  "description": "Failing pointer",
+  "provides": "pointer",
+  "hooks": { "apply": "apply.sh", "undo": "undo.sh" }
+}
+EOF
+cat >"$tmp/shipped/fail-pointer/apply.sh" <<EOF
+#!/usr/bin/env bash
+touch "$tmp/fail-partial"
+echo "simulated apply error" >&2
+exit 1
+EOF
+cat >"$tmp/shipped/fail-pointer/undo.sh" <<EOF
+#!/usr/bin/env bash
+rm -f "$tmp/fail-partial"
+EOF
+rc=0; mod enable fail-pointer --json >/dev/null 2>&1 || rc=$?
+[[ $rc -ne 0 ]] || { echo "FAIL: fail-pointer should fail" >&2; exit 1; }
+[[ ! -e "$tmp/fail-partial" ]] || { echo "FAIL: fail-pointer undo did not run on rollback" >&2; exit 1; }
+[[ -f "$tmp/alt-pointer.state" ]] || { echo "FAIL: alt-pointer not re-applied on rollback" >&2; exit 1; }
+
+mod disable alt-pointer --json >/dev/null
+[[ ! -e "$tmp/alt-pointer.state" ]] || { echo "FAIL: alt-pointer disable failed" >&2; exit 1; }
+mod enable alt-pointer --json >/dev/null
+rm -rf "$tmp/shipped/alt-pointer"
+mod doctor --json >/dev/null
+mod reapply --profile windows --json >/dev/null
+mod startup --json >/dev/null
+mod enable pointer --json >/dev/null
+[[ -f "$tmp/user/pointer.json" ]] || { echo "FAIL: pointer failed after deleting peer folder" >&2; exit 1; }
+mod disable pointer --json >/dev/null
+
+cat >"$tmp/shipped/stuck-pointer/module.json" <<'EOF'
+{
+  "format": 1,
+  "name": "stuck-pointer",
+  "description": "Stuck undo pointer",
+  "provides": "pointer",
+  "hooks": { "apply": "apply.sh", "undo": "undo.sh" }
+}
+EOF
+cat >"$tmp/shipped/stuck-pointer/apply.sh" <<'EOF'
+#!/usr/bin/env bash
+exit 0
+EOF
+cat >"$tmp/shipped/stuck-pointer/undo.sh" <<'EOF'
+#!/usr/bin/env bash
+echo "cannot undo" >&2
+exit 1
+EOF
+mod enable stuck-pointer --json >/dev/null
+rc=0; mod enable pointer --json >/dev/null 2>&1 || rc=$?
+[[ $rc -ne 0 && ! -e "$tmp/user/pointer.json" ]] || { echo "FAIL: swap proceeded despite stuck undo" >&2; exit 1; }
+rm -rf "$tmp/shipped/stuck-pointer"
+mod startup --json >/dev/null
+
+# 6. Review #1: consent tied to exact userFiles paths (adding a new path blocks reapply/startup/enable)
+mkdir -p "$tmp/shipped/shell-ext" "$tmp/shipped/no-ufiles-then-added"
+cat >"$tmp/shipped/shell-ext/module.json" <<'EOF'
+{
+  "format": 1,
+  "name": "shell-ext",
+  "description": "Needs consent for ~/.zshrc",
+  "provides": "shell-ext",
+  "userFiles": [{ "path": "~/.zshrc", "reason": "Add guarded source line" }],
+  "hooks": { "apply": "apply.sh" }
+}
+EOF
+cat >"$tmp/shipped/shell-ext/apply.sh" <<EOF
+#!/usr/bin/env bash
+echo applied >>"$tmp/consent.log"
+EOF
+rc=0; consent_out=$(mod enable shell-ext --json) || rc=$?
+[[ $rc -ne 0 && ! -e "$tmp/consent.log" ]] || { echo "FAIL: enabled without consent" >&2; exit 1; }
+mod enable shell-ext --consent --json >/dev/null
+[[ "$(wc -l <"$tmp/consent.log")" -eq 1 ]] || { echo "FAIL: apply did not run with consent" >&2; exit 1; }
+
+# Now manifest adds a NEW path ~/.bashrc -> startup, reapply, and enable without --consent MUST block!
+cat >"$tmp/shipped/shell-ext/module.json" <<'EOF'
+{
+  "format": 1,
+  "name": "shell-ext",
+  "description": "Needs consent for ~/.zshrc and ~/.bashrc",
+  "provides": "shell-ext",
+  "userFiles": [
+    { "path": "~/.zshrc", "reason": "Add guarded source line" },
+    { "path": "~/.bashrc", "reason": "New unconsented file" }
+  ],
+  "hooks": { "apply": "apply.sh" }
+}
+EOF
+rc=0; mod reapply --profile windows --json >/dev/null 2>&1 || rc=$?
+[[ $rc -ne 0 && "$(wc -l <"$tmp/consent.log")" -eq 1 ]] || { echo "FAIL: reapply ran with new unconsented userFiles!" >&2; exit 1; }
+rc=0; mod startup --json >/dev/null 2>&1 || rc=$?
+[[ $rc -ne 0 && "$(wc -l <"$tmp/consent.log")" -eq 1 ]] || { echo "FAIL: startup ran with new unconsented userFiles!" >&2; exit 1; }
+rc=0; new_consent=$(mod enable shell-ext --json) || rc=$?
+[[ $rc -ne 0 && $new_consent == *"~/.bashrc"* && "$(wc -l <"$tmp/consent.log")" -eq 1 ]] || { echo "FAIL: enable did not re-ask for ~/.bashrc: $new_consent" >&2; exit 1; }
+mod disable shell-ext --json >/dev/null
+
+# Module enabled WITHOUT userFiles that later adds one must NOT auto-run at startup
+cat >"$tmp/shipped/no-ufiles-then-added/module.json" <<'EOF'
+{
+  "format": 1,
+  "name": "no-ufiles-then-added",
+  "description": "Starts with no userFiles",
+  "provides": "late-consent-role",
+  "hooks": { "apply": "apply.sh" }
+}
+EOF
+cat >"$tmp/shipped/no-ufiles-then-added/apply.sh" <<EOF
+#!/usr/bin/env bash
+echo ran >>"$tmp/late-consent.log"
+EOF
+mod enable no-ufiles-then-added --json >/dev/null
+cat >"$tmp/shipped/no-ufiles-then-added/module.json" <<'EOF'
+{
+  "format": 1,
+  "name": "no-ufiles-then-added",
+  "description": "Now adds userFiles",
+  "provides": "late-consent-role",
+  "userFiles": [{ "path": "~/.profile", "reason": "Added later" }],
+  "hooks": { "apply": "apply.sh" }
+}
+EOF
+rc=0; mod startup --json >/dev/null 2>&1 || rc=$?
+[[ $rc -ne 0 && "$(wc -l <"$tmp/late-consent.log")" -eq 1 ]] || { echo "FAIL: startup auto-ran after userFiles added!" >&2; exit 1; }
+mod disable no-ufiles-then-added --json >/dev/null
+
+# 7. Review #2: timed-out hook's children are killed (process group) BEFORE undo/return
+mkdir -p "$tmp/shipped/slow-child"
+cat >"$tmp/shipped/slow-child/module.json" <<'EOF'
+{
+  "format": 1,
+  "name": "slow-child",
+  "description": "Spawns child that tries to write after timeout",
+  "provides": "slow-role",
+  "hooks": { "apply": "apply.sh", "undo": "undo.sh" }
+}
+EOF
+cat >"$tmp/shipped/slow-child/apply.sh" <<EOF
+#!/usr/bin/env bash
+( sleep 0.7; touch "$tmp/late-child-write" ) &
+sleep 5
+EOF
+cat >"$tmp/shipped/slow-child/undo.sh" <<EOF
+#!/usr/bin/env bash
+rm -f "$tmp/late-child-write"
+EOF
+rc=0
+timeout_out=$(MUDA_MODULE_HOOK_TIMEOUT=0.4 mod enable slow-child --json) || rc=$?
+[[ $rc -ne 0 && $timeout_out == *"timed out"* ]] || { echo "FAIL: timeout not enforced: $timeout_out" >&2; exit 1; }
+sleep 0.6
+[[ ! -e "$tmp/late-child-write" ]] || { echo "FAIL: timed-out hook child survived and wrote after undo!" >&2; exit 1; }
+
+# 8. Review #7: hook that leaves a background program running exits 0 immediately (no pipe EOF hang)
+mkdir -p "$tmp/shipped/bg-daemon"
+cat >"$tmp/shipped/bg-daemon/module.json" <<'EOF'
+{
+  "format": 1,
+  "name": "bg-daemon",
+  "description": "Spawns short background child and exits 0",
+  "provides": "bg-role",
+  "hooks": { "apply": "apply.sh" }
+}
+EOF
+cat >"$tmp/shipped/bg-daemon/apply.sh" <<'EOF'
+#!/usr/bin/env bash
+( sleep 2 ) &
+exit 0
+EOF
+MUDA_MODULE_HOOK_TIMEOUT=0.8 mod enable bg-daemon --json >/dev/null
+mod disable bg-daemon --json >/dev/null
+
+# 9. Review #3: disable with broken manifest MUST fail and KEEP enabled record
+mkdir -p "$tmp/shipped/break-dis"
+cat >"$tmp/shipped/break-dis/module.json" <<'EOF'
+{
+  "format": 1,
+  "name": "break-dis",
+  "description": "Breaks before disable",
+  "provides": "break-dis-role",
+  "hooks": { "apply": "apply.sh", "undo": "undo.sh" }
+}
+EOF
+cat >"$tmp/shipped/break-dis/apply.sh" <<'EOF'
+#!/usr/bin/env bash
+exit 0
+EOF
+cat >"$tmp/shipped/break-dis/undo.sh" <<'EOF'
+#!/usr/bin/env bash
+exit 0
+EOF
+mod enable break-dis --json >/dev/null
+printf '{broken json' >"$tmp/shipped/break-dis/module.json"
+rc=0; mod disable break-dis --json >/dev/null 2>&1 || rc=$?
+[[ $rc -ne 0 ]] || { echo "FAIL: disable succeeded on broken manifest!" >&2; exit 1; }
+python3 - "$tmp/user/modules.json" <<'PY'
+import json, sys
+d = json.loads(open(sys.argv[1]).read())
+assert "break-dis" in d["enabled"], f"enabled record was dropped on broken disable: {d}"
+PY
+rm -rf "$tmp/shipped/break-dis"
+mod startup --json >/dev/null
+
+# 10. Review #4: damaged AND format:2 modules.json are moved aside with warning, never silently overwritten
+printf '{corrupt-state-sentinel' >"$tmp/user/modules.json"
+dmg_out=$(mod enable pointer --json 2>"$tmp/dmg.err")
+python3 - "$dmg_out" "$tmp/user" <<'PY'
+import glob, json, os, sys
+res = json.loads(sys.argv[1])
+assert res["ok"] and res.get("warnings"), res
+baks = glob.glob(os.path.join(sys.argv[2], "modules.json.damaged.*"))
+assert any("{corrupt-state-sentinel" in open(b).read() for b in baks), baks
+PY
+mod disable pointer --json >/dev/null
+
+printf '{"format": 2, "enabled": {"future-mod": {}}, "settings": {}}\n' >"$tmp/user/modules.json"
+fmt2_out=$(mod enable pointer --json 2>"$tmp/fmt2.err")
+python3 - "$fmt2_out" "$tmp/user" <<'PY'
+import glob, json, os, sys
+res = json.loads(sys.argv[1])
+assert res["ok"] and res.get("warnings"), res
+baks = glob.glob(os.path.join(sys.argv[2], "modules.json.damaged.*"))
+assert any('"format": 2' in open(b).read() for b in baks), baks
+PY
+mod disable pointer --json >/dev/null
+
+# 11. Real shell integration: ModuleManager.qml runs in shell/ and exposes modules IPC
+export QML_IMPORT_PATH="$root/build/prefix/lib/qt6/qml"
+export LD_LIBRARY_PATH="$root/build/prefix/lib:${LD_LIBRARY_PATH:-}"
+cp -r "$root/prototype/profiles/styles" "$tmp/profiles/"
+cp -r "$root/prototype/profiles/slots/bar" "$tmp/profiles/slots/"
+cp -r "$root/prototype/profiles/slots/launcher" "$tmp/profiles/slots/"
+cp -r "$root/prototype/profiles/slots/power" "$tmp/profiles/slots/"
+cp -r "$root/prototype/profiles/slots/lock" "$tmp/profiles/slots/"
+cat >"$tmp/profiles/profiles/default.json" <<'EOF'
+{
+  "name": "default",
+  "mode": "dark",
+  "tokens": { "bg": "#181926", "surface": "#24273a", "fg": "#cad3f5", "muted": "#6e738d", "accent": "#8aadf4", "border": "#363a4f" },
+  "slots": {
+    "bar": { "impl": "default", "tokens": { "thickness": 44, "radius": 10 } },
+    "launcher": { "impl": "default", "tokens": { "width": 420, "height": 320, "radius": 14, "offset": 56 } },
+    "power": { "impl": "default", "tokens": { "radius": 12 } },
+    "lock": { "impl": "default" }
+  }
+}
+EOF
+export MUDA_PROFILES_ROOT="$tmp/profiles"
+
+MUDA_PROFILE=default qs -p "$root/shell" >/tmp/part-modules-shell.log 2>&1 &
+pid=$!
+trap 'kill $pid 2>/dev/null || true' EXIT
+st=""
+for _ in {1..40}; do
+    st=$(qs ipc --pid "$pid" call profile status 2>/dev/null || true)
+    [[ $st == *'"ready"'* ]] && break
+    sleep 0.5
+done
+[[ $st == *'"ready"'* ]] || { echo "FAIL: shell not ready: $st" >&2; cat /tmp/part-modules-shell.log >&2; exit 1; }
+sleep 1.5
+[[ "$(cat "$tmp/user/active-profile" 2>/dev/null || true)" == "default" ]] || { echo "FAIL: shell did not write active-profile=default" >&2; exit 1; }
+mod_ipc=$(qs ipc --pid "$pid" call modules list 2>/dev/null || true)
+python3 - "$mod_ipc" <<'PY'
+import json, sys
+mods = json.loads(sys.argv[1])
+names = {m["name"] for m in mods}
+assert "pointer" in names and "shared-input" in names, names
+PY
+kill "$pid" 2>/dev/null || true
+wait "$pid" 2>/dev/null || true
+trap - EXIT
+
+echo "PASS: modules (all review points 1-7, pointer swap/off/delete proof, shell IPC)"

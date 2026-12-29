@@ -1,0 +1,240 @@
+#!/usr/bin/env bash
+# Part test for Piece 5 (docs/FOCUS.md): windows quickSettings, notifications, osd.
+# Runs inside tools/nested/session under 60 s.
+# Proves: qmllint, open/hover/press/click/close on both outputs (dark & light),
+# independence when other slots (bar/launcher/etc.) are absent, and strict
+# pixel metrics via tools/fidelity/check.
+. "$(dirname "$0")/../../tools/nested/guard.sh"
+set -euo pipefail
+trap 'echo "FAIL at line $LINENO (exit $?)" >&2' ERR
+
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+here="$root/tools/nested"
+shots="$root/build/shots"
+
+# 1. Lint all Piece 5 QML files (0 warnings)
+/usr/lib/qt6/bin/qmllint -I "$root/prototype/profiles/styles/windows" \
+    "$root"/prototype/profiles/slots/quickSettings/windows/*.qml \
+    "$root"/prototype/profiles/slots/notifications/windows/*.qml \
+    "$root"/prototype/profiles/slots/osd/windows/*.qml
+
+# 2. Prepare isolated prototype copy with TestContent + test IPC driver + solo profile
+copy=/tmp/part-piece5
+rm -rf "$copy"
+cp -r "$root/prototype/profiles" "$copy"
+cp "$here/content/TestContent.qml" "$copy/"
+sed -i '0,/^    Services {/s//    TestContent {\n        services: shellServices\n        bus: shellBus\n    }\n\n    Services {/' "$copy/shell.qml"
+sed -i 's/function clearAll() {}/function clearAll() { list = []; count = 0; popups = []; }/' "$copy/services/notifications.qml"
+export MUDA_MODULES_ROOT="$root/modules"
+
+# Add a test IPC handler to open/close slots, switch dark/light mode, and inspect state
+cat >/tmp/part-piece5-ipc.qml <<'QML'
+    IpcHandler {
+        target: "p5"
+        function open(slot: string): void { shellBus.open(slot, ""); }
+        function close(slot: string): void { shellBus.close(slot, ""); }
+        function closeAll(): void { shellBus.closeAll(""); }
+        function isOpen(slot: string): string { return String(shellBus.isOpen(slot, "") || shellBus.isOpen(slot, "WAYLAND-1")); }
+        function setMode(m: string): void { shellServices.profile.setMode(m); }
+        function mode(): string { return String(shellServices.profile.mode); }
+        function powerProfile(): string { return String(shellServices.power.profile); }
+        function notifCount(): string { return String((shellServices.notifications.list || []).length); }
+        function setDesktopPower(hasBatt: bool, hasProf: bool, prof: string): void {
+            shellServices.power.hasBattery = hasBatt;
+            shellServices.power.hasProfiles = hasProf;
+            shellServices.power.profile = prof;
+        }
+    }
+QML
+python3 - "$copy/shell.qml" /tmp/part-piece5-ipc.qml <<'PY'
+import sys
+from pathlib import Path
+p = Path(sys.argv[1])
+snip = Path(sys.argv[2]).read_text()
+txt = p.read_text()
+idx = txt.rfind("}")
+p.write_text(txt[:idx] + "\n" + snip + "\n}\n")
+PY
+# Clear cached icon theme fallback warning by keeping TestContent icons clean
+echo "[piece5] 1/6 qmllint passed; launching Quickshell..."
+
+# Solo profile with ONLY Piece 5 slots (no bar, launcher, power, lock, etc.)
+cat >"$copy/profiles/piece5-solo.json" <<'JSON'
+{
+  "name": "piece5-solo",
+  "mode": "dark",
+  "tokens": {
+    "bg": "#202020",
+    "surface": "#2d2d2d",
+    "fg": "#f3f3f3",
+    "muted": "#9a9a9a",
+    "accent": "#0078d4",
+    "border": "#3a3a3a",
+    "transparency": true,
+    "fontFamily": "Selawik"
+  },
+  "slots": {
+    "quickSettings": { "impl": "windows" },
+    "notifications": { "impl": "windows" },
+    "osd": { "impl": "windows" }
+  }
+}
+JSON
+
+export TEST_WALLPAPER="$root/shell/assets/wallpaper.webp"
+export QS_ICON_THEME=breeze-dark
+qs -p "$here/content/wallpaper.qml" >/tmp/part-piece5-wp.log 2>&1 &
+wp_pid=$!
+
+export MUDA_PROFILE=windows
+qs -p "$copy" >/tmp/part-piece5.log 2>&1 &
+pid=$!
+trap 'kill $pid $wp_pid 2>/dev/null || true' EXIT
+
+status() { qs ipc --pid "$pid" call profile status 2>/dev/null | jq -c '[.profile, .state, .lastError]' 2>/dev/null || true; }
+for _ in {1..40}; do [[ $(status) == *'"ready"'* ]] && break; sleep 0.3; done
+[[ $(status) == *'"ready"'* ]] || { echo "FAIL: windows profile not ready: $(status)" >&2; cat /tmp/part-piece5.log >&2; exit 1; }
+sleep 1.2
+
+shoot_slot() {
+    local slot=$1 name=$2
+    qs ipc --pid "$pid" call p5 open "$slot" >/dev/null
+    sleep 1.5
+    "$here/shot" "$name" >/dev/null
+    for out in WAYLAND-1 HEADLESS-2; do
+        [[ -s "$shots/$name-$out.png" ]] || { echo "FAIL: missing shot $name-$out.png" >&2; exit 1; }
+    done
+}
+
+# 3. Dark mode shots on both outputs + interactive pointer proof
+echo "[piece5] 2/6 dark quickSettings + pointer hover/press/click/Escape..."
+shoot_slot quickSettings try-windows-quickSettings
+# Hover + press Airplane mode tile (1720, 680), verify visual state changes, then Escape to close
+"$here/pointer" move 1720 680 shot p5-qs-hover down shot p5-qs-pressed up >/dev/null
+python3 - "$shots/try-windows-quickSettings-WAYLAND-1.png" "$shots/p5-qs-hover-WAYLAND-1.png" "$shots/p5-qs-pressed-WAYLAND-1.png" <<'PY'
+import sys, numpy as np
+from PIL import Image
+def avg(path):
+    a = np.asarray(Image.open(path).convert("RGB"))[662:698, 1684:1722]
+    return a.mean(axis=(0, 1))
+n, h, p = map(avg, sys.argv[1:4])
+assert np.abs(h - n).max() > 4, f"hover state did not change tile color: normal={n} hover={h}"
+assert np.abs(p - h).max() > 2, f"pressed state did not change tile color: hover={h} pressed={p}"
+# A tile is lit only when its thing is on: Night light and Project are off here
+img = np.asarray(Image.open(sys.argv[1]).convert("RGB"))
+for label, (y0, y1, x0, x1) in [("night light", (754, 790, 1684, 1764)), ("project", (754, 790, 1792, 1872))]:
+    c = img[y0:y1, x0:x1].mean(axis=(0, 1))
+    assert (c[2] - c[0]) < 15, f"{label} off tile is blue instead of grey: rgb={c}"
+PY
+# Desktop PC without battery and power profiles, with a stale power-saver value: nothing is lit
+# for it, and the footer has only the gear, as in Windows
+qs ipc --pid "$pid" call p5 setDesktopPower false false power-saver >/dev/null
+sleep 0.5
+"$here/shot" p5-qs-desktop >/dev/null
+python3 - "$shots/p5-qs-desktop-WAYLAND-1.png" <<'PY'
+import sys, numpy as np
+from PIL import Image
+img = np.asarray(Image.open(sys.argv[1]).convert("RGB")).astype(int)
+for x0 in (1576, 1684, 1792):
+    tile = img[754:790, x0:x0 + 76].mean(axis=(0, 1))
+    assert (tile[2] - tile[0]) < 15, f"a tile is lit without power profiles: x={x0} rgb={tile}"
+left = (img[978:1012, 1564:1670].max(axis=2) > 140).sum()
+assert left == 0, "the footer of a PC has something on the left"
+right = (img[978:1012, 1860:1900].max(axis=2) > 140).sum()
+assert right > 20, "the gear is missing"
+PY
+qs ipc --pid "$pid" call p5 setDesktopPower true true balanced >/dev/null
+sleep 0.4
+# Click Energy saver (1620, 776) twice: on, then off
+for want in power-saver balanced; do
+    "$here/pointer" move 1620 776 wait 200 click wait 500 >/dev/null
+    got=$(qs ipc --pid "$pid" call p5 powerProfile | tr -d '"\r\n')
+    [[ "$got" == "$want" ]] || { echo "FAIL: Energy saver tile: expected $want, got $got" >&2; exit 1; }
+done
+# Close via Escape key
+"$here/pointer" key Escape wait 500 >/dev/null
+qs ipc --pid "$pid" call p5 closeAll >/dev/null
+sleep 0.6
+
+# Notifications dark: shoot both outputs, test calendar collapse click & Clear all click
+echo "[piece5] 3/6 dark notifications + calendar collapse + osd..."
+shoot_slot notifications try-windows-notifications
+n_before=$(qs ipc --pid "$pid" call p5 notifCount | tr -d '"\r\n')
+[[ "$n_before" -gt 0 ]] || { echo "FAIL: expected test notifications > 0, got $n_before" >&2; exit 1; }
+# Click calendar collapse chevron (1886, 568), capture and verify calendar collapsed
+"$here/pointer" move 1886 568 wait 200 click wait 800 shot p5-cal-collapsed >/dev/null
+python3 - "$shots/try-windows-notifications-WAYLAND-1.png" "$shots/p5-cal-collapsed-WAYLAND-1.png" <<'PY'
+import sys, numpy as np
+from PIL import Image
+a = np.asarray(Image.open(sys.argv[1]).convert("RGB"))[750:960, 1600:1880]
+b = np.asarray(Image.open(sys.argv[2]).convert("RGB"))[750:960, 1600:1880]
+assert np.abs(a.astype(int) - b.astype(int)).mean() > 8, "calendar collapse click did not change calendar area"
+PY
+# Expand calendar back, then locate Clear all dynamically from its bright label text and click it
+"$here/pointer" move 1886 939 wait 200 click wait 800 >/dev/null
+clear_y=$(python3 - "$shots/try-windows-notifications-WAYLAND-1.png" <<'PY'
+import sys, numpy as np
+from PIL import Image
+a = np.asarray(Image.open(sys.argv[1]).convert("RGB"))
+# Clear all button is at top-right of notifications pane (x=1835..1890); its white text stands out (>150) over dark bg/sky
+roi = a[100:550, 1835:1890].max(axis=2)
+ys = np.where(roi.max(axis=1) > 150)[0]
+if len(ys):
+    top = ys[0]
+    band = ys[ys <= top + 18]
+    print(int(100 + band.mean()))
+else:
+    print(312)
+PY
+)
+"$here/pointer" move 1865 "$clear_y" wait 200 click wait 600 >/dev/null
+n_after=$(qs ipc --pid "$pid" call p5 notifCount | tr -d '"\r\n')
+[[ "$n_after" -eq 0 ]] || { echo "FAIL: Clear all click at y=$clear_y did not clear notifications (got $n_after)" >&2; exit 1; }
+qs ipc --pid "$pid" call p5 closeAll >/dev/null
+sleep 0.6
+
+# OSD dark: shoot both outputs
+shoot_slot osd try-windows-osd
+qs ipc --pid "$pid" call p5 closeAll >/dev/null
+sleep 0.6
+
+# 4. Light mode shots on both outputs
+echo "[piece5] 4/6 light quickSettings, notifications, osd..."
+qs ipc --pid "$pid" call p5 setMode light >/dev/null
+sleep 0.8
+shoot_slot quickSettings try-windows-quickSettings-light
+qs ipc --pid "$pid" call p5 closeAll >/dev/null
+sleep 0.6
+shoot_slot notifications try-windows-notifications-light
+qs ipc --pid "$pid" call p5 closeAll >/dev/null
+sleep 0.6
+shoot_slot osd try-windows-osd-light
+qs ipc --pid "$pid" call p5 closeAll >/dev/null
+sleep 0.6
+
+# 5. Independence proof: solo profile with NO bar/launcher/other slots must load ready with 0 errors
+echo "[piece5] 5/6 solo profile independence check..."
+qs ipc --pid "$pid" call profile switchTo piece5-solo >/dev/null
+for _ in {1..30}; do [[ $(status) == *'"piece5-solo","ready"'* ]] && break; sleep 0.2; done
+[[ $(status) == *'"piece5-solo","ready"'* ]] || { echo "FAIL: piece5-solo not ready: $(status)" >&2; exit 1; }
+qs ipc --pid "$pid" call p5 open quickSettings >/dev/null
+sleep 0.4
+solo_open=$(qs ipc --pid "$pid" call p5 isOpen quickSettings | tr -d '"\r\n')
+[[ "$solo_open" == "true" ]] || { echo "FAIL: quickSettings did not open in solo profile (got $solo_open)" >&2; exit 1; }
+qs ipc --pid "$pid" call p5 closeAll >/dev/null
+
+# Check QML errors in log (ignore portal/textinput noise)
+if grep -E 'ERROR|ReferenceError|TypeError|Cannot assign' /tmp/part-piece5.log | grep -vE 'portal|textinput'; then
+    echo "FAIL: QML errors in piece5 log" >&2
+    exit 1
+fi
+
+kill "$pid" "$wp_pid" 2>/dev/null || true
+wait "$pid" "$wp_pid" 2>/dev/null || true
+trap - EXIT
+
+# 6. Strict pixel fidelity verification (docs/tasks/46-strict.md)
+echo "[piece5] 6/6 tools/fidelity/check quickSettings notifications osd..."
+python3 "$root/tools/fidelity/check" quickSettings notifications osd
+
+echo "PASS: piece5 (quickSettings, notifications, osd: dark+light, both outputs, hover/press/click/close, solo independence, fidelity)"

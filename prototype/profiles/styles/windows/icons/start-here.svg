@@ -1,0 +1,12 @@
+<svg width="24" height="24" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="g0" gradientUnits="userSpaceOnUse" x1="1" y1="1" x2="12" y2="12"><stop offset="0" stop-color="#50D0FE"/><stop offset="1" stop-color="#28A6EB"/></linearGradient>
+    <linearGradient id="g1" gradientUnits="userSpaceOnUse" x1="13" y1="1" x2="24" y2="12"><stop offset="0" stop-color="#2CACEC"/><stop offset="1" stop-color="#0F88DC"/></linearGradient>
+    <linearGradient id="g2" gradientUnits="userSpaceOnUse" x1="1" y1="13" x2="12" y2="24"><stop offset="0" stop-color="#23A1E8"/><stop offset="1" stop-color="#0179D4"/></linearGradient>
+    <linearGradient id="g3" gradientUnits="userSpaceOnUse" x1="13" y1="13" x2="24" y2="24"><stop offset="0" stop-color="#0D87DC"/><stop offset="1" stop-color="#0179D3"/></linearGradient>
+  </defs>
+  <path d="M2.4 1H12V12H1V2.4A1.4 1.4 0 0 1 2.4 1Z" fill="url(#g0)"/>
+  <path d="M13 1H22.6A1.4 1.4 0 0 1 24 2.4V12H13Z" fill="url(#g1)"/>
+  <path d="M1 13H12V24H2.4A1.4 1.4 0 0 1 1 22.6Z" fill="url(#g2)"/>
+  <path d="M13 13H24V22.6A1.4 1.4 0 0 1 22.6 24H13Z" fill="url(#g3)"/>
+</svg>

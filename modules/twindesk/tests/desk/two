@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Two computers in one sandbox, joined by a cable that leads nowhere else, each with its own
+# Hyprland, home, name and fake keyboard, mouse and touchpad. Then runs desk.js.
+#
+#   tools/nested/session modules/twindesk/tests/desk/two TEST...     tests: see desk.js
+#
+# Computer a is the sandbox itself (two monitors, the second upright), b is made here.
+. "$(dirname "$(realpath "$0")")/../../../../tools/nested/guard.sh"
+set -euo pipefail
+here=$(dirname "$(realpath "$0")")
+root=$(realpath "$here/../../../..")
+if [[ ${1:-} != --inside ]]; then
+    # A process namespace too: guard.sh, which runs again in computer b, looks at process 1
+    exec unshare --user --map-current-user --keep-caps --mount --net --uts --pid --fork --kill-child --mount-proc "$0" --inside "$@"
+fi
+shift
+desk=/tmp/desk
+mkdir -p $desk/bin $desk/b/{run,kwin,home,tmp} $desk/logs
+chmod 700 $desk/b/{run,kwin}
+
+for part in "virtual-keyboard $here" "virtual-pointer $root/tools/nested/content"; do
+    read -r name dir <<<"$part"
+    wayland-scanner client-header "$dir/$name.xml" "$desk/bin/$name.h"
+    wayland-scanner private-code "$dir/$name.xml" "$desk/bin/$name.c"
+done
+# shellcheck disable=SC2046
+gcc -O2 -I$desk/bin "$here/devices.c" $desk/bin/*.c -o $desk/bin/devices $(pkg-config --cflags --libs wayland-client xkbcommon) -lm
+gcc -O2 -shared -fPIC "$here/fakeinput.c" -o $desk/bin/fakeinput.so
+mkdir -p /dev/input
+touch /dev/uinput /dev/input/event{0,1,2}
+
+hostname desk-a
+# Names are asked of cable.py, not of the name server of the computer this runs on
+echo 'nameserver 127.0.0.1' >"$desk/resolv.conf"
+mount --bind "$desk/resolv.conf" /etc/resolv.conf
+
+unshare --mount --net --uts bash -c "
+    hostname desk-b
+    mount --bind $desk/b/run /run/nested
+    mount --bind $desk/b/kwin /run/kwin
+    mount --bind $desk/b/home /home/user
+    mkdir $desk/b/tmp/desk
+    mount --rbind $desk $desk/b/tmp/desk
+    mount --rbind $desk/b/tmp /tmp
+    exec env -u WAYLAND_DISPLAY -u HYPRLAND_INSTANCE_SIGNATURE dbus-run-session --config-file='$root/tools/nested/bus.conf' -- \
+        '$root/tools/nested/inner' '${DESK_CONFIG:-$here/one.lua}' $desk/logs bash -c 'env -0 >/tmp/desk/b/env; exec sleep infinity'" \
+    >$desk/logs/b.log 2>&1 &
+b=$!
+for _ in {1..50}; do [[ $(nsenter -t $b --uts hostname 2>/dev/null) == desk-b ]] && break; sleep .1; done
+ip link add cable-a type veth peer name cable-b netns $b
+i=1
+for enter in "" "nsenter -t $b --net"; do
+    $enter ip link set lo up
+    $enter ip addr add 10.77.0.$i/24 brd + dev cable-$( ((i == 1)) && echo a || echo b)
+    $enter ip link set cable-$( ((i == 1)) && echo a || echo b) up
+    # A way out with nobody at its end: what a program tries to reach outside shows on the cable
+    $enter ip neigh add 10.77.0.99 lladdr 02:00:00:00:00:99 dev cable-$( ((i == 1)) && echo a || echo b) nud permanent
+    $enter ip route add default via 10.77.0.99
+    ((i++))
+done
+for _ in {1..200}; do [[ -s $desk/b/env ]] && break; kill -0 $b || break; sleep .1; done
+[[ -s $desk/b/env ]] || { echo "two: computer b did not start" >&2; tail -n 20 $desk/logs/*.log >&2; exit 1; }
+
+export DESK_B=$b DESK_APP=${DESK_APP:-$root/build/twindesk/current}
+python3 -I "$here/cable.py" $desk/cable.log &
+nsenter -t $b --net python3 -I "$here/cable.py" --names-only $desk/cable-b.log &
+ELECTRON_RUN_AS_NODE=1 "$DESK_APP/twindesk" "$here/desk.js" "$@"

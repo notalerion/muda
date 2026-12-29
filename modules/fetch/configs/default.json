@@ -1,0 +1,58 @@
+{
+  "logo": {
+    "type": "file",
+    "source": "__LOGO_DIR__/muda.txt",
+    "color": {
+      "1": "blue",
+      "2": "cyan"
+    },
+    "padding": {
+      "top": 1,
+      "left": 2,
+      "right": 3
+    }
+  },
+  "display": {
+    "separator": ": "
+  },
+  "modules": [
+    {
+      "id": "os",
+      "type": "custom",
+      "key": "System",
+      "format": "Muda"
+    },
+    "break",
+    {
+      "id": "cpu",
+      "type": "cpu",
+      "key": "CPU"
+    },
+    {
+      "id": "gpu",
+      "type": "gpu",
+      "key": "GPU"
+    },
+    {
+      "id": "memory",
+      "type": "memory",
+      "key": "Memory"
+    },
+    {
+      "id": "disk",
+      "type": "disk",
+      "key": "Disk",
+      "folders": "/"
+    },
+    {
+      "id": "resolution",
+      "type": "display",
+      "key": "Resolution"
+    },
+    {
+      "id": "uptime",
+      "type": "uptime",
+      "key": "Uptime"
+    }
+  ]
+}

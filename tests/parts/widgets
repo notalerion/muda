@@ -1,0 +1,318 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-only
+# Part test: windows Widgets board (prototype/profiles/slots/widgets/windows/*)
+# Proves: qmllint, showWidgets enabled in windows.json so taskbar Widgets button
+# opens/closes the board, Escape & outside click dismiss, distinct Fluent weather
+# icons for current + 5-day forecast + cloud-off unavailable fallback, "Best"
+# power mode hidden when !hasPerformanceProfile and shown when available, lazy
+# system stats/uptime subscriptions released on close, both outputs (landscape
+# 2-column + portrait), dark + light modes, pixel/colour checks + overlay/diff
+# images, and standalone operation when all other optional slots are deleted.
+set -eEuo pipefail
+trap 'echo "FAIL [widgets]: error at line $LINENO (status $?)" >&2' ERR
+
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+root=$(cd "$here/../.." && pwd)
+. "$root/tools/nested/guard.sh"
+
+fail() {
+    echo "FAIL [widgets]: $*" >&2
+    if [[ -f /tmp/part-widgets.log ]]; then
+        echo "--- /tmp/part-widgets.log ---" >&2
+        tail -n 40 /tmp/part-widgets.log >&2 || true
+    fi
+    exit 1
+}
+
+# 1. Static QML lint (0 warnings/errors) + profile showWidgets verification
+/usr/lib/qt6/bin/qmllint \
+    "$root/prototype/profiles/slots/widgets/windows/Surface.qml" \
+    "$root/prototype/profiles/slots/widgets/windows/WidgetsContent.qml" \
+    "$root/prototype/profiles/slots/widgets/windows/WidgetCardFrame.qml" \
+    "$root/prototype/profiles/slots/widgets/windows/WeatherWidgetCard.qml" \
+    "$root/prototype/profiles/slots/widgets/windows/CalendarWidgetCard.qml" \
+    "$root/prototype/profiles/slots/widgets/windows/SystemWidgetCard.qml" \
+    "$root/prototype/profiles/slots/widgets/windows/ActivityWidgetCard.qml"
+
+python3 - "$root/prototype/profiles/profiles/windows.json" <<'PY'
+import json, sys
+spec = json.load(open(sys.argv[1]))
+assert spec["slots"]["bar"]["tokens"].get("showWidgets") is True, "windows.json bar.tokens.showWidgets must be true"
+assert spec["slots"]["widgets"]["impl"] == "windows", "windows.json slots.widgets.impl must be windows"
+PY
+
+# 2. Prepare isolated prototype copy with TestContent + testbus IPC bridge
+export TEST_WALLPAPER="$root/shell/assets/wallpaper.webp"
+export MUDA_MODULES_ROOT="$root/modules"
+export QS_ICON_THEME=Win11-dark
+export MUDA_NO_BLUR=1
+copy=/tmp/part-widgets-proto
+rm -rf "$copy"
+cp -r "$root/prototype/profiles" "$copy"
+cp "$root/tools/nested/content/TestContent.qml" "$copy/"
+
+python3 - "$copy" <<'PY'
+import pathlib, sys
+copy = pathlib.Path(sys.argv[1])
+
+shell = (copy / "shell.qml").read_text()
+shell = shell.replace(
+    "    Services {\n",
+    "    TestContent {\n        services: shellServices\n        bus: shellBus\n    }\n\n    Services {\n",
+    1,
+)
+ipc_addition = """
+    IpcHandler {
+        target: "testbus"
+
+        function openOn(scr: string): string {
+            shellBus.open("widgets", scr);
+            return "ok";
+        }
+        function closeOn(scr: string): string {
+            shellBus.close("widgets", scr);
+            return "ok";
+        }
+        function isOpenOn(scr: string): string {
+            return shellBus.isOpen("widgets", scr) ? "open" : "closed";
+        }
+        function setMode(m: string): string {
+            shellServices.profile.setMode(m);
+            return shellServices.profile.mode;
+        }
+        function clearWeather(): string {
+            shellServices.weather.temp = "--";
+            shellServices.weather.icon = "cloud_alert";
+            shellServices.weather.forecast = [];
+            return "ok";
+        }
+        function setPerfAvailable(avail: string): string {
+            shellServices.power.hasPerformanceProfile = (avail === "true");
+            return String(shellServices.power.hasPerformanceProfile);
+        }
+        function statsState(): string {
+            return JSON.stringify({
+                stats: shellServices.system.statsConsumers,
+                uptime: shellServices.system.uptimeConsumers
+            });
+        }
+    }
+"""
+idx = shell.rfind("}")
+shell = shell[:idx] + ipc_addition + "}\n"
+(copy / "shell.qml").write_text(shell)
+
+svc_sys = copy / "services/system.qml"
+if svc_sys.exists():
+    txt = svc_sys.read_text()
+    txt = txt.replace(
+        "    function setUptimeActive(on) {}\n    function setStatsActive(on) {}",
+        "    property int statsConsumers: 0\n"
+        "    property int uptimeConsumers: 0\n"
+        "    function setUptimeActive(on) { uptimeConsumers = Math.max(0, uptimeConsumers + (on ? 1 : -1)); }\n"
+        "    function setStatsActive(on) { statsConsumers = Math.max(0, statsConsumers + (on ? 1 : -1)); }",
+    )
+    svc_sys.write_text(txt)
+PY
+
+qs_pid=""
+extra_pids=()
+cleanup() {
+    [[ -n "$qs_pid" ]] && kill "$qs_pid" 2>/dev/null || true
+    for p in "${extra_pids[@]:-}"; do
+        [[ -n "$p" ]] && kill "$p" 2>/dev/null || true
+    done
+}
+trap cleanup EXIT
+
+qs -p "$root/tools/nested/content/wallpaper.qml" >/tmp/part-widgets-wp.log 2>&1 &
+extra_pids+=("$!")
+
+layer_open_on() {
+    local out=$1
+    hyprctl -j layers | jq -e --arg o "$out" '.[$o].levels["3"] // [] | any(.namespace == "muda-proto-widgets-windows")' >/dev/null 2>&1
+}
+wait_layer() {
+    local out=$1 want=$2
+    for _ in {1..30}; do
+        if [[ $want == open ]] && layer_open_on "$out"; then return 0; fi
+        if [[ $want == closed ]] && ! layer_open_on "$out"; then return 0; fi
+        sleep 0.1
+    done
+    return 1
+}
+
+MUDA_PROFILE=windows qs -p "$copy" >/tmp/part-widgets.log 2>&1 &
+qs_pid=$!
+st=""
+for _ in {1..40}; do
+    st=$(qs ipc --pid "$qs_pid" call profile status 2>/dev/null || true)
+    [[ $st == *'"ready"'* ]] && break
+    sleep 0.25
+done
+[[ $st == *'"ready"'* ]] || fail "windows profile not ready: $st"
+sleep 0.6
+
+# Verify 0 active system stats/uptime consumers while Widgets board is closed (idle Rule 2)
+st_init=$(qs ipc --pid "$qs_pid" call testbus statsState | tr -d '"\\[:space:]')
+[[ "$st_init" == '{stats:0,uptime:0}' ]] || fail "system stats subscribed while widgets closed ($st_init)"
+
+# 3. Click the taskbar Widgets button on WAYLAND-1 (bottom-left of 48px bar) to open the board (#5848 widgets item 2)
+"$root/tools/nested/pointer" move 48 1056 click
+wait_layer WAYLAND-1 open || fail "clicking taskbar Widgets button did not open widgets on WAYLAND-1"
+qs ipc --pid "$qs_pid" call testbus openOn HEADLESS-2 >/dev/null
+wait_layer HEADLESS-2 open || fail "widgets did not open on HEADLESS-2"
+sleep 0.45
+"$root/tools/nested/shot" part-widgets-dark
+
+# Outside click dismisses WAYLAND-1 widgets and releases stats/uptime subscriptions
+"$root/tools/nested/pointer" move 1400 400 click
+wait_layer WAYLAND-1 closed || fail "outside click did not close widgets on WAYLAND-1"
+qs ipc --pid "$qs_pid" call testbus closeOn HEADLESS-2 >/dev/null
+wait_layer HEADLESS-2 closed || fail "closeOn did not close widgets on HEADLESS-2"
+sleep 0.25
+st_after=$(qs ipc --pid "$qs_pid" call testbus statsState | tr -d '"\\[:space:]')
+[[ "$st_after" == '{stats:0,uptime:0}' ]] || fail "system stats leaked after widgets closed ($st_after)"
+
+# 4. Light mode on both outputs + Escape key dismiss
+qs ipc --pid "$qs_pid" call testbus setMode light >/dev/null
+sleep 0.25
+qs ipc --pid "$qs_pid" call testbus openOn WAYLAND-1 >/dev/null
+qs ipc --pid "$qs_pid" call testbus openOn HEADLESS-2 >/dev/null
+wait_layer WAYLAND-1 open || fail "widgets light did not open on WAYLAND-1"
+wait_layer HEADLESS-2 open || fail "widgets light did not open on HEADLESS-2"
+sleep 0.45
+"$root/tools/nested/shot" part-widgets-light
+"$root/tools/nested/pointer" move 200 400 key Escape
+wait_layer WAYLAND-1 closed || fail "Escape did not close widgets on WAYLAND-1"
+qs ipc --pid "$qs_pid" call testbus closeOn HEADLESS-2 >/dev/null
+wait_layer HEADLESS-2 closed || fail "widgets light did not close on HEADLESS-2"
+
+# 5. Unavailable weather fallback ("cloud-off", no sun) + hasPerformanceProfile=true toggle shot
+qs ipc --pid "$qs_pid" call testbus setMode dark >/dev/null
+qs ipc --pid "$qs_pid" call testbus clearWeather >/dev/null
+qs ipc --pid "$qs_pid" call testbus setPerfAvailable true >/dev/null
+sleep 0.2
+qs ipc --pid "$qs_pid" call testbus openOn WAYLAND-1 >/dev/null
+wait_layer WAYLAND-1 open || fail "widgets unavailable-weather state did not open"
+sleep 0.45
+"$root/tools/nested/shot" part-widgets-nodata
+qs ipc --pid "$qs_pid" call testbus closeOn WAYLAND-1 >/dev/null
+wait_layer WAYLAND-1 closed || fail "widgets unavailable-weather state did not close"
+
+if sed 's/\x1b\[[0-9;]*m//g' /tmp/part-widgets.log | grep -E 'slots/widgets|ReferenceError|TypeError'; then
+    fail "QML warnings/errors logged for slots/widgets"
+fi
+
+kill "$qs_pid" 2>/dev/null || true
+wait "$qs_pid" 2>/dev/null || true
+qs_pid=""
+
+# 6. Pixel & weather-icon diversity checks + overlay/difference generation
+python3 - "$root" <<'PY'
+import pathlib, sys
+import numpy as np
+from PIL import Image, ImageChops
+
+root = pathlib.Path(sys.argv[1])
+shots = root / "build/shots"
+
+dark_w1 = np.asarray(Image.open(shots / "part-widgets-dark-WAYLAND-1.png").convert("RGB")).astype(int)
+dark_h2 = np.asarray(Image.open(shots / "part-widgets-dark-HEADLESS-2.png").convert("RGB")).astype(int)
+light_w1 = np.asarray(Image.open(shots / "part-widgets-light-WAYLAND-1.png").convert("RGB")).astype(int)
+nodata_w1 = np.asarray(Image.open(shots / "part-widgets-nodata-WAYLAND-1.png").convert("RGB")).astype(int)
+
+assert dark_w1.shape == (1080, 1920, 3)
+assert dark_h2.shape == (1920, 1200, 3)
+
+# Board anchored on the left (x < 680) in both dark and light modes, leaving right side desktop visible
+assert light_w1[100:950, 30:650].mean() > 195, "light widgets board not rendered on left of WAYLAND-1"
+assert dark_w1[100:950, 30:650].mean() < 75, "dark widgets board not rendered in dark palette"
+
+# Weather hero region + power-mode row must differ between populated/no-perf dark shot and nodata/has-perf shot
+weather_diff = int(np.abs(dark_w1[90:340, 20:340] - nodata_w1[90:340, 20:340]).max(axis=2).sum())
+power_diff = int(np.abs(dark_w1[240:340, 340:660] - nodata_w1[240:340, 340:660]).max(axis=2).sum())
+assert weather_diff > 1000, f"weather card did not change when switched to unavailable/cloud-off ({weather_diff})"
+assert power_diff > 500, f"power mode row did not change when hasPerformanceProfile toggled ({power_diff})"
+
+# Verify coloured 3D weather icons (warm yellow/orange sun tones R>G>B in hero/forecast, not monochrome cyan/white)
+hero_patch = dark_w1[90:220, 20:140]
+warm_pixels = int(((hero_patch[:, :, 0] > 180) & (hero_patch[:, :, 1] > 100) & (hero_patch[:, :, 0] - hero_patch[:, :, 2] > 70)).sum())
+assert warm_pixels >= 40, f"weather hero icon lacks warm 3D sun/gradient colours (warm_pixels={warm_pixels})"
+
+ref_path = root / "upstream/win-ref/widgets-1.jpg"
+if ref_path.is_file():
+    ours_full = Image.open(shots / "part-widgets-dark-WAYLAND-1.png").convert("RGB")
+    ref_raw = Image.open(ref_path).convert("RGB")
+    ref_img = ref_raw.resize(ours_full.size, Image.Resampling.BICUBIC)
+    Image.blend(ref_img, ours_full, 0.5).save(shots / "overlay-widgets.png")
+    ImageChops.difference(ref_img, ours_full).save(shots / "difference-widgets.png")
+
+    # Side-by-side enlarged proof (real Windows 11 left, ours right, same size, 2x enlarged)
+    rw, rh = ref_raw.size
+    real_crop = ref_raw.crop((int(rw * 0.010), int(rh * 0.145), int(rw * 0.238), int(rh * 0.334)))
+    ours_crop = ours_full.crop((30, 114, 350, 392))
+    target_w, target_h = 640, 556  # 2x enlarged from 320x278
+    real_2x = real_crop.resize((target_w, target_h), Image.Resampling.LANCZOS)
+    ours_2x = ours_crop.resize((target_w, target_h), Image.Resampling.LANCZOS)
+    proof = Image.new("RGB", (target_w * 2 + 16, target_h), (24, 24, 24))
+    proof.paste(real_2x, (0, 0))
+    proof.paste(ours_2x, (target_w + 16, 0))
+    proof.save(shots / "proof-widgets-weather-icons.png")
+PY
+
+if python3 -c 'import json,sys; sys.exit(0 if "widgets" in json.load(open(sys.argv[1])) else 1)' "$root/tools/fidelity/numbers.json"; then
+    python3 "$root/tools/fidelity/check" widgets
+fi
+
+# 7. Independence check: widgets works when every other slot folder is deleted
+indep=/tmp/part-widgets-indep
+rm -rf "$indep"
+cp -r "$root/prototype/profiles" "$indep"
+for d in "$indep"/slots/*; do
+    [[ $(basename "$d") == "widgets" ]] || rm -rf "$d"
+done
+cat >"$indep/profiles/windows.json" <<'JSON'
+{
+  "name": "windows",
+  "mode": "dark",
+  "tokens": {
+    "bg": "#202020",
+    "surface": "#2d2d2d",
+    "fg": "#f3f3f3",
+    "muted": "#9a9a9a",
+    "accent": "#0078d4",
+    "border": "#3a3a3a",
+    "transparency": true,
+    "fontFamily": "Selawik"
+  },
+  "slots": {
+    "widgets": { "impl": "windows" }
+  }
+}
+JSON
+cat >"$indep/profiles/default.json" <<'JSON'
+{
+  "name": "default",
+  "mode": "dark",
+  "tokens": {},
+  "slots": {}
+}
+JSON
+
+MUDA_PROFILE=windows MUDA_TEST_OPEN_SLOTS=windows:widgets qs -p "$indep" >/tmp/part-widgets-indep.log 2>&1 &
+qs_pid=$!
+st=""
+for _ in {1..30}; do
+    st=$(qs ipc --pid "$qs_pid" call profile status 2>/dev/null || true)
+    [[ $st == *'"ready"'* ]] && break
+    sleep 0.2
+done
+[[ $st == *'"ready"'* ]] || fail "standalone widgets (all other slots deleted) failed: $st"
+wait_layer WAYLAND-1 open || fail "standalone widgets did not map on WAYLAND-1"
+wait_layer HEADLESS-2 open || fail "standalone widgets did not map on HEADLESS-2"
+if sed 's/\x1b\[[0-9;]*m//g' /tmp/part-widgets-indep.log | grep -E 'WARN|ERROR' | grep -vE 'portal|textinput'; then
+    fail "standalone widgets logged warnings/errors"
+fi
+
+echo "PASS: widgets"

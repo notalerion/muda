@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+# Run the checks of the project, side by side, and list what failed.
+#
+#   tools/check-all             everything
+#   tools/check-all --fast      without the sandbox
+#   tools/check-all --release   what an update must pass before it is used
+#
+# The sandbox checks need a build (tools/build/build.sh). Logs: build/checks/<name>.log
+set -euo pipefail
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+cd "$root"
+mode=${1:---all}
+[[ $mode =~ ^--(all|fast|release)$ ]] || { sed -n '4,6s/^# *//p' "$0" >&2; exit 2; }
+logs=$root/build/checks
+mkdir -p "$logs"
+running=0 failed=0
+declare -A names started
+
+finish_one() {
+    local pid status=0
+    wait -n -p pid || status=$?
+    running=$((running - 1))
+    if ((status)); then
+        failed=1
+        echo "FAIL  ${names[$pid]} (status $status): $logs/${names[$pid]}.log"
+    else
+        echo "ok    ${names[$pid]} $((SECONDS - started[$pid])) s"
+    fi
+}
+
+check() { # seconds name command...
+    local limit=$1 name=$2
+    shift 2
+    ((running < places)) || finish_one
+    timeout "$limit" "$@" >"$logs/$name.log" 2>&1 </dev/null &
+    names[$!]=$name started[$!]=$SECONDS
+    running=$((running + 1))
+}
+
+# Shots go to build/checks/shots/NAME, so that somebody testing the same part does not mix in
+own_shots() { # name command...
+    local shots=$logs/shots/$1
+    shift
+    rm -rf "$shots"
+    mkdir -p "$shots" "$root/build/shots"
+    exec bwrap --die-with-parent --dev-bind / / --bind "$shots" "$root/build/shots" "$@"
+}
+export logs root
+export -f own_shots
+
+bash_syntax() {
+    local f
+    git ls-files -co --exclude-standard | while read -r f; do
+        [[ -f $f && $(head -c 64 "$f" | head -n1 | tr -d '\0') == '#!'*bash ]] || continue
+        bash -n "$f"
+    done
+}
+export -f bash_syntax
+
+places=$(nproc)
+if [[ $mode != --release ]]; then
+    check 30 bash-syntax bash -c 'set -e; bash_syntax'
+    check 60 hypr lua5.4 tests/hypr/run.lua
+    check 60 themes python3 -m unittest discover -s themes/tests
+    check 60 shared-input python3 -m unittest discover -s modules/shared-input/tests
+    check 60 parts bash prototype/profiles/check.sh
+    check 60 lts bash tests/lts/run
+    for t in tests/offscreen/*; do [[ ! -f $t ]] || check 60 "offscreen-${t##*/}" bash "$t"; done # no sandbox needed
+fi
+if [[ $mode != --fast ]]; then
+    while ((running)); do finish_one; done
+    places=3 # each one is a whole desktop; session limits its own time, not counting the wait
+    export MUDA_SESSION_LIMIT=120
+    check 900 shell tools/nested/session tools/nested/shell
+    check 900 login bash tests/lts/login
+    check 900 switches env MUDA_SESSION_LIMIT=240 tools/nested/session bash prototype/profiles/run.sh stress
+    if [[ $mode == --all ]]; then
+        check 900 guard tools/nested/test-guard
+        check 900 pointer tools/nested/test-pointer
+        for part in tests/parts/*; do name=${part##*/}; check 900 "part-$name" bash -c 'own_shots "$@"' _ "$name" tools/nested/part "$name"; done
+        for profile in default nothing windows; do check 900 "look-$profile" bash -c 'own_shots "$@"' _ "look-$profile" tools/nested/try "$profile"; done
+    fi
+fi
+while ((running)); do finish_one; done
+exit "$failed"

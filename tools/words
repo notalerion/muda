@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# All texts a user can see, from the shell, our styles, modules and the sign-in screen, in one place.
+#
+#   tools/words            writes the template build/words/muda.pot
+#   tools/words es_ES      also makes or updates the catalog of that language:
+#                          shell/plugin/src/Caelestia/I18n/trs/es_ES.po. Fill it in there, then
+#                          name it in po_files in the CMakeLists.txt beside it
+#
+# The code holds only English, inside tr("..."). The words of other languages live in the catalogs.
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+lang=${1:-}
+[[ -z $lang || $lang =~ ^[a-z]{2,3}(_[A-Z]{2})?$ ]] || { echo "words: language like es_ES, not $lang" >&2; exit 2; }
+
+mkdir -p build/words
+pot=build/words/muda.pot
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+list() { # Existing files only: git also names deleted ones
+    git ls-files -co --exclude-standard -- "$@" | sort -u | while read -r f; do [[ ! -f $f ]] || echo "$f"; done
+}
+list 'shell/*.qml' 'prototype/profiles/*.qml' 'modules/*.qml' 'login/*.qml' >"$work/qml"
+list 'shell/plugin/src/*.cpp' 'shell/plugin/src/*.hpp' >"$work/cpp"
+
+extract() { # language, list of files, output
+    xgettext -L "$1" -f "$2" -o "$3" --force-po --from-code=UTF-8 --no-wrap --add-location=file \
+        --add-comments=TRANSLATORS: --package-name=muda \
+        -k -ktr:1 -ktrText:1 -ktrMarked:1 -ktrCtx:2c,1 -ktrN:1,2 -ktrCtxN:4c,1,2 \
+        -kmark:1 -kmarkCtx:2c,1 -kmarkN:1,2 -kmarkCtxN:4c,1,2
+}
+extract JavaScript "$work/qml" "$work/qml.pot"
+extract C++ "$work/cpp" "$work/cpp.pot"
+msgcat --use-first --no-wrap "$work/qml.pot" "$work/cpp.pot" |
+    sed -E '/^#,/ { s/, (javascript|c)-format//; /^#,?$/d }' >"$work/muda.pot"
+mv "$work/muda.pot" "$pot"
+echo "$pot: $(($(grep -c '^msgid ' "$pot") - 1)) texts"
+
+[[ -n $lang ]] || exit 0
+po=shell/plugin/src/Caelestia/I18n/trs/$lang.po
+mkdir -p "$(dirname "$po")"
+if [[ -f $po ]]; then
+    msgmerge --quiet --update --backup=none --no-wrap "$po" "$pot"
+else
+    msginit --no-translator --no-wrap --locale="$lang" --input="$pot" --output-file="$po" 2>/dev/null
+fi
+echo "$po: $(LC_ALL=C msgfmt --statistics -o /dev/null "$po" 2>&1)"

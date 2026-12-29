@@ -1,0 +1,28 @@
+/* Window buttons of apps that draw their own bar, as in Windows 11: 46 px wide, flush with
+   the edge, nothing at rest, grey or red under the pointer. "titlebutton" is GTK 3,
+   "windowcontrols" GTK 4; the :not() parts are there to outweigh the Fluent theme. */
+headerbar { padding-right: 0; }
+headerbar > windowhandle > box { padding-right: 0; }
+headerbar windowcontrols:not(.empty).end:dir(ltr) { margin: 0; padding: 0; }
+headerbar button.titlebutton,
+headerbar windowcontrols > button:not(.suggested-action):not(.destructive-action) {
+  min-width: 46px; min-height: 32px;
+  margin: 0; padding: 0;
+  border: none; border-radius: 0; outline: none;
+  background: none; box-shadow: none;
+}
+headerbar windowcontrols > button:not(.suggested-action):not(.destructive-action) > image {
+  min-width: 46px; min-height: 32px;
+  margin: 0; padding: 0;
+  border-radius: 0; background: none; box-shadow: none;
+}
+headerbar button.titlebutton:hover,
+headerbar windowcontrols > button:not(.suggested-action):not(.destructive-action):not(.close):hover { background: alpha(currentColor, 0.06); }
+headerbar button.titlebutton:active,
+headerbar windowcontrols > button:not(.suggested-action):not(.destructive-action):not(.close):active { background: alpha(currentColor, 0.04); }
+headerbar button.titlebutton.close:hover,
+headerbar windowcontrols > button:not(.suggested-action):not(.destructive-action).close:hover { background: #c42b1c; color: white; }
+headerbar windowcontrols > button:not(.suggested-action):not(.destructive-action).close:hover > image { background: none; color: inherit; }
+headerbar button.titlebutton.close:active,
+headerbar windowcontrols > button:not(.suggested-action):not(.destructive-action).close:active { background: alpha(#c42b1c, 0.9); color: alpha(white, 0.7); }
+headerbar windowcontrols > button:not(.suggested-action):not(.destructive-action).close:active > image { background: none; color: inherit; }

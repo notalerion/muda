@@ -1,0 +1,14 @@
+{
+  "extends": "nothing",
+  "slots": {
+    "launcher": {
+      "impl": "windows",
+      "tokens": {
+        "width": 440,
+        "height": 360,
+        "radius": 8,
+        "offset": 40
+      }
+    }
+  }
+}

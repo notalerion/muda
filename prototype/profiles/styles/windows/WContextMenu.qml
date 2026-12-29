@@ -1,0 +1,282 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Right-click menu of the windows style, for every part. Fills the area the menu may use:
+//
+//   WContextMenu {
+//       anchors.fill: parent
+//       rows: [{ id: "view", label: "View", icon: "view", submenu: [...] }, { sep: true }, ...]
+//       buttons: [{ id: "cut", label: "Cut", icon: "cut" }]   // the row of picture buttons
+//       onTriggered: id => ...                                // and then popdown()
+//       onClosed: window.visible = false
+//   }
+//   menu.popup(x, y)      where the pointer is; popup(x, y, true) opens upwards, as at the taskbar
+//
+// Rows and icon names: WMenuFlyout.qml and icons/menu-icons.js. Movement as WinUI's
+// MenuPopupThemeTransition: opens from half its height in 250 ms, fades in and out in 83 ms.
+pragma ComponentBehavior: Bound
+
+import QtQuick
+
+FocusScope {
+    id: root
+
+    property var rows: []
+    property var buttons: []
+    property bool classic: false
+
+    property bool open: false
+    property real pointX: 0
+    property real pointY: 0
+    property bool preferUp: false
+    property int openedRow: -1
+    property int wantedRow: -1
+    property bool inSubmenu: false
+
+    readonly property int gap: 4
+    readonly property bool fitsBelow: root.pointY + main.height + root.gap <= root.height
+    readonly property bool upwards: (root.preferUp || !root.fitsBelow) && root.pointY - main.height >= root.gap
+    readonly property var submenuRows: root.openedRow >= 0 ? (main.entryAt(root.openedRow)?.submenu ?? []) : []
+
+    signal triggered(id: string)
+    // Clicked outside. The right button there usually opens another menu
+    signal outside(x: real, y: real, button: int)
+    signal closed()
+
+    function popup(x: real, y: real, up = false): void {
+        fadeOut.stop();
+        root.pointX = x;
+        root.pointY = y;
+        root.preferUp = up;
+        root.openedRow = -1;
+        root.inSubmenu = false;
+        main.current = -1;
+        main.keyboard = false;
+        root.open = true;
+        root.forceActiveFocus();
+        appear.restart();
+    }
+
+    function popdown(): void {
+        if (!root.open)
+            return;
+        root.open = false;
+        submenuDelay.stop();
+        appear.stop();
+        fadeOut.restart();
+    }
+
+    function openSubmenu(index: int, byKey: bool): void {
+        submenuDelay.stop();
+        if (root.openedRow !== index) {
+            root.openedRow = index;
+            sub.current = -1;
+            if (index >= 0)
+                subAppear.restart();
+        }
+        root.inSubmenu = byKey && index >= 0;
+        sub.keyboard = byKey;
+        if (root.inSubmenu)
+            root.step(sub, 1, -1);
+    }
+
+    function hasSubmenu(index: int): bool {
+        return (main.entryAt(index)?.submenu ?? []).length > 0;
+    }
+
+    // Next usable row in a direction, around the end
+    function step(pane: var, direction: int, from: int): void {
+        for (let n = 1; n <= pane.count; n++) {
+            const i = ((from + direction * n) % pane.count + pane.count) % pane.count;
+            if (pane.enabledAt(i)) {
+                pane.current = i;
+                pane.showRow(i);
+                return;
+            }
+        }
+    }
+
+    function activate(pane: var, index: int, byKey: bool): void {
+        if (index < 0 || !pane.enabledAt(index))
+            return;
+        if (pane === main && root.hasSubmenu(index))
+            root.openSubmenu(index, byKey);
+        else
+            root.triggered(String(pane.entryAt(index).id ?? ""));
+    }
+
+    Keys.onPressed: event => {
+        if (!root.open)
+            return;
+        const pane = root.inSubmenu ? sub : main;
+        const onButtons = pane.current >= 0 && pane.current < pane.buttonCount;
+        event.accepted = true;
+        pane.keyboard = true;
+        switch (event.key) {
+        case Qt.Key_Escape:
+            if (root.openedRow >= 0)
+                root.openSubmenu(-1, false);
+            else
+                root.popdown();
+            break;
+        case Qt.Key_Down:
+        case Qt.Key_Tab:
+            root.step(pane, 1, onButtons ? pane.buttonCount - 1 : pane.current);
+            break;
+        case Qt.Key_Up:
+        case Qt.Key_Backtab:
+            root.step(pane, -1, onButtons ? 0 : (pane.current < 0 ? 0 : pane.current));
+            break;
+        case Qt.Key_Home:
+            root.step(pane, 1, -1);
+            break;
+        case Qt.Key_End:
+            root.step(pane, -1, 0);
+            break;
+        case Qt.Key_Right:
+            if (onButtons)
+                root.step(pane, 1, pane.current);
+            else if (!root.inSubmenu && pane.current >= 0 && root.hasSubmenu(pane.current))
+                root.openSubmenu(pane.current, true);
+            break;
+        case Qt.Key_Left:
+            if (onButtons)
+                root.step(pane, -1, pane.current);
+            else if (root.inSubmenu)
+                root.openSubmenu(-1, false);
+            break;
+        case Qt.Key_Return:
+        case Qt.Key_Enter:
+        case Qt.Key_Space:
+            root.activate(pane, pane.current, true);
+            break;
+        default: {
+            // First letter: goes to the next such row, and runs it if it is the only one
+            const letter = event.text.toLowerCase();
+            if (letter === "")
+                break;
+            const hits = [];
+            for (let i = 0; i < pane.count; i++)
+                if (pane.enabledAt(i) && String(pane.entryAt(i).label ?? "").toLowerCase().startsWith(letter))
+                    hits.push(i);
+            if (hits.length === 1)
+                root.activate(pane, hits[0], true);
+            else if (hits.length > 1)
+                pane.current = hits.find(i => i > pane.current) ?? hits[0];
+        }
+        }
+    }
+
+    Timer {
+        id: submenuDelay
+
+        interval: 400 // SPI_GETMENUSHOWDELAY of a fresh Windows
+        onTriggered: root.openSubmenu(root.wantedRow, false)
+    }
+
+    MouseArea {
+        anchors.fill: parent
+        enabled: root.open
+        acceptedButtons: Qt.AllButtons
+        onPressed: mouse => {
+            root.popdown();
+            root.outside(mouse.x, mouse.y, mouse.button);
+        }
+    }
+
+    WMenuFlyout {
+        id: main
+
+        visible: root.open || fadeOut.running
+        opacity: 0
+        rows: root.rows
+        buttons: root.buttons
+        classic: root.classic
+        upwards: root.upwards
+        opened: root.openedRow
+        maximumHeight: root.height - root.gap * 2
+        enabled: root.open
+        x: Math.round(root.pointX + width + root.gap <= root.width ? root.pointX : Math.max(root.gap, root.pointX - width))
+        y: Math.round(root.upwards ? root.pointY - height : Math.max(root.gap, Math.min(root.pointY, root.height - height - root.gap)))
+
+        onHovered: index => {
+            main.keyboard = false;
+            main.current = index;
+            root.inSubmenu = false;
+            sub.current = -1;
+            const wanted = index >= 0 && root.hasSubmenu(index) ? index : -1;
+            if (wanted === root.openedRow) {
+                submenuDelay.stop();
+            } else if (!submenuDelay.running || root.wantedRow !== wanted) {
+                root.wantedRow = wanted;
+                submenuDelay.restart();
+            }
+        }
+        onClicked: index => root.activate(main, index, false)
+    }
+
+    WMenuFlyout {
+        id: sub
+
+        readonly property bool opensRight: main.x + main.width + width - 7 + root.gap <= root.width
+
+        visible: root.openedRow >= 0 && main.visible
+        rows: root.submenuRows
+        classic: root.classic
+        opacity: main.opacity
+        enabled: root.open
+        maximumHeight: root.height - root.gap * 2
+        x: Math.round(sub.opensRight ? main.x + main.width - 7 : Math.max(root.gap, main.x - width + 7))
+        y: Math.round(Math.max(root.gap, Math.min(main.y + (root.openedRow >= 0 ? main.rowTop(root.openedRow) + (root.upwards ? 0 : main.stripHeight) : 0) + 3, root.height - height - root.gap)))
+
+        onHovered: index => {
+            submenuDelay.stop();
+            root.inSubmenu = true;
+            main.current = root.openedRow;
+            sub.keyboard = false;
+            sub.current = index;
+        }
+        onClicked: index => root.activate(sub, index, false)
+    }
+
+    ParallelAnimation {
+        id: appear
+
+        NumberAnimation {
+            target: main
+            property: "reveal"
+            from: 0
+            to: 1
+            duration: 250
+            easing.type: Easing.BezierSpline
+            easing.bezierCurve: [0, 0, 0, 1, 1, 1]
+        }
+        NumberAnimation {
+            target: main
+            property: "opacity"
+            from: 0
+            to: 1
+            duration: 83
+        }
+    }
+
+    NumberAnimation {
+        id: subAppear
+
+        target: sub
+        property: "reveal"
+        from: 0
+        to: 1
+        duration: 250
+        easing.type: Easing.BezierSpline
+        easing.bezierCurve: [0, 0, 0, 1, 1, 1]
+    }
+
+    NumberAnimation {
+        id: fadeOut
+
+        target: main
+        property: "opacity"
+        to: 0
+        duration: 83
+        onFinished: root.closed()
+    }
+}

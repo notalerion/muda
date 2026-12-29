@@ -1,0 +1,42 @@
+{
+  "name": "windows",
+  "description": "Undercover Windows 11 look using free themes only (Fluent GPL-3.0, Win11 icons GPL-3.0, Selawik SIL OFL)",
+  "modes": {
+    "dark": {
+      "gtk_theme": ["Fluent-round-Dark", "Fluent-Dark", "Adwaita-dark", "Breeze-Dark"],
+      "gtk_prefer_dark": true,
+      "gtk_decoration_layout": ":minimize,maximize,close",
+      "gtk4_css": true,
+      "gtk_extra_css": "windows-gtk.css",
+      "qt_style": ["kvantum", "Breeze", "Fusion"],
+      "kvantum_theme": ["Fluent-round-solidDark", "Fluent-roundDark", "Fluent-round", "KvArcDark"],
+      "kde_color_scheme": ["windows-dark", "FluentDark", "BreezeDark"],
+      "icon_theme": ["Muda-Windows-Private-dark", "Muda-Windows-Private", "Win11-dark", "Qogir-Dark", "breeze-dark", "Adwaita"],
+      "cursor_theme": ["Muda-Windows-Private-dark", "Muda-Windows-Private", "Qogir-Dark", "breeze_cursors", "Adwaita"],
+      "cursor_size": 24,
+      "font": ["Selawik", "Inter", "Noto Sans", "DejaVu Sans"],
+      "font_size": 9,
+      "mono_font": ["JetBrainsMono Nerd Font", "Geist Mono", "DejaVu Sans Mono"],
+      "mono_font_size": 10,
+      "color_scheme": "prefer-dark"
+    },
+    "light": {
+      "gtk_theme": ["Fluent-round-Light", "Fluent-Light", "Adwaita", "Breeze"],
+      "gtk_prefer_dark": false,
+      "gtk_decoration_layout": ":minimize,maximize,close",
+      "gtk4_css": true,
+      "gtk_extra_css": "windows-gtk.css",
+      "qt_style": ["kvantum", "Breeze", "Fusion"],
+      "kvantum_theme": ["Fluent-round-solid", "Fluent-round", "Fluent", "KvFlatLight"],
+      "kde_color_scheme": ["windows-light", "FluentLight", "BreezeLight"],
+      "icon_theme": ["Muda-Windows-Private", "Win11", "Qogir-Light", "breeze", "Adwaita"],
+      "cursor_theme": ["Muda-Windows-Private", "Qogir-Light", "Breeze_Light", "Adwaita"],
+      "cursor_size": 24,
+      "font": ["Selawik", "Inter", "Noto Sans", "DejaVu Sans"],
+      "font_size": 9,
+      "mono_font": ["JetBrainsMono Nerd Font", "Geist Mono", "DejaVu Sans Mono"],
+      "mono_font_size": 10,
+      "color_scheme": "prefer-light"
+    }
+  }
+}

@@ -1,0 +1,193 @@
+{
+  "format": 1,
+  "name": "fetch",
+  "description": "Profile-aware fastfetch configuration with privacy defaults",
+  "provides": "fetch",
+  "needs": ["fastfetch", "python3"],
+  "userFiles": [],
+  "settings": [
+    {
+      "key": "runOnOpen",
+      "type": "bool",
+      "default": true,
+      "label": "Run when terminal opens",
+      "description": "Show system summary once on the first shell of a new terminal window",
+      "profileOverride": false
+    },
+    {
+      "key": "showUserHost",
+      "type": "bool",
+      "default": false,
+      "label": "Show user and hostname",
+      "description": "Hidden by default in every style for privacy",
+      "profileOverride": false
+    },
+    {
+      "key": "customLogo",
+      "type": "string",
+      "default": "",
+      "label": "Custom logo file",
+      "description": "Path to a custom ASCII/ANSI logo file (empty uses the style logo)",
+      "profileOverride": true
+    },
+    {
+      "key": "titleText",
+      "type": "string",
+      "default": "",
+      "label": "Title text",
+      "description": "Override the title line text (empty uses the style default)",
+      "profileOverride": true
+    },
+    {
+      "key": "osText",
+      "type": "string",
+      "default": "",
+      "label": "OS text",
+      "description": "Override the OS line text (empty uses the style default)",
+      "profileOverride": true
+    },
+    {
+      "key": "kernelText",
+      "type": "string",
+      "default": "",
+      "label": "Kernel / build text",
+      "description": "Override the Kernel/build line text (empty uses the style default)",
+      "profileOverride": true
+    },
+    {
+      "key": "shellText",
+      "type": "string",
+      "default": "",
+      "label": "Shell text",
+      "description": "Override the Shell line text (empty uses the style default)",
+      "profileOverride": true
+    },
+    {
+      "key": "terminalText",
+      "type": "string",
+      "default": "",
+      "label": "Terminal text",
+      "description": "Override the Terminal line text (empty uses the style default)",
+      "profileOverride": true
+    },
+    {
+      "key": "deText",
+      "type": "string",
+      "default": "",
+      "label": "Desktop text",
+      "description": "Override the DE line text (empty uses the style default)",
+      "profileOverride": true
+    },
+    {
+      "key": "wmText",
+      "type": "string",
+      "default": "",
+      "label": "Window manager text",
+      "description": "Override the WM line text (empty uses the style default)",
+      "profileOverride": true
+    },
+    {
+      "key": "showTitle",
+      "type": "bool",
+      "default": true,
+      "label": "Show Title line",
+      "profileOverride": false
+    },
+    {
+      "key": "showOs",
+      "type": "bool",
+      "default": true,
+      "label": "Show OS line",
+      "profileOverride": false
+    },
+    {
+      "key": "showKernel",
+      "type": "bool",
+      "default": true,
+      "label": "Show Kernel line",
+      "profileOverride": false
+    },
+    {
+      "key": "showUptime",
+      "type": "bool",
+      "default": true,
+      "label": "Show Uptime line",
+      "profileOverride": false
+    },
+    {
+      "key": "showShell",
+      "type": "bool",
+      "default": true,
+      "label": "Show Shell line",
+      "profileOverride": false
+    },
+    {
+      "key": "showTerminal",
+      "type": "bool",
+      "default": true,
+      "label": "Show Terminal line",
+      "profileOverride": false
+    },
+    {
+      "key": "showDe",
+      "type": "bool",
+      "default": true,
+      "label": "Show DE line",
+      "profileOverride": false
+    },
+    {
+      "key": "showWm",
+      "type": "bool",
+      "default": true,
+      "label": "Show WM line",
+      "profileOverride": false
+    },
+    {
+      "key": "showResolution",
+      "type": "bool",
+      "default": true,
+      "label": "Show Resolution line",
+      "profileOverride": false
+    },
+    {
+      "key": "showCpu",
+      "type": "bool",
+      "default": true,
+      "label": "Show CPU line",
+      "profileOverride": false
+    },
+    {
+      "key": "showGpu",
+      "type": "bool",
+      "default": true,
+      "label": "Show GPU line",
+      "profileOverride": false
+    },
+    {
+      "key": "showMemory",
+      "type": "bool",
+      "default": true,
+      "label": "Show Memory line",
+      "profileOverride": false
+    },
+    {
+      "key": "showDisk",
+      "type": "bool",
+      "default": true,
+      "label": "Show Disk line",
+      "profileOverride": false
+    },
+    {
+      "key": "showColors",
+      "type": "bool",
+      "default": true,
+      "label": "Show Colour blocks",
+      "profileOverride": false
+    }
+  ],
+  "hooks": {
+    "apply": "apply.sh",
+    "undo": "undo.sh",
+    "check": "check.sh"
+  }
+}

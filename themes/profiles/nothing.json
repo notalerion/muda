@@ -1,0 +1,44 @@
+{
+  "name": "nothing",
+  "description": "Minimal monochrome look for the Glyph/Nothing profile using free installed themes",
+  "modes": {
+    "dark": {
+      "gtk_theme": ["Adwaita-dark", "Breeze-Dark", "Fluent-grey-Dark"],
+      "gtk_prefer_dark": true,
+      "gtk_decoration_layout": ":close",
+      "gtk4_css": false,
+      "gtk_extra_css": "nothing-gtk-dark.css",
+      "gtk_extra_css_alone": true,
+      "qt_style": ["Breeze", "kvantum", "Fusion"],
+      "kvantum_theme": ["KvFlat", "KvGnomeDark"],
+      "kde_color_scheme": ["nothing-dark", "KvFlat", "BreezeDark"],
+      "icon_theme": ["Muda-Nothing", "breeze-dark", "Qogir-Dark", "Adwaita"],
+      "cursor_theme": ["breeze_cursors", "Adwaita"],
+      "cursor_size": 24,
+      "font": ["Inter", "IBM Plex Sans", "Noto Sans", "DejaVu Sans"],
+      "font_size": 10,
+      "mono_font": ["Geist Mono", "JetBrainsMono Nerd Font", "DejaVu Sans Mono"],
+      "mono_font_size": 10,
+      "color_scheme": "prefer-dark"
+    },
+    "light": {
+      "gtk_theme": ["Adwaita", "Breeze", "Fluent-grey-Light"],
+      "gtk_prefer_dark": false,
+      "gtk_decoration_layout": ":close",
+      "gtk4_css": false,
+      "gtk_extra_css": "nothing-gtk-light.css",
+      "gtk_extra_css_alone": true,
+      "qt_style": ["Breeze", "kvantum", "Fusion"],
+      "kvantum_theme": ["KvFlatLight", "KvGnome"],
+      "kde_color_scheme": ["nothing-light", "KvFlatLight", "BreezeLight"],
+      "icon_theme": ["Muda-Nothing-Light", "breeze", "Qogir-Light", "Adwaita"],
+      "cursor_theme": ["Breeze_Light", "breeze_cursors", "Adwaita"],
+      "cursor_size": 24,
+      "font": ["Inter", "IBM Plex Sans", "Noto Sans", "DejaVu Sans"],
+      "font_size": 10,
+      "mono_font": ["Geist Mono", "JetBrainsMono Nerd Font", "DejaVu Sans Mono"],
+      "mono_font_size": 10,
+      "color_scheme": "prefer-light"
+    }
+  }
+}

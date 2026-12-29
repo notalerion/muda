@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Inside a session: save every output as build/shots/NAME-<output>.png, as it is seen
+. "$(dirname "$0")/guard.sh"
+set -euo pipefail
+name=${1:?usage: shot NAME}
+[[ $name != */* ]] || { echo "shot: NAME is not a path" >&2; exit 2; }
+shots=$(cd "$(dirname "$0")/../.." && pwd)/build/shots
+hyprctl -j monitors | jq -r '.[].name' | while read -r output; do
+    grim -o "$output" "$shots/$name-$output.png"
+    echo "$shots/$name-$output.png"
+done

@@ -1,0 +1,31 @@
+# Hyprland plugin: turn application minimize requests into window.minimize.
+# Build against the installed Hyprland headers with the matching C++ compiler.
+CXX      ?= g++
+CXXFLAGS += -shared -fPIC -fno-gnu-unique -O2 -g -std=c++26 -Wall -Wextra -Wno-unused-parameter
+CXXFLAGS += $(shell pkg-config --cflags hyprland)
+OUT      := minimize-request.so
+STAMP    := minimize-request.built-for
+
+all: $(OUT)
+
+# Always rebuild: Hyprland header updates do not touch main.cpp, and a stale
+# .so or missing stamp would leave minimize-request disabled after an upgrade.
+$(OUT): main.cpp FORCE
+	$(CXX) $(CXXFLAGS) $< -o $@.new
+	rm -f $(STAMP)
+	mv $@.new $@
+	printf '#include <hyprland/src/version.h>\nGIT_COMMIT_HASH\n' | $(CXX) -E $$(pkg-config --cflags hyprland) -x c++ - | tail -n1 | tr -d '"' > $(STAMP).new
+	stat -c %s $@ >> $(STAMP).new
+	mv $(STAMP).new $(STAMP)
+
+# Reload in a running Hyprland instance after rebuilding.
+reload: $(OUT)
+	-hyprctl plugin unload $(abspath $(OUT))
+	hyprctl plugin load $(abspath $(OUT))
+
+clean:
+	rm -f $(OUT) $(OUT).new $(STAMP) $(STAMP).new
+
+FORCE:
+
+.PHONY: all reload clean FORCE

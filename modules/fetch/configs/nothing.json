@@ -1,0 +1,46 @@
+{
+  "logo": {
+    "type": "file",
+    "source": "__LOGO_DIR__/nothing.txt",
+    "color": {
+      "1": "white",
+      "2": "red"
+    },
+    "padding": {
+      "top": 1,
+      "left": 2,
+      "right": 3
+    }
+  },
+  "display": {
+    "separator": " · "
+  },
+  "modules": [
+    {
+      "id": "os",
+      "type": "custom",
+      "key": "SYSTEM",
+      "format": "Nothing"
+    },
+    {
+      "id": "cpu",
+      "type": "cpu",
+      "key": "CPU"
+    },
+    {
+      "id": "memory",
+      "type": "memory",
+      "key": "MEM"
+    },
+    {
+      "id": "resolution",
+      "type": "display",
+      "key": "DISPLAY"
+    },
+    {
+      "id": "uptime",
+      "type": "uptime",
+      "key": "UPTIME"
+    }
+  ]
+}

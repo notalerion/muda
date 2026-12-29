@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Like `session`, but without a screen: for commands that only talk over D-Bus. Starts at once.
+#   tools/nested/quiet CMD [ARGS...]      stopped after 60 s
+# The same walls: empty /run, /tmp, /dev and home, no network, no processes of outside.
+set -euo pipefail
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+(($#)) || { sed -n '2,4s/^# *//p' "$0" >&2; exit 2; }
+exec timeout --kill-after=5 60 bwrap \
+    --unshare-user --unshare-pid --unshare-net --unshare-ipc --unshare-uts \
+    --die-with-parent --new-session --hostname nested \
+    --ro-bind / / --proc /proc --dev /dev --tmpfs /run --tmpfs /tmp --tmpfs /home --tmpfs /root \
+    --perms 0700 --dir /run/nested --file 3 /run/muda-nested --dir /home/user \
+    --ro-bind "$root" "$root" --bind "$root/build" "$root/build" --chdir "$root" \
+    --clearenv --setenv PATH "$root/tools/nested/bin:/usr/bin" --setenv HOME /home/user --setenv USER user \
+    --setenv LANG C.UTF-8 --setenv XDG_RUNTIME_DIR /run/nested --setenv MUDA_NESTED 1 \
+    --setenv QT_QPA_PLATFORM offscreen \
+    dbus-run-session --config-file="$root/tools/nested/bus.conf" -- "$@" 3< <(echo muda)

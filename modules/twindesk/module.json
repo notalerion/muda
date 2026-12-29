@@ -1,0 +1,41 @@
+{
+  "format": 1,
+  "name": "twindesk",
+  "description": "Share mouse, keyboard, copied text and files with other computers and a phone (TwinDesk)",
+  "provides": "shared-desk",
+  "needs": ["python3", "systemd-run", "systemctl", "wl-paste"],
+  "userFiles": [],
+  "settings": [
+    {
+      "key": "pointer",
+      "type": "bool",
+      "default": true,
+      "label": "Share pointer and keyboard"
+    },
+    {
+      "key": "clipboard",
+      "type": "bool",
+      "default": true,
+      "label": "Share copied text and pictures"
+    },
+    {
+      "key": "files",
+      "type": "bool",
+      "default": false,
+      "label": "Share files",
+      "description": "Received files go to Downloads; they never replace one that is there and are never opened"
+    },
+    {
+      "key": "phone",
+      "type": "bool",
+      "default": false,
+      "label": "Phone",
+      "description": "Lets a phone with the TwinDesk app join, also over Bluetooth"
+    }
+  ],
+  "hooks": {
+    "apply": "apply.sh",
+    "undo": "undo.sh",
+    "check": "check.sh"
+  }
+}

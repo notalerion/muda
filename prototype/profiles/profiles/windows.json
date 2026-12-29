@@ -1,0 +1,79 @@
+{
+  "name": "windows",
+  "extends": "default",
+  "mode": "dark",
+  "tokens": {
+    "bg": "#202020",
+    "surface": "#2d2d2d",
+    "fg": "#f3f3f3",
+    "muted": "#9a9a9a",
+    "accent": "#0078d4",
+    "border": "#3a3a3a",
+    "transparency": true,
+    "fontFamily": "Selawik"
+  },
+  "slots": {
+    "bar": {
+      "impl": "windows",
+      "tokens": {
+        "thickness": 48,
+        "radius": 4,
+        "showWidgets": true
+      }
+    },
+    "launcher": {
+      "impl": "windows",
+      "tokens": {
+        "width": 640,
+        "height": 726,
+        "radius": 8,
+        "offset": 12
+      }
+    },
+    "quickSettings": {
+      "impl": "windows"
+    },
+    "notifications": {
+      "impl": "windows"
+    },
+    "osd": {
+      "impl": "windows"
+    },
+    "lock": {
+      "impl": "windows"
+    },
+    "power": {
+      "impl": "windows"
+    },
+    "taskView": {
+      "impl": "windows"
+    },
+    "snap": {
+      "impl": "windows"
+    },
+    "altTab": {
+      "impl": "windows"
+    },
+    "polkit": {
+      "impl": "windows"
+    },
+    "screenshot": {
+      "impl": "windows"
+    },
+    "widgets": {
+      "impl": "windows"
+    },
+    "wallpaper": {
+      "impl": "windows"
+    },
+    "desktop": {
+      "impl": "windows"
+    },
+    "clipboard": {
+      "impl": "windows"
+    },
+    "run": {
+      "impl": "windows"
+    }
+  }
+}

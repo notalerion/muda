@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "name": "twins",
+  "description": "Calculator and Notepad with the layout of Windows 11",
+  "provides": "twins",
+  "needs": ["qs", "python3"],
+  "settings": [],
+  "hooks": {}
+}

@@ -1,0 +1,140 @@
+#!/usr/bin/env bash
+# The desktop around the panels of the nothing style: frames and title bars with a real pointer,
+# on both outputs, dark and light, back to windows and default, without the plugin; and the
+# style's own wallpaper in the real engine (needs tools/build/build.sh and plugins/hyprbars/build.sh).
+. "$(dirname "${BASH_SOURCE[0]}")/../../tools/nested/guard.sh"
+set -euo pipefail
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+shots=$root/build/shots bad=0
+fail() { echo "FAIL nothing-desktop: $*"; bad=1; }
+value() { hyprctl eval "local f = io.open('/tmp/value', 'w'); f:write(tostring((function() return $1 end)())); f:close()" >/dev/null; cat /tmp/value; }
+apply() { [[ $(value "require('hyprland.profiles').apply('$1', nil, { mode = '$2' })") == true ]] || fail "$1 $2 does not apply"; sleep 0.6; }
+client() { hyprctl -j clients | jq -r --arg c "$1" ".[] | select(.class == \$c) | $2"; }
+until_true() { for _ in {1..60}; do eval "$1" && return; sleep 0.1; done; fail "$2"; }
+colour() { magick "$shots/nd-$1.png" -format "%[hex:p{$2,$3}]" info: | cut -c1-6; } # shot x y
+want() { # shot x y colour what; drawing on the CPU may be a few steps off
+    local got i; got=$(colour "$1" "$2" "$3")
+    for i in 0 2 4; do
+        local d=$((16#${got:i:2} - 16#${4:i:2}))
+        ((${d#-} <= 5)) || { fail "$5: #$got at $2,$3 of $1, not #$4"; return; }
+    done
+}
+place() {
+    hyprctl eval "for _, w in ipairs(hl.get_windows()) do if w.class == '$1' then
+        hl.dispatch(hl.dsp.window.resize({ window = w, x = 600, y = 400 }))
+        hl.dispatch(hl.dsp.window.move({ window = w, x = $2, y = $3 })) end end" >/dev/null
+}
+term() { kitty -o confirm_os_window_close=0 -o cursor_blink_interval=0 -o background=#335577 --class "$1" sleep infinity >/dev/null 2>&1 & }
+
+hyprctl eval "package.path = '$root/hypr/?.lua;' .. package.path
+    package.preload['scheme.current'] = function() return require('scheme.default') end" >/dev/null
+rules() {
+    hyprctl eval 'hl.config({ animations = { enabled = false } }) hl.window_rule({ match = { class = ".*" }, float = true })' >/dev/null
+}
+rules
+apply nothing dark # no plugin yet: no bars, no errors
+[[ -z $(hyprctl configerrors | tr -d '[:space:]') ]] || fail "errors without the plugin: $(hyprctl configerrors)"
+apply default dark
+
+hyprctl plugin load "$(realpath "$root/build/plugins/hyprbars.so")" >/dev/null
+sleep 1 # loading reads the config again
+hyprctl eval "package.path = '$root/hypr/?.lua;' .. package.path
+    package.preload['scheme.current'] = function() return require('scheme.default') end" >/dev/null
+rules
+hyprctl eval 'hl.config({ plugin = { hyprbars = { enabled = false } } })' >/dev/null # as hyprland.lua at start
+apply nothing dark
+term first
+until_true '[[ $(client first .mapped) == true ]]' "the first window does not open"
+term second
+until_true '[[ $(client second .mapped) == true ]]' "the second window does not open"
+place first 100 200
+place second 2020 300 # the turned output
+sleep 0.5
+hyprctl eval "for _, w in ipairs(hl.get_windows()) do if w.class == 'first' then hl.dispatch(hl.dsp.focus({ window = w })) end end" >/dev/null
+
+pointer=$root/tools/nested/pointer
+# Content starts at 100,200 and is 600 wide; the bar is the 26 px above it
+"$pointer" move 1000 900 shot nd-dark move 400 187 shot nd-dark-bar move 680 187 shot nd-dark-close >/dev/null
+want dark-WAYLAND-1 400 173 5A5A5A "border of the focused window"
+want dark-HEADLESS-2 400 273 2A2A2A "border of the other window"
+want dark-WAYLAND-1 400 187 000000 "bar"
+want dark-WAYLAND-1 400 300 335577 "windows must be opaque"
+lit() { magick "$shots/nd-$1.png" -crop 78x20+612+176 +repage -threshold 50% -format '%[fx:round(mean*w*h)]' info:; }
+(($(lit dark-WAYLAND-1) == 0)) || fail "buttons are drawn without the pointer"
+(($(lit dark-bar-WAYLAND-1) > 20)) || fail "no buttons with the pointer over the bar"
+want dark-close-WAYLAND-1 673 187 D71921 "plate of the close button"
+apply nothing light
+"$pointer" move 1000 900 shot nd-light >/dev/null
+want light-WAYLAND-1 400 173 8C8C8C "border in light"
+want light-WAYLAND-1 400 187 F5F5F5 "bar in light"
+
+"$pointer" move 656 187 click >/dev/null
+until_true '[[ $(client first .fullscreen) == 1 ]]' "the middle button does not maximize"
+"$pointer" move 1000 900 shot nd-max >/dev/null
+hyprctl eval "for _, w in ipairs(hl.get_windows()) do if w.class == 'first' and w.fullscreen ~= 0 then hl.dispatch(hl.dsp.window.fullscreen({ mode = 'maximized', window = w })) end end" >/dev/null
+
+# Another style and back must not keep anything of this one
+apply windows dark
+[[ $(value "tostring(hl.get_config('plugin.hyprbars.dots')) .. tostring(hl.get_config('plugin.hyprbars.buttons_on_hover'))") == falsefalse ]] ||
+    fail "windows keeps the dot buttons"
+apply default dark
+[[ $(value "hl.get_config('plugin.hyprbars.enabled')") == false ]] || fail "default keeps the title bars"
+
+apply nothing dark
+place second 2020 300
+sleep 0.5
+"$pointer" move 2600 287 click >/dev/null
+until_true '[[ -z $(client second .address) ]]' "the close button does not close, on the turned output"
+
+# The wallpaper, in the real engine
+lib=$root/build/prefix/lib/qt6/qml
+export QML_IMPORT_PATH=$lib QML2_IMPORT_PATH=$lib
+mkdir -p /tmp/wall
+cp "$root/shell/assets/wallpaper.webp" /tmp/mine.webp
+# What version 1 left behind: the picture of default as if it had been picked for nothing
+mkdir -p ~/.local/state/muda
+echo '{ "version": 1, "profiles": { "default": { "global": "/tmp/mine.webp" }, "nothing": { "global": "/tmp/mine.webp" } } }' >~/.local/state/muda/wallpapers.json
+cat >/tmp/wall/shell.qml <<QML
+import QtQuick
+import Quickshell
+import Caelestia.Scheme
+
+ShellRoot {
+    readonly property string dir: "$root/shell/assets/wallpapers"
+    function step(what: string): void {
+        const name = p => String(p).split("/").pop();
+        console.log(["STEP", what, name(Wallpapers.wallpaperForScreen("WAYLAND-1")), name(Wallpapers.wallpaperForScreen("HEADLESS-2"))].join(" "));
+    }
+    Component.onCompleted: {
+        Wallpapers.setWallpaper("/tmp/mine.webp");
+        Wallpapers.setStyleDefaults(dir, "dark");
+        Wallpapers.activeProfile = "nothing";
+        step("dark");
+        Wallpapers.setStyleDefaults(dir, "light");
+        step("light");
+        Wallpapers.activeProfile = "default";
+        step("default");
+        Wallpapers.activeProfile = "nothing";
+        step("again");
+        Wallpapers.setWallpaper("/tmp/mine.webp");
+        Wallpapers.setStyleDefaults(dir, "dark");
+        step("picked");
+        Wallpapers.activeProfile = "windows";
+        Wallpapers.activeProfile = "nothing";
+        step("kept");
+        Qt.quit();
+    }
+}
+QML
+timeout 20 qs -p /tmp/wall >/tmp/wall.log 2>&1 || true
+got=$(sed 's/\x1b\[[0-9;]*m//g' /tmp/wall.log | grep -o 'STEP .*' || true)
+expected='STEP dark nothing-dark-landscape.webp nothing-dark-portrait.webp
+STEP light nothing-light-landscape.webp nothing-light-portrait.webp
+STEP default mine.webp mine.webp
+STEP again nothing-light-landscape.webp nothing-light-portrait.webp
+STEP picked mine.webp mine.webp
+STEP kept mine.webp mine.webp'
+[[ $got == "$expected" ]] || { fail "wallpaper of the style:"; echo "${got:-$(tail -n 8 /tmp/wall.log)}"; }
+
+((bad)) && exit 1
+echo "nothing-desktop: PASS"

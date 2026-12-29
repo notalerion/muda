@@ -1,0 +1,151 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+pragma ComponentBehavior: Bound
+
+import QtQuick
+
+Page {
+    id: root
+
+    readonly property var wall: root.services?.wallpaper ?? null
+    readonly property var screens: root.sys?.screens ?? []
+    // "" is every screen
+    property string screen: ""
+    readonly property string now: (root.screen !== "" ? root.wall?.forScreen(root.screen) : root.wall?.current) ?? ""
+    readonly property var pictures: root.wall?.entries ?? []
+    readonly property var groups: [...new Set(root.pictures.map(e => e.category ?? ""))].sort()
+    readonly property int columns: root.narrow ? 3 : 5
+
+    function put(path: string): void {
+        root.wall.setWallpaper(path, root.screen);
+    }
+
+    Card {
+        page: root
+
+        Row {
+            width: parent.width
+            spacing: 24
+
+            Rectangle {
+                id: shot
+
+                readonly property var one: root.screens.find(s => s.name === root.screen) ?? root.screens[0] ?? null
+                readonly property real shape: shot.one ? shot.one.shownWidth / shot.one.shownHeight : 16 / 9
+
+                height: 170
+                width: Math.min(root.width * 0.5, Math.round(height * shape))
+                radius: 8
+                color: "#000000"
+
+                Image {
+                    anchors.fill: parent
+                    anchors.margins: 4
+                    source: root.now !== "" ? "file://" + root.now : ""
+                    sourceSize.height: 340
+                    fillMode: Image.PreserveAspectCrop
+                    asynchronous: true
+                }
+            }
+            Column {
+                anchors.verticalCenter: parent.verticalCenter
+                width: parent.width - shot.width - 24
+                spacing: 4
+
+                Label {
+                    page: root
+                    width: parent.width
+                    text: root.tr("Personalize your background")
+                    font.weight: Font.DemiBold
+                }
+                Label {
+                    page: root
+                    width: parent.width
+                    text: root.now.split("/").pop()
+                    soft: true
+                }
+            }
+        }
+    }
+    ComboRow {
+        page: root
+        visible: root.screens.length > 1
+        icon: "monitor"
+        title: root.tr("Choose a display")
+        sub: root.tr("Each display can have its own picture")
+        value: root.screen
+        choices: [
+            {
+                text: root.tr("All displays"),
+                value: ""
+            },
+            ...root.screens.map((s, i) => ({
+                        text: `${i + 1}: ${s.model || s.name}`,
+                        value: s.name
+                    }))
+        ]
+        onPicked: v => root.screen = v
+    }
+    LinkRow {
+        page: root
+        visible: root.screen !== "" && Boolean(root.wall?.hasScreenOverride(root.screen))
+        icon: "refresh"
+        title: root.tr("Use the picture of all displays here")
+        onOpened: root.wall.clearScreen(root.screen)
+    }
+
+    Label {
+        page: root
+        visible: root.pictures.length === 0
+        topPadding: 12
+        text: root.tr("No pictures found. Put some in Pictures/Wallpapers")
+        soft: true
+    }
+    Repeater {
+        model: root.groups
+
+        Column {
+            id: group
+
+            required property string modelData
+            readonly property var all: root.pictures.filter(e => (e.category ?? "") === group.modelData)
+            property int shown: root.columns * 3
+
+            width: root.width
+            spacing: 8
+
+            Heading {
+                page: root
+                text: group.modelData ? group.modelData.charAt(0).toUpperCase() + group.modelData.slice(1) : root.tr("Pictures")
+            }
+            Grid {
+                id: grid
+
+                width: parent.width
+                columns: root.columns
+                spacing: 8
+
+                Repeater {
+                    model: group.all.slice(0, group.shown)
+
+                    PictureTile {
+                        id: tile
+
+                        required property var modelData
+
+                        page: root
+                        width: (grid.width - grid.spacing * (root.columns - 1)) / root.columns
+                        path: tile.modelData.path
+                        selected: tile.modelData.path === root.now
+                        onClicked: root.put(tile.modelData.path)
+                    }
+                }
+            }
+            PushButton {
+                page: root
+                visible: group.all.length > group.shown
+                text: root.tr("Show more")
+                onClicked: group.shown += root.columns * 6
+            }
+        }
+    }
+}

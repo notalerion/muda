@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Part test: shared-input module (docs/MODULES.md, docs/reviews/14-shared-input.md, #10480)
+# Verifies:
+#   1. Nested Hyprland compositor socket answers `shared_input.py check-compositor`.
+#   2. Full offline unittest suite (31 tests): stand-in systemctl module lifecycle (enable, role/port/clipboard
+#      sync into shared-input.toml + lan-mouse/config.toml preserving peers, check.sh real unit comparison,
+#      undo.sh failing if a unit stays active), fake compositor socket gate (missing, crashed stale file, hung,
+#      answering), X11 emulation fallback auto-restart on Wayland, and HYPRLAND_INSTANCE_SIGNATURE change restart.
+. "$(dirname "${BASH_SOURCE[0]}")/../../tools/nested/guard.sh"
+set -euo pipefail
+
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+
+# 1. Verify check-compositor answers against the real throwaway Hyprland compositor inside the sandbox
+comp_json=$(python3 -I "$root/modules/shared-input/shared_input.py" check-compositor)
+jq -e --arg sig "${HYPRLAND_INSTANCE_SIGNATURE:-}" '.ok == true and .backend == "hyprland" and .signature == $sig' >/dev/null <<<"$comp_json" || {
+    echo "FAIL shared-input: check-compositor did not match nested Hyprland signature ($comp_json)" >&2
+    exit 1
+}
+
+# 2. Run the full offline unittest suite (stand-in systemctl + fake compositor sockets + fake logs + crypto + task 57 security)
+python3 -m unittest discover -s "$root/modules/shared-input/tests" -v
+
+# 3. Verify SharedDeskPage.qml and LockHost.qml pass Qt6 qmllint (0 errors)
+/usr/lib/qt6/bin/qmllint -I "$root/build/prefix/lib/qt6/qml" \
+    "$root/shell/modules/nexus/pages/SharedDeskPage.qml" \
+    "$root/shell/profiles/LockHost.qml" >/dev/null
+
+echo "PASS: shared-input (module lifecycle, stand-in systemctl, compositor gate, X11 recovery, task 57 shared-desk security)"

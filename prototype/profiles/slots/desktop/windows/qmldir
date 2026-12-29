@@ -1,0 +1,6 @@
+Surface 1.0 Surface.qml
+DesktopIconTile 1.0 DesktopIconTile.qml
+DesktopContextMenu 1.0 DesktopContextMenu.qml
+DesktopDialog 1.0 DesktopDialog.qml
+AppChooser 1.0 AppChooser.qml
+ShortcutDialog 1.0 ShortcutDialog.qml

@@ -1,0 +1,13 @@
+diff --git a/linux/sendto.js b/linux/sendto.js
+index e64051c..9832827 100644
+--- a/linux/sendto.js
++++ b/linux/sendto.js
+@@ -22,7 +22,7 @@ const ARG = '--send-files';
+ const TO = '--send-to='; // the device, in Multi-device
+ const HOME = os.homedir();
+ const DATA = process.env.XDG_DATA_HOME || path.join(HOME, '.local', 'share');
+-const CONFIG = process.env.XDG_CONFIG_HOME || path.join(HOME, '.config');
++const CONFIG = DATA; // muda: Thunar's own uca.xml is the user's; twindesk.py points DATA into TwinDesk's folder
+ const UCA_ID = 'twindesk-send-files';
+ const QR = 'qr'; // --send-to=qr: Share by QR code's window, sharing them
+ const QR_LABEL = 'Share by QR code (TwinDesk)';

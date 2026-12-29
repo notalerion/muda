@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# muda nothing-style minimal Notes layout overlay for KWrite (never overwrites user kwriterc).
+[General]
+Show Full Path in Title=false
+Show Menu Bar=false
+Show Status Bar=false
+Show Tab Bar=true
+Show Url Nav Bar=false
+Show Welcome View For New Window=false
+
+[KTextEditor View]
+Show Statusbar Dictionary=false
+Show Statusbar Highlighting Mode=false
+Show Statusbar Input Mode=false
+Show Statusbar Tab Settings=false
+Show Line Ending Type in Statusbar=true
+Dynamic Word Wrap=true
+Folding Bar=false
+Icon Bar=false
+Line Numbers=false
+Scroll Bar MiniMap=false
+Show Focus Frame=false
+Show Scrollbars=0
+Word Count=false
+
+[MainWindow]
+ToolBarsMovable=Disabled

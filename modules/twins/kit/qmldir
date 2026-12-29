@@ -1,0 +1,11 @@
+singleton Glyphs 1.0 Glyphs.qml
+Frame 1.0 Frame.qml
+Icon 1.0 Icon.qml
+Words 1.0 Words.qml
+Hint 1.0 Hint.qml
+Menu 1.0 Menu.qml
+Question 1.0 Question.qml
+IconButton 1.0 IconButton.qml
+Switcher 1.0 Switcher.qml
+Files 1.0 Files.qml
+Bar 1.0 Bar.qml

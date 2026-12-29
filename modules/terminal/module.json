@@ -1,0 +1,95 @@
+{
+  "format": 1,
+  "name": "terminal",
+  "description": "Kitty terminal configuration, shortcuts, and live per-style colours",
+  "provides": "terminal",
+  "needs": ["kitty", "python3"],
+  "userFiles": [
+    {
+      "path": "~/.config/kitty/kitty.conf",
+      "reason": "Add managed include block for muda kitty config (respects XDG_CONFIG_HOME; backed up before editing; preserves symlinks)"
+    }
+  ],
+  "settings": [
+    {
+      "key": "fontFamily",
+      "type": "string",
+      "default": "JetBrainsMono Nerd Font",
+      "label": "Font family",
+      "description": "Monospace font family (e.g. JetBrainsMono Nerd Font or locally installed Mineglyph Faithful)",
+      "profileOverride": true
+    },
+    {
+      "key": "fontSize",
+      "type": "real",
+      "default": 12.0,
+      "label": "Font size",
+      "min": 8.0,
+      "max": 24.0,
+      "step": 0.5,
+      "unit": "pt",
+      "profileOverride": true
+    },
+    {
+      "key": "backgroundOpacity",
+      "type": "real",
+      "default": 0.88,
+      "label": "Background opacity",
+      "description": "Window translucency (1.0 is opaque)",
+      "min": 0.5,
+      "max": 1.0,
+      "step": 0.02,
+      "profileOverride": true
+    },
+    {
+      "key": "padding",
+      "type": "int",
+      "default": 10,
+      "label": "Window padding",
+      "min": 0,
+      "max": 32,
+      "step": 2,
+      "unit": "px",
+      "profileOverride": true
+    },
+    {
+      "key": "cursorTrail",
+      "type": "bool",
+      "default": true,
+      "label": "Cursor trail",
+      "description": "Animated beam cursor trail",
+      "profileOverride": false
+    },
+    {
+      "key": "scrollbackLines",
+      "type": "int",
+      "default": 20000,
+      "label": "Scrollback lines",
+      "min": 1000,
+      "max": 100000,
+      "step": 1000,
+      "profileOverride": false
+    },
+    {
+      "key": "remoteControl",
+      "type": "bool",
+      "default": false,
+      "label": "Runtime socket IPC",
+      "description": "Enable socket-only remote control under $XDG_RUNTIME_DIR (never /tmp)",
+      "profileOverride": false
+    },
+    {
+      "key": "liveReload",
+      "type": "bool",
+      "default": true,
+      "label": "Live reload open windows",
+      "description": "Reload open kitty windows automatically on style or setting changes",
+      "profileOverride": false
+    }
+  ],
+  "hooks": {
+    "apply": "apply.sh",
+    "undo": "undo.sh",
+    "check": "check.sh"
+  }
+}

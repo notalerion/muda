@@ -1,0 +1,244 @@
+#!/usr/bin/env bash
+# Part test: Windows 11 Settings app (shell/modules/nexus + styles/windows/settings)
+# Runs inside tools/nested/session; verifies:
+#  1. qmllint (0 warnings) on all windows settings kit QML files
+#  2. Real compiled shell opens Nexus on both WAYLAND-1 (landscape) and HEADLESS-2 (portrait)
+#  3. Mica behind the active window, flat #202020 / #F3F3F3 behind the other one, cards on top,
+#     including opposite Caelestia dark scheme contrast check
+#  4. 46x32 close button hover fills #C42B1C via virtual pointer
+#  5. Interactive clicks in NavPane switch real Nexus pages (Sound -> Time & language -> Personalization), the back arrow returns
+#  6. Clicking the X caption button closes the Nexus window
+#  7. Live profile switch windows -> default reverts an open Nexus window to Caelestia
+#  8. Profile without a settings kit (nothing) opens Nexus cleanly with zero QML errors
+set -euo pipefail
+
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+eval "$("$root/tools/build/env.sh")"
+# The fonts of the sandbox are in its home; env.sh points elsewhere
+export XDG_DATA_HOME=$HOME/.local/share XDG_CACHE_HOME=$HOME/.cache
+export MUDA_PROFILES_ROOT="$root/prototype/profiles"
+
+# 1. qmllint on all windows settings kit files
+lint_out=$(/usr/lib/qt6/bin/qmllint "$root"/prototype/profiles/styles/windows/settings/*.qml 2>&1 || true)
+if [[ -n "$lint_out" ]]; then
+    echo "FAIL: qmllint reported issues in styles/windows/settings:" >&2
+    echo "$lint_out" >&2
+    exit 1
+fi
+
+# The kit takes a private picture where there is one and the free one elsewhere: a magenta "system"
+private=$XDG_DATA_HOME/muda/private/windows-icons/settings/nav
+mkdir -p "$private"
+python3 -c 'import sys; from PIL import Image; Image.new("RGBA", (40, 40), (255, 0, 255, 255)).save(sys.argv[1])' "$private/system-40.png"
+
+# 2. Boot real compiled shell on windows profile, starting Nexus on AudioPage (index 3)
+export MUDA_PROFILE=windows
+export MUDA_NEXUS_PAGE=3
+if [[ -d /usr/share/icons/Win11-dark ]]; then
+    export QS_ICON_THEME=Win11-dark
+fi
+log=/tmp/part-settings.log
+rm -f "$log"
+qs -p "$root/shell" >"$log" 2>&1 &
+pid=$!
+trap 'kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true' EXIT
+
+st=""
+for _ in {1..40}; do
+    st=$(qs ipc --pid "$pid" call profile status 2>/dev/null || true)
+    [[ $st == *'"ready"'* ]] && break
+    sleep 0.5
+done
+[[ $st == *'"profile":"windows"'* && $st == *'"ready"'* ]] || {
+    echo "FAIL: shell did not reach windows/ready: $st" >&2
+    tail -n 30 "$log" >&2
+    exit 1
+}
+
+ws2=$(hyprctl -j monitors | jq -r '.[] | select(.name=="HEADLESS-2") | .activeWorkspace.id')
+[[ -n "$ws2" ]] || { echo "FAIL: HEADLESS-2 monitor not found" >&2; exit 1; }
+
+# Open two real Nexus windows and move the second onto HEADLESS-2 (portrait)
+for n in 1 2; do
+    qs ipc --pid "$pid" call nexus open >/dev/null 2>&1 || true
+    for _ in {1..40}; do (($(hyprctl -j clients | jq length) >= n)) && break; sleep 0.25; done # a busy machine is slow
+done
+sleep 1.2
+
+clients=$(hyprctl -j clients)
+count=$(echo "$clients" | jq 'length')
+((count >= 2)) || { echo "FAIL: expected 2 Nexus windows, got $count" >&2; exit 1; }
+hyprctl eval "local ws = hl.get_windows(); if #ws >= 2 then hl.dispatch(hl.dsp.window.move({ window = ws[2], workspace = ${ws2}, follow = false })) end" >/dev/null || { echo "FAIL: move window to HEADLESS-2 failed" >&2; exit 1; }
+sleep 1.2
+
+clients=$(hyprctl -j clients)
+read -r w1x w1y w1w w1h < <(echo "$clients" | jq -r '[.[] | select(.monitor==0)][0] | "\(.at[0]) \(.at[1]) \(.size[0]) \(.size[1])"')
+read -r w2x w2y w2w w2h < <(echo "$clients" | jq -r '[.[] | select(.monitor==1)][0] | "\(.at[0]) \(.at[1]) \(.size[0]) \(.size[1])"')
+echo "windows: mon0=${w1x},${w1y} ${w1w}x${w1h} mon1=${w2x},${w2y} ${w2w}x${w2h}"
+[[ -n "${w1w:-}" && -n "${w2w:-}" && "$w1w" != "null" && "$w2w" != "null" ]] || {
+    echo "FAIL: Nexus windows not present on both monitors: $clients" >&2
+    exit 1
+}
+
+# 3. Dark mode shot on both outputs
+# The pointer gives the first window the focus; on the title bar it does not light up anything
+"$root/tools/nested/pointer" move $((w1x + 700)) $((w1y + 40)) wait 1500 shot part-settings-dark >/dev/null
+
+# 4. Hover close button (46x32 top-right) and capture #C42B1C hover
+cx=$((w1x + w1w - 23))
+cy=$((w1y + 16))
+
+# 5. Click Time & language (row 7) and Personalization (row 4), then the back arrow
+nav_x=$((w1x + 156))
+row_y() { echo $((w1y + 195 + $1 * 40 + 18)); }
+# One call for all: each call is a new mouse, and the first click of a new one can get lost
+"$root/tools/nested/pointer" move "$cx" "$cy" wait 400 shot part-settings-close-hover \
+    move "$nav_x" "$(row_y 7)" wait 250 click wait 1200 shot part-settings-time \
+    move "$nav_x" "$(row_y 4)" wait 250 click wait 1200 shot part-settings-pers \
+    move $((w1x + 24)) $((w1y + 24)) wait 250 click wait 1200 shot part-settings-back >/dev/null
+
+# 6. Switch Windows kit to light mode (Caelestia scheme stays dark = opposite polarity)
+qs ipc --pid "$pid" call profile setMode light >/dev/null || { echo "FAIL: setMode light failed" >&2; exit 1; }
+sleep 2.0
+"$root/tools/nested/shot" part-settings-light >/dev/null
+
+# 7. Close WAYLAND-1 Nexus window by clicking the 46x32 X button
+"$root/tools/nested/pointer" move "$cx" "$cy" wait 250 click wait 1000 >/dev/null
+after_close=$(hyprctl -j clients | jq 'length')
+((after_close == count - 1)) || {
+    echo "FAIL: clicking close button did not close Nexus window (before=$count, after=$after_close)" >&2
+    exit 1
+}
+
+# 8. Live profile switch windows -> default while HEADLESS-2 Nexus window stays open
+qs ipc --pid "$pid" call profile switchTo default >/dev/null || { echo "FAIL: switchTo default failed" >&2; exit 1; }
+sleep 2.5
+"$root/tools/nested/shot" part-settings-default >/dev/null
+
+# 9. Missing settings kit fallback (nothing profile has no styles/nothing/settings/Kit.qml)
+qs ipc --pid "$pid" call profile switchTo nothing >/dev/null || { echo "FAIL: switchTo nothing failed" >&2; exit 1; }
+sleep 2.0
+qs ipc --pid "$pid" call nexus open >/dev/null 2>&1 || true
+sleep 2.0
+after_nothing=$(hyprctl -j clients | jq 'length')
+((after_nothing >= after_close + 1)) || {
+    echo "FAIL: Nexus did not open on profile without settings kit (nothing)" >&2
+    exit 1
+}
+
+kill "$pid" 2>/dev/null || true
+wait "$pid" 2>/dev/null || true
+trap - EXIT
+
+# 10. Pixel, geometry, contrast, and interaction assertions
+python3 - "$root/build/shots" "$w1x" "$w1y" "$w1w" "$w1h" "$w2x" "$w2y" "$w2w" "$w2h" <<'PY'
+import sys
+from pathlib import Path
+import numpy as np
+from PIL import Image
+
+shots = Path(sys.argv[1])
+w1x, w1y, w1w, w1h = map(int, sys.argv[2:6])
+w2x, w2y, w2w, w2h = map(int, sys.argv[6:10])
+# HEADLESS-2 starts at x=1920 in global desktop coords; in its own shot x is local
+w2x_local = w2x - 1920 if w2x >= 1920 else w2x
+
+def rgb_dist(a, b):
+    return max(abs(int(a[i]) - int(b[i])) for i in range(3))
+
+def hex_rgb(h):
+    return tuple(int(h[i:i+2], 16) for i in (1, 3, 5))
+
+def median_rgb(img, x, y, w, h):
+    patch = np.asarray(img.crop((x, y, x + w, y + h)))
+    return tuple(int(np.median(patch[:, :, c])) for c in range(3))
+
+def assert_color(label, got, want_hex, tol=3):
+    want = hex_rgb(want_hex)
+    d = rgb_dist(got, want)
+    if d > tol:
+        raise SystemExit(f"FAIL: {label}: got #{got[0]:02X}{got[1]:02X}{got[2]:02X}, want {want_hex} (max channel diff {d} > {tol})")
+
+# Dark mode WAYLAND-1 + HEADLESS-2
+dark1 = Image.open(shots / "part-settings-dark-WAYLAND-1.png").convert("RGB")
+dark2 = Image.open(shots / "part-settings-dark-HEADLESS-2.png").convert("RGB")
+assert_color("dark WAYLAND-1 bg", median_rgb(dark1, w1x + 40, w1y + 700, 120, 80), "#202020", 12)
+assert_color("dark HEADLESS-2 bg", median_rgb(dark2, w2x_local + 40, w2y + 900, 120, 80), "#202020")
+def grey(img, x, y, w=60, h=10):
+    return sum(median_rgb(img, x, y, w, h)) / 3
+# Mica is there on the active window only: it carries the wallpaper, so it is not one flat colour
+def flat(img, x, y):
+    a = np.asarray(img.crop((x, y, x + 100, y + 240)))
+    return bool((a == a[0, 0]).all())
+if flat(dark1, w1x + 40, w1y + 700):
+    raise SystemExit("FAIL: no Mica behind the active window")
+if not flat(dark2, w2x_local + 40, w2y + 700):
+    raise SystemExit("FAIL: the window without focus must be flat")
+# First card of Sound (below the heading "Output"), 5 % white over what is above it
+card = grey(dark1, w1x + 600, w1y + 153) - grey(dark1, w1x + 600, w1y + 130)
+if not 6 <= card <= 18:
+    raise SystemExit(f"FAIL: dark card is {card:.0f} levels above the page, want 6 to 18")
+
+# Navigation: 12 rows of 36 every 40 px, their pictures in colour, one selected with a 3x16 bar
+def saturated(img, x, y, w, h):
+    a = np.asarray(img.crop((x, y, x + w, y + h)), dtype=int)
+    return (a.max(axis=2) - a.min(axis=2)) > 40
+def selected(img):
+    return [i for i in range(12) if saturated(img, w1x + 16, w1y + 195 + i * 40 + 11, 3, 14).mean() > 0.6]
+pers1 = Image.open(shots / "part-settings-pers-WAYLAND-1.png").convert("RGB")
+time1 = Image.open(shots / "part-settings-time-WAYLAND-1.png").convert("RGB")
+back1 = Image.open(shots / "part-settings-back-WAYLAND-1.png").convert("RGB")
+for what, img, row in (("Sound", dark1, 1), ("Time & language", time1, 7), ("Personalization", pers1, 4), ("back arrow", back1, 7)):
+    if selected(img) != [row]:
+        raise SystemExit(f"FAIL: {what}: selected rows {selected(img)}, want [{row}]")
+def ink(img, x, y, w, h):
+    a = np.asarray(img.crop((x, y, x + w, y + h)), dtype=int)
+    return int((np.abs(a - a[0, 0]).max(axis=2) > 30).sum())
+drawn = [ink(dark1, w1x + 24, w1y + 195 + i * 40 + 6, 24, 24) for i in range(12)]
+if min(drawn) < 60:
+    raise SystemExit(f"FAIL: a navigation picture is missing: {drawn}")
+colour = [int(saturated(dark1, w1x + 26, w1y + 195 + i * 40 + 8, 20, 20).sum()) for i in range(12)]
+if sum(c >= 60 for c in colour) < 8:  # network, apps and gaming are mostly white or grey
+    raise SystemExit(f"FAIL: navigation pictures without colour: {colour}")
+assert_color("private picture", median_rgb(dark1, w1x + 30, w1y + 195 + 40 + 12, 10, 10), "#FF00FF")
+
+# Close button hover fills #C42B1C inside 46x32 top-right button (avoiding 10x10 center X)
+hover1 = Image.open(shots / "part-settings-close-hover-WAYLAND-1.png").convert("RGB")
+assert_color("close hover fill", median_rgb(hover1, w1x + w1w - 42, w1y + 6, 12, 12), "#C42B1C")
+
+# Page switch changed the content pane
+a_audio = np.asarray(dark1.crop((w1x + 330, w1y + 60, w1x + 900, w1y + 650)), dtype=int)
+a_about = np.asarray(pers1.crop((w1x + 330, w1y + 60, w1x + 900, w1y + 650)), dtype=int)
+changed_px = int((np.abs(a_audio - a_about).max(axis=2) > 20).sum())
+if changed_px < 1000:
+    raise SystemExit(f"FAIL: NavPane click did not change page content (only {changed_px} changed pixels)")
+
+# Light mode (opposite Caelestia dark scheme!) on both outputs
+light1 = Image.open(shots / "part-settings-light-WAYLAND-1.png").convert("RGB")
+light2 = Image.open(shots / "part-settings-light-HEADLESS-2.png").convert("RGB")
+assert_color("light WAYLAND-1 bg", median_rgb(light1, w1x + 40, w1y + 700, 120, 80), "#F3F3F3", 14)
+assert_color("light HEADLESS-2 bg", median_rgb(light2, w2x_local + 40, w2y + 900, 120, 80), "#F3F3F3")
+# Verify dark ink text exists in the content area (no light-on-light contrast bug)
+content_light = np.asarray(light1.crop((w1x + 310, w1y + 50, w1x + 1100, w1y + 650)), dtype=int)
+ink_px = int((np.abs(content_light - np.array([251, 251, 251])).max(axis=2) >= 80).sum())
+if ink_px < 500:
+    raise SystemExit(f"FAIL: light mode content has too few dark ink pixels ({ink_px}); possible light-on-light contrast failure")
+
+# Live switch windows -> default reverted open HEADLESS-2 Nexus window away from #F3F3F3
+def2 = Image.open(shots / "part-settings-default-HEADLESS-2.png").convert("RGB")
+def_bg = median_rgb(def2, w2x_local + 40, w2y + 900, 120, 80)
+if rgb_dist(def_bg, hex_rgb("#F3F3F3")) < 40:
+    raise SystemExit(f"FAIL: live switch windows->default left HEADLESS-2 Nexus on light kit bg #{def_bg[0]:02X}{def_bg[1]:02X}{def_bg[2]:02X}")
+
+print(f"OK: pixel & interaction checks passed (page diff={changed_px}px, light ink={ink_px}px, default bg=#{def_bg[0]:02X}{def_bg[1]:02X}{def_bg[2]:02X})")
+PY
+
+"$root/tools/fidelity/check" settings || { echo "FAIL: the navigation is not where Windows has it" >&2; exit 1; }
+
+# 11. Zero QML errors from Nexus or settings kit
+if sed 's/\x1b\[[0-9;]*m//g' "$log" | grep -E 'modules/nexus|SettingsKit|styles/windows/settings|WindowFrame' | grep -E 'WARN|ERROR|TypeError|ReferenceError'; then
+    echo "FAIL: QML warnings/errors detected in Nexus or settings kit" >&2
+    exit 1
+fi
+
+echo "PASS: settings (dark/light both outputs, close hover #C42B1C, nav click, close click, live switch, missing-kit fallback)"

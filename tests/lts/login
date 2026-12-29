@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# The login as an installed desktop does it, in the sandbox: start file, this tree as
+# the release, the real shell. Needs build/prefix. Run: tests/lts/login [CASE]
+set -euo pipefail
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+
+if [[ ${1:-} == inside ]]; then
+    . "$root/tools/nested/guard.sh"
+    case=$2 failed=0
+    ok() { local n=$1; shift; if "$@" >/dev/null 2>&1; then echo "ok    $case: $n"; else echo "FAIL  $case: $n"; failed=1; fi; }
+    layers() { hyprctl -j layers | jq -e '[.[] | [.levels[][]] | length > 0] | length == 2 and all'; }
+    key() { hyprctl -j binds | jq -e --arg k "$1" 'any(.[]; .key == $k)'; }
+    window() { for _ in {1..50}; do [[ $(hyprctl -j clients | jq length) == 0 ]] || return 0; sleep 0.1; done; return 1; }
+    if [[ $case == broken ]]; then
+        ok "a terminal opens" window
+        ok "and has a key" key Return
+        ok "and there is a way out" key E
+        exit "$failed"
+    fi
+    for _ in {1..200}; do layers >/dev/null 2>&1 && break; sleep 0.1; done
+    ok "the shell shows on both outputs" layers
+    ok "the config has no errors" bash -c '[[ -z $(hyprctl configerrors | tr -d "[:space:]") || $(hyprctl configerrors) == *"no errors"* ]]'
+    ok "the caelestia command would find it" bash -c 'XDG_CONFIG_DIRS=$1 qs -c caelestia list -j | grep pid' _ "$root/build/lts/$case/releases/tree/build/prefix/etc/xdg"
+    if [[ $case == good && -e $root/build/plugins/dynamic-cursors.so ]]; then ok "plugins are loaded" bash -c 'hyprctl plugin list | grep -qi dynamic'; fi
+    plugins=$(hyprctl plugin list)
+    ok "a second start changes nothing" bash -c '"$1" shell start | grep -q "is running"' _ "$root/build/lts/$case/releases/tree/bin/muda"
+    if [[ $case == old ]]; then ok "no plugin is loaded" grep -q "no plugins" <<<"$plugins"; fi
+    if ((failed)); then
+        MUDA_SHARE=$root/build/lts/$case "$root/bin/muda" session
+        hyprctl -j layers; hyprctl -j monitors | jq -c '.[] | [.name, .width, .height, .transform]'
+        tail -n 30 ~/.local/state/muda/*.log
+    fi
+    exit "$failed"
+fi
+
+prepare() { # case: a release that is this tree, except for what the case changes
+    local dir=$root/build/lts/$1 name
+    local release=$dir/releases/tree
+    rm -rf "$dir"
+    mkdir -p "$release/build" "$release/bin"
+    ln -s releases/tree "$dir/current"
+    for name in hypr plugins themes prototype; do ln -s "$root/$name" "$release/$name"; done
+    for name in prefix plugins; do ln -s "$root/build/$name" "$release/build/$name"; done
+    cp "$root/bin/muda" "$release/bin/"
+    touch "$release/build/ok"
+    echo "hyprland $(Hyprland --version-json | sed -n 's/.*"abiHash": *"\([^"]*\)".*/\1/p')" >"$release/build/built-for"
+    case $1 in
+        old) echo "hyprland other" >"$release/build/built-for" ;;
+        broken) rm "$release/hypr"; mkdir "$release/hypr"; echo 'error("on purpose")' >"$release/hypr/hyprland.lua" ;;
+    esac
+    "$root/bin/muda" start-file "$dir" >"$dir/hyprland.lua"
+}
+
+cases=("$@")
+((${#cases[@]})) || cases=(good old broken)
+pids=()
+for case in "${cases[@]}"; do
+    prepare "$case"
+    # The limit starts inside, because a session may first have to wait for its turn
+    "$root/tools/nested/session" --config "$root/build/lts/$case/hyprland.lua" \
+        timeout 50 "$root/tests/lts/login" inside "$case" >"$root/build/lts/$case.log" 2>&1 &
+    pids+=($!)
+done
+failed=0
+for i in "${!cases[@]}"; do
+    wait "${pids[i]}" || failed=1
+    cat "$root/build/lts/${cases[i]}.log"
+done
+exit "$failed"

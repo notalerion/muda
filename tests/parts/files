@@ -1,0 +1,586 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Part test for modules/files/ (Dolphin in windows and nothing; default untouched).
+# Verifies module contract, XDG_CONFIG_HOME/XDG_DATA_HOME preservation, foreign-file
+# preservation (no rmtree), mimeapps.list safety (consent, out-of-band persistence,
+# duplicate section, permissions, non-UTF-8 bytes, symlink backup retention),
+# monochrome folders in nothing, graceful degradation, role swap, and live Dolphin
+# rendering across dark/light and both outputs inside tools/nested/session.
+set -euo pipefail
+trap 'echo "FAIL: tests/parts/files line $LINENO exited $?" >&2' ERR
+
+root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
+engine="$root/shell/profiles/modules_engine.py"
+files_apply="$root/modules/files/apply.py"
+theme_apply="$root/themes/apply.py"
+
+tmp="$(mktemp -d /tmp/muda-part-files-XXXXXX)"
+cleanup() { rm -rf "$tmp"; }
+trap cleanup EXIT
+
+mkdir -p "$tmp/shipped" "$tmp/cfg" "$tmp/data" "$tmp/state" "$tmp/home" "$tmp/stub-bin"
+cp -r "$root/modules/files" "$tmp/shipped/files"
+
+export HOME="$tmp/home"
+export XDG_CONFIG_HOME="$tmp/cfg"
+export XDG_DATA_HOME="$tmp/data"
+export XDG_STATE_HOME="$tmp/state"
+export MUDA_MODULES_ROOT="$tmp/shipped"
+export MUDA_USER_DIR="$tmp/cfg/muda"
+export MUDA_STATE_DIR="$tmp/state/muda"
+
+mod() { python3 "$engine" "$@"; }
+
+echo "=== [1/8] Module engine manifest validation & missing-dolphin degradation ==="
+doc_json="$(mod doctor --json)"
+python3 - "$doc_json" <<'PY'
+import json, sys
+mods = {m["name"]: m for m in json.loads(sys.argv[1])["modules"]}
+assert "files" in mods, mods.keys()
+f = mods["files"]
+assert f["provides"] == "files", f
+assert f["state"] != "broken", f
+assert any("mimeapps.list" in u["path"] and "XDG_CONFIG_HOME" in u["path"] for u in f["userFiles"]), f
+PY
+
+# Simulate missing dolphin binary: must report off with missingNeeds=["dolphin"], never crash
+no_dolphin_bin="$tmp/no-dolphin-bin"
+mkdir -p "$no_dolphin_bin"
+ln -s "$(command -v python3)" "$no_dolphin_bin/python3"
+ln -s "$(command -v bash)" "$no_dolphin_bin/bash"
+missing_doc="$(PATH="$no_dolphin_bin" mod doctor --json)"
+python3 - "$missing_doc" <<'PY'
+import json, sys
+f = {m["name"]: m for m in json.loads(sys.argv[1])["modules"]}["files"]
+assert f["state"] == "off" and "dolphin" in f["missingNeeds"], f
+PY
+
+echo "=== [2/8] User config preservation & mimeapps.list consent gate ==="
+orig_dolphinrc="[General]\nHomeUrl=file:///keep-my-dolphinrc\n"
+orig_places='<?xml version="1.0"?><xbel><bookmark href="file:///keep-my-places"><title>Mine</title></bookmark></xbel>\n'
+orig_ui='<gui name="dolphin" version="6"><!-- user custom ui --></gui>\n'
+
+printf '%b' "$orig_dolphinrc" > "$tmp/cfg/dolphinrc"
+mkdir -p "$tmp/data/kxmlgui5/dolphin"
+printf '%b' "$orig_places" > "$tmp/data/user-places.xbel"
+printf '%b' "$orig_ui" > "$tmp/data/kxmlgui5/dolphin/dolphinui.rc"
+
+# Create mimeapps.list with specific permissions (0640) and non-UTF-8 comment byte (0xe9)
+python3 - "$tmp/cfg/mimeapps.list" <<'PY'
+import os, pathlib, sys
+p = pathlib.Path(sys.argv[1])
+raw = b"# caf\xe9 comment\n[Default Applications]\ntext/plain=org.kde.kwrite.desktop;\ninode/directory=thunar.desktop;\n"
+p.write_bytes(raw)
+os.chmod(p, 0o640)
+PY
+
+cat > "$tmp/cfg/user-dirs.dirs" <<'EOF'
+XDG_DESKTOP_DIR="$HOME/Desktop"
+XDG_DOWNLOAD_DIR="$HOME/Downloads"
+XDG_DOCUMENTS_DIR="$HOME/Documents"
+XDG_PICTURES_DIR="$HOME/Pictures"
+XDG_MUSIC_DIR="$HOME/Music"
+XDG_VIDEOS_DIR="$HOME/Videos"
+EOF
+
+# Enable WITHOUT --consent must be refused and leave mimeapps.list untouched
+rc=0
+out="$(mod enable files --profile windows --mode dark --json)" || rc=$?
+[[ $rc -ne 0 ]] || { echo "FAIL: enabled files without consent" >&2; exit 1; }
+python3 - "$out" "$tmp/cfg/mimeapps.list" <<'PY'
+import json, pathlib, sys
+d = json.loads(sys.argv[1])
+assert d.get("needsConsent") is True, d
+assert b"inode/directory=thunar.desktop;" in pathlib.Path(sys.argv[2]).read_bytes()
+PY
+
+echo "=== [3/8] Windows style (dark & light): layout, Explorer actions, mode/UTF-8 safety ==="
+mod enable files --consent --profile windows --mode dark --json >/dev/null
+# Idempotent double apply
+mod reapply --profile windows --mode dark --json >/dev/null
+
+python3 - "$tmp" "$root" <<'PY'
+import json, pathlib, stat, sys, xml.etree.ElementTree as ET
+
+tmp = pathlib.Path(sys.argv[1])
+repo = pathlib.Path(sys.argv[2])
+
+# 1. User's own Dolphin files must be byte-for-byte untouched
+assert (tmp / "cfg/dolphinrc").read_text(encoding="utf-8") == "[General]\nHomeUrl=file:///keep-my-dolphinrc\n"
+assert "keep-my-places" in (tmp / "data/user-places.xbel").read_text(encoding="utf-8")
+assert "user custom ui" in (tmp / "data/kxmlgui5/dolphin/dolphinui.rc").read_text(encoding="utf-8")
+
+# 2. mimeapps.list preserved 0640 mode, non-UTF-8 byte 0xe9, and text/plain
+mime_path = tmp / "cfg/mimeapps.list"
+assert stat.S_IMODE(mime_path.stat().st_mode) == 0o640, oct(mime_path.stat().st_mode)
+mime_raw = mime_path.read_bytes()
+assert b"# caf\xe9 comment\n" in mime_raw, mime_raw
+assert b"text/plain=org.kde.kwrite.desktop;\n" in mime_raw, mime_raw
+assert b"inode/directory=muda-files.desktop;\n" in mime_raw, mime_raw
+
+# 3. Overlay windows dolphinrc checks
+cur = tmp / "cfg/muda/files/current"
+assert cur.is_symlink(), "missing current symlink"
+drc = (cur / "config/dolphinrc").read_text(encoding="utf-8")
+for want in (
+    "AlwaysShowTabBar=false",
+    "ShowCloseButtonOnTabs=true",
+    "EditableUrl=false",
+    "GlobalViewProps=true",
+    "LockPanels=true",
+    "MenuBar=Disabled",
+    "ToolBarsMovable=Disabled",
+    "IconSize=16",
+    "HighlightEntireRow=true",
+    "ExpandableFolders=false",
+    "SingleClick=false",
+    "MaximumRemoteSize=0",
+    "Plugins=imagethumbnail,jpegthumbnail,svgthumbnail",
+    "enabledPlugins=",
+):
+    assert want in drc, f"missing {want!r} in windows dolphinrc"
+# With a Version Dolphin skips its first start, which hides folder tree, information and terminal
+assert "Version=" not in drc, drc
+
+# 4. First view, in the user's folder because Dolphin reads it only there
+vp = (tmp / "data/dolphin/view_properties/global/.directory").read_text(encoding="utf-8")
+assert "ViewMode=1" in vp and "Details_modificationtime,Details_type,Details_size" in vp, vp
+
+# 5. Navigation row, then one command row. Without hamburger_menu in mainToolBar Dolphin writes a
+#    toolbar file for the user; a version below its own would lose against its built-in layout
+root = ET.parse(cur / "ui/kxmlgui5/dolphin/dolphinui.rc").getroot()
+assert int(root.attrib["version"]) >= 1000, root.attrib
+rows = {tb.attrib["name"]: [el.attrib["name"] for el in tb.findall("Action")] for tb in root.findall("ToolBar")}
+assert rows["mainToolBar"] == ["go_back", "go_forward", "go_up", "view_redisplay", "url_navigators", "toggle_search", "hamburger_menu"], rows
+assert rows["commandBar"] == ["new_menu", "edit_cut", "edit_copy", "edit_paste", "renamefile", "movetotrash", "sort", "view_mode"], rows
+bar = root.find("ToolBar[@name='commandBar']")
+assert bar.attrib.get("newline") == "true" and "position" not in bar.attrib, bar.attrib
+for el in root.find("ActionProperties"):
+    assert (cur / "data/icons/hicolor/scalable/actions" / (el.attrib["icon"] + ".svg")).is_file(), el.attrib
+
+# 6. Desktop entry uses @apps- name/icon and contains ZERO repo/release paths
+de = (tmp / "data/muda/files/current/applications/muda-files.desktop").read_text(encoding="utf-8")
+assert "Name=File Explorer\n" in de, de
+assert "Icon=system-file-manager\n" in de, de
+assert str(repo) not in de, f"release/repo path leaked into desktop entry: {de}"
+assert str(repo) not in (tmp / "cfg/muda/files/launch").read_text(encoding="utf-8")
+
+# 7. Windows dark palette in overlay kdeglobals + qtengine
+kde_dark = (cur / "config/kdeglobals").read_text(encoding="utf-8")
+assert "BackgroundNormal=25,25,25" in kde_dark, kde_dark
+assert "BackgroundNormal=32,32,32" in kde_dark, kde_dark
+qt_dark = json.loads((cur / "config/qtengine/config.json").read_text(encoding="utf-8"))
+assert str(repo) not in qt_dark["theme"]["colorScheme"]
+assert pathlib.Path(qt_dark["theme"]["colorScheme"]).is_file()
+PY
+
+echo "=== [4/8] Safety review invariants: real XDG_*_HOME & foreign files survive everything ==="
+# Place foreign files inside our profile directories — they MUST survive apply, mode change, style change, default, and undo!
+printf 'keep-config\n' > "$tmp/cfg/muda/files/profiles/windows/config/foreign.txt"
+printf 'keep-data\n' > "$tmp/cfg/muda/files/profiles/windows/data/foreign-trash.txt"
+printf 'keep-app-data\n' > "$tmp/data/muda/files/profiles/windows/foreign-user.txt"
+
+# Verify launch leaves XDG_CONFIG_HOME and XDG_DATA_HOME REAL and sets only XDG_*_DIRS
+cat > "$tmp/stub-bin/dolphin" <<'EOF'
+#!/usr/bin/env bash
+printf 'CFG_HOME=%s\nDATA_HOME=%s\nCFG_DIRS=%s\nDATA_DIRS=%s\nARG=%s\n' \
+    "${XDG_CONFIG_HOME:-}" "${XDG_DATA_HOME:-}" "${XDG_CONFIG_DIRS:-}" "${XDG_DATA_DIRS:-}" "${!#}"
+EOF
+chmod +x "$tmp/stub-bin/dolphin"
+
+launch_out="$(PATH="$tmp/stub-bin:$PATH" "$tmp/cfg/muda/files/launch" /tmp/sample-folder)"
+[[ "$launch_out" == *"CFG_HOME=$tmp/cfg"$'\n'* ]] || { echo "FAIL: launch changed XDG_CONFIG_HOME: $launch_out" >&2; exit 1; }
+[[ "$launch_out" == *"DATA_HOME=$tmp/data"$'\n'* ]] || { echo "FAIL: launch changed XDG_DATA_HOME: $launch_out" >&2; exit 1; }
+[[ "$launch_out" == *"CFG_DIRS=$tmp/cfg/muda/files/current/config:"* ]] || { echo "FAIL: launch did not prepend XDG_CONFIG_DIRS: $launch_out" >&2; exit 1; }
+[[ "$launch_out" == *"DATA_DIRS=$tmp/cfg/muda/files/current/data:"* ]] || { echo "FAIL: launch did not prepend XDG_DATA_DIRS: $launch_out" >&2; exit 1; }
+[[ "$launch_out" == *"ARG=/tmp/sample-folder"* ]] || { echo "FAIL: launch dropped args: $launch_out" >&2; exit 1; }
+
+# The user has toolbars of their own: ours must stay away, or KDE rewrites that file
+[[ "$launch_out" != *"current/ui"* ]] || { echo "FAIL: launch offers our toolbars over the user's own: $launch_out" >&2; exit 1; }
+mv "$tmp/data/kxmlgui5" "$tmp/own-kxmlgui5"
+launch_out="$(PATH="$tmp/stub-bin:$PATH" "$tmp/cfg/muda/files/launch" /tmp/sample-folder)"
+mv "$tmp/own-kxmlgui5" "$tmp/data/kxmlgui5"
+[[ "$launch_out" == *"DATA_DIRS=$tmp/cfg/muda/files/current/ui:"* ]] || { echo "FAIL: launch does not offer our toolbars: $launch_out" >&2; exit 1; }
+# New windows come from the command "dolphin" in Dolphin's own PATH: same look, no endless loop
+launch_out="$(PATH="$tmp/cfg/muda/files/current/bin:$tmp/stub-bin:$PATH" timeout 5 dolphin --new-window)"
+[[ "$launch_out" == *"DATA_DIRS=$tmp/cfg/muda/files/current/data:"* ]] || { echo "FAIL: new windows lose the look: $launch_out" >&2; exit 1; }
+
+# Switch windows dark -> windows light: foreign files MUST still exist!
+mod reapply --profile windows --mode light --json >/dev/null
+test -f "$tmp/cfg/muda/files/profiles/windows/config/foreign.txt"
+test -f "$tmp/cfg/muda/files/profiles/windows/data/foreign-trash.txt"
+test -f "$tmp/data/muda/files/profiles/windows/foreign-user.txt"
+
+python3 - "$tmp" <<'PY'
+import pathlib, sys
+cur = pathlib.Path(sys.argv[1]) / "cfg/muda/files/current"
+kde_light = (cur / "config/kdeglobals").read_text(encoding="utf-8")
+assert "BackgroundNormal=255,255,255" in kde_light, kde_light
+assert "BackgroundNormal=243,243,243" in kde_light, kde_light
+PY
+
+echo "=== [5/8] Nothing style (dark & light): minimal UI & strictly monochrome folders ==="
+mod reapply --profile nothing --mode dark --json >/dev/null
+# Foreign files from windows profile MUST still exist after switching to nothing!
+test -f "$tmp/cfg/muda/files/profiles/windows/config/foreign.txt"
+test -f "$tmp/cfg/muda/files/profiles/windows/data/foreign-trash.txt"
+test -f "$tmp/data/muda/files/profiles/windows/foreign-user.txt"
+
+python3 - "$tmp" <<'PY'
+import pathlib, re, sys, xml.etree.ElementTree as ET
+
+tmp = pathlib.Path(sys.argv[1])
+cur = tmp / "cfg/muda/files/current"
+
+# Minimal toolbar, icons only
+tree = ET.parse(cur / "ui/kxmlgui5/dolphin/dolphinui.rc")
+tb = tree.getroot().find(".//ToolBar[@name='mainToolBar']")
+assert tb is not None and tb.attrib.get("ToolButtonStyle") == "IconOnly"
+actions = [el.attrib["name"] for el in tb.findall("Action")]
+assert len(actions) == 8 and "hamburger_menu" in actions, actions
+assert "edit_cut" not in actions and "edit_paste" not in actions
+
+# Name from @apps- nothing map
+de = (tmp / "data/muda/files/current/applications/muda-files.desktop").read_text(encoding="utf-8")
+assert "Name=Files\n" in de, de
+
+# Monochrome palette in kdeglobals (all non-negative colors R==G==B)
+kde_txt = (cur / "config/kdeglobals").read_text(encoding="utf-8")
+assert "Theme=Muda-Files-Nothing-Dark" in kde_txt, kde_txt
+assert "BackgroundNormal=12,12,12" in kde_txt, kde_txt
+assert "BackgroundNormal=0,0,0" in kde_txt, kde_txt
+for line in kde_txt.splitlines():
+    if "=" not in line or line.startswith("#"):
+        continue
+    k, v = line.split("=", 1)
+    if k.strip() == "ForegroundNegative":
+        continue
+    m = re.fullmatch(r"(\d+),(\d+),(\d+)", v.strip())
+    if m:
+        r, g, b = map(int, m.groups())
+        assert r == g == b, f"non-monochrome nothing dark color {k}={v}"
+
+# Every fallback folder SVG (and breeze-dark shadow SVG) must be strictly monochrome (R==G==B)
+for rel in ("data/icons/Muda-Files-Nothing-Dark/scalable/places", "data/icons/breeze-dark/places/48"):
+    places = cur / rel
+    assert (places / "folder.svg").is_file() and (places / "inode-directory.svg").is_file(), rel
+    for svg in places.glob("*.svg"):
+        txt = svg.read_text(encoding="utf-8")
+        for hx in re.findall(r"#([0-9a-fA-F]{6})\b", txt):
+            r, g, b = int(hx[0:2], 16), int(hx[2:4], 16), int(hx[4:6], 16)
+            assert r == g == b, f"colored hex #{hx} in {svg}"
+PY
+
+mod reapply --profile nothing --mode light --json >/dev/null
+python3 - "$tmp" <<'PY'
+import pathlib, sys
+cur = pathlib.Path(sys.argv[1]) / "cfg/muda/files/current"
+kde_txt = (cur / "config/kdeglobals").read_text(encoding="utf-8")
+assert "Theme=Muda-Files-Nothing-Light" in kde_txt, kde_txt
+assert (cur / "data/icons/Muda-Files-Nothing-Light/scalable/places/folder.svg").is_file()
+assert (cur / "data/icons/breeze/places/48/folder.svg").is_file()
+PY
+
+# When @icons- Muda-Nothing / Muda-Nothing-Light IS present, it wins cleanly
+mkdir -p "$tmp/data/muda/icons/Muda-Nothing" "$tmp/data/muda/icons/Muda-Nothing-Light"
+printf '[Icon Theme]\nName=Muda-Nothing\n' > "$tmp/data/muda/icons/Muda-Nothing/index.theme"
+printf '[Icon Theme]\nName=Muda-Nothing-Light\n' > "$tmp/data/muda/icons/Muda-Nothing-Light/index.theme"
+mod reapply --profile nothing --mode dark --json >/dev/null
+python3 - "$tmp" <<'PY'
+import pathlib, sys
+cur = pathlib.Path(sys.argv[1]) / "cfg/muda/files/current"
+kde_txt = (cur / "config/kdeglobals").read_text(encoding="utf-8")
+assert "Theme=Muda-Nothing\n" in kde_txt, kde_txt
+assert (cur / "data/icons/Muda-Nothing/index.theme").is_file()
+PY
+
+echo "=== [6/8] mimeapps.list safety: later user choice, duplicate section, symlink backup ==="
+# 1. Later user choice must NEVER be overwritten on subsequent mode/style switches or undo!
+python3 - "$tmp/cfg/mimeapps.list" <<'PY'
+import pathlib, sys
+p = pathlib.Path(sys.argv[1])
+p.write_bytes(p.read_bytes().replace(b"inode/directory=muda-files.desktop;", b"inode/directory=org.gnome.Nautilus.desktop;"))
+PY
+mod reapply --profile windows --mode dark --json >/dev/null
+mod reapply --profile windows --mode light --json >/dev/null
+grep -q "inode/directory=org.gnome.Nautilus.desktop;" "$tmp/cfg/mimeapps.list"
+mod disable files --json >/dev/null
+grep -q "inode/directory=org.gnome.Nautilus.desktop;" "$tmp/cfg/mimeapps.list"
+# Foreign files MUST survive disable (undo)!
+test -f "$tmp/cfg/muda/files/profiles/windows/config/foreign.txt"
+test -f "$tmp/cfg/muda/files/profiles/windows/data/foreign-trash.txt"
+test -f "$tmp/data/muda/files/profiles/windows/foreign-user.txt"
+
+# 2. Duplicate [Default Applications] section: change nothing and warn
+dup_mime="$tmp/cfg/mimeapps.list"
+printf '[Default Applications]\ntext/plain=a.desktop;\n\n[Default Applications]\ninode/directory=keep.desktop;\n' > "$dup_mime"
+dup_before="$(cat "$dup_mime")"
+mod enable files --consent --profile windows --mode dark --json >/dev/null
+[[ "$(cat "$dup_mime")" == "$dup_before" ]] || { echo "FAIL: modified mimeapps.list with duplicate section!" >&2; exit 1; }
+mod disable files --json >/dev/null
+
+# 3. Symlinked mimeapps.list on undo: leave symlink target untouched AND keep backup note
+python3 - "$tmp/cfg/mimeapps.list" <<'PY'
+import os, pathlib, sys
+p = pathlib.Path(sys.argv[1])
+p.write_bytes(b"# caf\xe9 comment\n[Default Applications]\ntext/plain=org.kde.kwrite.desktop;\ninode/directory=thunar.desktop;\n")
+os.chmod(p, 0o640)
+PY
+mod enable files --consent --profile windows --mode dark --json >/dev/null
+grep -q "inode/directory=muda-files.desktop;" "$tmp/cfg/mimeapps.list"
+sym_target="$tmp/external-mimeapps.list"
+printf '[Default Applications]\ninode/directory=muda-files.desktop;\n' > "$sym_target"
+mv "$tmp/cfg/mimeapps.list" "$tmp/real-mimeapps.list"
+ln -s "$sym_target" "$tmp/cfg/mimeapps.list"
+mod disable files --json >/dev/null
+# Symlink target untouched AND backup note STILL exists!
+grep -q "inode/directory=muda-files.desktop;" "$sym_target"
+test -f "$tmp/state/muda/files-mime-backup.json"
+# Once real file is restored in place, undo restores thunar.desktop + preserves 0640 & 0xe9 byte!
+rm -f "$tmp/cfg/mimeapps.list"
+mv "$tmp/real-mimeapps.list" "$tmp/cfg/mimeapps.list"
+python3 "$files_apply" undo --config-dir "$tmp/cfg" --data-dir "$tmp/data" --state-dir "$tmp/state" >/dev/null
+python3 - "$tmp/cfg/mimeapps.list" "$tmp/state/muda/files-mime-backup.json" <<'PY'
+import pathlib, stat, sys
+p = pathlib.Path(sys.argv[1])
+assert not pathlib.Path(sys.argv[2]).exists(), "backup not cleaned after real restore"
+assert stat.S_IMODE(p.stat().st_mode) == 0o640
+raw = p.read_bytes()
+assert b"# caf\xe9 comment\n" in raw
+assert b"inode/directory=thunar.desktop;\n" in raw
+PY
+
+echo "=== [7/8] Settings, default style (zero overrides), missing apps stub, role swap ==="
+mod enable files --consent --profile windows --mode dark --json >/dev/null
+mod set-setting files show_hidden_files true --profile windows --mode dark --json >/dev/null
+mod set-setting files local_previews false --profile windows --mode dark --json >/dev/null
+mod set-setting files details_view_default false --profile windows --mode dark --json >/dev/null
+mod set-setting files single_click_open true --profile windows --mode dark --json >/dev/null
+mod set-setting files max_preview_mb 25 --profile windows --mode dark --json >/dev/null
+mod set-setting files set_default_for_folders false --profile windows --mode dark --json >/dev/null
+
+python3 - "$tmp" "$files_apply" <<'PY'
+import importlib.util, pathlib, sys
+tmp = pathlib.Path(sys.argv[1])
+cur = tmp / "cfg/muda/files/current"
+drc = (cur / "config/dolphinrc").read_text(encoding="utf-8")
+vp = (tmp / "data/dolphin/view_properties/global/.directory").read_text(encoding="utf-8")
+mime = (tmp / "cfg/mimeapps.list").read_bytes()
+assert "SingleClick=true" in drc and "MaximumSize=26214400" in drc and "Plugins=\n" in drc, drc
+assert "HiddenFilesShown=true" in vp and "PreviewsShown=false" in vp and "ViewMode=0" in vp, vp
+assert b"inode/directory=thunar.desktop;" in mime, mime
+
+# Missing modules/apps degrades cleanly
+spec = importlib.util.spec_from_file_location("files_apply", sys.argv[2])
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+iso = tmp / "no-apps"
+res = mod.apply_style(
+    "windows",
+    config_dir=iso / "cfg",
+    data_dir=iso / "data",
+    state_dir=iso / "state",
+    apps_styles_dir=iso / "missing-apps-styles",
+)
+assert res["appName"] == "File Explorer" and res["appIcon"] == "system-file-manager", res
+PY
+
+# Places and first view: only with consent, only once, never over the user's own
+python3 - "$tmp" "$files_apply" <<'PY'
+import importlib.util, pathlib, sys
+spec = importlib.util.spec_from_file_location("files_apply", sys.argv[2])
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+P, V = mod.PLACES_REL, mod.VIEW_REL
+n = 0
+
+def fresh():
+    global n
+    n += 1
+    base = pathlib.Path(sys.argv[1]) / f"user-data-{n}"
+    (base / "data").mkdir(parents=True)
+    return {"config_dir": base / "cfg", "data_dir": base / "data", "state_dir": base / "state"}
+
+# No consent: nothing written
+d = fresh(); mod.apply_style("windows", **d)
+assert not (d["data_dir"] / P).exists() and not (d["data_dir"] / V).exists()
+# Created, follows the style while untouched, gone with default
+mod.apply_style("windows", user_data_consent={P, V}, **d)
+first = (d["data_dir"] / V).read_text()
+assert "Recent" in (d["data_dir"] / P).read_text()
+mod.apply_style("nothing", user_data_consent={P, V}, **d)
+assert (d["data_dir"] / V).read_text() != first
+mod.apply_style("default", **d)
+assert not (d["data_dir"] / P).exists() and not (d["data_dir"] / V).exists()
+# The user changed both: they stay
+d = fresh(); mod.apply_style("windows", user_data_consent={P, V}, **d)
+places = (d["data_dir"] / P).read_text().replace("</xbel>", '<bookmark href="file:///mine"><title>Mine</title></bookmark></xbel>')
+(d["data_dir"] / P).write_text(places); (d["data_dir"] / V).write_text("[Dolphin]\nViewMode=2\n")
+mod.apply_style("nothing", user_data_consent={P, V}, **d); mod.undo_style(**d)
+assert (d["data_dir"] / P).read_text() == places and "ViewMode=2" in (d["data_dir"] / V).read_text()
+# Own places from before: only the extra groups are hidden, once, and undo gives the same file back
+d = fresh(); own = places.replace("Remote-IsHidden>true", "Remote-IsHidden>false").replace("RecentlySaved-IsHidden>true", "RecentlySaved-IsHidden>false")
+(d["data_dir"] / P).write_text(own); mod.apply_style("windows", user_data_consent={P}, **d)
+assert (d["data_dir"] / P).read_text() == places
+(d["data_dir"] / P).write_text(own); mod.apply_style("nothing", user_data_consent={P}, **d)
+assert (d["data_dir"] / P).read_text() == own, "hid again what the user had shown"
+(d["data_dir"] / P).write_text(places); mod.undo_style(**d)
+assert (d["data_dir"] / P).read_text() == own
+# A link is left alone
+d = fresh(); real = d["data_dir"].parent / "real"; real.write_text(own); (d["data_dir"] / P).symlink_to(real)
+mod.apply_style("windows", user_data_consent={P}, **d); mod.undo_style(**d)
+assert real.read_text() == own and (d["data_dir"] / P).is_symlink()
+PY
+
+# Restore defaults, switch to default style -> managed files removed, foreign files survive, mimeapps restored
+mod set-setting files set_default_for_folders true --profile windows --mode dark --json >/dev/null
+grep -q "inode/directory=muda-files.desktop;" "$tmp/cfg/mimeapps.list"
+mod reapply --profile default --mode dark --json >/dev/null
+test ! -e "$tmp/cfg/muda/files/current"
+test ! -e "$tmp/cfg/muda/files/launch"
+test ! -e "$tmp/data/muda/files/current"
+test -f "$tmp/cfg/muda/files/profiles/windows/config/foreign.txt"
+grep -q "inode/directory=thunar.desktop;" "$tmp/cfg/mimeapps.list"
+
+# Role swap files -> alt-files -> delete alt-files
+mod reapply --profile windows --mode dark --json >/dev/null
+mkdir -p "$tmp/shipped/alt-files"
+cat > "$tmp/shipped/alt-files/module.json" <<'EOF'
+{
+  "format": 1,
+  "name": "alt-files",
+  "description": "Alternative files module for swap test",
+  "provides": "files",
+  "hooks": { "apply": "apply.sh", "undo": "undo.sh" }
+}
+EOF
+cat > "$tmp/shipped/alt-files/apply.sh" <<EOF
+#!/usr/bin/env bash
+echo alt-active > "$tmp/alt-files.state"
+EOF
+cat > "$tmp/shipped/alt-files/undo.sh" <<EOF
+#!/usr/bin/env bash
+rm -f "$tmp/alt-files.state"
+EOF
+
+mod enable alt-files --json >/dev/null
+test -f "$tmp/alt-files.state"
+test ! -e "$tmp/cfg/muda/files/current"
+grep -q "inode/directory=thunar.desktop;" "$tmp/cfg/mimeapps.list"
+rm -rf "$tmp/shipped/alt-files"
+mod doctor --json >/dev/null
+mod startup --json >/dev/null
+
+echo "=== [8/8] Live graphical Dolphin test (nested Hyprland session, dark/light, both outputs) ==="
+if [[ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]]; then
+    # Use a clean XDG_CONFIG_HOME/XDG_DATA_HOME without stub user dolphinrc so Dolphin loads our XDG_*_DIRS overlay
+    live_cfg="$tmp/live-cfg"
+    live_data="$tmp/live-data"
+    live_state="$tmp/live-state"
+    demo="$tmp/demo"
+    mkdir -p "$live_cfg" "$live_data" "$live_state" "$demo/Project Atlas" "$demo/Invoices" "$demo/Photos"
+    printf 'Meeting notes\n- agenda\n' > "$demo/meeting-notes.txt"
+    printf 'a,b,c\n1,2,3\n' > "$demo/budget-2026.csv"
+    printf 'pdf\n' > "$demo/setup-guide.pdf"
+
+    hyprctl eval 'hl.window_rule({ match = { class = "org.kde.dolphin" }, monitor = "WAYLAND-1", float = true, move = { 120, 80 }, size = { 1120, 680 } })' >/dev/null
+
+    run_live_shot() {
+        local style="$1" mode="$2"
+        python3 "$theme_apply" apply "$style" --mode "$mode" \
+            --config-dir "$live_cfg" --state-dir "$live_state/theme" --no-live >/dev/null
+        python3 "$files_apply" apply "$style" --mode "$mode" \
+            --config-dir "$live_cfg" --data-dir "$live_data" --state-dir "$live_state" --consent >/dev/null
+
+        XDG_CONFIG_HOME="$live_cfg" \
+        XDG_DATA_HOME="$live_data" \
+        XDG_STATE_HOME="$live_state" \
+        QT_QPA_PLATFORMTHEME=kde \
+        "$live_cfg/muda/files/launch" "$demo" >/tmp/part-files-dolphin-${style}-${mode}.log 2>&1 &
+        local dpid=$!
+        for _ in {1..80}; do
+            local cnt
+            cnt="$(hyprctl -j clients | jq '[.[] | select(.class == "org.kde.dolphin")] | length')"
+            ((cnt >= 1)) && break
+            sleep 0.1
+        done
+        sleep 1.8
+        "$root/tools/nested/shot" "files-${style}-${mode}"
+
+        # Click inside the window (toolbar / file list) using virtual pointer
+        if [[ -x "$root/tools/nested/pointer" ]]; then
+            "$root/tools/nested/pointer" move 360 220 click >/dev/null 2>&1 || true
+        fi
+
+        # Move to second rotated output (HEADLESS-2) and shoot
+        hyprctl eval 'hl.dispatch(hl.dsp.window.move({ monitor = "HEADLESS-2", window = "class:org.kde.dolphin" }))' >/dev/null
+        sleep 0.8
+        "$root/tools/nested/shot" "files-${style}-${mode}-mon2"
+
+        kill "$dpid" 2>/dev/null || true
+        wait "$dpid" 2>/dev/null || true
+        sleep 0.4
+    }
+
+    run_live_shot windows dark
+    run_live_shot windows light
+    run_live_shot nothing dark
+    run_live_shot nothing light
+
+    [[ ! -e $live_data/kxmlgui5/dolphin/dolphinui.rc ]] || { echo "FAIL: Dolphin wrote a toolbar file for the user" >&2; exit 1; }
+
+    # Verify live shots: nothing dark has ZERO blue folder pixels inside Dolphin window!
+    python3 - "$root/build/shots/files-nothing-dark-WAYLAND-1.png" "$root/build/shots/files-windows-dark-WAYLAND-1.png" "$root/build/shots/files-windows-light-WAYLAND-1.png" <<'PY'
+import sys
+import numpy as np
+from PIL import Image
+
+# 0. Text on its ground is readable, and Places is the only panel: beside it, under the header,
+#    comes the list at once; at the bottom no terminal
+def light(c):
+    c = np.asarray(c) / 255.0
+    c = np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
+    return c @ np.array([0.2126, 0.7152, 0.0722])
+
+for shot in ("windows-dark", "windows-light", "nothing-dark", "nothing-light"):
+    im = Image.open(sys.argv[1].replace("nothing-dark", shot)).convert("RGB").crop((120, 80, 1240, 760))
+    for part, box in {"places": (24, 132 if shot[0] == "w" else 80, 150, 330), "names": (275, 175, 420, 300) if shot[0] == "w" else (215, 130, 330, 260), "toolbar": (0, 8, 1120, 42), "status": (268 if shot[0] == "w" else 184, 658, 400, 678)}.items():
+        a = np.asarray(im.crop(box)).reshape(-1, 3)
+        colours, count = np.unique(a, axis=0, return_counts=True)
+        ground = light(colours[count.argmax()])
+        l = light(a)
+        ratio = max((np.maximum(l, ground) + 0.05) / (np.minimum(l, ground) + 0.05))
+        assert ratio >= 4.5, f"{shot}: {part} is not readable, contrast {ratio:.1f}"
+    for part, box in {"information panel": (960, 330, 1110, 640), "terminal": (280, 560, 1100, 640)}.items():
+        spread = int(np.ptp(np.asarray(im.crop(box)).reshape(-1, 3), axis=0).max())
+        assert spread <= 6, f"{shot}: something is where only the empty list should be ({part}, {spread})"
+    if shot.startswith("nothing"):
+        # Without the column of file icons: Muda-Nothing may not be built here
+        a = np.delete(np.asarray(im).astype(int), np.s_[190:214], axis=1)
+        coloured = int(((a.max(axis=2) - a.min(axis=2)) > 30).sum())
+        assert coloured == 0, f"{shot}: {coloured} coloured pixels"
+
+# The window really was on the second output too
+for shot in ("windows-dark", "windows-light", "nothing-dark", "nothing-light"):
+    im = Image.open(sys.argv[1].replace("nothing-dark-WAYLAND-1", f"{shot}-mon2-HEADLESS-2")).convert("L")
+    assert np.asarray(im).std() > 3, f"{shot}: no window on HEADLESS-2"
+
+# 1. Nothing dark: zero saturated blue pixels inside Dolphin window
+n_img = Image.open(sys.argv[1]).convert("RGB")
+n_crop = np.asarray(n_img.crop((120, 80, 1240, 760))).astype(int)
+r, g, b = n_crop[:, :, 0], n_crop[:, :, 1], n_crop[:, :, 2]
+blue_px = int(np.sum((b - np.maximum(r, g)) > 30))
+assert blue_px == 0, f"found {blue_px} blue pixels in nothing dark Dolphin window!"
+
+# 2. Windows dark vs light: light window must be markedly brighter than dark window
+wd = np.asarray(Image.open(sys.argv[2]).convert("RGB").crop((300, 220, 1100, 660))).mean()
+wl = np.asarray(Image.open(sys.argv[3]).convert("RGB").crop((300, 220, 1100, 660))).mean()
+assert wd < 80, f"windows dark canvas too bright: mean={wd:.1f}"
+assert wl > 180, f"windows light canvas too dark: mean={wl:.1f}"
+print(f"Live pixel checks OK: nothing_blue_px={blue_px}, win_dark_luma={wd:.1f}, win_light_luma={wl:.1f}")
+PY
+else
+    echo "SKIP live graphical Dolphin check (no HYPRLAND_INSTANCE_SIGNATURE)"
+fi
+
+echo "PASS: tests/parts/files"

@@ -1,0 +1,316 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# muda shell-prompt module — fast, modular interactive zsh setup.
+# Include from ~/.zshrc with one line:
+#   source /path/to/muda/modules/shell-prompt/zsh/init.zsh
+# Never replaces ~/.zshrc; user overrides load last from ~/.config/muda/zsh/user.zsh.
+
+[[ -o interactive ]] || return 0
+
+zmodload zsh/datetime 2>/dev/null || true
+zmodload zsh/stat 2>/dev/null || true
+
+typeset -g _MUDA_ZSH_DIR="${${(%):-%x}:A:h}"
+typeset -g _MUDA_CFG_DIR="${MUDA_USER_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/muda}"
+typeset -g _MUDA_CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/muda"
+typeset -g _MUDA_STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/zsh"
+
+[[ -d "$_MUDA_CACHE_DIR" ]] || mkdir -p "$_MUDA_CACHE_DIR"
+[[ -d "$_MUDA_STATE_DIR" ]] || mkdir -p "$_MUDA_STATE_DIR"
+
+# Managed module settings (written by modules/shell-prompt/apply.sh; optional)
+if [[ -r "$_MUDA_CFG_DIR/zsh/settings.zsh" ]]; then
+    source "$_MUDA_CFG_DIR/zsh/settings.zsh"
+fi
+
+# ---------------------------------------------------------------------------
+# History (shared, deduplicated, ignores leading space)
+# ---------------------------------------------------------------------------
+HISTSIZE=${_MUDA_OPT_HISTSIZE:-50000}
+SAVEHIST=${_MUDA_OPT_HISTSIZE:-50000}
+HISTFILE="$_MUDA_STATE_DIR/history"
+
+setopt SHARE_HISTORY
+setopt INC_APPEND_HISTORY
+setopt EXTENDED_HISTORY
+setopt HIST_IGNORE_ALL_DUPS
+setopt HIST_FIND_NO_DUPS
+setopt HIST_SAVE_NO_DUPS
+setopt HIST_IGNORE_SPACE
+setopt HIST_REDUCE_BLANKS
+setopt AUTO_CD
+setopt INTERACTIVE_COMMENTS
+
+# ---------------------------------------------------------------------------
+# Menu completion (case-insensitive, cached zcompdump for fast startup)
+# ---------------------------------------------------------------------------
+autoload -Uz compinit
+typeset -g _muda_zcompdump="$_MUDA_CACHE_DIR/zcompdump"
+typeset -i _muda_dump_fresh=0
+if [[ -f "$_muda_zcompdump" ]] && (( $+builtins[zstat] )); then
+    typeset -i _muda_mtime=0
+    zstat -A _muda_mtime +mtime "$_muda_zcompdump" 2>/dev/null || _muda_mtime=0
+    (( EPOCHSECONDS - _muda_mtime < 86400 )) && _muda_dump_fresh=1
+fi
+if (( _muda_dump_fresh )); then
+    compinit -C -d "$_muda_zcompdump"
+else
+    compinit -d "$_muda_zcompdump"
+    [[ -r "$_muda_zcompdump" ]] && zcompile "$_muda_zcompdump" 2>/dev/null || true
+fi
+unset _muda_dump_fresh _muda_mtime
+
+zstyle ':completion:*' menu select
+zstyle ':completion:*' matcher-list 'm:{a-zA-Z}={A-Za-z}' 'r:|[._-]=* r:|=*'
+zstyle ':completion:*' group-name ''
+zstyle ':completion:*' special-dirs true
+
+# ---------------------------------------------------------------------------
+# Keybindings & ZLE plugins (only when ZLE is active, i.e. on a real TTY)
+# ---------------------------------------------------------------------------
+_muda_source_first() {
+    local f
+    for f in "$@"; do
+        if [[ -r "$f" ]]; then
+            source "$f"
+            return 0
+        fi
+    done
+    return 1
+}
+
+if [[ -t 0 && -o zle ]]; then
+    bindkey -e
+
+    # Word motion
+    bindkey '^[[1;5D' backward-word
+    bindkey '^[[1;5C' forward-word
+    bindkey '^[Od'    backward-word
+    bindkey '^[Oc'    forward-word
+
+    # Home / End / Delete
+    bindkey '^[[H'    beginning-of-line
+    bindkey '^[OH'    beginning-of-line
+    bindkey '^[[1~'   beginning-of-line
+    bindkey '^[[F'    end-of-line
+    bindkey '^[OF'    end-of-line
+    bindkey '^[[4~'   end-of-line
+    bindkey '^[[3~'   delete-char
+
+    # Ctrl+Backspace (traditional ^H and kitty keyboard protocol CSI u)
+    bindkey '^H'         backward-kill-word
+    bindkey '^[[127;5u'  backward-kill-word
+
+    # Autosuggestions
+    ZSH_AUTOSUGGEST_MANUAL_REBIND=1
+    ZSH_AUTOSUGGEST_BUFFER_MAX_SIZE=20
+    _muda_source_first \
+        /usr/share/zsh/plugins/zsh-autosuggestions/zsh-autosuggestions.zsh \
+        /usr/share/zsh-autosuggestions/zsh-autosuggestions.zsh
+
+    # History search with arrows (plugin if installed, built-in prefix search otherwise)
+    if _muda_source_first \
+        /usr/share/zsh/plugins/zsh-history-substring-search/zsh-history-substring-search.zsh \
+        /usr/share/zsh-history-substring-search/zsh-history-substring-search.zsh; then
+        bindkey '^[[A' history-substring-search-up
+        bindkey '^[[B' history-substring-search-down
+        bindkey '^[OA' history-substring-search-up
+        bindkey '^[OB' history-substring-search-down
+    else
+        bindkey '^[[A' history-beginning-search-backward
+        bindkey '^[[B' history-beginning-search-forward
+        bindkey '^[OA' history-beginning-search-backward
+        bindkey '^[OB' history-beginning-search-forward
+    fi
+
+    # fzf (static system scripts avoid spawning a subshell on startup)
+    if (( $+commands[fzf] )); then
+        _muda_source_first /usr/share/fzf/key-bindings.zsh /usr/share/doc/fzf/examples/key-bindings.zsh
+        _muda_source_first /usr/share/fzf/completion.zsh /usr/share/doc/fzf/examples/completion.zsh
+    fi
+fi
+
+# zoxide (cached + byte-compiled init script avoids forking zoxide on every startup)
+if (( $+commands[zoxide] )); then
+    typeset -g _muda_zoxide_cache="$_MUDA_CACHE_DIR/zoxide.zsh"
+    if [[ ! -r "$_muda_zoxide_cache" || "$commands[zoxide]" -nt "$_muda_zoxide_cache" ]]; then
+        zoxide init zsh >|"$_muda_zoxide_cache" 2>/dev/null || rm -f "$_muda_zoxide_cache"
+        [[ -r "$_muda_zoxide_cache" ]] && zcompile "$_muda_zoxide_cache" 2>/dev/null || true
+    fi
+    [[ -r "$_muda_zoxide_cache" ]] && source "$_muda_zoxide_cache"
+fi
+
+# ---------------------------------------------------------------------------
+# Few safe interactive aliases (never alter standard command semantics)
+# ---------------------------------------------------------------------------
+if (( $+commands[eza] )); then
+    alias ll='eza -la --icons=auto --group-directories-first'
+    alias la='eza -a --icons=auto --group-directories-first'
+    alias lt='eza --tree --level=2 --icons=auto'
+else
+    alias ll='ls -la --color=auto'
+    alias la='ls -A --color=auto'
+fi
+
+if (( $+commands[bat] )); then
+    alias batp='bat --paging=auto'
+fi
+
+# Profile-aware fastfetch wrapper (original remains available as `command fastfetch`)
+typeset -g _MUDA_FETCH_RUN=""
+if [[ -r "$_MUDA_CFG_DIR/fetch/run.sh" ]]; then
+    _MUDA_FETCH_RUN="$_MUDA_CFG_DIR/fetch/run.sh"
+elif [[ -r "${_MUDA_ZSH_DIR:h:h}/fetch/run.sh" ]]; then
+    _MUDA_FETCH_RUN="${_MUDA_ZSH_DIR:h:h}/fetch/run.sh"
+fi
+if [[ -n "$_MUDA_FETCH_RUN" ]]; then
+    fastfetch() {
+        if [[ -r "$_MUDA_FETCH_RUN" ]]; then
+            bash "$_MUDA_FETCH_RUN" "$@"
+        else
+            command fastfetch "$@"
+        fi
+    }
+fi
+
+# Run fastfetch once when a fresh terminal window opens (interactive TTY, first shell only;
+# never in splits, tmux, screen, ssh, scripts, or when disabled in fetch/settings.json).
+_muda_maybe_auto_fetch() {
+    [[ -t 0 && -t 1 ]] || return 0
+    (( SHLVL <= 1 )) || return 0
+    [[ -z "${MUDA_FETCH_SHOWN:-}" && -z "${MUDA_NO_AUTO_FETCH:-}" ]] || return 0
+    [[ -z "${MUDA_KITTY_SPLIT:-}" ]] || return 0
+    [[ -z "${TMUX:-}" && -z "${STY:-}" ]] || return 0
+    [[ -z "${SSH_CONNECTION:-}" && -z "${SSH_TTY:-}" ]] || return 0
+    [[ -r "$_MUDA_FETCH_RUN" ]] || return 0
+    (( $+commands[fastfetch] )) || return 0
+
+    local sfile="$_MUDA_CFG_DIR/fetch/settings.json"
+    if [[ -r "$sfile" ]]; then
+        local raw="$(<"$sfile")"
+        local compact="${raw//[[:space:]]/}"
+        [[ "$compact" == *'"runOnOpen":false'[,\}]* ]] && return 0
+    fi
+
+    export MUDA_FETCH_SHOWN=1
+    fastfetch
+}
+
+# ---------------------------------------------------------------------------
+# Native per-style prompt (no external prompt framework)
+# PROMPT_SUBST stays off; prompts also pass branch/path via psvar (%1v/%2v)
+# so untrusted repo/folder names can never execute even if user.zsh turns it on.
+# ---------------------------------------------------------------------------
+_muda_is_utf8() {
+    (( ${_MUDA_OPT_ASCII:-0} )) && return 1
+    [[ -z "${MUDA_PROMPT_ASCII:-}" ]] || return 1
+    local loc="${LC_ALL:-${LC_CTYPE:-${LANG:-}}}"
+    [[ "${loc:l}" == *utf-8* || "${loc:l}" == *utf8* ]]
+}
+
+typeset -g _MUDA_CMD_START=""
+typeset -g _MUDA_LAST_DURATION=""
+typeset -g _MUDA_LAST_STATUS=0
+typeset -g _MUDA_GIT_BRANCH=""
+typeset -g _MUDA_LOADED_PROMPT=""
+
+# Pure-zsh git branch reader (zero forks; reads .git/HEAD directly)
+_muda_read_git_branch() {
+    _MUDA_GIT_BRANCH=""
+    local dir="$PWD" head_file gitdir line
+    while [[ -n "$dir" ]]; do
+        if [[ -f "$dir/.git/HEAD" ]]; then
+            head_file="$dir/.git/HEAD"
+            break
+        elif [[ -f "$dir/.git" ]]; then
+            IFS= read -r line < "$dir/.git" 2>/dev/null || break
+            if [[ "$line" == "gitdir: "* ]]; then
+                gitdir="${line#gitdir: }"
+                [[ "$gitdir" == /* ]] || gitdir="$dir/$gitdir"
+                [[ -f "$gitdir/HEAD" ]] && head_file="$gitdir/HEAD"
+            fi
+            break
+        fi
+        [[ "$dir" == "/" ]] && break
+        dir="${dir:h}"
+    done
+    [[ -n "$head_file" ]] || return 0
+    IFS= read -r line < "$head_file" 2>/dev/null || return 0
+    if [[ "$line" == "ref: refs/heads/"* ]]; then
+        _MUDA_GIT_BRANCH="${line#ref: refs/heads/}"
+    elif [[ -n "$line" ]]; then
+        _MUDA_GIT_BRANCH="${line[1,7]}"
+    fi
+}
+
+_muda_detect_profile() {
+    local p="${MUDA_PROFILE:-}"
+    if [[ -z "$p" && -r "$_MUDA_CFG_DIR/active-profile" ]]; then
+        IFS= read -r p < "$_MUDA_CFG_DIR/active-profile" 2>/dev/null || p=""
+    fi
+    case "$p" in
+        windows|nothing|default) REPLY="$p" ;;
+        *) REPLY="default" ;;
+    esac
+}
+
+_muda_preexec() {
+    _MUDA_CMD_START="${EPOCHREALTIME:-}"
+}
+
+_muda_precmd() {
+    _MUDA_LAST_STATUS=$?
+    _MUDA_LAST_DURATION=""
+    local -i _muda_min_dur=${_MUDA_OPT_DURATION_MIN:-2}
+    if (( _muda_min_dur > 0 )) && [[ -n "$_MUDA_CMD_START" && -n "${EPOCHREALTIME:-}" ]]; then
+        local -F elapsed=$(( EPOCHREALTIME - _MUDA_CMD_START ))
+        if (( elapsed >= _muda_min_dur )); then
+            local -i secs
+            secs=$(( elapsed ))
+            if (( secs >= 60 )); then
+                _MUDA_LAST_DURATION="$(( secs / 60 ))m$(( secs % 60 ))s"
+            else
+                _MUDA_LAST_DURATION="${secs}s"
+            fi
+        fi
+    fi
+    _MUDA_CMD_START=""
+
+    if (( ${_MUDA_OPT_SHOW_GIT:-1} )); then
+        _muda_read_git_branch
+    else
+        _MUDA_GIT_BRANCH=""
+    fi
+
+    local REPLY
+    _muda_detect_profile
+    if [[ "$REPLY" != "$_MUDA_LOADED_PROMPT" ]]; then
+        local pfile="$_MUDA_ZSH_DIR/prompts/${REPLY}.zsh"
+        [[ -r "$pfile" ]] || pfile="$_MUDA_ZSH_DIR/prompts/default.zsh"
+        source "$pfile"
+        _MUDA_LOADED_PROMPT="$REPLY"
+    fi
+    (( $+functions[_muda_prompt_render] )) && _muda_prompt_render
+}
+
+autoload -Uz add-zsh-hook
+add-zsh-hook preexec _muda_preexec
+add-zsh-hook precmd _muda_precmd
+
+# Syntax highlighting MUST be sourced last among zsh plugins (requires ZLE)
+if [[ -t 0 && -o zle ]]; then
+    _muda_source_first \
+        /usr/share/zsh/plugins/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh \
+        /usr/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh
+fi
+
+unset -f _muda_source_first
+
+# User overrides load last (never overwritten by updates)
+if [[ -r "$_MUDA_CFG_DIR/zsh/user.zsh" ]]; then
+    source "$_MUDA_CFG_DIR/zsh/user.zsh"
+fi
+
+_muda_maybe_auto_fetch
+unset -f _muda_maybe_auto_fetch
+
+return 0

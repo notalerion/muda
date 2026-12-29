@@ -1,0 +1,134 @@
+{
+  "format": 1,
+  "style": "default",
+  "description": "Default Caelestia style: preserves original application names and icons while keeping role bindings addressable.",
+  "roles": {
+    "files": {
+      "name": "",
+      "icon": "",
+      "desktopIds": ["org.kde.dolphin", "dolphin", "thunar", "org.gnome.Nautilus", "nemo", "pcmanfm"],
+      "wmClasses": ["dolphin", "org.kde.dolphin", "thunar", "org.gnome.Nautilus", "nautilus", "nemo", "pcmanfm"]
+    },
+    "terminal": {
+      "name": "",
+      "icon": "",
+      "desktopIds": ["kitty", "kitty-open", "org.kde.konsole", "foot", "Alacritty", "org.wezfurlong.wezterm", "com.mitchellh.ghostty"],
+      "wmClasses": ["kitty", "org.kde.konsole", "konsole", "foot", "Alacritty", "org.wezfurlong.wezterm", "wezterm", "com.mitchellh.ghostty", "ghostty"]
+    },
+    "settings": {
+      "name": "",
+      "icon": "",
+      "desktopIds": ["muda-settings", "systemsettings", "kdesystemsettings"],
+      "wmClasses": ["muda-settings", "org.quickshell", "systemsettings", "kdesystemsettings"]
+    },
+    "text-editor": {
+      "name": "",
+      "icon": "",
+      "desktopIds": ["org.kde.kwrite", "org.kde.kate", "org.xfce.mousepad", "org.gnome.TextEditor"],
+      "wmClasses": ["kwrite", "org.kde.kwrite", "kate", "org.kde.kate", "mousepad", "org.gnome.TextEditor", "gnome-text-editor"]
+    },
+    "calculator": {
+      "name": "",
+      "icon": "",
+      "desktopIds": ["org.kde.kcalc", "org.gnome.Calculator"],
+      "wmClasses": ["kcalc", "org.kde.kcalc", "org.gnome.Calculator"]
+    },
+    "photos": {
+      "name": "",
+      "icon": "",
+      "desktopIds": ["org.kde.gwenview", "org.gnome.Loupe"],
+      "wmClasses": ["gwenview", "org.kde.gwenview", "loupe", "org.gnome.Loupe"]
+    },
+    "video": {
+      "name": "",
+      "icon": "",
+      "desktopIds": ["org.kde.haruna", "mpv", "vlc"],
+      "wmClasses": ["haruna", "org.kde.haruna", "mpv", "vlc"]
+    },
+    "music": {
+      "name": "",
+      "icon": "",
+      "desktopIds": ["org.kde.elisa", "io.bassi.Amberol", "audacious", "org.strawberrymusicplayer.strawberry"],
+      "wmClasses": ["elisa", "org.kde.elisa", "amberol", "io.bassi.Amberol", "audacious", "org.strawberrymusicplayer.strawberry", "strawberry"]
+    },
+    "pdf": {
+      "name": "",
+      "icon": "",
+      "desktopIds": ["org.kde.okular", "okularApplication_pdf", "org.gnome.Evince", "org.gnome.Papers"],
+      "wmClasses": ["okular", "org.kde.okular", "evince", "papers", "org.gnome.Evince", "org.gnome.Papers"]
+    },
+    "archives": {
+      "name": "",
+      "icon": "",
+      "desktopIds": ["org.kde.ark", "org.gnome.FileRoller"],
+      "wmClasses": ["ark", "org.kde.ark", "file-roller"]
+    },
+    "screenshots": {
+      "name": "",
+      "icon": "",
+      "desktopIds": ["org.kde.spectacle", "satty"],
+      "wmClasses": ["spectacle", "org.kde.spectacle", "satty"]
+    },
+    "task-manager": {
+      "name": "",
+      "icon": "",
+      "desktopIds": ["org.kde.plasma-systemmonitor", "io.missioncenter.MissionCenter", "rproc"],
+      "wmClasses": ["plasma-systemmonitor", "org.kde.plasma-systemmonitor", "missioncenter", "io.missioncenter.MissionCenter", "rproc"]
+    },
+    "mail": {
+      "name": "",
+      "icon": "",
+      "desktopIds": ["org.mozilla.Thunderbird", "thunderbird", "org.kde.kmail2"],
+      "wmClasses": ["thunderbird", "org.mozilla.Thunderbird", "kmail"]
+    },
+    "calendar": {
+      "name": "",
+      "icon": "",
+      "desktopIds": ["org.kde.merkuro.calendar", "org.gnome.Calendar", "org.kde.korganizer"],
+      "wmClasses": ["merkuro-calendar", "org.kde.merkuro.calendar", "gnome-calendar", "org.gnome.Calendar", "korganizer"]
+    },
+    "clock": {
+      "name": "",
+      "icon": "",
+      "desktopIds": ["org.kde.kclock", "org.gnome.clocks"],
+      "wmClasses": ["kclock", "org.kde.kclock", "org.gnome.clocks"]
+    },
+    "weather": {
+      "name": "",
+      "icon": "",
+      "desktopIds": ["org.kde.kweather", "org.gnome.Weather"],
+      "wmClasses": ["kweather", "org.kde.kweather", "org.gnome.Weather"]
+    },
+    "camera": {
+      "name": "",
+      "icon": "",
+      "desktopIds": ["org.gnome.Snapshot", "org.kde.kamoso", "org.gnome.Cheese"],
+      "wmClasses": ["snapshot", "org.gnome.Snapshot", "kamoso", "org.kde.kamoso", "cheese"]
+    },
+    "paint": {
+      "name": "",
+      "icon": "",
+      "desktopIds": ["com.github.PintaProject.Pinta", "org.kde.kolourpaint"],
+      "wmClasses": ["Pinta", "pinta", "com.github.PintaProject.Pinta", "kolourpaint", "org.kde.kolourpaint"]
+    },
+    "disks": {
+      "name": "",
+      "icon": "",
+      "desktopIds": ["org.kde.partitionmanager", "org.gnome.DiskUtility"],
+      "wmClasses": ["partitionmanager", "org.kde.partitionmanager", "gnome-disks"]
+    },
+    "software": {
+      "name": "",
+      "icon": "",
+      "desktopIds": ["org.manjaro.pamac.manager", "org.kde.discover"],
+      "wmClasses": ["pamac-manager", "org.manjaro.pamac.manager", "plasma-discover", "org.kde.discover"]
+    },
+    "web-browser": {
+      "name": "",
+      "icon": "",
+      "preserveOriginal": true,
+      "desktopIds": ["firefox", "chromium", "brave-browser", "vivaldi-stable", "librewolf", "google-chrome"],
+      "wmClasses": ["firefox", "chromium", "brave-browser", "vivaldi-stable", "librewolf", "google-chrome"]
+    }
+  }
+}

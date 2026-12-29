@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Exactly one program asks for passwords: that of the system, or ours when the style has a prompt.
+# With stand-ins for both; no real password, no system bus. Needs build/prefix.
+set -euo pipefail
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+mkdir -p "$tmp"/{home,run,services}; chmod 700 "$tmp/run"
+cp "$root/shell/profiles/services/polkit.qml" "$tmp/services/PolkitService.qml"
+cp "$root/tests/offscreen/polkit-agent.d/shell.qml" "$tmp/"
+printf 'import QtQuick\nQtObject { property bool isRegistered: true; property bool isActive: false; property var flow: null }\n' >"$tmp/PolkitHost.qml"
+printf '#!/bin/sh\ntrap "sleep 0.4; echo end >>%s/agent; exit" TERM\necho start >>%s/agent\nwhile :; do sleep 0.05; done\n' "$tmp" "$tmp" >"$tmp/agent.sh"; chmod +x "$tmp/agent.sh"
+env -i PATH="$PATH" HOME="$tmp/home" XDG_RUNTIME_DIR="$tmp/run" LANG=C.UTF-8 AGENT="$tmp/agent.sh" \
+    QML_IMPORT_PATH="$root/build/prefix/lib/qt6/qml" QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
+    timeout 20 qs -p "$tmp" >"$tmp/log" 2>&1 || true
+sed -n 's/.*RESULT //p' "$tmp/log"
+if [[ $(tr '\n' ' ' <"$tmp/agent") == "start end start "* ]]; then echo "ok    the agent of the system started, ended and came back"; else echo "FAIL  agent: $(tr '\n' ' ' <"$tmp/agent")"; exit 1; fi
+if ! grep -q "RESULT done" "$tmp/log" || grep -q "RESULT FAIL" "$tmp/log"; then grep -v RESULT "$tmp/log" | tail; exit 1; fi

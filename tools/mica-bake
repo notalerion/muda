@@ -1,0 +1,155 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Bake a cached Windows 11 Mica wallpaper image once per (wallpaper, output, mode, kind).
+
+Mica is NOT a live blur: the desktop wallpaper is strongly blurred once, boosted in
+saturation, blended through a WinUI 3 Luminosity layer, and alpha-composited with the
+Mica tint color. Unfocused windows and battery-saver / transparency-off states use the
+plain fallback color instead.
+
+Parameter source: Microsoft WinUI 3 / Windows App SDK MicaController defaults
+(Microsoft.UI.Composition.SystemBackdrops.MicaController, MicaKind.Base and
+MicaKind.BaseAlt; microsoft/microsoft-ui-xaml, MIT):
+  - base dark:  tint #202020, tint_opacity 0.80, luminosity_opacity 1.0, fallback #202020
+  - base light: tint #F3F3F3, tint_opacity 0.50, luminosity_opacity 1.0, fallback #F3F3F3
+  - alt  dark:  tint #0A0A0A, tint_opacity 0.00, luminosity_opacity 1.0, fallback #202020
+  - alt  light: tint #DADADA, tint_opacity 0.50, luminosity_opacity 1.0, fallback #E8E8E8
+"""
+
+import argparse
+import hashlib
+import os
+import sys
+from pathlib import Path
+
+# Source: WinUI 3 MicaController (MicaKind.Base / BaseAlt)
+RECIPES = {
+    ("base", "dark"):  ((0x20, 0x20, 0x20), 0.80, 1.00, (0x20, 0x20, 0x20)),
+    ("base", "light"): ((0xF3, 0xF3, 0xF3), 0.50, 1.00, (0xF3, 0xF3, 0xF3)),
+    ("alt",  "dark"):  ((0x0A, 0x0A, 0x0A), 0.00, 1.00, (0x20, 0x20, 0x20)),
+    ("alt",  "light"): ((0xDA, 0xDA, 0xDA), 0.50, 1.00, (0xE8, 0xE8, 0xE8)),
+}
+
+
+def set_lum(r: float, g: float, b: float, target_l: float) -> tuple[float, float, float]:
+    """W3C Compositing / WinUI 3 Luminosity blend SetLum + ClipColor (Rec.709)."""
+    cur_l = 0.2126 * r + 0.7152 * g + 0.0722 * b
+    d = target_l - cur_l
+    r += d
+    g += d
+    b += d
+    lo = min(r, g, b)
+    hi = max(r, g, b)
+    if lo < 0.0 and target_l != lo:
+        scale = target_l / (target_l - lo)
+        r = target_l + (r - target_l) * scale
+        g = target_l + (g - target_l) * scale
+        b = target_l + (b - target_l) * scale
+    if hi > 1.0 and hi != target_l:
+        scale = (1.0 - target_l) / (hi - target_l)
+        r = target_l + (r - target_l) * scale
+        g = target_l + (g - target_l) * scale
+        b = target_l + (b - target_l) * scale
+    return (
+        0.0 if r < 0.0 else (1.0 if r > 1.0 else r),
+        0.0 if g < 0.0 else (1.0 if g > 1.0 else g),
+        0.0 if b < 0.0 else (1.0 if b > 1.0 else b),
+    )
+
+
+def cache_path_for(wallpaper: Path, width: int, height: int, mode: str, kind: str) -> Path:
+    st = wallpaper.stat()
+    key = f"v1|{wallpaper.resolve()}|{st.st_mtime_ns}|{st.st_size}|{width}x{height}|{mode}|{kind}"
+    digest = hashlib.sha256(key.encode("utf-8")).hexdigest()[:20]
+    cache_root = Path(os.environ.get("XDG_CACHE_HOME") or (Path.home() / ".cache")) / "muda" / "mica"
+    cache_root.mkdir(parents=True, exist_ok=True)
+    return cache_root / f"mica-{kind}-{mode}-{digest}.png"
+
+
+def bake_mica(wallpaper: Path, width: int, height: int, mode: str, kind: str, out_path: Path) -> Path:
+    from PIL import Image, ImageEnhance, ImageFilter, ImageOps
+
+    tint_rgb, tint_opacity, lum_opacity, _ = RECIPES[(kind, mode)]
+    tr, tg, tb = tint_rgb[0] / 255.0, tint_rgb[1] / 255.0, tint_rgb[2] / 255.0
+    target_l = 0.2126 * tr + 0.7152 * tg + 0.0722 * tb
+
+    # Downscale to ~320 px on long edge preserving output aspect ratio (cover crop).
+    # Blur radius 24 at 320 px == ~144 px Gaussian at 1920 px (broad ambient wash).
+    long_edge = 320
+    if width >= height:
+        work_w = long_edge
+        work_h = max(32, round(long_edge * height / max(1, width)))
+    else:
+        work_h = long_edge
+        work_w = max(32, round(long_edge * width / max(1, height)))
+
+    with Image.open(wallpaper) as raw:
+        img = raw.convert("RGB")
+        img = ImageOps.fit(img, (work_w, work_h), method=Image.Resampling.LANCZOS)
+
+    img = ImageEnhance.Color(img).enhance(1.25)
+    img = img.filter(ImageFilter.GaussianBlur(radius=24))
+
+    src = list(img.get_flattened_data() if hasattr(img, "get_flattened_data") else img.getdata())
+    dst = []
+    inv_lum = 1.0 - lum_opacity
+    inv_tint = 1.0 - tint_opacity
+    for pr, pg, pb in src:
+        r0, g0, b0 = pr / 255.0, pg / 255.0, pb / 255.0
+        lr, lg, lb = set_lum(r0, g0, b0, target_l)
+        # Luminosity blend layer
+        br = r0 * inv_lum + lr * lum_opacity
+        bg = g0 * inv_lum + lg * lum_opacity
+        bb = b0 * inv_lum + lb * lum_opacity
+        # Tint layer over luminosity layer
+        fr = br * inv_tint + tr * tint_opacity
+        fg = bg * inv_tint + tg * tint_opacity
+        fb = bb * inv_tint + tb * tint_opacity
+        dst.append((
+            int(round(fr * 255.0)),
+            int(round(fg * 255.0)),
+            int(round(fb * 255.0)),
+        ))
+
+    out_img = Image.new("RGB", (work_w, work_h))
+    out_img.putdata(dst)
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = out_path.with_suffix(".tmp.png")
+    out_img.save(tmp, format="PNG", optimize=True)
+    os.replace(tmp, out_path)
+    return out_path
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="Bake cached Windows 11 Mica wallpaper texture")
+    ap.add_argument("--wallpaper", required=True, help="Path to wallpaper image")
+    ap.add_argument("--width", type=int, default=1920, help="Target output logical width")
+    ap.add_argument("--height", type=int, default=1080, help="Target output logical height")
+    ap.add_argument("--mode", choices=("dark", "light"), default="dark")
+    ap.add_argument("--kind", choices=("base", "alt"), default="base")
+    ap.add_argument("--out", default="", help="Optional explicit output PNG path")
+    args = ap.parse_args()
+
+    wp = Path(args.wallpaper)
+    if not wp.is_file():
+        print(f"mica-bake: wallpaper not found: {wp}", file=sys.stderr)
+        return 1
+
+    out_path = Path(args.out) if args.out else cache_path_for(wp, args.width, args.height, args.mode, args.kind)
+    if not args.out and out_path.is_file():
+        print(out_path)
+        return 0
+
+    try:
+        bake_mica(wp, args.width, args.height, args.mode, args.kind, out_path)
+    except Exception as exc:
+        print(f"mica-bake: failed: {exc}", file=sys.stderr)
+        return 1
+
+    print(out_path)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,57 @@
+# Long-term support
+
+Goal: install it once. Neither a system update nor our own update leaves the desktop broken.
+
+## What can break us
+| Piece | What breaks it | How we notice | Without it |
+|---|---|---|---|
+| Hyprland config (`hypr/`, Lua) | The Lua interface changes | The sandbox check before an update; at login the start file catches the error | Rescue mode: a message, a terminal key and an exit key |
+| Quickshell | Built for another Qt; its interface changes | `qs --version` differs or fails | Hyprland with all its keys, no bar; a terminal opens with `muda doctor` |
+| Qt | A new minor version. Our `i18n`, `scheme` and `multimedia` libraries use Qt's private interface, which has no promise at all | Version differs from the one in the build | The shell is tried; if it dies, an older release is tried, then as above |
+| Caelestia plugin (C++) | Qt, or any library it links with gets a new major version | `ldd` finds a missing library | As above; the shell cannot start without it |
+| `minimize-request` plugin | Any other Hyprland build | Hyprland's ABI text differs from the one in the build | Not loaded. Minimize works from keys and bars, not from an application's own button |
+| `dynamic-cursors` plugin | Same; pinned to one Hyprland version | Same | Not loaded. The pointer does not grow when shaken |
+| `explorer` plugin (Qt style for Dolphin) | Qt or a KDE library gets a new major version; Dolphin renames its classes | Qt does not load it; a class is not found by name | Dolphin starts with Breeze and our `dolphin.qss`; a part not found stays as Dolphin has it |
+| `hyprbars` plugin (BSD-3-Clause) with our `fluent.patch` and `move.patch` | Same; pinned to one commit. The patch also reads private members of two decoration protocols | Same | Not loaded. Windows that draw no title bar have no buttons; keys still minimize, maximize and close |
+| Title row of the terminal (`modules/terminal/kitty/windows_tabs.py`, windows only) | kitty renames what is private to it: `TabBar`, `TabManager`, `set_tab_bar_render_data`. Needed because no setting of kitty can put tabs, + and window buttons in one row. Written for 0.50 | An error in kitty's own log that starts with `muda:` | kitty's own tab bar, and the title bar of the desktop comes back (tag `muda-own-frame` is taken off) |
+| Caelestia command (`caelestia`) | Not part of this repository | `muda doctor` | Screenshot, recording, clipboard and emoji keys do nothing |
+
+Every new compositor plugin or private interface gets a row here, with its reason. Reasons today: Hyprland drops minimize requests from applications (`minimize-request`), has no shake-to-find (`dynamic-cursors`), and draws no title bar buttons (`hyprbars`).
+A plugin must be loaded on every pass of the config, with no "is it loaded" guard: with a guard Hyprland unloads and reloads it for ever and the login hangs. `tests/lts/login` checks it.
+
+## Safe loading
+`bin/muda` marks a start in `~/.local/state/muda/starting` and takes the mark away when the shell has been up for 20 s. Still there at the next login (a crash, or a logout within those seconds): that start goes with less, and a notification says so with "Try again with everything". Each failure is one step further: 1 without compositor plugins and the user's own modules and styles; 2 the default style without modules; 3 only `shell/rescue`, a bar of plain Quickshell with a terminal, retry, `muda rollback` and log out. The step stays until `muda shell retry` or another release.
+A shell that ends by itself starts again; the fourth time within a minute is a failure too. Super+Shift+Escape (bound first in `hypr/hyprland.lua`, needs no shell) goes one step safer at once. `muda doctor` shows the step and why.
+
+## Supported versions
+Tested: Hyprland 0.57.2, Quickshell 0.3.2 (`9b0f339`), Qt 6.12.0. Qt older than 6.10 does not build.
+Newer versions are not refused: they count as supported on a machine once the build passes the sandbox checks there.
+
+## How it is kept working
+- Each release is a folder of its own, `~/.local/share/muda/releases/<commit>-<system>`: source, build and plugins. `current` points at one. The second half of the name stands for the versions of Hyprland, Qt and Quickshell it was built for, so the same commit can exist twice.
+- An update is built in a new folder and must pass `tools/check-all --release` in the sandbox. Only then does `current` move, in one step. A failed update changes nothing. Measured once from nothing on 2026-12-29: 9 min on a busy 36-thread machine, 91 MB installed; building needs about 6 GB for a while.
+- A running session keeps the release it started with. The new one is used at the next login.
+- At login the shell starts the programs of the autostart folders through `graphical-session.target`. systemd then also starts every service the user has enabled for that target, so the bar or idle program of an older desktop can come back: disable it with `systemctl --user disable NAME`.
+- `current` and the two releases before it are kept. `muda rollback` goes back one.
+- At login, if Hyprland's ABI changed, no compositor plugin is loaded: a wrong one could take the whole session down. The shell is a separate program, so it is tried first and replaced only if it dies. In both cases a message says so, and the rebuild runs in the background for the next login.
+
+## Outside our own folders
+Only two places, shown first and changed only with `--yes`:
+- `~/.config/hypr`: what is there is moved whole to `~/.config/hypr.before-muda`, and a folder with one small start file takes its place. `uninstall` moves it back.
+- Modules that are on may have written in the user's files, such as `~/.zshrc`. `uninstall` first turns each one off through the engine. If one cannot be undone it stops before removing anything.
+- `~/.local/bin/muda`: a link to the command.
+
+No packages, no root, no services: `vgem` (see Checks) is for the owner to switch on. Login screens stay a manual step (`login/README.md`).
+
+## Channels
+- `stable`: branch `stable`. Only fixes, each with the test that would have caught it.
+- `dev`: branch `main`.
+
+## Promises
+- Slot contract, profile JSON and settings keys: add, never rename or remove. A stored format that must change carries a version, and is migrated with a backup. An older release must still start with the newer file, or rollback is a lie.
+- The start file in `~/.config/hypr` and the commands `muda session` and `muda shell` keep working together across releases.
+
+## Checks
+The sandbox never uses the real graphics card: a fault there reaches the running desktop. It needs the kernel module `vgem`, loaded at boot, which root sets up once (`muda doctor` prints the command). Without it `install`, `update` and the rebuild at login stop before building and change nothing.
+
+`tools/check-all` runs everything, `--fast` leaves out the sandbox, `--release` is what an update must pass.

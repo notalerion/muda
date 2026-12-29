@@ -1,0 +1,112 @@
+#pragma once
+
+#include <qdbuscontext.h>
+#include <qdbusmessage.h>
+#include <qdbusunixfiledescriptor.h>
+#include <qhash.h>
+#include <qobject.h>
+#include <qqmlintegration.h>
+#include <qstring.h>
+#include <qvariant.h>
+
+#include <functional>
+
+namespace caelestia::shell::services {
+
+class ScreenSaverServer;
+
+// What logind and UPower know about sleep, the lid and who keeps the machine awake.
+// Nothing polls; without these services everything reads as "not there".
+class PowerManager : public QObject {
+    Q_OBJECT
+    QML_ELEMENT
+    QML_SINGLETON
+
+    Q_PROPERTY(bool canSuspend MEMBER m_canSuspend NOTIFY abilitiesChanged)
+    Q_PROPERTY(bool canHibernate MEMBER m_canHibernate NOTIFY abilitiesChanged)
+    Q_PROPERTY(bool hasProfiles MEMBER m_hasProfiles NOTIFY abilitiesChanged)
+    Q_PROPERTY(bool hasLid MEMBER m_hasLid NOTIFY lidChanged)
+    Q_PROPERTY(bool lidClosed MEMBER m_lidClosed NOTIFY lidChanged)
+
+    // [{ who, why, idle, sleep }]
+    Q_PROPERTY(QVariantList inhibitors READ inhibitors NOTIFY inhibitorsChanged)
+
+    // Buttons and lid are ours while this is true, otherwise logind acts on them itself
+    Q_PROPERTY(bool handleButtons READ handleButtons WRITE setHandleButtons NOTIFY handleButtonsChanged)
+    // logind waits for us (at most 5 s) before it sleeps while this is true
+    Q_PROPERTY(bool delaySleep READ delaySleep WRITE setDelaySleep NOTIFY delaySleepChanged)
+
+public:
+    explicit PowerManager(QObject* parent = nullptr);
+
+    [[nodiscard]] QVariantList inhibitors() const;
+    [[nodiscard]] bool handleButtons() const;
+    void setHandleButtons(bool on);
+    [[nodiscard]] bool delaySleep() const;
+    void setDelaySleep(bool on);
+
+    // Swap may have come or gone since the last look
+    Q_INVOKABLE void refresh();
+
+signals:
+    void abilitiesChanged();
+    void lidChanged();
+    void inhibitorsChanged();
+    void handleButtonsChanged();
+    void delaySleepChanged();
+
+private slots:
+    void handleLoginChanged(const QString& iface, const QVariantMap& changed, const QStringList& invalidated);
+    void handleUPowerChanged(const QString& iface, const QVariantMap& changed, const QStringList& invalidated);
+
+private:
+    void ask(const QDBusMessage& msg, const std::function<void(const QDBusMessage&)>& then);
+    void readInhibitors();
+    void readLid(const QVariantMap& props);
+    void take(const QString& what, const QString& why, const QString& mode, const bool& wanted,
+        QDBusUnixFileDescriptor& into);
+
+    bool m_canSuspend = false;
+    bool m_canHibernate = false;
+    bool m_hasProfiles = false;
+    bool m_hasLid = false;
+    bool m_lidClosed = false;
+    bool m_handleButtons = false;
+    bool m_delaySleep = false;
+    QDBusUnixFileDescriptor m_buttonsFd;
+    QDBusUnixFileDescriptor m_sleepFd;
+    QVariantList m_loginInhibitors;
+    ScreenSaverServer* m_screenSaver;
+};
+
+// org.freedesktop.ScreenSaver: how video players, browsers and games ask for a screen that stays on
+class ScreenSaverServer : public QObject, protected QDBusContext {
+    Q_OBJECT
+    Q_CLASSINFO("D-Bus Interface", "org.freedesktop.ScreenSaver")
+
+public:
+    explicit ScreenSaverServer(QObject* parent = nullptr);
+
+    [[nodiscard]] QVariantList inhibitors() const;
+
+public slots:
+    Q_SCRIPTABLE uint Inhibit(const QString& application, const QString& reason);
+    Q_SCRIPTABLE void UnInhibit(uint cookie);
+
+signals:
+    void inhibitorsChanged();
+
+private:
+    struct Entry {
+        QString client;
+        QString application;
+        QString reason;
+    };
+
+    void drop(const QString& client);
+
+    QHash<uint, Entry> m_entries;
+    uint m_last = 0;
+};
+
+} // namespace caelestia::shell::services

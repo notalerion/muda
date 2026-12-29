@@ -1,0 +1,465 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Part test: terminal, shell-prompt, and fetch modules (docs/tasks/53-terminal.md).
+# Runs inside tools/nested/session in <60 s.
+# Proves:
+#   1. Syntax checks + module unit tests (including shell-prompt without TTY / zle fix)
+#   2. Module discovery, missing-needs degradation, and userFiles consent gate
+#   3. Install, typed settings, injection safety, module-folder deletion survival, and clean undo
+#   4. Live colour/style switch while kitty is open (dark, light, nothing, default + SIGUSR1)
+#      and live prompt switch in an open zsh PTY on active-profile change.
+set -euo pipefail
+trap 'echo "FAIL: tests/parts/terminal line $LINENO exited $?" >&2' ERR
+
+root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
+engine="$root/shell/profiles/modules_engine.py"
+
+echo "=== [1/5] Syntax checks & existing module unit tests (no TTY) ==="
+for f in "$root"/modules/{terminal,shell-prompt,fetch}/*.sh; do
+    bash -n "$f"
+done
+for f in "$root"/modules/shell-prompt/zsh/init.zsh "$root"/modules/shell-prompt/zsh/prompts/*.zsh; do
+    zsh -n "$f"
+done
+
+bash "$root/modules/terminal/test.sh" </dev/null
+bash "$root/modules/fetch/test.sh" </dev/null
+bash "$root/modules/shell-prompt/test.sh" </dev/null
+
+echo "=== [2/5] Module discovery, missing-needs degradation & consent gates ==="
+tmp="$(mktemp -d /tmp/muda-part-terminal-XXXXXX)"
+kpid=""
+cleanup() {
+    if [[ -n "$kpid" ]]; then
+        kill "$kpid" 2>/dev/null || true
+        wait "$kpid" 2>/dev/null || true
+    fi
+    rm -rf "$tmp"
+}
+trap cleanup EXIT
+
+mkdir -p "$tmp/shipped" "$tmp/home" "$tmp/config" "$tmp/state" "$tmp/cache" "$tmp/runtime"
+cp -r "$root/modules/terminal" "$tmp/shipped/terminal"
+cp -r "$root/modules/shell-prompt" "$tmp/shipped/shell-prompt"
+cp -r "$root/modules/fetch" "$tmp/shipped/fetch"
+
+export HOME="$tmp/home"
+export XDG_CONFIG_HOME="$tmp/config"
+export XDG_STATE_HOME="$tmp/state"
+export XDG_CACHE_HOME="$tmp/cache"
+# Preserve sandbox XDG_RUNTIME_DIR so kitty can reach the nested Wayland compositor socket.
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-$tmp/runtime}"
+export MUDA_MODULES_ROOT="$tmp/shipped"
+export MUDA_USER_DIR="$tmp/config/muda"
+export MUDA_STATE_DIR="$tmp/state/muda"
+
+mod() { python3 "$engine" "$@"; }
+
+doc_init="$(mod doctor --json)"
+python3 - "$doc_init" <<'PY'
+import json, sys
+data = json.loads(sys.argv[1])
+by_name = {m["name"]: m for m in data["modules"]}
+for name in ("terminal", "shell-prompt", "fetch"):
+    assert name in by_name, f"missing module {name}"
+    m = by_name[name]
+    assert m["state"] == "off", m
+    assert m["notices"] == [], f"unexpected notices on {name}: {m['notices']}"
+    assert m["missingNeeds"] == [], f"missing needs on {name}: {m['missingNeeds']}"
+assert len(by_name["terminal"]["userFiles"]) == 1
+assert len(by_name["shell-prompt"]["userFiles"]) == 1
+assert len(by_name["fetch"]["userFiles"]) == 0
+PY
+
+# Missing-needs degradation: fake PATH with only python3 -> all 3 stay off with clear missingNeeds
+mkdir -p "$tmp/emptybin"
+ln -sf "$(command -v python3)" "$tmp/emptybin/python3"
+missing_doc="$(PATH="$tmp/emptybin" python3 "$engine" doctor --json)"
+python3 - "$missing_doc" <<'PY'
+import json, sys
+by_name = {m["name"]: m for m in json.loads(sys.argv[1])["modules"]}
+assert "kitty" in by_name["terminal"]["missingNeeds"], by_name["terminal"]
+assert "zsh" in by_name["shell-prompt"]["missingNeeds"], by_name["shell-prompt"]
+assert "fastfetch" in by_name["fetch"]["missingNeeds"], by_name["fetch"]
+for name in ("terminal", "shell-prompt", "fetch"):
+    assert by_name[name]["state"] == "off"
+PY
+
+# Consent gates: enabling terminal or shell-prompt without --consent must fail and touch nothing
+for m in terminal shell-prompt; do
+    rc=0
+    out="$(mod enable "$m" --json)" || rc=$?
+    [[ $rc -ne 0 ]] || { echo "FAIL: $m enabled without consent" >&2; exit 1; }
+    python3 - "$out" <<'PY'
+import json, sys
+d = json.loads(sys.argv[1])
+assert d.get("needsConsent") is True, d
+PY
+done
+[[ ! -e "$XDG_CONFIG_HOME/kitty/kitty.conf" ]]
+[[ ! -e "$HOME/.zshrc" ]]
+
+echo "=== [3/5] Install, settings, injection safety, deletion survival & clean undo ==="
+mkdir -p "$XDG_CONFIG_HOME/kitty" "$MUDA_USER_DIR/terminal" "$MUDA_USER_DIR/zsh"
+printf '# user pre-existing kitty line\n' > "$XDG_CONFIG_HOME/kitty/kitty.conf"
+printf '# user pre-existing zshrc line\n' > "$HOME/.zshrc"
+printf '# keep user kitty overrides\n' > "$MUDA_USER_DIR/terminal/user.conf"
+printf '# keep user zsh overrides\n' > "$MUDA_USER_DIR/zsh/user.zsh"
+
+mod enable terminal --consent --profile windows --mode dark --json >/dev/null
+mod enable shell-prompt --consent --profile windows --mode dark --json >/dev/null
+mod enable fetch --profile windows --mode dark --json >/dev/null
+
+# Idempotent double-apply
+mod reapply --profile windows --mode dark --json >/dev/null
+
+# Doctor must report all 3 as "on" (runs check.sh on each!)
+doc_on="$(mod doctor --json)"
+python3 - "$doc_on" <<'PY'
+import json, sys
+by_name = {m["name"]: m for m in json.loads(sys.argv[1])["modules"]}
+for name in ("terminal", "shell-prompt", "fetch"):
+    assert by_name[name]["state"] == "on", f"{name} not on: {by_name[name]}"
+PY
+
+# Zero release paths in user files or managed copies
+for check_path in "$XDG_CONFIG_HOME/kitty/kitty.conf" "$HOME/.zshrc" "$MUDA_USER_DIR/terminal/kitty.conf" "$MUDA_USER_DIR/zsh/init.zsh"; do
+    if grep -qF "$tmp/shipped" "$check_path" || grep -qF "$root" "$check_path"; then
+        echo "FAIL: release path leaked into $check_path" >&2
+        exit 1
+    fi
+done
+
+# Managed blocks appear exactly once and backups exist
+[[ "$(grep -c '>>> muda terminal module' "$XDG_CONFIG_HOME/kitty/kitty.conf")" -eq 1 ]]
+[[ "$(grep -c '>>> muda shell-prompt module' "$HOME/.zshrc")" -eq 1 ]]
+[[ -f "$MUDA_STATE_DIR/backups/kitty.conf.bak" ]]
+[[ -f "$MUDA_STATE_DIR/backups/zshrc.bak" ]]
+
+# Verify remoteControl defaults to false (allow_remote_control == no)
+[[ ! -e "$MUDA_USER_DIR/terminal/remote-control.conf" ]]
+
+# Test typed settings & injection neutralization
+mod set-setting terminal fontSize 14.5 --profile windows --mode dark --json >/dev/null
+mod set-setting terminal backgroundOpacity 0.94 --profile windows --mode dark --json >/dev/null
+mod set-setting terminal padding 16 --profile windows --mode dark --json >/dev/null
+mod set-setting terminal cursorTrail false --profile windows --mode dark --json >/dev/null
+# Attempt newline directive injection via fontFamily
+mod set-setting terminal fontFamily '"BadFont\nallow_remote_control yes"' --profile windows --mode dark --json >/dev/null
+
+kitty +runpy "
+from kitty.config import load_config
+bad = []
+o = load_config('$XDG_CONFIG_HOME/kitty/kitty.conf', accumulate_bad_lines=bad)
+assert not bad, f'kitty config errors: {bad}'
+assert o.font_size == 14.5, o.font_size
+assert abs(o.background_opacity - 0.94) < 0.01, o.background_opacity
+assert o.cursor_trail == 0, o.cursor_trail
+assert o.allow_remote_control == 'no', f'injection bypassed allow_remote_control: {o.allow_remote_control}'
+"
+
+# Shell-prompt settings + command-injection test via windowsPromptUser (including single quote) with PROMPT_SUBST on
+mod set-setting shell-prompt asciiPrompt true --profile windows --json >/dev/null
+mod set-setting shell-prompt showGitBranch false --profile windows --json >/dev/null
+mod set-setting shell-prompt durationThreshold 5 --profile windows --json >/dev/null
+win_user_payload="$(python3 -c 'import json, sys; print(json.dumps(sys.argv[1]))' "x'\$(touch $tmp/pwn-user)'")"
+mod set-setting shell-prompt windowsPromptUser "$win_user_payload" --profile windows --json >/dev/null
+
+sp_err="$tmp/sp-sec.err"
+sp_out="$(cd "$HOME" && zsh -i -c 'setopt PROMPT_SUBST; _muda_precmd; print -r -- "${(%)PROMPT}"' </dev/null 2>"$sp_err")"
+if [[ -s "$sp_err" ]]; then
+    echo "FAIL: shell-prompt installed stderr: $(cat "$sp_err")" >&2
+    exit 1
+fi
+[[ ! -e "$tmp/pwn-user" ]] || { echo "FAIL: windowsPromptUser executed command!" >&2; exit 1; }
+[[ "$sp_out" == *"x'"'$(touch '* ]]
+# ASCII mode active -> uses '>' not powerline separator
+[[ "$sp_out" == *"> "* ]]
+
+# Fetch settings test
+mod set-setting fetch runOnOpen false --profile windows --json >/dev/null
+mod set-setting fetch osText '"Windows 11 Custom"' --profile windows --json >/dev/null
+mod set-setting fetch showWm false --profile windows --json >/dev/null
+fetch_out="$(bash "$MUDA_USER_DIR/fetch/run.sh" --pipe true 2>&1)"
+echo "$fetch_out" | grep -qF "Windows 11 Custom"
+if echo "$fetch_out" | grep -qF "Desktop Window Manager"; then
+    echo "FAIL: showWm=false still printed WM line" >&2
+    exit 1
+fi
+
+# Deleting shipped module folders while enabled must NOT break kitty, zsh, or fastfetch
+mv "$tmp/shipped" "$tmp/shipped.gone"
+mkdir -p "$tmp/shipped"
+kitty +runpy "
+from kitty.config import load_config
+bad = []
+load_config('$XDG_CONFIG_HOME/kitty/kitty.conf', accumulate_bad_lines=bad)
+assert not bad, bad
+"
+zsh -i -c '_muda_precmd; print -r -- "${(%)PROMPT}"' </dev/null >/dev/null
+bash "$MUDA_USER_DIR/fetch/run.sh" --pipe true >/dev/null
+rm -rf "$tmp/shipped"
+mv "$tmp/shipped.gone" "$tmp/shipped"
+
+# Drop user-owned files inside themes/, prompts/, configs/, logos/ — undo MUST preserve them!
+printf '# my user kitty theme\n' > "$MUDA_USER_DIR/terminal/themes/my-user-theme.conf"
+printf '# my user zsh prompt\n' > "$MUDA_USER_DIR/zsh/prompts/my-user-prompt.zsh"
+printf '{"custom": true}\n' > "$MUDA_USER_DIR/fetch/configs/my-user-cfg.json"
+printf 'MY_LOGO\n' > "$MUDA_USER_DIR/fetch/logos/my-user-logo.txt"
+
+# Review point 1: if user deletes our END_MARK, repeated applies and undo MUST fail cleanly and keep all user lines
+cp "$XDG_CONFIG_HOME/kitty/kitty.conf" "$tmp/kitty.good"
+cp "$HOME/.zshrc" "$tmp/zshrc.good"
+printf '# user trailing kitty line\n' >> "$XDG_CONFIG_HOME/kitty/kitty.conf"
+printf '# user trailing zshrc line\n' >> "$HOME/.zshrc"
+grep -v '<<< muda terminal module <<<' "$XDG_CONFIG_HOME/kitty/kitty.conf" > "$tmp/kitty.broken"
+mv "$tmp/kitty.broken" "$XDG_CONFIG_HOME/kitty/kitty.conf"
+grep -v '<<< muda shell-prompt module <<<' "$HOME/.zshrc" > "$tmp/zshrc.broken"
+mv "$tmp/zshrc.broken" "$HOME/.zshrc"
+
+for _ in 1 2; do
+    if mod reapply --profile windows --mode dark --json >/dev/null 2>&1; then
+        echo "FAIL: reapply succeeded despite broken managed block markers" >&2
+        exit 1
+    fi
+done
+grep -qF "# user pre-existing kitty line" "$XDG_CONFIG_HOME/kitty/kitty.conf"
+grep -qF "# user trailing kitty line" "$XDG_CONFIG_HOME/kitty/kitty.conf"
+grep -qF "# user pre-existing zshrc line" "$HOME/.zshrc"
+grep -qF "# user trailing zshrc line" "$HOME/.zshrc"
+[[ "$(grep -c '>>> muda terminal module' "$XDG_CONFIG_HOME/kitty/kitty.conf")" -eq 1 ]]
+[[ "$(grep -c '>>> muda shell-prompt module' "$HOME/.zshrc")" -eq 1 ]]
+if mod disable terminal --json >/dev/null 2>&1; then
+    echo "FAIL: disable terminal succeeded despite broken markers" >&2
+    exit 1
+fi
+if mod disable shell-prompt --json >/dev/null 2>&1; then
+    echo "FAIL: disable shell-prompt succeeded despite broken markers" >&2
+    exit 1
+fi
+mv "$tmp/kitty.good" "$XDG_CONFIG_HOME/kitty/kitty.conf"
+mv "$tmp/zshrc.good" "$HOME/.zshrc"
+
+# Clean undo preserves user lines, user overrides, and user files in themes/prompts/configs/logos
+mod disable terminal --json >/dev/null
+mod disable shell-prompt --json >/dev/null
+mod disable fetch --json >/dev/null
+
+grep -qF "# user pre-existing kitty line" "$XDG_CONFIG_HOME/kitty/kitty.conf"
+grep -qF "# user pre-existing zshrc line" "$HOME/.zshrc"
+! grep -qF "muda terminal module" "$XDG_CONFIG_HOME/kitty/kitty.conf"
+! grep -qF "muda shell-prompt module" "$HOME/.zshrc"
+grep -qF "# keep user kitty overrides" "$MUDA_USER_DIR/terminal/user.conf"
+grep -qF "# keep user zsh overrides" "$MUDA_USER_DIR/zsh/user.zsh"
+grep -qF "# my user kitty theme" "$MUDA_USER_DIR/terminal/themes/my-user-theme.conf"
+grep -qF "# my user zsh prompt" "$MUDA_USER_DIR/zsh/prompts/my-user-prompt.zsh"
+grep -qF '"custom": true' "$MUDA_USER_DIR/fetch/configs/my-user-cfg.json"
+grep -qF "MY_LOGO" "$MUDA_USER_DIR/fetch/logos/my-user-logo.txt"
+[[ ! -e "$MUDA_USER_DIR/terminal/kitty.conf" ]]
+[[ ! -e "$MUDA_USER_DIR/terminal/current-theme.conf" ]]
+[[ ! -e "$MUDA_USER_DIR/terminal/settings.conf" ]]
+[[ ! -e "$MUDA_USER_DIR/terminal/themes/windows.conf" ]]
+[[ ! -e "$MUDA_USER_DIR/zsh/init.zsh" ]]
+[[ ! -e "$MUDA_USER_DIR/zsh/prompts/windows.zsh" ]]
+[[ ! -e "$MUDA_USER_DIR/fetch/run.sh" ]]
+[[ ! -e "$MUDA_USER_DIR/fetch/configs/windows.json" ]]
+[[ ! -e "$MUDA_USER_DIR/fetch/logos/muda.txt" ]]
+
+# Review point 2: symlinked dotfiles + file mode preservation (0640) through apply and undo
+mkdir -p "$tmp/dotfiles"
+printf '# linked kitty config\n' > "$tmp/dotfiles/kitty.conf"
+printf '# linked zshrc config\n' > "$tmp/dotfiles/zshrc"
+chmod 640 "$tmp/dotfiles/kitty.conf" "$tmp/dotfiles/zshrc"
+rm -f "$XDG_CONFIG_HOME/kitty/kitty.conf" "$HOME/.zshrc"
+ln -s "$tmp/dotfiles/kitty.conf" "$XDG_CONFIG_HOME/kitty/kitty.conf"
+ln -s "$tmp/dotfiles/zshrc" "$HOME/.zshrc"
+
+mod enable terminal --consent --profile windows --mode dark --json >/dev/null
+mod enable shell-prompt --consent --profile windows --mode dark --json >/dev/null
+[[ -L "$XDG_CONFIG_HOME/kitty/kitty.conf" ]]
+[[ -L "$HOME/.zshrc" ]]
+[[ "$(stat -c '%a' "$tmp/dotfiles/kitty.conf")" == "640" ]]
+[[ "$(stat -c '%a' "$tmp/dotfiles/zshrc")" == "640" ]]
+grep -qF "# linked kitty config" "$tmp/dotfiles/kitty.conf"
+grep -qF ">>> muda terminal module" "$tmp/dotfiles/kitty.conf"
+grep -qF "# linked zshrc config" "$tmp/dotfiles/zshrc"
+grep -qF ">>> muda shell-prompt module" "$tmp/dotfiles/zshrc"
+
+mod disable terminal --json >/dev/null
+mod disable shell-prompt --json >/dev/null
+[[ -L "$XDG_CONFIG_HOME/kitty/kitty.conf" ]]
+[[ -L "$HOME/.zshrc" ]]
+[[ "$(stat -c '%a' "$tmp/dotfiles/kitty.conf")" == "640" ]]
+[[ "$(stat -c '%a' "$tmp/dotfiles/zshrc")" == "640" ]]
+grep -qF "# linked kitty config" "$tmp/dotfiles/kitty.conf"
+! grep -qF "muda terminal module" "$tmp/dotfiles/kitty.conf"
+grep -qF "# linked zshrc config" "$tmp/dotfiles/zshrc"
+! grep -qF "muda shell-prompt module" "$tmp/dotfiles/zshrc"
+
+# Review point 5: ZDOTDIR support
+mkdir -p "$tmp/zdot"
+ZDOTDIR="$tmp/zdot" mod enable shell-prompt --consent --profile windows --mode dark --json >/dev/null
+[[ -f "$tmp/zdot/.zshrc" ]]
+grep -qF ">>> muda shell-prompt module" "$tmp/zdot/.zshrc"
+! grep -qF "muda shell-prompt module" "$tmp/dotfiles/zshrc"
+ZDOTDIR="$tmp/zdot" mod disable shell-prompt --json >/dev/null
+[[ ! -e "$tmp/zdot/.zshrc" ]]
+
+# Review point 4: SigCgt check prevents sending SIGUSR1 to a starting process without a handler
+python3 - "$root/modules/terminal/hook.py" <<'PY'
+import importlib.util, subprocess, sys, time
+
+spec = importlib.util.spec_from_file_location("term_hook", sys.argv[1])
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+
+p_uncaught = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(10)"])
+p_caught = subprocess.Popen([sys.executable, "-c", "import signal, time; signal.signal(signal.SIGUSR1, lambda *a: None); print('READY', flush=True); time.sleep(10)"], stdout=subprocess.PIPE, text=True)
+try:
+    assert p_caught.stdout.readline().strip() == "READY"
+    time.sleep(0.05)
+    assert mod.process_catches_sigusr1(p_uncaught.pid) is False, "must not signal process with SIGUSR1 uncaught"
+    assert mod.process_catches_sigusr1(p_caught.pid) is True, "must detect process catching SIGUSR1"
+finally:
+    p_uncaught.terminate(); p_caught.terminate()
+    p_uncaught.wait(timeout=2); p_caught.wait(timeout=2)
+print("SigCgt check: PASS")
+PY
+
+# Fresh HOME (no pre-existing kitty.conf / .zshrc): enable then undo deletes created files cleanly
+rm -f "$XDG_CONFIG_HOME/kitty/kitty.conf" "$HOME/.zshrc"
+mod enable terminal --consent --profile windows --mode dark --json >/dev/null
+mod enable shell-prompt --consent --profile windows --mode dark --json >/dev/null
+[[ -f "$XDG_CONFIG_HOME/kitty/kitty.conf" && -f "$HOME/.zshrc" ]]
+mod disable terminal --json >/dev/null
+mod disable shell-prompt --json >/dev/null
+[[ ! -e "$XDG_CONFIG_HOME/kitty/kitty.conf" ]]
+[[ ! -e "$HOME/.zshrc" ]]
+
+echo "=== [4/5] Live style switch while kitty is open (dark/light/nothing/default + SIGUSR1) ==="
+# Reset terminal settings to clean defaults + enable runtime socket IPC strictly under $XDG_RUNTIME_DIR
+mod set-setting terminal fontFamily '"JetBrainsMono Nerd Font"' --json >/dev/null
+mod set-setting terminal fontSize 12.0 --json >/dev/null
+mod set-setting terminal remoteControl true --json >/dev/null
+mod set-setting terminal liveReload true --json >/dev/null
+mod enable terminal --consent --profile windows --mode dark --json >/dev/null
+
+# Verify socket config never points to /tmp
+grep -qF 'unix:${XDG_RUNTIME_DIR}/muda-kitty' "$MUDA_USER_DIR/terminal/remote-control.conf"
+! grep -qF '/tmp' "$MUDA_USER_DIR/terminal/remote-control.conf"
+
+kitty sh -c 'sleep 30' >/dev/null 2>&1 &
+kpid=$!
+
+sock=""
+for _ in $(seq 1 50); do
+    sock="$(ls "$XDG_RUNTIME_DIR"/muda-kitty* 2>/dev/null | head -n1 || true)"
+    [[ -S "$sock" ]] && break
+    sleep 0.1
+done
+[[ -S "$sock" ]] || { echo "FAIL: kitty did not create runtime socket under $XDG_RUNTIME_DIR" >&2; exit 1; }
+[[ -z "$(find /tmp -maxdepth 1 -name 'muda-kitty*' 2>/dev/null)" ]] || { echo "FAIL: socket created in /tmp!" >&2; exit 1; }
+
+assert_kitty_bg() {
+    local want="$1" label="$2" got=""
+    for _ in $(seq 1 20); do
+        got="$(kitty @ --to "unix:$sock" get-colors 2>/dev/null | awk '$1=="background"{print $2}')"
+        [[ "$got" == "$want" ]] && break
+        sleep 0.1
+    done
+    if [[ "$got" != "$want" ]]; then
+        echo "FAIL: kitty live bg [$label]: got='$got' want='$want'" >&2
+        exit 1
+    fi
+    echo "kitty live bg [$label]: $got"
+}
+
+assert_kitty_bg "#0c0c0c" "windows-dark"
+
+mod reapply --profile windows --mode light --json >/dev/null
+assert_kitty_bg "#f9f9f9" "windows-light"
+
+mod reapply --profile nothing --mode dark --json >/dev/null
+assert_kitty_bg "#0b0b0b" "nothing-dark"
+
+mod reapply --profile default --mode dark --json >/dev/null
+assert_kitty_bg "#181926" "default-dark"
+
+# Also prove SIGUSR1 live reload works without calling `kitty @ set-colors`
+ln -sfn "themes/windows.conf" "$MUDA_USER_DIR/terminal/current-theme.conf"
+kill -USR1 "$kpid"
+assert_kitty_bg "#0c0c0c" "sigusr1-windows-dark"
+
+kill "$kpid" 2>/dev/null || true
+wait "$kpid" 2>/dev/null || true
+kpid=""
+
+echo "=== [5/5] Live prompt switch in an open zsh PTY on active-profile change ==="
+mod set-setting shell-prompt asciiPrompt false --json >/dev/null
+mod set-setting shell-prompt windowsPromptUser '""' --json >/dev/null
+mod enable shell-prompt --consent --profile default --mode dark --json >/dev/null
+mod reapply --profile default --mode dark --json >/dev/null
+
+python3 - "$engine" "$MUDA_USER_DIR/active-profile" <<'PY'
+import os, pty, re, select, subprocess, sys, time
+
+engine = sys.argv[1]
+env = os.environ.copy()
+env.pop("MUDA_PROFILE", None)
+env["MUDA_NO_AUTO_FETCH"] = "1"
+env["SHLVL"] = "0"
+
+master, slave = pty.openpty()
+proc = subprocess.Popen(["zsh", "-i"], stdin=slave, stdout=slave, stderr=slave, env=env, cwd=env["HOME"], close_fds=True)
+os.close(slave)
+
+def read_until(marker: bytes, timeout: float = 5.0) -> bytes:
+    buf = b""
+    deadline = time.perf_counter() + timeout
+    while time.perf_counter() < deadline:
+        r, _, _ = select.select([master], [], [], 0.2)
+        if r:
+            chunk = os.read(master, 4096)
+            if not chunk:
+                break
+            buf += chunk
+            if marker in buf:
+                return buf
+    raise SystemExit(f"FAIL: zsh PTY timed out waiting for {marker!r}; got {buf!r}")
+
+def extract_prompt(buf: bytes, tag: bytes, end: bytes) -> bytes:
+    m = re.search(rb"\n" + re.escape(tag) + rb"=(.*?)" + re.escape(end), buf, re.S)
+    assert m, f"could not find {tag!r} in {buf!r}"
+    return m.group(1)
+
+try:
+    os.write(master, b'print -r -- "P1=${(%)PROMPT}__END""1__"\n')
+    p1 = extract_prompt(read_until(b"__END1__"), b"P1", b"__END1__")
+    assert b"PS C:\\Users\\" not in p1 and b"\xe2\x97\x8f" not in p1, f"expected default prompt first: {p1!r}"
+
+    # Switch profile live via modules_engine reapply (writes active-profile)
+    subprocess.run(["python3", engine, "reapply", "--profile", "windows", "--mode", "dark", "--json"], check=True, stdout=subprocess.DEVNULL)
+    os.write(master, b'true\n')
+    time.sleep(0.15)
+    os.write(master, b'print -r -- "P2=${(%)PROMPT}__END""2__"\n')
+    p2 = extract_prompt(read_until(b"__END2__"), b"P2", b"__END2__")
+    assert b"PS C:\\Users\\" in p2, f"expected live switch to windows prompt: {p2!r}"
+
+    subprocess.run(["python3", engine, "reapply", "--profile", "nothing", "--mode", "dark", "--json"], check=True, stdout=subprocess.DEVNULL)
+    os.write(master, b'true\n')
+    time.sleep(0.15)
+    os.write(master, b'print -r -- "P3=${(%)PROMPT}__END""3__"\n')
+    p3 = extract_prompt(read_until(b"__END3__"), b"P3", b"__END3__")
+    assert b"\xe2\x97\x8f" in p3 and b"\xe2\x80\xba" in p3 and b"PS C:\\Users\\" not in p3, f"expected live switch to nothing prompt: {p3!r}"
+
+    os.write(master, b'exit\n')
+finally:
+    os.close(master)
+    proc.wait(timeout=3)
+print("live zsh PTY prompt switch (default -> windows -> nothing): PASS")
+PY
+
+mod disable terminal --json >/dev/null
+mod disable shell-prompt --json >/dev/null
+
+echo "PASS: tests/parts/terminal"

@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# muda windows-style Notepad/editor layout overlay for Kate (never overwrites user katerc).
+[General]
+Show Full Path in Title=false
+Show Menu Bar=true
+Show Status Bar=true
+Show Tab Bar=true
+Show Url Nav Bar=false
+Show Welcome View For New Window=false
+
+[KTextEditor View]
+Show Statusbar Dictionary=false
+Show Statusbar Highlighting Mode=false
+Show Statusbar Input Mode=false
+Show Statusbar Tab Settings=false
+Show Line Ending Type in Statusbar=true
+Dynamic Word Wrap=true
+Folding Bar=false
+Icon Bar=false
+Line Numbers=true
+Scroll Bar MiniMap=false
+Show Focus Frame=false
+
+[MainWindow]
+ToolBarsMovable=Disabled

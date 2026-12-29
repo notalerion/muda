@@ -1,0 +1,30 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+pragma ComponentBehavior: Bound
+
+import QtQuick
+
+Page {
+    id: root
+
+    LinkRow {
+        page: root
+        icon: "apps"
+        title: root.tr("Installed apps")
+        sub: root.tr("Uninstall, defaults, Start menu")
+        onOpened: root.go(1040, -1)
+    }
+    LinkRow {
+        page: root
+        icon: "default_apps"
+        title: root.tr("Default apps")
+        sub: root.tr("Defaults for file and link types, other defaults")
+        onOpened: root.go(1042, -1)
+    }
+    LinkRow {
+        page: root
+        icon: "startup"
+        title: root.tr("Startup")
+        sub: root.tr("Apps that start automatically when you sign in")
+        onOpened: root.go(1043, -1)
+    }
+}

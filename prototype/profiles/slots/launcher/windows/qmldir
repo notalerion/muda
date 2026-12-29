@@ -1,0 +1,10 @@
+SearchBar 1.0 SearchBar.qml
+SearchPageContent 1.0 SearchPageContent.qml
+StartAppButton 1.0 StartAppButton.qml
+StartMenuContent 1.0 StartMenuContent.qml
+StartPageContent 1.0 StartPageContent.qml
+Surface 1.0 Surface.qml
+StartCategories 1.0 StartCategories.qml
+StartRecommended 1.0 StartRecommended.qml
+SettingsPages 1.0 SettingsPages.qml
+StartPins 1.0 StartPins.qml

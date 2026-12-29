@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# The real ProfileManager with a user folder: list, broken ones, saving and its copies.
+# Needs no sandbox: no compositor, no graphics card. Switching is in tests/parts/user-styles.
+set -euo pipefail
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+mkdir -p "$tmp"/{home,run,muda/profiles}; chmod 700 "$tmp/run"
+cp "$root/shell/profiles/ProfileManager.qml" "$root/tests/offscreen/user-profiles.d/shell.qml" "$tmp/"
+echo '{ "extends": "windows", "mode": "light" }' >"$tmp/muda/profiles/mine.json"
+echo '{ "extends": ' >"$tmp/muda/profiles/bad.json"
+status=0
+env -i PATH="$PATH" HOME="$tmp/home" XDG_RUNTIME_DIR="$tmp/run" LANG=C.UTF-8 \
+    MUDA_USER_DIR="$tmp/muda" MUDA_PROFILES_ROOT="$root/prototype/profiles" \
+    QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
+    timeout 30 qs -p "$tmp" >"$tmp/log" 2>&1 || status=$?
+sed -n 's/.*RESULT //p' "$tmp/log"
+if ((status != 0)) || ! grep -q "RESULT done" "$tmp/log" || grep -q "RESULT FAIL" "$tmp/log"; then
+    grep -v RESULT "$tmp/log" | tail -20
+    exit 1
+fi

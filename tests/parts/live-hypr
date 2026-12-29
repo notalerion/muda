@@ -1,0 +1,128 @@
+#!/usr/bin/env bash
+# tools/live/hypr-on and hypr-off on a Hyprland with somebody else's config and two other
+# plugins: ten times on and off with windows open, in both styles, must leave everything as it was.
+#   tests/parts/live-hypr [CASE...]     one sandbox each; no CASE means all
+set -euo pipefail
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+root=$(cd "$here/../.." && pwd)
+
+if [[ ${1:-} != inside ]]; then
+    for so in hyprbars dynamic-cursors; do
+        [[ -e $root/build/plugins/$so.so ]] || { echo "live-hypr: run plugins/$so/build.sh first" >&2; exit 1; }
+    done
+    mkdir -p "$root/build/nested"
+    other=$root/build/nested/minimize-request.so
+    if [[ ! $other -nt $root/plugins/minimize-request/main.cpp || ! $other -nt $root/build/plugins/hyprbars.built-for ]]; then
+        # shellcheck disable=SC2046
+        g++ -shared -fPIC -std=c++26 $(pkg-config --cflags hyprland pixman-1 libdrm) \
+            "$root/plugins/minimize-request/main.cpp" -o "$other.$$"
+        mv "$other.$$" "$other"
+    fi
+    logs=$(mktemp -d) failed=0
+    trap 'rm -r "$logs"' EXIT
+    declare -A pids
+    for case in "${@:-windows nothing windows--no-bars nothing--no-bars other}"; do for case in $case; do
+        MUDA_SESSION_LIMIT=150 "$root/tools/nested/session" --config "$root/tests/live/foreign/hyprland.lua" \
+            "$here/live-hypr" inside "$case" >"$logs/$case" 2>&1 &
+        pids[$case]=$!
+    done; done
+    for case in "${!pids[@]}"; do
+        wait "${pids[$case]}" || { failed=1; echo "== $case failed"; }
+        cat "$logs/$case"; echo "     $case: ended at $(date +%T)"
+    done
+    ((failed)) && { echo "live-hypr: FAIL"; exit 1; }
+    echo "live-hypr: PASS"
+    exit
+fi
+
+. "$root/tools/nested/guard.sh"
+case=$2
+live=$root/tools/live
+shots=$root/build/shots
+fail() { echo "FAIL $case: $*"; exit 1; }
+option() { hyprctl -j getoption "$1" | jq -c 'del(.option, .set) | to_entries[0].value'; }
+clients() { hyprctl -j clients | jq -S '[.[] | {class, title, at, size, floating, workspace, tags, mapped, fullscreen, pinned}] | sort_by(.class)'; }
+state() { # every option with its value, binds, rules, animations, plugins, windows
+    echo "== options"; hyprctl -j descriptions
+    for what in binds workspacerules animations "plugin list" layers monitors; do
+        echo "== $what"; hyprctl -j $what | jq -S 'walk(if type == "object" then del(.address, .pid, .focused, .lastwindow, .lastwindowtitle, .activeWorkspace) else . end)'
+    done
+    echo "== windows"; clients
+}
+same() { # what
+    state >/tmp/now
+    diff /tmp/before /tmp/now >/tmp/diff || { head -40 /tmp/diff; fail "$1: not as before"; }
+}
+picture() { "$root/tools/nested/shot" "$1" >/dev/null; }
+
+kitty=(kitty -o cursor_blink_interval=0 -o confirm_os_window_close=0 -o background=#305070)
+"${kitty[@]}" --class one --title one sh -c 'seq 40; sleep infinity' >/dev/null 2>&1 &
+"${kitty[@]}" --class two --title two sleep infinity >/dev/null 2>&1 &
+"${kitty[@]}" --class theirs --title theirs sleep infinity >/dev/null 2>&1 &
+quickshell -p "$root/tests/live/layer.qml" >/dev/null 2>&1 &
+for _ in {1..100}; do
+    [[ $(hyprctl -j clients | jq length) == 3 && $(hyprctl layers) == *muda-bar* ]] && break
+    sleep 0.1
+done
+[[ $(hyprctl -j plugin list | jq length) == 2 ]] || fail "the other two plugins are not loaded"
+hyprctl eval 'hl.dispatch(hl.dsp.focus({ window = "class:one" }))' >/dev/null
+sleep 1
+state >/tmp/before
+grep -q 'general:border_size\|general.border_size' /tmp/before || fail "the list of options is empty"
+picture "live-$case-before"
+binds=$(hyprctl -j binds)
+
+if [[ $case != other ]]; then
+    style=${case%%--*} bars=${case#"${case%%--*}"}
+    [[ $style == windows ]] && rounding=8 height=30 || { rounding=14 height=26; }
+    for round in {1..10}; do
+        "$live/hypr-on" "$style" $bars >/tmp/on 2>&1 || fail "$round: on: $(</tmp/on)"
+        [[ $(option general:border_size) == 1 && $(option decoration:rounding) == "$rounding" ]] || fail "$round: border or corners"
+        if [[ $bars ]]; then
+            [[ $(hyprctl -j plugin list | jq length) == 2 ]] || fail "$round: a plugin more"
+        else
+            [[ $(option plugin:hyprbars:bar_height) == "$height" ]] || fail "$round: title bars"
+        fi
+        [[ $(hyprctl -j binds) == "$binds" ]] || fail "$round: binds changed"
+        [[ $(hyprctl configerrors | tr -d '[:space:]') == '' ]] || fail "$round: $(hyprctl configerrors)"
+        [[ $round != 1 ]] || picture "live-$case"
+        "$live/hypr-off" >/tmp/off 2>&1 || fail "$round: off: $(</tmp/off)"
+        same "$round"
+    done
+    picture "live-$case-after"
+    for output in WAYLAND-1 HEADLESS-2; do
+        cmp -s <(magick "$shots/live-$case-before-$output.png" rgb:-) <(magick "$shots/live-$case-after-$output.png" rgb:-) || fail "$output does not look as before"
+    done
+    echo "ok   $case: ten times on and off"
+    exit
+fi
+
+# From one style to the other, and the button of a title bar
+"$live/hypr-on" windows >/dev/null && "$live/hypr-on" nothing --light >/dev/null || fail "change of style"
+"$live/hypr-on" windows --light >/dev/null || fail "change of style"
+read -r x y w < <(hyprctl -j clients | jq -r '.[] | select(.class == "theirs") | "\(.at[0]) \(.at[1]) \(.size[0])"')
+"$root/tools/nested/pointer" move $((x + w - 115)) $((y - 15)) click >/dev/null
+sleep 0.5
+where() { hyprctl -j clients | jq -r '.[] | select(.class == "theirs") | .workspace.name'; }
+[[ $(where) == special:minimized ]] || fail "the minimise button does nothing"
+hyprctl reload >/dev/null # the user saves their config in between
+"$live/hypr-off" >/dev/null || fail "off after a reload"
+[[ $(where) == 1 ]] || fail "off leaves a window minimised"
+hyprctl eval 'hl.dispatch(hl.dsp.focus({ window = "class:one" }))' >/dev/null
+same "after minimise and reload"
+"$live/hypr-off" >/dev/null || fail "off twice"
+same "off twice"
+echo "ok   change of style, minimised window, reload in between, off twice"
+
+# Refusals must leave everything alone
+mkdir -p /tmp/copy/build && cp -r "$root/tools" "$root/hypr" /tmp/copy/ && cp -r "$root/build/plugins" /tmp/copy/build/
+sed -i '1s/.*/0000000000000000000000000000000000000000/' /tmp/copy/build/plugins/hyprbars.built-for
+! /tmp/copy/tools/live/hypr-on windows 2>/dev/null || fail "accepts a plugin for another Hyprland"
+same "wrong stamp"
+hyprctl plugin load /tmp/copy/build/plugins/hyprbars.so >/dev/null
+sleep 0.5
+! "$live/hypr-on" windows 2>/dev/null || fail "accepts a second hyprbars"
+hyprctl plugin unload /tmp/copy/build/plugins/hyprbars.so >/dev/null
+sleep 0.5
+same "their own hyprbars"
+echo "ok   refuses a wrong stamp and a second hyprbars"

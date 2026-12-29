@@ -1,0 +1,278 @@
+pragma Singleton
+
+import QtQuick
+import Quickshell
+import Quickshell.Hyprland
+import Quickshell.Io
+import Caelestia.I18n
+import Caelestia.Services
+import qs.components.misc
+
+Singleton {
+    id: root
+
+    readonly property var toplevels: Hyprland.toplevels
+    readonly property var workspaces: Hyprland.workspaces
+    readonly property var monitors: Hyprland.monitors
+
+    readonly property HyprlandWorkspace focusedWorkspace: Hyprland.focusedWorkspace
+    readonly property HyprlandMonitor focusedMonitor: Hyprland.focusedMonitor
+    readonly property int activeWsNumber: Math.max(0, Number(focusedWorkspace?.address) || 0)
+    readonly property HyprlandToplevel activeToplevel: {
+        const t = Hyprland.activeToplevel;
+        return isSpecialWorkspace(t?.workspace ?? null) || focusedWorkspace?.toplevels.values.length > 0 ? t : null;
+    }
+
+    readonly property HyprKeyboard keyboard: extras.devices.keyboards.find(kb => kb.main) ?? null
+    readonly property bool capsLock: keyboard?.capsLock ?? false
+    readonly property bool numLock: keyboard?.numLock ?? false
+    readonly property string defaultKbLayout: keyboard?.layout.split(",")[0] ?? "??"
+    readonly property string kbLayoutFull: keyboard?.activeKeymap ?? Tr.trCtx("Unknown", "keyboard layout")
+    readonly property string kbLayout: kbMap.get(kbLayoutFull) ?? "??"
+    readonly property var kbMap: new Map()
+
+    readonly property alias extras: extras
+    readonly property alias options: extras.options
+    readonly property alias devices: extras.devices
+
+    readonly property HyprlandWorkspace focusedSpecialWorkspace: specialWorkspaceFor(focusedMonitor)
+    property HyprlandWorkspace lastSpecialWorkspace
+
+    signal configReloaded
+
+    function dispatch(request: string): void {
+        Hyprland.dispatch(request);
+    }
+
+    function workspaceByAddress(ws: string): HyprlandWorkspace {
+        return ws ? workspaces.values.find(w => w.address === ws) ?? null : null;
+    }
+
+    function isSpecialWorkspace(ws: HyprlandWorkspace): bool {
+        return ws?.lastIpcObject.type === "special";
+    }
+
+    function specialWorkspaceFor(mon: HyprlandMonitor): HyprlandWorkspace {
+        return workspaceByAddress(mon?.lastIpcObject.specialWorkspace?.address ?? "");
+    }
+
+    function hasFullscreenWindowOnWs(ws: HyprlandWorkspace): bool {
+        return ws?.toplevels.values.some(t => t.lastIpcObject.fullscreen > 1) ?? false;
+    }
+
+    function hasFullscreenWindow(mon: HyprlandMonitor): bool {
+        const special = specialWorkspaceFor(mon);
+        return special ? hasFullscreenWindowOnWs(special) : hasFullscreenWindowOnWs(mon?.activeWorkspace);
+    }
+
+    // Defensive escaping since Hyprland doesn't perform sanitization
+    function luaString(value: string): string {
+        return '"' + value.replace(/[\x00-\x1f\\"]/g, c => "\\" + c.charCodeAt(0).toString().padStart(3, "0")) + '"';
+    }
+
+    function windowAddress(addr: var): string {
+        const clean = String(addr ?? "").replace(/^(?:address:)?(?:0x)?/i, "");
+        return clean ? `address:0x${clean}` : "";
+    }
+
+    function isMinimizedWorkspace(ws: HyprlandWorkspace): bool {
+        return ws?.name === "special:minimized";
+    }
+
+    function isMinimized(toplevel: HyprlandToplevel): bool {
+        return (toplevel?.workspace?.name ?? toplevel?.lastIpcObject?.workspace?.name) === "special:minimized";
+    }
+
+    function minimizedToplevels(ignoredTags = []): list<HyprlandToplevel> {
+        return toplevels.values.filter(t => isMinimized(t) && !isToplevelIgnored(t, ignoredTags));
+    }
+
+    function focusWorkspace(ws: var, mon = ""): void {
+        const cmd = `hl.dsp.focus({ workspace = ${luaString(String(ws))} })`;
+        if (mon && focusedMonitor?.name !== mon)
+            extras.message(`eval hl.dispatch(hl.dsp.focus({ monitor = ${luaString(String(mon))} }))\nhl.dispatch(${cmd})`);
+        else
+            dispatch(cmd);
+    }
+
+    function toggleSpecial(name: string, mon = ""): void {
+        const cmd = `hl.dsp.workspace.toggle_special(${luaString(trimWsName(name))})`;
+        if (mon && focusedMonitor?.name !== mon)
+            extras.message(`eval hl.dispatch(hl.dsp.focus({ monitor = ${luaString(String(mon))} }))\nhl.dispatch(${cmd})`);
+        else
+            dispatch(cmd);
+    }
+
+    function focusWindow(addr: string): void {
+        const selector = windowAddress(addr);
+        if (selector)
+            dispatch(`hl.dsp.focus({ window = ${luaString(selector)} })`);
+    }
+
+    function minimizeWindow(addr = ""): void {
+        const selector = windowAddress(addr);
+        const arg = selector ? luaString(selector) : "";
+        extras.message(`eval require("hyprland.minimize").minimize(${arg})`);
+    }
+
+    function restoreWindow(addr = ""): void {
+        const selector = windowAddress(addr);
+        if (selector)
+            extras.message(`eval require("hyprland.minimize").restore(${luaString(selector)})`);
+        else
+            extras.message(`eval require("hyprland.minimize").restore_last()`);
+    }
+
+    function cycleSpecialWorkspace(direction: string): void {
+        const openSpecials = workspaces.values.filter(w => isSpecialWorkspace(w) && !isMinimizedWorkspace(w) && w.lastIpcObject.windows > 0);
+
+        if (openSpecials.length === 0)
+            return;
+
+        const activeSpecial = focusedSpecialWorkspace?.address;
+
+        if (!activeSpecial) {
+            if (lastSpecialWorkspace && !isMinimizedWorkspace(lastSpecialWorkspace) && lastSpecialWorkspace.lastIpcObject.windows > 0) {
+                focusWorkspace(lastSpecialWorkspace.name);
+                return;
+            }
+
+            focusWorkspace(openSpecials[0].name);
+            return;
+        }
+
+        const currentIndex = openSpecials.findIndex(w => w.address === activeSpecial);
+        let nextIndex = 0;
+
+        if (currentIndex !== -1) {
+            if (direction === "next")
+                nextIndex = (currentIndex + 1) % openSpecials.length;
+            else
+                nextIndex = (currentIndex - 1 + openSpecials.length) % openSpecials.length;
+        }
+
+        focusWorkspace(openSpecials[nextIndex].name);
+    }
+
+    function monitorFor(screen: ShellScreen): HyprlandMonitor {
+        return Hyprland.monitorFor(screen);
+    }
+
+    function trimWsName(name: string): string {
+        return name.startsWith("special:") ? name.slice("special:".length) : name;
+    }
+
+    function toplevelsForWs(ws: string, ignoredTags = []): list<HyprlandToplevel> {
+        return ws ? toplevels.values.filter(t => t.workspace?.address === ws && !isToplevelIgnored(t, ignoredTags)) : [];
+    }
+
+    function isToplevelIgnored(toplevel: HyprlandToplevel, ignoredTags = []): bool {
+        const ipc = toplevel?.lastIpcObject;
+        if (!ipc?.class || !ipc.mapped)
+            return true;
+
+        return ipc.tags?.some(tag => ignoredTags.includes(tag.replace(/\*$/, ""))) ?? false;
+    }
+
+    function reloadDynamicConfs(): void {
+        const keys = ["Caps_Lock", "Num_Lock", "code:66"];
+        const flags = "{ locked = true, non_consuming = true, ignore_mods = true, release = true, transparent = true, submap_universal = true }";
+
+        extras.batchMessage(keys.map(key => `eval hl.bind(${luaString(key)}, hl.dsp.global("caelestia:refreshDevices"), ${flags})`));
+    }
+
+    onFocusedSpecialWorkspaceChanged: {
+        if (focusedSpecialWorkspace && !isMinimizedWorkspace(focusedSpecialWorkspace))
+            lastSpecialWorkspace = focusedSpecialWorkspace;
+    }
+    Component.onCompleted: reloadDynamicConfs()
+
+    Connections {
+        function onRawEvent(event: HyprlandEvent): void {
+            const n = event.name;
+            if (n.endsWith("v2"))
+                return;
+
+            if (n === "configreloaded") {
+                root.configReloaded();
+                root.reloadDynamicConfs();
+            } else if (["workspace", "moveworkspace", "activespecial", "focusedmon"].includes(n)) {
+                Hyprland.refreshWorkspaces();
+                Hyprland.refreshMonitors();
+            } else if (["openwindow", "closewindow", "movewindow"].includes(n)) {
+                Hyprland.refreshToplevels();
+                Hyprland.refreshWorkspaces();
+            } else if (n.includes("mon")) {
+                Hyprland.refreshMonitors();
+            } else if (n.includes("workspace")) {
+                Hyprland.refreshWorkspaces();
+            } else if (n.includes("window") || n.includes("group") || ["pin", "fullscreen", "changefloatingmode", "minimize", "minimized"].includes(n)) {
+                Hyprland.refreshToplevels();
+            }
+        }
+
+        target: Hyprland
+    }
+
+    FileView {
+        id: kbLayoutFile
+
+        path: Quickshell.env("CAELESTIA_XKB_RULES_PATH") || "/usr/share/X11/xkb/rules/base.lst"
+        onLoaded: {
+            const layoutMatch = text().match(/! layout\n([\s\S]*?)\n\n/);
+            if (layoutMatch) {
+                const lines = layoutMatch[1].split("\n");
+                for (const line of lines) {
+                    if (!line.trim() || line.trim().startsWith("!"))
+                        continue;
+
+                    const match = line.match(/^\s*([a-z]{2,})\s+([a-zA-Z() ]+)$/);
+                    if (match)
+                        root.kbMap.set(match[2], match[1]);
+                }
+            }
+
+            const variantMatch = text().match(/! variant\n([\s\S]*?)\n\n/);
+            if (variantMatch) {
+                const lines = variantMatch[1].split("\n");
+                for (const line of lines) {
+                    if (!line.trim() || line.trim().startsWith("!"))
+                        continue;
+
+                    const match = line.match(/^\s*([a-zA-Z0-9_-]+)\s+([a-z]{2,}): (.+)$/);
+                    if (match)
+                        root.kbMap.set(match[3], match[2]);
+                }
+            }
+        }
+    }
+
+    InternalIpc.Handler {
+        function refreshDevices(): void {
+            extras.refreshDevices();
+        }
+
+        function cycleSpecialWorkspace(direction: string): void {
+            root.cycleSpecialWorkspace(direction);
+        }
+
+        function listSpecialWorkspaces(): string {
+            return root.workspaces.values.filter(w => root.isSpecialWorkspace(w) && !root.isMinimizedWorkspace(w) && w.lastIpcObject.windows > 0).map(w => w.name).join("\n");
+        }
+
+        target: "hypr"
+    }
+
+    // qmllint disable unresolved-type
+    CustomShortcut {
+        // qmllint enable unresolved-type
+        name: "refreshDevices"
+        description: "Reload devices"
+        onPressed: extras.refreshDevices()
+        onReleased: extras.refreshDevices()
+    }
+
+    HyprExtras {
+        id: extras
+    }
+}

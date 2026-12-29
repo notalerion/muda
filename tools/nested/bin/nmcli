@@ -1,0 +1,6 @@
+#!/bin/sh
+# Stand-in for the real one, which exits at once without NetworkManager. The shell
+# then restarts `nmcli monitor` every 2 s and redraws each time, which no normal
+# desktop does. This one acts as if the network were up and nothing ever happened.
+[ "$1" = monitor ] && exec sleep infinity
+exit 0

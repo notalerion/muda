@@ -1,0 +1,114 @@
+{
+  "format": 1,
+  "name": "shared-input",
+  "description": "Share mouse, keyboard, clipboard and files across paired computers (lan-mouse + companion)",
+  "provides": "shared-desk",
+  "needs": ["python3", "systemctl", "lan-mouse", "wl-paste"],
+  "userFiles": [],
+  "settings": [
+    {
+      "key": "pointer",
+      "type": "bool",
+      "default": true,
+      "label": "Share pointer and keyboard"
+    },
+    {
+      "key": "clipboard",
+      "type": "bool",
+      "default": true,
+      "label": "Share clipboard (text and images)"
+    },
+    {
+      "key": "files",
+      "type": "bool",
+      "default": false,
+      "label": "Share copied files",
+      "description": "Off by default; every copied file is sent at once (max 20 files within total limit), saved in one folder, never overwritten or opened"
+    },
+    {
+      "key": "role",
+      "type": "choice",
+      "default": "both",
+      "label": "Role",
+      "choices": [
+        { "value": "both", "label": "Send and receive" },
+        { "value": "give", "label": "Send only" },
+        { "value": "receive", "label": "Receive only" },
+        { "value": "auto", "label": "Automatic (send on battery)" }
+      ]
+    },
+    {
+      "key": "port",
+      "type": "int",
+      "default": 4242,
+      "label": "Input port",
+      "min": 1024,
+      "max": 65535,
+      "step": 1
+    },
+    {
+      "key": "capture_backend",
+      "type": "choice",
+      "default": "auto",
+      "label": "Capture backend",
+      "choices": [
+        { "value": "auto", "label": "Automatic" },
+        { "value": "portal", "label": "Input capture portal" },
+        { "value": "layer-shell", "label": "Layer-shell edge" }
+      ]
+    },
+    {
+      "key": "clipboard_port",
+      "type": "int",
+      "default": 47001,
+      "label": "Clipboard and file port",
+      "min": 1024,
+      "max": 65535,
+      "step": 1
+    },
+    {
+      "key": "clipboard_max_mb",
+      "type": "int",
+      "default": 10,
+      "label": "Clipboard size limit",
+      "min": 1,
+      "max": 50,
+      "step": 1,
+      "unit": "MB"
+    },
+    {
+      "key": "file_max_mb",
+      "type": "int",
+      "default": 25,
+      "label": "File size limit",
+      "min": 1,
+      "max": 100,
+      "step": 1,
+      "unit": "MB"
+    },
+    {
+      "key": "file_receive_dir",
+      "type": "string",
+      "default": "",
+      "label": "Received files folder",
+      "description": "Empty uses ~/Downloads/SharedDesk; files never overwrite or auto-open"
+    },
+    {
+      "key": "announce",
+      "type": "bool",
+      "default": false,
+      "label": "Announce over mDNS"
+    },
+    {
+      "key": "guard",
+      "type": "bool",
+      "default": true,
+      "label": "Edge guard"
+    }
+  ],
+  "hooks": {
+    "apply": "apply.sh",
+    "undo": "undo.sh",
+    "check": "check.sh"
+  }
+}

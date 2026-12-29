@@ -1,0 +1,1403 @@
+{
+  "format": 1,
+  "description": "Resource name and ID mapping for importing private Windows 11 icons, cursors, and sounds into local XDG themes. Contains names and resource numbers only, never images or audio.",
+  "themeName": "Muda-Windows-Private",
+  "soundThemeName": "Muda-Windows-Private",
+  "soundInherits": [
+    "freedesktop"
+  ],
+  "defaultInherits": {
+    "dark": [
+      "Win11-dark",
+      "Win11",
+      "breeze-dark",
+      "hicolor"
+    ],
+    "light": [
+      "Win11",
+      "breeze",
+      "hicolor"
+    ]
+  },
+  "sizes": [
+    16,
+    20,
+    24,
+    32,
+    40,
+    48,
+    64,
+    96,
+    128,
+    256
+  ],
+  "fonts": [
+    "Windows/Fonts/SegoeIcons.ttf"
+  ],
+  "entries": {
+    "program": {
+      "category": "mimetypes",
+      "xdgNames": [
+        "application-x-executable"
+      ],
+      "pe": [
+        {
+          "path": "Windows/SystemResources/imageres.dll.mun",
+          "groupId": 15
+        },
+        {
+          "path": "Windows/System32/imageres.dll",
+          "groupId": 15
+        }
+      ]
+    },
+    "file-any": {
+      "category": "mimetypes",
+      "xdgNames": [
+        "unknown",
+        "application-octet-stream"
+      ],
+      "pe": [
+        {
+          "path": "Windows/SystemResources/imageres.dll.mun",
+          "groupId": 2
+        },
+        {
+          "path": "Windows/System32/imageres.dll",
+          "groupId": 2
+        }
+      ]
+    },
+    "file-text": {
+      "category": "mimetypes",
+      "xdgNames": [
+        "text-plain",
+        "text-x-generic",
+        "text-x-readme",
+        "text-x-log",
+        "text-markdown"
+      ],
+      "pe": [
+        {
+          "path": "Windows/SystemResources/imageres.dll.mun",
+          "groupId": 102
+        },
+        {
+          "path": "Windows/System32/imageres.dll",
+          "groupId": 102
+        }
+      ]
+    },
+    "file-archive": {
+      "category": "mimetypes",
+      "xdgNames": [
+        "application-zip",
+        "application-x-7z-compressed",
+        "application-x-tar",
+        "application-x-compressed-tar",
+        "application-x-xz-compressed-tar",
+        "application-x-zstd-compressed-tar",
+        "application-gzip",
+        "application-x-archive",
+        "package-x-generic"
+      ],
+      "pe": [
+        {
+          "path": "Windows/SystemResources/imageres.dll.mun",
+          "groupId": 174
+        },
+        {
+          "path": "Windows/System32/imageres.dll",
+          "groupId": 174
+        }
+      ]
+    },
+    "file-script": {
+      "category": "mimetypes",
+      "xdgNames": [
+        "application-x-shellscript",
+        "text-x-script",
+        "application-x-bat"
+      ],
+      "pe": [
+        {
+          "path": "Windows/SystemResources/imageres.dll.mun",
+          "groupId": 68
+        },
+        {
+          "path": "Windows/System32/imageres.dll",
+          "groupId": 68
+        }
+      ]
+    },
+    "file-config": {
+      "category": "mimetypes",
+      "xdgNames": [
+        "text-x-ini"
+      ],
+      "pe": [
+        {
+          "path": "Windows/SystemResources/imageres.dll.mun",
+          "groupId": 69
+        },
+        {
+          "path": "Windows/System32/imageres.dll",
+          "groupId": 69
+        }
+      ]
+    },
+    "file-font": {
+      "category": "mimetypes",
+      "xdgNames": [
+        "font-x-generic",
+        "font-ttf",
+        "font-otf"
+      ],
+      "pe": [
+        {
+          "path": "Windows/SystemResources/imageres.dll.mun",
+          "groupId": 124
+        },
+        {
+          "path": "Windows/System32/imageres.dll",
+          "groupId": 124
+        }
+      ]
+    },
+    "file-image": {
+      "category": "mimetypes",
+      "xdgNames": [
+        "image-x-generic",
+        "image-png",
+        "image-jpeg",
+        "image-gif",
+        "image-bmp",
+        "image-webp",
+        "image-svg+xml"
+      ],
+      "pe": [
+        {
+          "path": "Windows/SystemResources/imageres.dll.mun",
+          "groupId": 132
+        },
+        {
+          "path": "Windows/System32/imageres.dll",
+          "groupId": 132
+        }
+      ]
+    },
+    "file-audio": {
+      "category": "mimetypes",
+      "xdgNames": [
+        "audio-x-generic",
+        "audio-mpeg",
+        "audio-flac",
+        "audio-x-wav",
+        "audio-ogg"
+      ],
+      "pe": [
+        {
+          "path": "Windows/SystemResources/imageres.dll.mun",
+          "groupId": 131
+        },
+        {
+          "path": "Windows/System32/imageres.dll",
+          "groupId": 131
+        }
+      ]
+    },
+    "file-video": {
+      "category": "mimetypes",
+      "xdgNames": [
+        "video-x-generic",
+        "video-mp4",
+        "video-webm",
+        "video-x-matroska"
+      ],
+      "pe": [
+        {
+          "path": "Windows/SystemResources/imageres.dll.mun",
+          "groupId": 133
+        },
+        {
+          "path": "Windows/System32/imageres.dll",
+          "groupId": 133
+        }
+      ]
+    },
+    "file-csv": {
+      "category": "mimetypes",
+      "xdgNames": [
+        "text-csv"
+      ],
+      "pe": [
+        {
+          "path": "Windows/SystemResources/imageres.dll.mun",
+          "groupId": 8301
+        },
+        {
+          "path": "Windows/System32/imageres.dll",
+          "groupId": 8301
+        }
+      ]
+    },
+    "file-word": {
+      "category": "mimetypes",
+      "xdgNames": [
+        "application-vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "application-msword"
+      ],
+      "pe": [
+        {
+          "path": "Windows/SystemResources/imageres.dll.mun",
+          "groupId": 8302
+        },
+        {
+          "path": "Windows/System32/imageres.dll",
+          "groupId": 8302
+        }
+      ]
+    },
+    "file-excel": {
+      "category": "mimetypes",
+      "xdgNames": [
+        "application-vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "application-vnd.ms-excel"
+      ],
+      "pe": [
+        {
+          "path": "Windows/SystemResources/imageres.dll.mun",
+          "groupId": 8320
+        },
+        {
+          "path": "Windows/System32/imageres.dll",
+          "groupId": 8320
+        }
+      ]
+    },
+    "file-powerpoint": {
+      "category": "mimetypes",
+      "xdgNames": [
+        "application-vnd.openxmlformats-officedocument.presentationml.presentation",
+        "application-vnd.ms-powerpoint"
+      ],
+      "pe": [
+        {
+          "path": "Windows/SystemResources/imageres.dll.mun",
+          "groupId": 8312
+        },
+        {
+          "path": "Windows/System32/imageres.dll",
+          "groupId": 8312
+        }
+      ]
+    },
+    "files": {
+      "category": "apps",
+      "xdgNames": [
+        "system-file-manager",
+        "org.kde.dolphin",
+        "dolphin",
+        "file-manager"
+      ],
+      "pe": [
+        {
+          "path": "Windows/explorer.exe",
+          "groupId": 101
+        },
+        {
+          "path": "Windows/SystemResources/imageres.dll.mun",
+          "groupId": 162
+        },
+        {
+          "path": "Windows/System32/imageres.dll",
+          "groupId": 162
+        }
+      ]
+    },
+    "terminal": {
+      "category": "apps",
+      "xdgNames": [
+        "utilities-terminal",
+        "kitty",
+        "terminal",
+        "org.kde.konsole"
+      ],
+      "ico": [
+        "terminal.ico",
+        "apps/terminal.ico"
+      ],
+      "uwp": {
+        "packages": [
+          "Microsoft.WindowsTerminal_*"
+        ],
+        "prefixes": [
+          "Square44x44Logo",
+          "TerminalAppList",
+          "AppList"
+        ]
+      },
+      "pe": [
+        {
+          "path": "Windows/SystemResources/imageres.dll.mun",
+          "groupId": 5323
+        },
+        {
+          "path": "Windows/System32/cmd.exe",
+          "groupId": 1
+        }
+      ]
+    },
+    "settings": {
+      "category": "apps",
+      "xdgNames": [
+        "preferences-system",
+        "muda-settings",
+        "systemsettings"
+      ],
+      "uwp": {
+        "packages": [
+          "Windows/ImmersiveControlPanel",
+          "Microsoft.Windows.ImmersiveControlPanel*"
+        ],
+        "prefixes": [
+          "SettingsAppList",
+          "SystemSettings",
+          "logo"
+        ]
+      },
+      "pe": [
+        {
+          "path": "Windows/SystemResources/imageres.dll.mun",
+          "groupId": 114
+        },
+        {
+          "path": "Windows/SystemResources/imageres.dll.mun",
+          "groupId": 27
+        }
+      ]
+    },
+    "text-editor": {
+      "category": "apps",
+      "xdgNames": [
+        "accessories-text-editor",
+        "kwrite",
+        "kate",
+        "org.kde.kwrite",
+        "org.kde.kate"
+      ],
+      "uwp": {
+        "packages": [
+          "Microsoft.WindowsNotepad_*"
+        ],
+        "prefixes": [
+          "NotepadAppList"
+        ]
+      },
+      "pe": [
+        {
+          "path": "Windows/System32/notepad.exe",
+          "groupId": 2
+        }
+      ]
+    },
+    "calculator": {
+      "category": "apps",
+      "xdgNames": [
+        "accessories-calculator",
+        "kcalc",
+        "org.kde.kcalc"
+      ],
+      "uwp": {
+        "packages": [
+          "Microsoft.WindowsCalculator_*"
+        ],
+        "prefixes": [
+          "CalculatorAppList"
+        ]
+      }
+    },
+    "photos": {
+      "category": "apps",
+      "xdgNames": [
+        "accessories-image-viewer",
+        "gwenview",
+        "org.kde.gwenview"
+      ],
+      "uwp": {
+        "packages": [
+          "Microsoft.Windows.Photos_*"
+        ],
+        "prefixes": [
+          "PhotosAppList",
+          "AppList"
+        ]
+      },
+      "pe": [
+        {
+          "path": "Windows/SystemResources/imageres.dll.mun",
+          "groupId": 72
+        }
+      ]
+    },
+    "video": {
+      "category": "apps",
+      "xdgNames": [
+        "multimedia-video-player",
+        "haruna",
+        "org.kde.haruna",
+        "mpv"
+      ],
+      "uwp": {
+        "packages": [
+          "Microsoft.ZuneMusic_*",
+          "Microsoft.ZuneVideo_*"
+        ],
+        "prefixes": [
+          "MediaPlayerAppList"
+        ]
+      },
+      "pe": [
+        {
+          "path": "Windows/SystemResources/imageres.dll.mun",
+          "groupId": 127
+        }
+      ]
+    },
+    "music": {
+      "category": "apps",
+      "xdgNames": [
+        "multimedia-audio-player",
+        "elisa",
+        "org.kde.elisa"
+      ],
+      "uwp": {
+        "packages": [
+          "Microsoft.ZuneMusic_*"
+        ],
+        "prefixes": [
+          "MediaPlayerAppList"
+        ]
+      },
+      "pe": [
+        {
+          "path": "Windows/SystemResources/imageres.dll.mun",
+          "groupId": 125
+        }
+      ]
+    },
+    "pdf": {
+      "category": "apps",
+      "xdgNames": [
+        "accessories-document-viewer",
+        "okular",
+        "org.kde.okular"
+      ],
+      "pe": [
+        {
+          "path": "Windows/SystemResources/imageres.dll.mun",
+          "groupId": 2
+        }
+      ]
+    },
+    "archives": {
+      "category": "apps",
+      "xdgNames": [
+        "accessories-archiver",
+        "ark",
+        "org.kde.ark"
+      ],
+      "pe": [
+        {
+          "path": "Windows/SystemResources/imageres.dll.mun",
+          "groupId": 174
+        },
+        {
+          "path": "Windows/System32/imageres.dll",
+          "groupId": 174
+        }
+      ]
+    },
+    "screenshots": {
+      "category": "apps",
+      "xdgNames": [
+        "accessories-screenshot",
+        "spectacle",
+        "org.kde.spectacle"
+      ],
+      "uwp": {
+        "packages": [
+          "Microsoft.ScreenSketch_*"
+        ],
+        "prefixes": [
+          "SnippingToolAppList"
+        ]
+      }
+    },
+    "task-manager": {
+      "category": "apps",
+      "xdgNames": [
+        "utilities-system-monitor",
+        "plasma-systemmonitor",
+        "org.kde.plasma-systemmonitor"
+      ],
+      "pe": [
+        {
+          "path": "Windows/SystemResources/Taskmgr.exe.mun",
+          "groupId": 30651
+        },
+        {
+          "path": "Windows/System32/Taskmgr.exe",
+          "groupId": 107
+        },
+        {
+          "path": "Windows/System32/Taskmgr.exe",
+          "groupId": 30501
+        }
+      ]
+    },
+    "mail": {
+      "category": "apps",
+      "xdgNames": [
+        "internet-mail",
+        "org.mozilla.Thunderbird",
+        "thunderbird"
+      ],
+      "uwp": {
+        "packages": [
+          "Microsoft.OutlookForWindows_*",
+          "microsoft.windowscommunicationsapps_*"
+        ],
+        "prefixes": [
+          "OutlookAppList",
+          "MailAppList"
+        ]
+      }
+    },
+    "calendar": {
+      "category": "apps",
+      "xdgNames": [
+        "x-office-calendar",
+        "org.kde.merkuro.calendar",
+        "org.gnome.Calendar"
+      ],
+      "uwp": {
+        "packages": [
+          "microsoft.windowscommunicationsapps_*"
+        ],
+        "prefixes": [
+          "CalendarAppList"
+        ]
+      }
+    },
+    "clock": {
+      "category": "apps",
+      "xdgNames": [
+        "accessories-clock",
+        "org.kde.kclock",
+        "org.gnome.clocks"
+      ],
+      "uwp": {
+        "packages": [
+          "Microsoft.WindowsAlarms_*"
+        ],
+        "prefixes": [
+          "AlarmsAppList"
+        ]
+      }
+    },
+    "weather": {
+      "category": "apps",
+      "xdgNames": [
+        "weather-few-clouds",
+        "org.kde.kweather",
+        "org.gnome.Weather"
+      ],
+      "uwp": {
+        "packages": [
+          "Microsoft.BingWeather_*"
+        ],
+        "prefixes": [
+          "WeatherAppList"
+        ]
+      }
+    },
+    "camera": {
+      "category": "apps",
+      "xdgNames": [
+        "accessories-camera",
+        "org.gnome.Snapshot",
+        "org.kde.kamoso"
+      ],
+      "uwp": {
+        "packages": [
+          "Microsoft.WindowsCamera_*"
+        ],
+        "prefixes": [
+          "CameraAppList"
+        ]
+      }
+    },
+    "paint": {
+      "category": "apps",
+      "xdgNames": [
+        "accessories-painting",
+        "com.github.PintaProject.Pinta",
+        "pinta",
+        "kolourpaint"
+      ],
+      "uwp": {
+        "packages": [
+          "Microsoft.Paint_*"
+        ],
+        "prefixes": [
+          "PaintAppList"
+        ]
+      }
+    },
+    "disks": {
+      "category": "apps",
+      "xdgNames": [
+        "partitionmanager",
+        "org.kde.partitionmanager",
+        "gnome-disks"
+      ],
+      "pe": [
+        {
+          "path": "Windows/SystemResources/imageres.dll.mun",
+          "groupId": 32
+        },
+        {
+          "path": "Windows/System32/imageres.dll",
+          "groupId": 32
+        }
+      ]
+    },
+    "software": {
+      "category": "apps",
+      "xdgNames": [
+        "system-software-install",
+        "org.manjaro.pamac.manager",
+        "org.kde.discover"
+      ],
+      "uwp": {
+        "packages": [
+          "Microsoft.WindowsStore_*"
+        ],
+        "prefixes": [
+          "StoreAppList"
+        ]
+      }
+    },
+    "folder": {
+      "category": "places",
+      "xdgNames": [
+        "folder",
+        "inode-directory"
+      ],
+      "pe": [
+        {
+          "path": "Windows/SystemResources/imageres.dll.mun",
+          "groupId": 3
+        },
+        {
+          "path": "Windows/System32/imageres.dll",
+          "groupId": 3
+        }
+      ]
+    },
+    "folder-open": {
+      "category": "places",
+      "xdgNames": [
+        "folder-open"
+      ],
+      "pe": [
+        {
+          "path": "Windows/SystemResources/imageres.dll.mun",
+          "groupId": 4
+        },
+        {
+          "path": "Windows/System32/imageres.dll",
+          "groupId": 4
+        }
+      ]
+    },
+    "folder-documents": {
+      "category": "places",
+      "xdgNames": [
+        "folder-documents"
+      ],
+      "pe": [
+        {
+          "path": "Windows/SystemResources/imageres.dll.mun",
+          "groupId": 112
+        },
+        {
+          "path": "Windows/System32/imageres.dll",
+          "groupId": 112
+        }
+      ]
+    },
+    "folder-downloads": {
+      "category": "places",
+      "xdgNames": [
+        "folder-downloads",
+        "folder-download"
+      ],
+      "pe": [
+        {
+          "path": "Windows/SystemResources/imageres.dll.mun",
+          "groupId": 184
+        },
+        {
+          "path": "Windows/System32/imageres.dll",
+          "groupId": 184
+        }
+      ]
+    },
+    "folder-pictures": {
+      "category": "places",
+      "xdgNames": [
+        "folder-pictures",
+        "folder-images"
+      ],
+      "pe": [
+        {
+          "path": "Windows/SystemResources/imageres.dll.mun",
+          "groupId": 113
+        },
+        {
+          "path": "Windows/System32/imageres.dll",
+          "groupId": 113
+        }
+      ]
+    },
+    "folder-music": {
+      "category": "places",
+      "xdgNames": [
+        "folder-music",
+        "folder-sound"
+      ],
+      "pe": [
+        {
+          "path": "Windows/SystemResources/imageres.dll.mun",
+          "groupId": 108
+        },
+        {
+          "path": "Windows/System32/imageres.dll",
+          "groupId": 108
+        }
+      ]
+    },
+    "folder-videos": {
+      "category": "places",
+      "xdgNames": [
+        "folder-videos",
+        "folder-video"
+      ],
+      "pe": [
+        {
+          "path": "Windows/SystemResources/imageres.dll.mun",
+          "groupId": 189
+        },
+        {
+          "path": "Windows/System32/imageres.dll",
+          "groupId": 189
+        }
+      ]
+    },
+    "folder-desktop": {
+      "category": "places",
+      "xdgNames": [
+        "user-desktop",
+        "folder-desktop"
+      ],
+      "pe": [
+        {
+          "path": "Windows/SystemResources/imageres.dll.mun",
+          "groupId": 183
+        },
+        {
+          "path": "Windows/System32/imageres.dll",
+          "groupId": 183
+        }
+      ]
+    },
+    "user-home": {
+      "category": "places",
+      "xdgNames": [
+        "user-home"
+      ],
+      "pe": [
+        {
+          "path": "Windows/SystemResources/shell32.dll.mun",
+          "groupId": 51380
+        },
+        {
+          "path": "Windows/SystemResources/imageres.dll.mun",
+          "groupId": 123
+        },
+        {
+          "path": "Windows/System32/imageres.dll",
+          "groupId": 123
+        }
+      ]
+    },
+    "user-trash": {
+      "category": "places",
+      "xdgNames": [
+        "user-trash"
+      ],
+      "pe": [
+        {
+          "path": "Windows/SystemResources/imageres.dll.mun",
+          "groupId": 55
+        },
+        {
+          "path": "Windows/System32/imageres.dll",
+          "groupId": 55
+        }
+      ]
+    },
+    "user-trash-full": {
+      "category": "places",
+      "xdgNames": [
+        "user-trash-full"
+      ],
+      "pe": [
+        {
+          "path": "Windows/SystemResources/imageres.dll.mun",
+          "groupId": 54
+        },
+        {
+          "path": "Windows/System32/imageres.dll",
+          "groupId": 54
+        }
+      ]
+    },
+    "computer": {
+      "category": "devices",
+      "xdgNames": [
+        "computer",
+        "user-computer"
+      ],
+      "pe": [
+        {
+          "path": "Windows/SystemResources/imageres.dll.mun",
+          "groupId": 109
+        },
+        {
+          "path": "Windows/System32/imageres.dll",
+          "groupId": 109
+        }
+      ]
+    },
+    "drive-harddisk": {
+      "category": "devices",
+      "xdgNames": [
+        "drive-harddisk"
+      ],
+      "pe": [
+        {
+          "path": "Windows/SystemResources/imageres.dll.mun",
+          "groupId": 32
+        },
+        {
+          "path": "Windows/System32/imageres.dll",
+          "groupId": 32
+        }
+      ]
+    },
+    "drive-os": {
+      "category": "devices",
+      "xdgNames": [
+        "drive-harddisk-system"
+      ],
+      "pe": [
+        {
+          "path": "Windows/SystemResources/imageres.dll.mun",
+          "groupId": 36
+        },
+        {
+          "path": "Windows/System32/imageres.dll",
+          "groupId": 36
+        }
+      ]
+    },
+    "drive-removable": {
+      "category": "devices",
+      "xdgNames": [
+        "drive-removable-media"
+      ],
+      "pe": [
+        {
+          "path": "Windows/SystemResources/imageres.dll.mun",
+          "groupId": 30
+        },
+        {
+          "path": "Windows/System32/imageres.dll",
+          "groupId": 30
+        }
+      ]
+    }
+  },
+  "sounds": {
+    "message-new-instant": {
+      "files": [
+        "Windows/Media/Windows Notify System Generic.wav",
+        "Windows/Media/Windows Notify.wav"
+      ],
+      "aliases": [
+        "message",
+        "dialog-information",
+        "bell"
+      ]
+    },
+    "message-new-email": {
+      "files": [
+        "Windows/Media/Windows Notify Email.wav"
+      ],
+      "aliases": []
+    },
+    "alarm-clock-elapsed": {
+      "files": [
+        "Windows/Media/Windows Notify Calendar.wav",
+        "Windows/Media/Alarm01.wav"
+      ],
+      "aliases": []
+    },
+    "dialog-warning": {
+      "files": [
+        "Windows/Media/Windows Foreground.wav",
+        "Windows/Media/Windows Exclamation.wav"
+      ],
+      "aliases": [
+        "window-attention"
+      ]
+    },
+    "dialog-error": {
+      "files": [
+        "Windows/Media/Windows Critical Stop.wav",
+        "Windows/Media/Windows Error.wav"
+      ],
+      "aliases": []
+    },
+    "bell-window-system": {
+      "files": [
+        "Windows/Media/Windows Background.wav",
+        "Windows/Media/Windows Ding.wav"
+      ],
+      "aliases": []
+    },
+    "device-added": {
+      "files": [
+        "Windows/Media/Windows Hardware Insert.wav"
+      ],
+      "aliases": []
+    },
+    "device-removed": {
+      "files": [
+        "Windows/Media/Windows Hardware Remove.wav"
+      ],
+      "aliases": []
+    },
+    "device-removed-fail": {
+      "files": [
+        "Windows/Media/Windows Hardware Fail.wav"
+      ],
+      "aliases": []
+    },
+    "trash-empty": {
+      "files": [
+        "Windows/Media/Windows Recycle.wav"
+      ],
+      "aliases": []
+    },
+    "power-unplug-battery-low": {
+      "files": [
+        "Windows/Media/Windows Battery Low.wav"
+      ],
+      "aliases": [
+        "battery-low"
+      ]
+    },
+    "battery-caution": {
+      "files": [
+        "Windows/Media/Windows Battery Critical.wav"
+      ],
+      "aliases": []
+    },
+    "desktop-login": {
+      "files": [
+        "Windows/Media/Windows Logon.wav"
+      ],
+      "aliases": []
+    },
+    "desktop-logoff": {
+      "files": [
+        "Windows/Media/Windows Logoff Sound.wav",
+        "Windows/Media/Windows Shutdown.wav"
+      ],
+      "aliases": []
+    },
+    "desktop-screen-lock": {
+      "files": [
+        "Windows/Media/Windows Unlock.wav"
+      ],
+      "aliases": []
+    },
+    "complete": {
+      "files": [
+        "Windows/Media/Windows Print complete.wav"
+      ],
+      "aliases": []
+    }
+  },
+  "cursors": {
+    "default": {
+      "light": [
+        "Windows/Cursors/aero_arrow.cur",
+        "Windows/Cursors/aero_arrow_l.cur"
+      ],
+      "dark": [
+        "Windows/Cursors/aero_arrow.cur",
+        "Windows/Cursors/aero_arrow_l.cur"
+      ],
+      "aliases": [
+        "left_ptr",
+        "arrow",
+        "top_left_arrow"
+      ]
+    },
+    "pointer": {
+      "light": [
+        "Windows/Cursors/aero_link.cur",
+        "Windows/Cursors/aero_link_l.cur"
+      ],
+      "dark": [
+        "Windows/Cursors/aero_link.cur",
+        "Windows/Cursors/aero_link_l.cur"
+      ],
+      "aliases": [
+        "hand2",
+        "hand1",
+        "pointing_hand",
+        "link"
+      ]
+    },
+    "text": {
+      "light": [
+        "Windows/Cursors/beam_r.cur",
+        "Windows/Cursors/beam_rm.cur"
+      ],
+      "dark": [
+        "Windows/Cursors/beam_r.cur",
+        "Windows/Cursors/beam_rm.cur"
+      ],
+      "aliases": [
+        "xterm",
+        "ibeam",
+        "vertical-text"
+      ]
+    },
+    "progress": {
+      "light": [
+        "Windows/Cursors/aero_working.ani",
+        "Windows/Cursors/aero_working_l.ani"
+      ],
+      "dark": [
+        "Windows/Cursors/aero_working.ani",
+        "Windows/Cursors/aero_working_l.ani"
+      ],
+      "aliases": [
+        "left_ptr_watch",
+        "half-busy"
+      ]
+    },
+    "wait": {
+      "light": [
+        "Windows/Cursors/aero_busy.ani",
+        "Windows/Cursors/aero_busy_l.ani"
+      ],
+      "dark": [
+        "Windows/Cursors/aero_busy.ani",
+        "Windows/Cursors/aero_busy_l.ani"
+      ],
+      "aliases": [
+        "watch"
+      ]
+    },
+    "crosshair": {
+      "light": [
+        "Windows/Cursors/cross_r.cur",
+        "Windows/Cursors/cross_rm.cur"
+      ],
+      "dark": [
+        "Windows/Cursors/cross_r.cur",
+        "Windows/Cursors/cross_rm.cur"
+      ],
+      "aliases": [
+        "cross",
+        "tcross",
+        "plus"
+      ]
+    },
+    "move": {
+      "light": [
+        "Windows/Cursors/aero_move.cur",
+        "Windows/Cursors/aero_move_l.cur"
+      ],
+      "dark": [
+        "Windows/Cursors/aero_move.cur",
+        "Windows/Cursors/aero_move_l.cur"
+      ],
+      "aliases": [
+        "fleur",
+        "all-scroll",
+        "size_all"
+      ]
+    },
+    "not-allowed": {
+      "light": [
+        "Windows/Cursors/aero_unavail.cur",
+        "Windows/Cursors/aero_unavail_l.cur"
+      ],
+      "dark": [
+        "Windows/Cursors/aero_unavail.cur",
+        "Windows/Cursors/aero_unavail_l.cur"
+      ],
+      "aliases": [
+        "crossed_circle",
+        "no-drop",
+        "forbidden",
+        "circle"
+      ]
+    },
+    "ns-resize": {
+      "light": [
+        "Windows/Cursors/aero_ns.cur",
+        "Windows/Cursors/aero_ns_l.cur"
+      ],
+      "dark": [
+        "Windows/Cursors/aero_ns.cur",
+        "Windows/Cursors/aero_ns_l.cur"
+      ],
+      "aliases": [
+        "sb_v_double_arrow",
+        "v_double_arrow",
+        "size_ver",
+        "n-resize",
+        "s-resize",
+        "row-resize",
+        "split_v"
+      ]
+    },
+    "ew-resize": {
+      "light": [
+        "Windows/Cursors/aero_ew.cur",
+        "Windows/Cursors/aero_ew_l.cur"
+      ],
+      "dark": [
+        "Windows/Cursors/aero_ew.cur",
+        "Windows/Cursors/aero_ew_l.cur"
+      ],
+      "aliases": [
+        "sb_h_double_arrow",
+        "h_double_arrow",
+        "size_hor",
+        "e-resize",
+        "w-resize",
+        "col-resize",
+        "split_h"
+      ]
+    },
+    "nwse-resize": {
+      "light": [
+        "Windows/Cursors/aero_nwse.cur",
+        "Windows/Cursors/aero_nwse_l.cur"
+      ],
+      "dark": [
+        "Windows/Cursors/aero_nwse.cur",
+        "Windows/Cursors/aero_nwse_l.cur"
+      ],
+      "aliases": [
+        "bd_double_arrow",
+        "size_fdiag",
+        "nw-resize",
+        "se-resize",
+        "top_left_corner",
+        "bottom_right_corner"
+      ]
+    },
+    "nesw-resize": {
+      "light": [
+        "Windows/Cursors/aero_nesw.cur",
+        "Windows/Cursors/aero_nesw_l.cur"
+      ],
+      "dark": [
+        "Windows/Cursors/aero_nesw.cur",
+        "Windows/Cursors/aero_nesw_l.cur"
+      ],
+      "aliases": [
+        "fd_double_arrow",
+        "size_bdiag",
+        "ne-resize",
+        "sw-resize",
+        "top_right_corner",
+        "bottom_left_corner"
+      ]
+    },
+    "help": {
+      "light": [
+        "Windows/Cursors/aero_helpsel.cur",
+        "Windows/Cursors/aero_helpsel_l.cur"
+      ],
+      "dark": [
+        "Windows/Cursors/aero_helpsel.cur",
+        "Windows/Cursors/aero_helpsel_l.cur"
+      ],
+      "aliases": [
+        "question_arrow",
+        "whats_this"
+      ]
+    },
+    "pencil": {
+      "light": [
+        "Windows/Cursors/aero_pen.cur",
+        "Windows/Cursors/aero_pen_l.cur"
+      ],
+      "dark": [
+        "Windows/Cursors/aero_pen.cur",
+        "Windows/Cursors/aero_pen_l.cur"
+      ],
+      "aliases": [
+        "draft_small",
+        "draft_large"
+      ]
+    },
+    "up-arrow": {
+      "light": [
+        "Windows/Cursors/aero_up.cur",
+        "Windows/Cursors/aero_up_l.cur"
+      ],
+      "dark": [
+        "Windows/Cursors/aero_up.cur",
+        "Windows/Cursors/aero_up_l.cur"
+      ],
+      "aliases": [
+        "center_ptr",
+        "up_arrow"
+      ]
+    }
+  },
+  "settingsPictures": {
+    "pri": "Windows/SystemResources/Windows.UI.SettingsAppThreshold/Windows.UI.SettingsAppThreshold.pri",
+    "sha256": {
+      "nav/home-40.png": "f5710d80b4d820648cf04db6fd991512dc9bad9c090c4dbc01bb3d7536886589",
+      "nav/home-80.png": "641f1da3e89086254a6481de7879d41a94e342572dc5f2d38dd56dd843cb3336",
+      "nav/system-40.png": "1321197c7d43d6d9d079f08b31e0681ded94bdc376a8a7f547143c4c11c1b0f6",
+      "nav/system-80.png": "c18d5b44daf94e14bf7d10aac765a6e473fc4418989b2c2fb9afbf003e068468",
+      "nav/bluetooth-40.png": "ec4b61df3776e46df3d4096be8949cb7b1ba8b0317852ca25c428f9065454700",
+      "nav/bluetooth-80.png": "241983dffc78d9262d5b53c56ad83d871d9133b08e49654e5ccaaf6e2cd9b8d0",
+      "nav/network-40.png": "cff487c2636e551f3ba0c113adae647da4388a6ab177d2635799f78e767e7648",
+      "nav/network-80.png": "f863d3e04c714154c9d86d9f5ce4fe5608f5a7e9891f208067aed8b19aac1443",
+      "nav/personalization-40.png": "5846a793f7c332f0963fd8345f518eb40f0503ea296337474a831f2084c379fb",
+      "nav/personalization-80.png": "7316b2081ae7c2190059b5bc62bc4394f14e4d5789a085b57fd465b40924ec04",
+      "nav/apps-40.png": "2917018074b0a2f4efb06799d09626da71920c8fbb85590909911300d8a22c87",
+      "nav/apps-80.png": "e654e7c9d08b66354db2755353d0cb191626eac679b9f05b71ecc660f03c2e99",
+      "nav/accounts-40.png": "057be6e3f9f1f9ec78acfc658c7522af86450d50ea7d68ea67f3f11f103fe25b",
+      "nav/accounts-80.png": "e69402f2a9c4f4aff82b3c66cf7467c7a377fff3d928fa76245791bd7f507b58",
+      "nav/time-language-40.png": "0c14429c21c7ef016837b472d1e513da0f2b386bab9468bc12840e4de3c73812",
+      "nav/time-language-80.png": "1c011529a105858d97a011a8a3947473ee0e6287880be8e016d1666c4e58dc53",
+      "nav/gaming-40.png": "d7cfad47a36bced32ce2586d404bc6aef9fcb27a24193fb2f094f0ddcaee91f6",
+      "nav/gaming-80.png": "05fe61a9778cd5ab43edd443af4f507dd412bc87d22443c39faea95fd08e1b96",
+      "nav/accessibility-40.png": "3d75a87a8a8684d16f303784cfec552e28c747495326eff9d05df748822bb55d",
+      "nav/accessibility-80.png": "d87a78beeb8ac18887d22b4340f711cc80af40e0ddb4308951fab0f735e657da",
+      "nav/privacy-40.png": "12da020d2bba70893b2f5c6b8c00771dfb9a5fad8a4718c45009bbf77c5f9b7e",
+      "nav/privacy-80.png": "bd361bdbd636e7d0db34657bc1b7bdc554c06905be6a50986a5a6088863bf967",
+      "nav/update-40.png": "f2b499bd6e440402b1e0fde815147c829cd545d6498d5ee59d81900c73b56b8a",
+      "nav/update-80.png": "2290d7966be0388204223a893b182ced82202912a3ec4e31917aa08f440a4aae",
+      "devices/earbuds-96.png": "e703dca01e3c6f31b41acee6924ea22a07cac27a872506eece8688690db3a2c9",
+      "devices/speaker-96.png": "37964353ac5e2f16a2569cd43bfb7a8845ee990de1fe57d04741102e502431e5",
+      "devices/speaker-usb-96.png": "8d09a0bf2456a4ae512aeb42d5207b79879334b81fbb1a66558e96fc51537d89",
+      "devices/speaker-bluetooth-96.png": "774092e1cc2f7e663ed4893d3484cd60d47171ba4c226dd7c48bf81db20a00cf",
+      "devices/webcam-96.png": "8e4a3325e4a0d63236994578748237afabd5fcefd4a73a333082bce9802f05a1",
+      "devices/watch-96.png": "e755f3600c0670407a216199857ae2732e8298ed8ed41f3fdd63272fa93bf710",
+      "devices/printer-96.png": "01ec21135558164377efe87026c3d46ba9cc57b1504307535151963ba8520902",
+      "devices/computer-96.png": "1f59cc2c3f2989bc628c74c9e99530206049c5ad4903de8911cd7e8236fb303c",
+      "devices/usb-96.png": "44f707733b2b7744f65af0c913a6cb3c211226ef6132d9218ec2465fc107253d",
+      "devices/touchpad-96.png": "97f3cc062c523fe8e0038d5a752eacfb3fb51c576f88476a459d3eed562027dd",
+      "devices/monitor-96.png": "50ef72affb08107a0242d3a66f7040a49df16aead3b16149b9398d53363ac88e",
+      "devices/laptop-96.png": "4a5ec1d30a77b5961a1fdad90a1a190d3a764c67e43e4530248f424c9d36bfb4",
+      "devices/router-96.png": "9854189c7c1c5b0e3420269e337ea576d3ad6cb44247a269ef65cc93ac7ae82c",
+      "devices/keyboard-96.png": "4dbb371e19e375165c445b2070aac16848267fc3526aa1edf6e76b95e1090902",
+      "devices/keyboard-mouse-96.png": "f3e4d94be51148c7e7f034bbffac622f42dd2d4ed44260b5fa9bd9164faaeec4",
+      "devices/mouse-96.png": "802972697e2224385a54a8d67ca493ceb96835868d13d947efdac5dc2e11926e",
+      "devices/microphone-96.png": "282684366b9c7ea633ca860c8c4bc00e0479ea6fdacf51d0dbbd8b5154325dd5",
+      "devices/camera-96.png": "00731c31ef1fc24e03730ae139d06507c9e5ccd505c7de98af90015c7fdd2b43",
+      "devices/headset-96.png": "5e96d629f6d9b2745ea6fefa6dd92d0a9ec47710938b91aac8a83e43b4de6085",
+      "devices/headphones-96.png": "e8e25de54a8aed60fc6c2ba3460b371a46ee6e644f0966ca293640396462254b",
+      "devices/tablet-96.png": "868ffbdf24a36298410553ab8e006a3b0b56607e262ecdfb42f472654dabc522",
+      "devices/gamepad-96.png": "c6be4f80f2546b651f3f047f4b0d58fc5f0922146d60b798b44ad2195bfa0462",
+      "devices/phone-96.png": "bb585bb1ba264aefb22f4876fc54ff3a020e86eeb422ee831f9f9b8911d3a5cc",
+      "devices/bluetooth-96.png": "045745f76303e348a40118e259d308e19b5137b542c0536dc24c43229f338ddc",
+      "devices/pen-tablet-96.png": "fa12eb0ac7522255a506f37a86f3cdf7d821af6ece1e150f51e15d422b922e83",
+      "devices/drive-96.png": "1635d9cd82a5c7a9dbac465dbc03a52ac348f5f07e895fd453abb46f0a8e341e"
+    }
+  },
+  "settingsPictures": {
+    "pri": "Windows/SystemResources/Windows.UI.SettingsAppThreshold/Windows.UI.SettingsAppThreshold.pri",
+    "sha256": {
+      "nav/home-40.png": "f5710d80b4d820648cf04db6fd991512dc9bad9c090c4dbc01bb3d7536886589",
+      "nav/home-80.png": "641f1da3e89086254a6481de7879d41a94e342572dc5f2d38dd56dd843cb3336",
+      "nav/system-40.png": "1321197c7d43d6d9d079f08b31e0681ded94bdc376a8a7f547143c4c11c1b0f6",
+      "nav/system-80.png": "c18d5b44daf94e14bf7d10aac765a6e473fc4418989b2c2fb9afbf003e068468",
+      "nav/bluetooth-40.png": "ec4b61df3776e46df3d4096be8949cb7b1ba8b0317852ca25c428f9065454700",
+      "nav/bluetooth-80.png": "241983dffc78d9262d5b53c56ad83d871d9133b08e49654e5ccaaf6e2cd9b8d0",
+      "nav/network-40.png": "cff487c2636e551f3ba0c113adae647da4388a6ab177d2635799f78e767e7648",
+      "nav/network-80.png": "f863d3e04c714154c9d86d9f5ce4fe5608f5a7e9891f208067aed8b19aac1443",
+      "nav/personalization-40.png": "5846a793f7c332f0963fd8345f518eb40f0503ea296337474a831f2084c379fb",
+      "nav/personalization-80.png": "7316b2081ae7c2190059b5bc62bc4394f14e4d5789a085b57fd465b40924ec04",
+      "nav/apps-40.png": "2917018074b0a2f4efb06799d09626da71920c8fbb85590909911300d8a22c87",
+      "nav/apps-80.png": "e654e7c9d08b66354db2755353d0cb191626eac679b9f05b71ecc660f03c2e99",
+      "nav/accounts-40.png": "057be6e3f9f1f9ec78acfc658c7522af86450d50ea7d68ea67f3f11f103fe25b",
+      "nav/accounts-80.png": "e69402f2a9c4f4aff82b3c66cf7467c7a377fff3d928fa76245791bd7f507b58",
+      "nav/time-language-40.png": "0c14429c21c7ef016837b472d1e513da0f2b386bab9468bc12840e4de3c73812",
+      "nav/time-language-80.png": "1c011529a105858d97a011a8a3947473ee0e6287880be8e016d1666c4e58dc53",
+      "nav/gaming-40.png": "d7cfad47a36bced32ce2586d404bc6aef9fcb27a24193fb2f094f0ddcaee91f6",
+      "nav/gaming-80.png": "05fe61a9778cd5ab43edd443af4f507dd412bc87d22443c39faea95fd08e1b96",
+      "nav/accessibility-40.png": "3d75a87a8a8684d16f303784cfec552e28c747495326eff9d05df748822bb55d",
+      "nav/accessibility-80.png": "d87a78beeb8ac18887d22b4340f711cc80af40e0ddb4308951fab0f735e657da",
+      "nav/privacy-40.png": "12da020d2bba70893b2f5c6b8c00771dfb9a5fad8a4718c45009bbf77c5f9b7e",
+      "nav/privacy-80.png": "bd361bdbd636e7d0db34657bc1b7bdc554c06905be6a50986a5a6088863bf967",
+      "nav/update-40.png": "f2b499bd6e440402b1e0fde815147c829cd545d6498d5ee59d81900c73b56b8a",
+      "nav/update-80.png": "2290d7966be0388204223a893b182ced82202912a3ec4e31917aa08f440a4aae",
+      "devices/earbuds-96.png": "e703dca01e3c6f31b41acee6924ea22a07cac27a872506eece8688690db3a2c9",
+      "devices/speaker-96.png": "37964353ac5e2f16a2569cd43bfb7a8845ee990de1fe57d04741102e502431e5",
+      "devices/speaker-usb-96.png": "8d09a0bf2456a4ae512aeb42d5207b79879334b81fbb1a66558e96fc51537d89",
+      "devices/speaker-bluetooth-96.png": "774092e1cc2f7e663ed4893d3484cd60d47171ba4c226dd7c48bf81db20a00cf",
+      "devices/webcam-96.png": "8e4a3325e4a0d63236994578748237afabd5fcefd4a73a333082bce9802f05a1",
+      "devices/watch-96.png": "e755f3600c0670407a216199857ae2732e8298ed8ed41f3fdd63272fa93bf710",
+      "devices/printer-96.png": "01ec21135558164377efe87026c3d46ba9cc57b1504307535151963ba8520902",
+      "devices/computer-96.png": "1f59cc2c3f2989bc628c74c9e99530206049c5ad4903de8911cd7e8236fb303c",
+      "devices/usb-96.png": "44f707733b2b7744f65af0c913a6cb3c211226ef6132d9218ec2465fc107253d",
+      "devices/touchpad-96.png": "97f3cc062c523fe8e0038d5a752eacfb3fb51c576f88476a459d3eed562027dd",
+      "devices/monitor-96.png": "50ef72affb08107a0242d3a66f7040a49df16aead3b16149b9398d53363ac88e",
+      "devices/laptop-96.png": "4a5ec1d30a77b5961a1fdad90a1a190d3a764c67e43e4530248f424c9d36bfb4",
+      "devices/router-96.png": "9854189c7c1c5b0e3420269e337ea576d3ad6cb44247a269ef65cc93ac7ae82c",
+      "devices/keyboard-96.png": "4dbb371e19e375165c445b2070aac16848267fc3526aa1edf6e76b95e1090902",
+      "devices/keyboard-mouse-96.png": "f3e4d94be51148c7e7f034bbffac622f42dd2d4ed44260b5fa9bd9164faaeec4",
+      "devices/mouse-96.png": "802972697e2224385a54a8d67ca493ceb96835868d13d947efdac5dc2e11926e",
+      "devices/microphone-96.png": "282684366b9c7ea633ca860c8c4bc00e0479ea6fdacf51d0dbbd8b5154325dd5",
+      "devices/camera-96.png": "00731c31ef1fc24e03730ae139d06507c9e5ccd505c7de98af90015c7fdd2b43",
+      "devices/headset-96.png": "5e96d629f6d9b2745ea6fefa6dd92d0a9ec47710938b91aac8a83e43b4de6085",
+      "devices/headphones-96.png": "e8e25de54a8aed60fc6c2ba3460b371a46ee6e644f0966ca293640396462254b",
+      "devices/tablet-96.png": "868ffbdf24a36298410553ab8e006a3b0b56607e262ecdfb42f472654dabc522",
+      "devices/gamepad-96.png": "c6be4f80f2546b651f3f047f4b0d58fc5f0922146d60b798b44ad2195bfa0462",
+      "devices/phone-96.png": "bb585bb1ba264aefb22f4876fc54ff3a020e86eeb422ee831f9f9b8911d3a5cc",
+      "devices/bluetooth-96.png": "045745f76303e348a40118e259d308e19b5137b542c0536dc24c43229f338ddc",
+      "devices/pen-tablet-96.png": "fa12eb0ac7522255a506f37a86f3cdf7d821af6ece1e150f51e15d422b922e83",
+      "devices/drive-96.png": "1635d9cd82a5c7a9dbac465dbc03a52ac348f5f07e895fd453abb46f0a8e341e"
+    }
+  }
+}

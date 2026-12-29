@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "name": "task-manager",
+  "description": "Processes, performance, startup apps and services in the look of the style",
+  "provides": "task-manager",
+  "needs": ["qs", "python3"],
+  "settings": [],
+  "hooks": {}
+}

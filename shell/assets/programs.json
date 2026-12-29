@@ -1,0 +1,129 @@
+{
+  "format": 1,
+  "description": "Which programs can do a job, best first: the first installed one is used until the user picks another. id: desktop file, run: command, package: name in the Arch repositories. The only list: AppRun.qml, nexus/apps.py and modules/apps/apply.py read it.",
+  "roles": {
+    "files": {
+      "kind": "explorer", "category": "FileManager", "types": ["inode/directory"],
+      "programs": [
+        { "id": "org.kde.dolphin", "run": "dolphin", "name": "Dolphin", "package": "dolphin" },
+        { "id": "org.gnome.Nautilus", "run": "nautilus", "name": "Nautilus", "package": "nautilus" },
+        { "id": "thunar", "run": "thunar", "name": "Thunar", "package": "thunar" },
+        { "id": "nemo", "run": "nemo", "name": "Nemo", "package": "nemo" },
+        { "id": "pcmanfm", "run": "pcmanfm", "name": "PCManFM", "package": "pcmanfm" }
+      ]
+    },
+    "terminal": {
+      "kind": "terminal", "category": "TerminalEmulator", "types": [],
+      "programs": [
+        { "id": "kitty", "run": "kitty", "name": "kitty", "package": "kitty" },
+        { "id": "foot", "run": "foot", "name": "foot", "package": "foot" },
+        { "id": "Alacritty", "run": "alacritty", "name": "Alacritty", "package": "alacritty" },
+        { "id": "org.wezfurlong.wezterm", "run": "wezterm", "name": "WezTerm", "package": "wezterm" },
+        { "id": "org.kde.konsole", "run": "konsole", "name": "Konsole", "package": "konsole" },
+        { "id": "com.mitchellh.ghostty", "run": "ghostty", "name": "Ghostty", "package": "ghostty" },
+        { "id": "xterm", "run": "xterm", "name": "XTerm", "package": "xterm" }
+      ]
+    },
+    "web-browser": {
+      "types": ["x-scheme-handler/https", "x-scheme-handler/http", "text/html", "application/xhtml+xml"],
+      "programs": [
+        { "id": "firefox", "run": "firefox", "name": "Firefox", "package": "firefox" },
+        { "id": "chromium", "run": "chromium", "name": "Chromium", "package": "chromium" },
+        { "id": "vivaldi-stable", "run": "vivaldi-stable", "name": "Vivaldi", "package": "vivaldi" }
+      ]
+    },
+    "music": {
+      "types": ["audio/mpeg", "audio/flac", "audio/ogg", "audio/x-vorbis+ogg", "audio/x-opus+ogg", "audio/mp4", "audio/x-wav", "audio/aac"],
+      "programs": [
+        { "id": "org.kde.elisa", "run": "elisa", "name": "Elisa", "package": "elisa" },
+        { "id": "io.bassi.Amberol", "run": "amberol", "name": "Amberol", "package": "amberol" },
+        { "id": "org.strawberrymusicplayer.strawberry", "run": "strawberry", "name": "Strawberry", "package": "strawberry" },
+        { "id": "org.kde.haruna", "run": "haruna", "name": "Haruna", "package": "" },
+        { "id": "mpv", "run": "mpv", "name": "mpv", "package": "" }
+      ]
+    },
+    "video": {
+      "kind": "playback",
+      "types": ["video/mp4", "video/x-matroska", "video/webm", "video/quicktime", "video/x-msvideo", "video/mpeg", "video/ogg"],
+      "programs": [
+        { "id": "org.kde.haruna", "run": "haruna", "name": "Haruna", "package": "haruna" },
+        { "id": "mpv", "run": "mpv", "name": "mpv", "package": "mpv" },
+        { "id": "vlc", "run": "vlc", "name": "VLC", "package": "vlc" }
+      ]
+    },
+    "photos": {
+      "types": ["image/png", "image/jpeg", "image/gif", "image/webp", "image/bmp", "image/tiff", "image/svg+xml", "image/avif", "image/heif"],
+      "programs": [
+        { "id": "org.kde.gwenview", "run": "gwenview", "name": "Gwenview", "package": "gwenview" },
+        { "id": "org.gnome.Loupe", "run": "loupe", "name": "Loupe", "package": "loupe" }
+      ]
+    },
+    "camera": {
+      "types": [],
+      "programs": [
+        { "id": "org.gnome.Snapshot", "run": "snapshot", "name": "Snapshot", "package": "snapshot" },
+        { "id": "org.kde.kamoso", "run": "kamoso", "name": "Kamoso", "package": "kamoso" }
+      ]
+    },
+    "clock": {
+      "types": [],
+      "programs": [
+        { "id": "org.kde.kclock", "run": "kclock", "name": "KClock", "package": "kclock" },
+        { "id": "org.gnome.clocks", "run": "gnome-clocks", "name": "GNOME Clocks", "package": "gnome-clocks" }
+      ]
+    },
+    "weather": {
+      "types": [],
+      "programs": [
+        { "id": "org.kde.kweather", "run": "kweather", "name": "KWeather", "package": "kweather" },
+        { "id": "org.gnome.Weather", "run": "gnome-weather", "name": "GNOME Weather", "package": "gnome-weather" }
+      ]
+    },
+    "calendar": {
+      "types": ["text/calendar"],
+      "programs": [
+        { "id": "org.kde.merkuro.calendar", "run": "merkuro-calendar", "name": "Merkuro", "package": "merkuro" },
+        { "id": "org.gnome.Calendar", "run": "gnome-calendar", "name": "GNOME Calendar", "package": "gnome-calendar" }
+      ]
+    },
+    "text-editor": {
+      "types": ["text/plain"],
+      "programs": [
+        { "id": "muda-notepad", "run": "", "name": "", "package": "" },
+        { "id": "org.kde.kwrite", "run": "kwrite", "name": "KWrite", "package": "kwrite" },
+        { "id": "org.kde.kate", "run": "kate", "name": "Kate", "package": "kate" },
+        { "id": "org.gnome.TextEditor", "run": "gnome-text-editor", "name": "GNOME Text Editor", "package": "gnome-text-editor" }
+      ]
+    },
+    "pdf": {
+      "types": ["application/pdf"],
+      "programs": [
+        { "id": "org.kde.okular", "run": "okular", "name": "Okular", "package": "okular" },
+        { "id": "org.gnome.Papers", "run": "papers", "name": "Papers", "package": "papers" }
+      ]
+    },
+    "archives": {
+      "types": ["application/zip", "application/x-7z-compressed", "application/vnd.rar", "application/x-tar", "application/x-compressed-tar", "application/x-xz-compressed-tar", "application/x-bzip-compressed-tar", "application/x-zstd-compressed-tar", "application/gzip"],
+      "programs": [
+        { "id": "org.kde.ark", "run": "ark", "name": "Ark", "package": "ark" },
+        { "id": "org.gnome.FileRoller", "run": "file-roller", "name": "File Roller", "package": "file-roller" }
+      ]
+    },
+    "calculator": {
+      "types": [],
+      "programs": [
+        { "id": "muda-calculator", "run": "", "name": "", "package": "" },
+        { "id": "org.kde.kcalc", "run": "kcalc", "name": "KCalc", "package": "kcalc" },
+        { "id": "org.gnome.Calculator", "run": "gnome-calculator", "name": "GNOME Calculator", "package": "gnome-calculator" }
+      ]
+    },
+    "sound": {
+      "kind": "audio", "category": "Mixer", "types": [],
+      "programs": [
+        { "id": "org.pulseaudio.pavucontrol", "run": "pavucontrol", "name": "PulseAudio Volume Control", "package": "pavucontrol" },
+        { "id": "com.saivert.pwvucontrol", "run": "pwvucontrol", "name": "PipeWire Volume Control", "package": "pwvucontrol" },
+        { "id": "pavucontrol-qt", "run": "pavucontrol-qt", "name": "PulseAudio Volume Control (Qt)", "package": "pavucontrol-qt" }
+      ]
+    }
+  }
+}

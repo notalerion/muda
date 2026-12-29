@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# muda windows-style clean PDF reader overlay for Okular (never overwrites user okularrc).
+[Dlg General]
+ShowLeftPanel=false
+
+[General]
+ShowOSD=false
+
+[MainWindow]
+MenuBar=Disabled
+StatusBar=Disabled
+ToolBarsMovable=Disabled
+
+[MainWindow][Toolbar mainToolBar]
+IconSize=16
+ToolButtonStyle=IconOnly

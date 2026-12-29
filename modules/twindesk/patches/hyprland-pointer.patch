@@ -1,0 +1,83 @@
+diff --git a/linux-helper/src/hypr.c b/linux-helper/src/hypr.c
+index f10e750..06cb0e2 100644
+--- a/linux-helper/src/hypr.c
++++ b/linux-helper/src/hypr.c
+@@ -15,6 +15,7 @@
+ 
+ #define ANSWER_MS 15
+ #define REST_MS 10000
++#define MISSES 10 // in a row: one late answer (a busy computer) is no reason to stop asking
+ 
+ static int ask(const char *path, char *buf, size_t max) {
+   struct sockaddr_un a = { .sun_family = AF_UNIX };
+@@ -40,6 +41,7 @@ int hypr_cursor(double *x, double *y) {
+   static char path[2][256];
+   static int state; // 0 not looked yet, 1 there, -1 not Hyprland
+   static double restUntil;
++  static int missed;
+   if (!state) {
+     const char *sig = getenv("HYPRLAND_INSTANCE_SIGNATURE"), *run = getenv("XDG_RUNTIME_DIR");
+     state = sig && *sig ? 1 : -1;
+@@ -51,7 +53,12 @@ int hypr_cursor(double *x, double *y) {
+   if (state < 0 || now_ms() < restUntil) return 0;
+   char buf[64];
+   for (int i = 0; i < 2; i++)
+-    if (path[i][0] && ask(path[i], buf, sizeof buf) && sscanf(buf, "%lf , %lf", x, y) == 2) return 1;
++    if (path[i][0] && ask(path[i], buf, sizeof buf) && sscanf(buf, "%lf , %lf", x, y) == 2) {
++      missed = 0;
++      return 1;
++    }
++  if (++missed < MISSES) return 0;
++  missed = 0;
+   restUntil = now_ms() + REST_MS;
+   return 0;
+ }
+diff --git a/linux-helper/src/wl.c b/linux-helper/src/wl.c
+index ddc7e2c..47e5a3a 100644
+--- a/linux-helper/src/wl.c
++++ b/linux-helper/src/wl.c
+@@ -804,18 +804,21 @@ static double velocity(double dist, double tMs) {
+ // Hyprland tells where the pointer really is (hypr.c): the one we follow set right as it moves, at most
+ // every 100 ms. A touchpad's acceleration isn't a mouse's, and ours ran away from it (#730). A few
+ // pixels apart is rounding: ours stays, as it is the one that reaches the edge exactly.
+-static void hypr_sync(void) {
++// crossing: asked again right before a crossing, whenever the last time was. The compositor may be a few
++// milliseconds behind a fast hand, so only a pointer that is clearly elsewhere (1) stops it.
++static int hypr_sync(int crossing) {
+   static double at;
+-  double now = now_ms(), x, y;
++  double now = now_ms(), x, y, off = crossing ? 60 : 8;
+   int cx, cy;
+-  if (now - at < 100) return;
++  if (!crossing && now - at < 100) return 0;
+   at = now;
+-  if (!hypr_cursor(&x, &y)) return;
++  if (!hypr_cursor(&x, &y)) return 0;
+   screens_clamp((int)x, (int)y, (int)x, (int)y, &cx, &cy);
+-  if (abs(cx - (int)x) > 2 || abs(cy - (int)y) > 2) return; // not in the coordinates we were given
+-  if (fabs(x - px) <= 8 && fabs(y - py) <= 8) return;
++  if (abs(cx - (int)x) > 2 || abs(cy - (int)y) > 2) return 0; // not in the coordinates we were given
++  if (fabs(x - px) <= off && fabs(y - py) <= off) return 0;
+   px = x; py = y;
+   memset(pushBy, 0, sizeof pushBy);
++  return 1;
+ }
+ 
+ static void on_motion(double rdx, double rdy, double tMs) {
+@@ -852,7 +855,7 @@ static void on_motion(double rdx, double rdy, double tMs) {
+     memset(pushBy, 0, sizeof pushBy);
+     return;
+   }
+-  hypr_sync();
++  hypr_sync(0);
+   if (portals_any() && crossing_edge_ok()) { // through a cursor portal (portals.c)
+     int pidx, pinX, pinY;
+     double poff;
+@@ -891,6 +894,7 @@ static void on_motion(double rdx, double rdy, double tMs) {
+     if (pushBy[s] == 0) pushSinceBy[s] = now;
+     pushBy[s] += outward;
+     if (pushBy[s] < resistancePx || !dwelt(resistancePx, pushSinceBy[s], now)) continue;
++    if (hypr_sync(1)) return;
+     double offset = screens_offset((int)px, (int)py, s);
+     memset(pushBy, 0, sizeof pushBy);
+     really_begin(1, edgeKeyboard);

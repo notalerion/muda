@@ -1,0 +1,311 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Standalone sandbox test proving Windows sign-in (login/windows/Main.qml) and
+# lock screen (prototype/profiles/slots/lock/windows/Surface.qml) share the same
+# picture (wallpaper + user avatar), display name, clock format (12h/24h), and
+# language (en_US / es_ES) on both outputs (landscape + rotated portrait).
+
+set -euo pipefail
+
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+root=$(cd "$here/../.." && pwd)
+
+# 1. Static QML lint (works even without nested compositor)
+/usr/lib/qt6/bin/qmllint "$root/login/windows/Main.qml"
+/usr/lib/qt6/bin/qmllint -I "$root/prototype/profiles/styles" "$root/prototype/profiles/slots/lock/windows/Surface.qml"
+
+# Verify login/windows/theme.conf exposes all shared keys
+for key in clock24 background avatar displayName locale; do
+    grep -q "^${key}=" "$root/login/windows/theme.conf" || {
+        echo "FAIL: login/windows/theme.conf missing key: $key" >&2
+        exit 1
+    }
+done
+
+if [[ ${MUDA_NESTED:-} != 1 ]]; then
+    exec "$root/tools/nested/session" bash "$0" "$@"
+fi
+
+work=/tmp/muda-lock-login-test
+rm -rf "$work"
+mkdir -p "$work/theme" "$root/build/shots"
+
+# 2. Generate distinct test wallpaper (teal gradient) and bright orange avatar picture
+python3 - "$work" <<'PY'
+import sys
+from pathlib import Path
+from PIL import Image, ImageDraw
+
+work = Path(sys.argv[1])
+wp = Image.new("RGB", (1920, 1080), (16, 120, 140))
+d = ImageDraw.Draw(wp)
+for x in range(1920):
+    c = (16 + int(30 * x / 1920), 110 + int(40 * x / 1920), 140)
+    d.line([(x, 0), (x, 1080)], fill=c)
+wp.save(work / "wp.png")
+
+av = Image.new("RGB", (256, 256), (235, 130, 30))
+av.save(work / "avatar.png")
+PY
+
+# 3. Copy login/windows theme into $work/theme with shared wallpaper, avatar, name, 12h clock, Spanish locale
+cp -r "$root/login/windows/"* "$work/theme/"
+cat > "$work/theme/theme.conf" <<EOF
+[General]
+clock24=false
+startOnCurtain=true
+fontFamily=Selawik
+accent=#4cc2ff
+background=$work/wp.png
+avatar=$work/avatar.png
+displayName=Ada Lovelace
+locale=es_ES
+EOF
+
+# Shoot SDDM curtain (clock + Spanish date + wallpaper) and sign-in view (avatar + displayName + Spanish prompt)
+sddm-greeter-qt6 --test-mode --theme "$work/theme" >"$work/sddm-curtain.log" 2>&1 &
+spid=$!
+sleep 2.5
+grim -o WAYLAND-1 "$work/login-curtain-WAYLAND-1.png"
+grim -o HEADLESS-2 "$work/login-curtain-HEADLESS-2.png"
+kill "$spid" 2>/dev/null || true
+wait "$spid" 2>/dev/null || true
+
+sed -i 's/^startOnCurtain=true/startOnCurtain=false/' "$work/theme/theme.conf"
+sddm-greeter-qt6 --test-mode --theme "$work/theme" >"$work/sddm-signin.log" 2>&1 &
+spid=$!
+sleep 2.5
+grim -o WAYLAND-1 "$work/login-signin-WAYLAND-1.png"
+grim -o HEADLESS-2 "$work/login-signin-HEADLESS-2.png"
+kill "$spid" 2>/dev/null || true
+wait "$spid" 2>/dev/null || true
+
+# 4. Launch lock Surface.qml with the exact same wallpaper, avatar, displayName, clock24=false, locale=es_ES
+ln -s "$root/prototype/profiles/styles" "$work/styles"
+mkdir -p "$work/slots/lock"
+ln -s "$root/prototype/profiles/slots/lock/windows" "$work/slots/lock/windows"
+
+cat > "$work/shell.qml" <<EOF
+pragma ComponentBehavior: Bound
+
+import QtQuick
+import Quickshell
+import Quickshell.Io
+import Quickshell.Wayland
+import "slots/lock/windows" as WinLock
+
+ShellRoot {
+    id: app
+
+    property bool showPassword: false
+    property bool useClock24: false
+    property string useLocale: "es_ES"
+
+    readonly property var stubServices: QtObject {
+        readonly property var profile: QtObject { property string mode: "dark" }
+        readonly property var wallpaper: QtObject {
+            property string current: "file://$work/wp.png"
+            function forScreen(s) { return current; }
+        }
+        readonly property var system: QtObject {
+            property string user: "ada"
+            property string displayName: "Ada Lovelace"
+            property string avatar: "file://$work/avatar.png"
+        }
+        readonly property var clock: QtObject {
+            property date date: new Date()
+            property bool clock24: app.useClock24
+            property string timeText: Qt.formatTime(date, "HH:mm")
+            property string dateText: ""
+        }
+        readonly property var i18n: QtObject {
+            property string locale: app.useLocale
+            function tr(s) { return "[" + locale + "] " + String(s ?? ""); }
+        }
+        readonly property var session: QtObject {
+            property bool busy: false
+            property string error: ""
+            function authenticate(pw) {}
+        }
+        readonly property var power: QtObject {
+            property bool hasBattery: false
+            property int batteryPercent: 100
+            property bool charging: false
+            property string profile: "balanced"
+        }
+        readonly property var network: QtObject { property bool connected: true; property int strength: 80 }
+    }
+
+    readonly property var stubTokens: QtObject {
+        property string mode: "dark"
+        property bool clock24: app.useClock24
+        property string locale: app.useLocale
+    }
+
+    IpcHandler {
+        target: "locktest"
+        function state(mode: string): string {
+            app.showPassword = (mode === "signin");
+            return "ok";
+        }
+        function probe(): string {
+            return JSON.stringify({
+                displayName: firstLock ? firstLock.displayName : "",
+                formattedTime: firstLock ? firstLock.formattedTime : "",
+                formattedDate: firstLock ? firstLock.formattedDate : "",
+                passwordPlaceholder: firstLock ? firstLock.tr("Password") : "",
+                signingIn: firstLock ? firstLock.tr("Signing in...") : "",
+                avatarSource: firstLock ? firstLock.avatarSource : "",
+                wallpaperSource: firstLock ? firstLock.wallpaperSource : ""
+            });
+        }
+    }
+
+    property var firstLock: null
+
+    Variants {
+        model: Quickshell.screens
+        PanelWindow {
+            id: pw
+            required property ShellScreen modelData
+            screen: modelData
+            WlrLayershell.layer: WlrLayer.Overlay
+            WlrLayershell.namespace: "muda-lock-login-test"
+            WlrLayershell.exclusionMode: ExclusionMode.Ignore
+            anchors { top: true; bottom: true; left: true; right: true }
+            color: "#000000"
+
+            WinLock.Surface {
+                id: lockSurface
+                anchors.fill: parent
+                screen: pw.modelData
+                tokens: app.stubTokens
+                services: app.stubServices
+                bus: null
+                committed: true
+                Component.onCompleted: {
+                    if (!app.firstLock)
+                        app.firstLock = lockSurface;
+                }
+                Connections {
+                    target: app
+                    function onShowPasswordChanged(): void {
+                        if (app.showPassword)
+                            lockSurface.openPasswordView("");
+                        else
+                            lockSurface.returnToCurtain();
+                    }
+                }
+            }
+        }
+    }
+}
+EOF
+
+qs -p "$work" >"$work/qs.log" 2>&1 &
+qspid=$!
+trap 'kill "$qspid" 2>/dev/null || true' EXIT
+
+ipc_ok=0
+for _ in {1..40}; do
+    if qs ipc --pid "$qspid" call locktest probe >/dev/null 2>&1; then
+        ipc_ok=1
+        break
+    fi
+    sleep 0.25
+done
+[[ $ipc_ok == 1 ]] || { echo "FAIL: lock harness failed to start" >&2; cat "$work/qs.log" >&2; exit 1; }
+
+probe_json=$(qs ipc --pid "$qspid" call locktest probe)
+sleep 1.5
+grim -o WAYLAND-1 "$work/lock-curtain-WAYLAND-1.png"
+grim -o HEADLESS-2 "$work/lock-curtain-HEADLESS-2.png"
+
+qs ipc --pid "$qspid" call locktest state signin >/dev/null
+sleep 2.0
+grim -o WAYLAND-1 "$work/lock-signin-WAYLAND-1.png"
+grim -o HEADLESS-2 "$work/lock-signin-HEADLESS-2.png"
+
+kill "$qspid" 2>/dev/null || true
+wait "$qspid" 2>/dev/null || true
+
+# 5. Verify shared name, clock format (12h), Spanish locale, wallpaper color, and orange avatar pixel presence in BOTH
+python3 - "$work" "$probe_json" "$root/build/shots/compare-lock-login.png" <<'PY'
+import json, sys
+from pathlib import Path
+from PIL import Image, ImageDraw
+
+work = Path(sys.argv[1])
+probe = json.loads(sys.argv[2])
+out_shot = Path(sys.argv[3])
+
+failures = []
+if probe.get("displayName") != "Ada Lovelace":
+    failures.append(f"lock displayName={probe.get('displayName')!r}, expected 'Ada Lovelace'")
+if probe.get("passwordPlaceholder") != "[es_ES] Password":
+    failures.append(f"lock i18n Password={probe.get('passwordPlaceholder')!r}, expected '[es_ES] Password'")
+if probe.get("signingIn") != "[es_ES] Signing in...":
+    failures.append(f"lock i18n Signing in={probe.get('signingIn')!r}, expected '[es_ES] Signing in...'")
+if " de " not in probe.get("formattedDate", ""):
+    failures.append(f"lock Spanish date missing ' de ': {probe.get('formattedDate')!r}")
+# 12-hour format must not have leading 0 or hours > 12
+t = probe.get("formattedTime", "")
+if ":" not in t:
+    failures.append(f"invalid formattedTime: {t!r}")
+else:
+    hh = int(t.split(":")[0])
+    if hh < 1 or hh > 12 or t.startswith("0"):
+        failures.append(f"clock24=false produced non-12h time: {t!r}")
+
+def has_color(img, target, tol=40, min_px=400):
+    data = img.convert("RGB")
+    w, h = data.size
+    hits = 0
+    for y in range(0, h, 4):
+        for x in range(0, w, 4):
+            r, g, b = data.getpixel((x, y))
+            if abs(r - target[0]) <= tol and abs(g - target[1]) <= tol and abs(b - target[2]) <= tol:
+                hits += 1
+    return hits * 16 >= min_px
+
+# Both login and lock sign-in views must show the orange avatar photo AND teal wallpaper
+for label, fname in [
+    ("login-signin-landscape", "login-signin-WAYLAND-1.png"),
+    ("login-signin-portrait",  "login-signin-HEADLESS-2.png"),
+    ("lock-signin-landscape",  "lock-signin-WAYLAND-1.png"),
+    ("lock-signin-portrait",   "lock-signin-HEADLESS-2.png"),
+]:
+    im = Image.open(work / fname)
+    if not has_color(im, (235, 130, 30), tol=50, min_px=500):
+        failures.append(f"{label}: orange user avatar picture not rendered")
+
+for label, fname in [
+    ("login-curtain-landscape", "login-curtain-WAYLAND-1.png"),
+    ("lock-curtain-landscape",  "lock-curtain-WAYLAND-1.png"),
+]:
+    im = Image.open(work / fname)
+    # Darkened teal wallpaper under scrim (~0.8x of (30, 130, 140) -> ~(24, 104, 112))
+    if not has_color(im, (24, 104, 112), tol=55, min_px=5000):
+        failures.append(f"{label}: shared teal wallpaper not rendered")
+
+# Save 2x2 comparison image
+tw, th = 960, 540
+canvas = Image.new("RGB", (2 * tw, 2 * th), (16, 16, 16))
+for idx, fname in enumerate([
+    "login-curtain-WAYLAND-1.png",
+    "lock-curtain-WAYLAND-1.png",
+    "login-signin-WAYLAND-1.png",
+    "lock-signin-WAYLAND-1.png",
+]):
+    r, c = divmod(idx, 2)
+    im = Image.open(work / fname).convert("RGB").resize((tw, th), Image.Resampling.LANCZOS)
+    canvas.paste(im, (c * tw, r * th))
+canvas.save(out_shot)
+
+if failures:
+    for f in failures:
+        print("FAIL:", f, file=sys.stderr)
+    sys.exit(1)
+
+print("PASS: tests/parts/lock-login", probe)
+PY

@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# Proves that the tools refuse outside a session and that a session cannot reach the desktop.
+# Safe to run on a real desktop: every tool must stop at its guard.
+set -uo pipefail
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+failed=0
+check() { # name expected-status command...
+    local name=$1 want=$2 got=0
+    shift 2
+    "$@" >/dev/null 2>&1 </dev/null || got=$?
+    if ((got == want)); then echo "ok    $name"; else
+        echo "FAIL  $name: status $got, expected $want"
+        failed=1
+    fi
+}
+
+touched=$(mktemp)
+rm "$touched"
+# What a mistaken or stubborn caller would set
+fake=(env MUDA_NESTED=1 XDG_RUNTIME_DIR=/run/nested)
+
+for tool in inner shot shell pointer; do
+    check "$tool refuses here" 3 "$here/$tool" /dev/null "${TMPDIR:-/tmp}" touch "$touched"
+    check "$tool refuses with a faked environment" 3 "${fake[@]}" "$here/$tool" /dev/null "${TMPDIR:-/tmp}" touch "$touched"
+    check "$tool refuses in another PID namespace" 3 \
+        bwrap --bind / / --dev-bind /dev /dev --proc /proc --unshare-pid "${fake[@]}" "$here/$tool" /dev/null /tmp touch "$touched"
+    check "$tool refuses with only the marker" 3 \
+        bwrap --ro-bind / / --tmpfs /run --file 3 /run/muda-nested "${fake[@]}" "$here/$tool" /dev/null /tmp touch "$touched" 3< <(echo)
+done
+check "no command ran" 1 test -e "$touched"
+
+# Inside: compare with what the caller can see. Without a desktop here these prove nothing, so say so
+[[ -S ${XDG_RUNTIME_DIR:-}/${WAYLAND_DISPLAY:-none} ]] || echo "note  no desktop here; the next checks are weak"
+real_home=$HOME real_run=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
+canary=$(mktemp "${TMPDIR:-/tmp}/canary.XXXX")
+sleep 60 & outside=$!
+trap 'kill $outside; rm -f "$canary"' EXIT
+check "a command runs inside, on two outputs" 0 "$here/session" bash -c '
+    [[ $(hyprctl -j monitors | jq length) == 2 && $WAYLAND_DISPLAY && -S $XDG_RUNTIME_DIR/$WAYLAND_DISPLAY ]]'
+check "status is passed on" 42 "$here/session" sh -c 'exit 42'
+check "desktop is out of reach" 0 "$here/session" bash -c '
+    real_run=$1 real_home=$2 canary=$3 instance=$4
+    bad() { echo "reachable: $1" >&2; exit 1; }
+    [[ ! -e $real_run ]] || bad runtime-dir
+    [[ ! -e /run/dbus && ! -e /run/systemd ]] || bad system-sockets
+    [[ ! -e $canary ]] || bad tmp
+    [[ ! -e $real_home/.config && ! -e $real_home/dotfiles ]] || bad home
+    [[ -z $instance || $HYPRLAND_INSTANCE_SIGNATURE != "$instance" ]] || bad hyprland
+    [[ $(pgrep -xc Hyprland) == 1 ]] || bad processes
+    ! compgen -G "/dev/dri/card*" >/dev/null || bad screens
+    for n in /dev/dri/*; do
+        [[ $(realpath "/sys/dev/char/$((0x$(stat -c %t "$n"))):$((0x$(stat -c %T "$n")))") == */vgem/* ]] || bad "real GPU $n"
+    done
+    ! compgen -G "/dev/input*" >/dev/null || bad input
+    ! touch /usr/x "$5/x" 2>/dev/null || bad writable
+' _ "$real_run" "$real_home" "$canary" "${HYPRLAND_INSTANCE_SIGNATURE:-}" "$here"
+check "the outside process is still alive" 0 kill -0 "$outside"
+exit "$failed"

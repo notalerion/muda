@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# The one icon lookup: every installed application and a set of odd ones get a picture in the
+# windows and nothing styles. Never a letter, never empty. No sandbox, no graphics card.
+set -euo pipefail
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+failed=0
+for f in AppIcons.qml app_icons.py application.svg; do
+    cmp -s "$root/shell/profiles/services/$f" "$root/prototype/profiles/services/$f" ||
+        { echo "FAIL  services/$f differs between shell and prototype"; failed=1; }
+done
+if grep -rnE 'monogram' "$root"/prototype/profiles/{slots,styles} --include='*.qml'; then echo "FAIL  letters are back"; failed=1; fi
+
+mkdir -p "$tmp"/{home,run,data/applications,data/icons/hicolor/48x48/apps,data/icons/OnlyHere/apps/48,data/pixmaps}; chmod 700 "$tmp/run"
+cp -r "$root/prototype/profiles/"{services,styles} "$tmp/"
+cp "$root/tests/offscreen/app-icons.d/shell.qml" "$tmp/"
+svg='<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48"><rect width="48" height="48" fill="red"/></svg>'
+app() { printf '[Desktop Entry]\nType=Application\nName=%s\nExec=%s\nIcon=%s\n%s\n' "$2" "$3" "$4" "${5:-}" >"$tmp/data/applications/$1.desktop"; }
+for i in hicolor/48x48/apps/{odd-lower,odd.dotted,web-app,steam_icon_440,odd-class} OnlyHere/apps/48/odd-other-theme; do echo "$svg" >"$tmp/data/icons/$i.svg"; done
+printf '[Icon Theme]\nName=OnlyHere\n' >"$tmp/data/icons/OnlyHere/index.theme"
+echo "$svg" >"$tmp/data/pixmaps/odd-pixmap.svg"; echo "$svg" >"$tmp/ä b#1.svg"
+app org.example.Lower "Odd Lower" odd-lower Odd-Lower
+app odd-ext "Odd Ext" x odd-lower.svg
+app odd-other "Odd Other" y odd-other-theme
+app odd-pix "Odd Pixmap" z odd-pixmap
+app odd-abs "Odd Absolute" w "$tmp/ä b#1.svg"
+app odd-gone "Odd Gone" v /nowhere/odd-nowhere.png
+app odd-none "Odd None" u ''
+app odd-hidden "Odd Hidden" "env A=1 /opt/odd/OddClass %U" odd-class NoDisplay=true
+app chrome-abc-Default "Odd Web" "/usr/bin/browser --app-id=abc" web-app StartupWMClass=crx_abc
+
+run() { # theme
+    env -i PATH="$PATH" HOME="$tmp/home" XDG_RUNTIME_DIR="$tmp/run" XDG_CACHE_HOME="$tmp/cache-$1" LANG=C.UTF-8 FIXTURE="$tmp" \
+        XDG_DATA_DIRS="$tmp/data:/usr/local/share:/usr/share" QS_ICON_THEME="$1" QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
+        timeout 45 qs -p "$tmp" >"$tmp/log-$1" 2>&1 || echo "RESULT FAIL  qs ended with an error" >>"$tmp/log-$1"
+}
+themes=(breeze-dark Win11-dark hicolor no-such-theme)
+for t in "${themes[@]:1}"; do run "$t" & done; wait; rm -f "$tmp"/data/{applications/odd-late.desktop,icons/hicolor/48x48/apps/odd-late.svg}; run "${themes[0]}"
+for t in "${themes[@]}"; do
+    sed -n "s/.*RESULT /$t: /p" "$tmp/log-$t"
+    if ! grep -q "RESULT done" "$tmp/log-$t" || grep -qE "RESULT FAIL|RangeError|TypeError" "$tmp/log-$t"; then
+        failed=1; grep -v RESULT "$tmp/log-$t" | tail -8
+    fi
+done
+exit "$failed"

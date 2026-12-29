@@ -1,0 +1,110 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Offer files on the Wayland clipboard: clipboard-files copy|cut /abs/path...
+
+wl-copy can offer one type only, but a file manager needs the list of files and, next to it,
+the mark that they were cut. Prints "ok" when the clipboard is set, then keeps serving it
+until somebody else copies something. Speaks ext-data-control-v1 or wlr-data-control
+(same requests in both) over the socket, without any library.
+"""
+import array
+import os
+import socket
+import struct
+import sys
+import threading
+import urllib.parse
+
+MANAGERS = ("ext_data_control_manager_v1", "zwlr_data_control_manager_v1")
+
+
+def text(value: str) -> bytes:
+    raw = value.encode() + b"\0"
+    return struct.pack("=I", len(raw)) + raw + b"\0" * (-len(raw) % 4)
+
+
+def contents(mode: str, paths: list[str]) -> dict[str, bytes]:
+    uris = ["file://" + urllib.parse.quote(p, safe="/") for p in paths]
+    out = {
+        "text/uri-list": ("\r\n".join(uris) + "\r\n").encode(),
+        "x-special/gnome-copied-files": "\n".join([mode, *uris]).encode(),
+        "text/plain;charset=utf-8": "\n".join(paths).encode(errors="surrogateescape"),
+    }
+    if mode == "cut":
+        out["application/x-kde-cutselection"] = b"1"
+    return out
+
+
+def write_out(fd: int, data: bytes) -> None:
+    try:
+        with os.fdopen(fd, "wb") as pipe:
+            pipe.write(data)
+    except OSError:
+        pass
+
+
+def main() -> int:
+    mode, paths = sys.argv[1], sys.argv[2:]
+    if mode not in ("copy", "cut") or not paths or any(not p.startswith("/") for p in paths):
+        print("usage: clipboard-files copy|cut /abs/path...", file=sys.stderr)
+        return 2
+    offers = contents(mode, paths)
+    sock = socket.socket(socket.AF_UNIX)
+    sock.connect(os.path.join(os.environ["XDG_RUNTIME_DIR"], os.environ["WAYLAND_DISPLAY"]))
+
+    def send(obj: int, opcode: int, payload: bytes = b"") -> None:
+        sock.sendall(struct.pack("=II", obj, (len(payload) + 8) << 16 | opcode) + payload)
+
+    REGISTRY, SYNC, SEAT, MANAGER, SOURCE, DEVICE, DONE = 2, 3, 4, 5, 6, 7, 8
+    send(1, 1, struct.pack("=I", REGISTRY))
+    send(1, 0, struct.pack("=I", SYNC))
+    found: dict[str, int] = {}
+    data, fds = b"", []
+    while True:
+        chunk, ancillary, _, _ = sock.recvmsg(65536, socket.CMSG_SPACE(64))
+        for level, kind, raw in ancillary:
+            if level == socket.SOL_SOCKET and kind == socket.SCM_RIGHTS:
+                got = array.array("i")
+                got.frombytes(raw[: len(raw) - len(raw) % got.itemsize])
+                fds.extend(got)
+        if not chunk:
+            return 1
+        data += chunk
+        while len(data) >= 8:
+            obj, word = struct.unpack_from("=II", data)
+            size, opcode = word >> 16, word & 0xFFFF
+            if len(data) < size:
+                break
+            body, data = data[8:size], data[size:]
+            if obj == 1 and opcode == 0:
+                return 1
+            if obj == REGISTRY and opcode == 0:
+                name, length = struct.unpack_from("=II", body)
+                found.setdefault(body[8 : 8 + length - 1].decode(), name)
+            elif obj == SYNC:
+                manager = next((m for m in MANAGERS if m in found), "")
+                if not manager or "wl_seat" not in found:
+                    return 1
+                for iface, new in (("wl_seat", SEAT), (manager, MANAGER)):
+                    send(REGISTRY, 0, struct.pack("=I", found[iface]) + text(iface) + struct.pack("=II", 1, new))
+                send(MANAGER, 0, struct.pack("=I", SOURCE))
+                for mime in offers:
+                    send(SOURCE, 0, text(mime))
+                send(MANAGER, 1, struct.pack("=II", DEVICE, SEAT))
+                send(DEVICE, 0, struct.pack("=I", SOURCE))
+                send(1, 0, struct.pack("=I", DONE))
+            elif obj == DONE:
+                print("ok", flush=True)
+                os.dup2(os.open(os.devnull, os.O_WRONLY), 1)
+            elif obj == SOURCE and opcode == 0 and fds:
+                length = struct.unpack_from("=I", body)[0]
+                mime = body[4 : 4 + length - 1].decode()
+                threading.Thread(target=write_out, args=(fds.pop(0), offers.get(mime, b"")), daemon=True).start()
+            elif obj == SOURCE and opcode == 1:
+                return 0
+            elif obj >= 0xFF000000:
+                pass  # offers of other programs, not needed
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

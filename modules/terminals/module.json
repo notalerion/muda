@@ -1,0 +1,15 @@
+{
+  "format": 1,
+  "name": "terminals",
+  "description": "Colours and font of the active style in foot, Alacritty, WezTerm and Ghostty",
+  "provides": "terminal-others",
+  "needs": ["python3"],
+  "userFiles": [
+    { "path": "~/.config/foot/foot.ini", "reason": "One line at the top that includes muda's file; your own lines come after it and win. Only if foot is installed" },
+    { "path": "~/.config/alacritty/alacritty.toml", "reason": "One import line; your own lines win. Only if Alacritty is installed (~/.alacritty.toml if you use that one)" },
+    { "path": "~/.config/wezterm/wezterm.lua", "reason": "One line before the last return. Only if WezTerm is installed (~/.wezterm.lua if you use that one)" },
+    { "path": "~/.config/ghostty/config", "reason": "One theme line at the top; your own lines win. Only if Ghostty is installed" }
+  ],
+  "settings": [],
+  "hooks": { "apply": "apply.sh", "undo": "undo.sh", "check": "check.sh" }
+}

@@ -1,0 +1,27 @@
+{
+  "format": 1,
+  "name": "nothing-system-dots-light",
+  "style": "nothing",
+  "variant": "light",
+  "mode": "system-dots",
+  "canvas": 24,
+  "minDotSize": 24,
+  "fallbackLineRecipe": "nothing-system-line-light",
+  "tile": null,
+  "symbol": {
+    "opticalFraction": 0.84,
+    "strokeWidth": 1.75,
+    "ink": "#0b0b0b",
+    "muted": "#6e6e6e",
+    "urgent": "#d71921",
+    "allowUrgent": true
+  },
+  "dots": {
+    "grid": 11,
+    "radius": 0.42,
+    "threshold": 75,
+    "oddStroke": true,
+    "preserveSymmetry": true,
+    "coverageSizing": false
+  }
+}

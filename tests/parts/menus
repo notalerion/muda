@@ -1,0 +1,99 @@
+#!/usr/bin/env bash
+# Right-click menus of the windows style: title bar (from the click in the compositor to the
+# menu on the screen) and taskbar. Sizes from WinUI's MenuFlyout. About 30 s.
+set -euo pipefail
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+root=$(cd "$here/../.." && pwd)
+shots=$root/build/shots
+
+if [[ ${1:-} == inside ]]; then
+    # Only the right button asks for the menu, and neither it nor the middle one presses a button
+    . "$root/tools/nested/guard.sh"
+    hyprctl eval "require('hyprland.profiles').apply('windows')" >/dev/null
+    hyprctl eval 'hl.config({ animations = { enabled = false } })' >/dev/null
+    kitty -o confirm_os_window_close=0 --class menutest sleep infinity >/dev/null 2>&1 &
+    for _ in {1..60}; do [[ $(hyprctl -j clients) == *menutest* ]] && break; sleep 0.1; done
+    sleep 0.5
+    hyprctl eval "local w = hl.get_windows()[1]
+        hl.dispatch(hl.dsp.window.resize({ window = w, x = 977, y = 480 }))
+        hl.dispatch(hl.dsp.window.move({ window = w, x = 201, y = 132 }))" >/dev/null
+    sleep 1
+    python3 - "$root/tools/nested/pointer" <<'PY'
+import json, os, re, socket, subprocess, sys
+events = socket.socket(socket.AF_UNIX)
+events.connect(f"{os.environ['XDG_RUNTIME_DIR']}/hypr/{os.environ['HYPRLAND_INSTANCE_SIGNATURE']}/.socket2.sock")
+events.settimeout(1.5)
+
+def asked(*steps):
+    subprocess.run([sys.argv[1], *steps], check=True, stdout=subprocess.DEVNULL)
+    text = ""
+    try:
+        while "window.menu" not in text:
+            text += events.recv(65536).decode()
+    except TimeoutError:
+        pass
+    return re.findall(r"window\.menu (0x[0-9a-f]+),(\d+),(\d+),(\d)", text)
+
+failed = False
+def expect(what, good, got):
+    global failed
+    failed |= not good
+    print("ok  " if good else "FAIL", what, "" if good else got)
+
+clients = lambda: json.loads(subprocess.check_output(["hyprctl", "-j", "clients"]))
+address = clients()[0]["address"]
+got = asked("move", "600", "116", "click", "right")
+expect("right click on the title asks for the menu", got == [(address, "600", "116", "0")], got)
+got = asked("move", "600", "300", "click", "right")
+expect("right click in the window does not", got == [], got)
+got = asked("move", "1150", "116", "click", "middle", "move", "600", "116", "click", "middle")
+expect("the middle button does nothing", got == [], got)
+asked("move", "1150", "116", "click", "right")
+expect("right and middle click on Close close nothing", len(clients()) == 1, clients())
+sys.exit(failed)
+PY
+    exit
+fi
+
+logs=$(mktemp -d)
+trap 'rm -r "$logs"' EXIT
+rm -f "$shots"/try-windows{,-light}-menu-*.png
+steps='shot menu-none move 600 425 click right shot menu-title key Escape shot menu-escape click right wait 1500 move 1500 900 click shot menu-outside move 1003 1056 click right shot menu-task'
+MUDA_SESSION_LIMIT=120 "$root/tools/nested/session" --dots "$here/menus" inside >"$logs/clicks" 2>&1 & jobs=($!)
+MUDA_SESSION_LIMIT=120 "$root/tools/nested/session" "$root/tools/nested/look" --do "$steps" try-windows >"$logs/dark" 2>&1 & jobs+=($!)
+MUDA_SESSION_LIMIT=120 "$root/tools/nested/session" "$root/tools/nested/look" --light --do "$steps" try-windows-light >"$logs/light" 2>&1 & jobs+=($!)
+failed=0
+for job in "${jobs[@]}"; do wait "$job" || failed=1; done
+((failed == 0)) || { tail -n 20 "$logs"/*; echo "menus: FAIL"; exit 1; }
+cat "$logs/clicks"
+
+python3 - "$shots" <<'PY' || { echo "menus: FAIL"; exit 1; }
+import sys
+from PIL import Image, ImageChops
+failed = False
+def expect(what, good, got):
+    global failed
+    failed |= not good
+    print("ok  " if good else "FAIL", what, "" if good else got)
+
+for mode, name, ground in (("dark", "", (0x2C,) * 3), ("light", "-light", (0xF9,) * 3)):
+    shot = lambda s: Image.open(f"{sys.argv[1]}/try-windows{name}-menu-{s}-WAYLAND-1.png").convert("RGB")
+    near = lambda a, b: max(abs(x - y) for x, y in zip(a, b)) <= 3
+    title = shot("title")
+    # A column past the round corner and before the icons: only ground and the separator
+    column = [title.getpixel((610, y)) for y in range(425, 425 + 137)]
+    lines = [y for y, c in enumerate(column) if not near(c, ground)]
+    expect(f"{mode}: menu at the pointer, 137 px high, line after three rows of 32", lines == [0, 100, 136], lines)
+    box = (590, 415, 780, 570)
+    for state in ("escape", "outside"):
+        diff = ImageChops.difference(shot("none").crop(box), shot(state).crop(box)).convert("L")
+        share = sum(diff.point(lambda v: 255 * (v > 8)).histogram()[255:]) / (diff.width * diff.height)
+        # The window below may have changed its focus, the menu may not be there any more
+        expect(f"{mode}: {state} closes it", share < .15, share)
+    task = (920, 880, 1090, 1030)
+    diff = ImageChops.difference(shot("outside").crop(task), shot("task").crop(task)).convert("L")
+    share = sum(diff.point(lambda v: 255 * (v > 8)).histogram()[255:]) / (diff.width * diff.height)
+    expect(f"{mode}: right click on a taskbar app opens its menu", share > .2, share)
+sys.exit(failed)
+PY
+echo "menus: PASS"

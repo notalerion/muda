@@ -1,0 +1,73 @@
+pragma Singleton
+
+import Quickshell
+import Caelestia.Config
+import Caelestia.Models
+import qs.utils
+
+Searcher {
+    id: root
+
+    function launch(entry: DesktopEntry): void {
+        appDb.incrementFrequency(entry.id);
+
+        if (entry.runInTerminal)
+            AppRun.role("terminal", ["-e", `${Quickshell.shellDir}/assets/wrap_term_launch.sh`, ...entry.command]);
+        else
+            AppRun.start(entry.command, entry.workingDirectory);
+    }
+
+    function setSearchFields(newKeys: list<string>, newWeights: list<real>): void {
+        if (keys.length !== newKeys.length || keys.some((k, i) => k !== newKeys[i]))
+            keys = newKeys;
+        if (weights.length !== newWeights.length || weights.some((w, i) => w !== newWeights[i]))
+            weights = newWeights;
+    }
+
+    function search(search: string): var {
+        const prefix = GlobalConfig.launcher.specialPrefix;
+
+        if (search.startsWith(`${prefix}i `)) {
+            setSearchFields(["id", "name"], [0.9, 0.1]);
+        } else if (search.startsWith(`${prefix}c `)) {
+            setSearchFields(["categories", "name"], [0.9, 0.1]);
+        } else if (search.startsWith(`${prefix}d `)) {
+            setSearchFields(["comment", "name"], [0.9, 0.1]);
+        } else if (search.startsWith(`${prefix}e `)) {
+            setSearchFields(["execString", "name"], [0.9, 0.1]);
+        } else if (search.startsWith(`${prefix}w `)) {
+            setSearchFields(["startupClass", "name"], [0.9, 0.1]);
+        } else if (search.startsWith(`${prefix}g `)) {
+            setSearchFields(["genericName", "name"], [0.9, 0.1]);
+        } else if (search.startsWith(`${prefix}k `)) {
+            setSearchFields(["keywords", "name"], [0.9, 0.1]);
+        } else {
+            setSearchFields(["name"], [1]);
+
+            if (!search.startsWith(`${prefix}t `))
+                return query(search).map(e => e.entry);
+        }
+
+        const results = query(search.slice(prefix.length + 2)).map(e => e.entry);
+        if (search.startsWith(`${prefix}t `))
+            return results.filter(a => a.runInTerminal);
+        return results;
+    }
+
+    function selector(item: var): string {
+        if (keys.length === 1)
+            return item[keys[0]] ?? "";
+        return keys.map(k => item[k]).join(" ");
+    }
+
+    list: appDb.apps
+    useFuzzy: GlobalConfig.launcher.useFuzzy.apps
+
+    AppDb {
+        id: appDb
+
+        path: `${Paths.state}/apps.sqlite`
+        favouriteApps: GlobalConfig.launcher.favouriteApps
+        entries: DesktopEntries.applications.values.filter(a => !Strings.testRegexList(GlobalConfig.launcher.hiddenApps, a.id))
+    }
+}

@@ -1,0 +1,310 @@
+#!/usr/bin/env bash
+# Part test: Nothing/Glyph Settings app (styles/nothing/settings + shell/modules/nexus)
+# Runs inside tools/nested/session; verifies:
+#  1. qmllint (0 warnings), qmldir completeness, import/path isolation, and icon/control map parity
+#  2. Real compiled shell opens Nexus on both WAYLAND-1 (landscape) and HEADLESS-2 (portrait)
+#  3. Nothing dark (#000000 bg, #0E0E0E card) and light (#E9E9E9 bg, #FFFFFF card) colors
+#     within ±3/channel, restrained #D71921 accent (< 2% of window), opposite-scheme contrast check
+#  4. Circular 28x28 close button hover fills #D71921 via virtual pointer
+#  5. Interactive clicks in NavPane switch real Nexus pages (Audio -> Language & region -> About)
+#  6. Clicking the close button closes the Nexus window
+#  7. Live profile switch nothing -> default reverts an open Nexus window to Caelestia
+#  8. Inherited/mixed profile (mixed extends nothing, launcher swapped to windows) loads nothing kit cleanly
+#  9. Zero QML warnings/errors from Nexus or styles/nothing/settings
+set -euo pipefail
+
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+kit_dir="$root/prototype/profiles/styles/nothing/settings"
+
+# 1. qmllint (0 warnings) on all nothing settings kit QML files
+lint_out=$(/usr/lib/qt6/bin/qmllint "$kit_dir"/*.qml 2>&1 || true)
+if [[ -n "$lint_out" ]]; then
+    echo "FAIL: qmllint reported issues in styles/nothing/settings:" >&2
+    echo "$lint_out" >&2
+    exit 1
+fi
+
+# 1b. Static contract check: qmldir completeness, import isolation, controls & icon map parity
+python3 - "$kit_dir" <<'PY'
+import pathlib
+import re
+import sys
+
+kit_dir = pathlib.Path(sys.argv[1])
+qml_files = sorted(p.name for p in kit_dir.glob("*.qml"))
+if not qml_files:
+    raise SystemExit("FAIL: no QML files found in styles/nothing/settings")
+
+qmldir_path = kit_dir / "qmldir"
+if not qmldir_path.is_file():
+    raise SystemExit("FAIL: missing qmldir in styles/nothing/settings")
+
+listed = set()
+for line in qmldir_path.read_text(encoding="utf-8").splitlines():
+    s = line.split("#", 1)[0].strip()
+    if not s:
+        continue
+    parts = s.split()
+    if len(parts) == 3:
+        listed.add(parts[2])
+for fname in qml_files:
+    if fname not in listed:
+        raise SystemExit(f"FAIL: {fname} missing from qmldir")
+for fname in sorted(listed):
+    if not (kit_dir / fname).is_file():
+        raise SystemExit(f"FAIL: qmldir lists missing file {fname}")
+
+for fname in qml_files:
+    text = (kit_dir / fname).read_text(encoding="utf-8")
+    if "../" in text or "..\\" in text:
+        raise SystemExit(f"FAIL: forbidden parent path '../' in {fname}")
+    if re.search(r"^\s*import\s+(Caelestia|qs\.)", text, re.M):
+        raise SystemExit(f"FAIL: forbidden shell import in {fname}")
+
+kit_text = (kit_dir / "Kit.qml").read_text(encoding="utf-8")
+icon_text = (kit_dir / "SettingsIcon.qml").read_text(encoding="utf-8")
+
+# Every control registered in Kit.qml must exist as a file
+for ctrl_file in re.findall(r'Qt\.resolvedUrl\("([^"]+\.qml)"\)', kit_text):
+    if not (kit_dir / ctrl_file).is_file():
+        raise SystemExit(f"FAIL: Kit.qml references missing control {ctrl_file}")
+
+# Every canonical icon returned by Kit.qml icon() must exist as a case in SettingsIcon.qml
+aliases_m = re.search(r"const aliases\s*=\s*\(\{([\s\S]*?)\}\);", kit_text)
+if not aliases_m:
+    raise SystemExit("FAIL: aliases table not found in Kit.qml")
+alias_targets = set(re.findall(r':\s*"([a-z0-9_]+)"', aliases_m.group(1)))
+icon_cases = set(re.findall(r'case\s+"([a-z0-9_]+)"\s*:', icon_text))
+missing_icons = sorted(alias_targets - icon_cases)
+if missing_icons:
+    raise SystemExit(f"FAIL: Kit.qml aliases map to icons missing from SettingsIcon.qml: {missing_icons}")
+
+print(f"OK: static kit checks passed ({len(qml_files)} QML files, {len(alias_targets)} icon targets)")
+PY
+
+eval "$("$root/tools/build/env.sh")"
+export MUDA_PROFILES_ROOT="$root/prototype/profiles"
+
+# 2. Boot real compiled shell on nothing profile, starting Nexus on AudioPage (index 3)
+export MUDA_PROFILE=nothing
+export MUDA_NEXUS_PAGE=3
+log=/tmp/part-nothing-settings.log
+rm -f "$log"
+qs -p "$root/shell" >"$log" 2>&1 &
+pid=$!
+trap 'kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true' EXIT
+
+st=""
+for _ in {1..40}; do
+    st=$(qs ipc --pid "$pid" call profile status 2>/dev/null || true)
+    [[ $st == *'"ready"'* ]] && break
+    sleep 0.5
+done
+[[ $st == *'"profile":"nothing"'* && $st == *'"ready"'* ]] || {
+    echo "FAIL: shell did not reach nothing/ready: $st" >&2
+    tail -n 30 "$log" >&2
+    exit 1
+}
+
+ws2=$(hyprctl -j monitors | jq -r '.[] | select(.name=="HEADLESS-2") | .activeWorkspace.id')
+[[ -n "$ws2" ]] || { echo "FAIL: HEADLESS-2 monitor not found" >&2; exit 1; }
+
+# Open two real Nexus windows and move the second onto HEADLESS-2 (portrait)
+qs ipc --pid "$pid" call nexus open >/dev/null 2>&1 || true
+for _ in {1..30}; do
+    (($(hyprctl -j clients | jq 'length') >= 1)) && break
+    sleep 0.2
+done
+qs ipc --pid "$pid" call nexus open >/dev/null 2>&1 || true
+for _ in {1..30}; do
+    (($(hyprctl -j clients | jq 'length') >= 2)) && break
+    sleep 0.2
+done
+sleep 0.5
+
+clients=$(hyprctl -j clients)
+count=$(echo "$clients" | jq 'length')
+((count >= 2)) || { echo "FAIL: expected 2 Nexus windows, got $count" >&2; exit 1; }
+hyprctl eval "local ws = hl.get_windows(); if #ws >= 2 then hl.dispatch(hl.dsp.window.move({ window = ws[2], workspace = ${ws2}, follow = false })) end" >/dev/null || { echo "FAIL: move window to HEADLESS-2 failed" >&2; exit 1; }
+for _ in {1..25}; do
+    hyprctl -j clients | jq -e '[.[] | select(.monitor==1)] | length >= 1' >/dev/null 2>&1 && break
+    sleep 0.2
+done
+sleep 0.5
+
+clients=$(hyprctl -j clients)
+read -r w1x w1y w1w w1h < <(echo "$clients" | jq -r '[.[] | select(.monitor==0)][0] | "\(.at[0]) \(.at[1]) \(.size[0]) \(.size[1])"')
+read -r w2x w2y w2w w2h < <(echo "$clients" | jq -r '[.[] | select(.monitor==1)][0] | "\(.at[0]) \(.at[1]) \(.size[0]) \(.size[1])"')
+echo "windows: mon0=${w1x},${w1y} ${w1w}x${w1h} mon1=${w2x},${w2y} ${w2w}x${w2h}"
+[[ -n "${w1w:-}" && -n "${w2w:-}" && "$w1w" != "null" && "$w2w" != "null" ]] || {
+    echo "FAIL: Nexus windows not present on both monitors: $clients" >&2
+    exit 1
+}
+
+# 3. Dark mode shot on both outputs
+"$root/tools/nested/shot" part-nset-dark >/dev/null
+
+# 4. Hover circular 30x30 close button (top-right: rightMargin=12, headerH=46 -> center at w-27, 23)
+cx=$((w1x + w1w - 27))
+cy=$((w1y + 23))
+"$root/tools/nested/pointer" move "$cx" "$cy" wait 300 shot part-nset-close-hover >/dev/null
+
+# 5. Click Language & region (row 9: SelectRow) then About (row 10: SectionHeader + InfoRow)
+# NavPane ListView starts at y = 46 (header) + 12 (topMargin) + 56 (account) + 12 + 36 (search) + 12 = 174; stride = 42
+nav_x=$((w1x + 120))
+lang_y=$((w1y + 174 + 9 * 42 + 19))
+about_y=$((w1y + 174 + 10 * 42 + 19))
+"$root/tools/nested/pointer" move "$nav_x" "$lang_y" wait 150 click wait 700 shot part-nset-lang >/dev/null
+"$root/tools/nested/pointer" move "$nav_x" "$about_y" wait 150 click wait 1100 shot part-nset-about >/dev/null
+
+# 6. Switch Nothing kit to light mode (Caelestia scheme stays dark = opposite polarity)
+qs ipc --pid "$pid" call profile setMode light >/dev/null || { echo "FAIL: setMode light failed" >&2; exit 1; }
+sleep 1.2
+"$root/tools/nested/shot" part-nset-light >/dev/null
+
+# 7. Close WAYLAND-1 Nexus window by clicking the 30x30 close button
+read -r w1x_now w1y_now w1w_now w1h_now < <(hyprctl -j clients | jq -r '[.[] | select(.monitor==0)][0] | "\(.at[0]) \(.at[1]) \(.size[0]) \(.size[1])"')
+cx_now=$((w1x_now + w1w_now - 27))
+cy_now=$((w1y_now + 23))
+"$root/tools/nested/pointer" move 960 540 wait 150 glide "$cx_now" "$cy_now" wait 300 shot part-nset-close-step7 click wait 300 >/dev/null
+after_close=$count
+for _ in {1..15}; do
+    after_close=$(hyprctl -j clients | jq 'length')
+    ((after_close == count - 1)) && break
+    sleep 0.2
+done
+((after_close == count - 1)) || {
+    echo "FAIL: clicking close button did not close Nexus window (before=$count, after=$after_close, pos=${w1x_now},${w1y_now} ${w1w_now}x${w1h_now}, cx=${cx_now}, cy=${cy_now})" >&2
+    echo "ipc: $(qs ipc --pid "$pid" call profile status 2>&1 || true)" >&2
+    echo "cursorpos: $(hyprctl -j cursorpos 2>/dev/null || true)" >&2
+    tail -n 20 "$log" >&2 || true
+    exit 1
+}
+
+# 8. Live profile switch nothing -> default while HEADLESS-2 Nexus window stays open
+qs ipc --pid "$pid" call profile switchTo default >/dev/null || { echo "FAIL: switchTo default failed" >&2; exit 1; }
+for _ in {1..30}; do
+    st=$(qs ipc --pid "$pid" call profile status 2>/dev/null || true)
+    [[ $st == *'"profile":"default"'* && $st == *'"ready"'* ]] && break
+    sleep 0.2
+done
+sleep 0.6
+"$root/tools/nested/shot" part-nset-default >/dev/null
+
+# 9. Mixed/inherited profile (mixed extends nothing, swaps launcher to windows) loads nothing kit cleanly
+qs ipc --pid "$pid" call profile switchTo mixed >/dev/null || { echo "FAIL: switchTo mixed failed" >&2; exit 1; }
+for _ in {1..30}; do
+    st=$(qs ipc --pid "$pid" call profile status 2>/dev/null || true)
+    [[ $st == *'"profile":"mixed"'* && $st == *'"ready"'* ]] && break
+    sleep 0.2
+done
+qs ipc --pid "$pid" call nexus open >/dev/null 2>&1 || true
+for _ in {1..30}; do
+    (($(hyprctl -j clients | jq 'length') >= after_close + 1)) && break
+    sleep 0.2
+done
+after_mixed=$(hyprctl -j clients | jq 'length')
+((after_mixed >= after_close + 1)) || {
+    echo "FAIL: Nexus did not open on mixed profile extending nothing" >&2
+    exit 1
+}
+
+kill "$pid" 2>/dev/null || true
+wait "$pid" 2>/dev/null || true
+trap - EXIT
+
+# 10. Pixel, geometry, contrast, accent restraint, and interaction assertions
+python3 - "$root/build/shots" "$w1x" "$w1y" "$w1w" "$w1h" "$w2x" "$w2y" "$w2w" "$w2h" <<'PY'
+import sys
+from pathlib import Path
+import numpy as np
+from PIL import Image
+
+shots = Path(sys.argv[1])
+w1x, w1y, w1w, w1h = map(int, sys.argv[2:6])
+w2x, w2y, w2w, w2h = map(int, sys.argv[6:10])
+w2x_local = w2x - 1920 if w2x >= 1920 else w2x
+
+def rgb_dist(a, b):
+    return max(abs(int(a[i]) - int(b[i])) for i in range(3))
+
+def hex_rgb(h):
+    return tuple(int(h[i:i+2], 16) for i in (1, 3, 5))
+
+def median_rgb(img, x, y, w, h):
+    patch = np.asarray(img.crop((x, y, x + w, y + h)))
+    return tuple(int(np.median(patch[:, :, c])) for c in range(3))
+
+def assert_color(label, got, want_hex, tol=3):
+    want = hex_rgb(want_hex)
+    d = rgb_dist(got, want)
+    if d > tol:
+        raise SystemExit(f"FAIL: {label}: got #{got[0]:02X}{got[1]:02X}{got[2]:02X}, want {want_hex} (max channel diff {d} > {tol})")
+
+# Dark mode WAYLAND-1 + HEADLESS-2
+dark1 = Image.open(shots / "part-nset-dark-WAYLAND-1.png").convert("RGB")
+dark2 = Image.open(shots / "part-nset-dark-HEADLESS-2.png").convert("RGB")
+assert_color("dark WAYLAND-1 bg", median_rgb(dark1, w1x + 40, w1y + 700, 120, 60), "#000000")
+assert_color("dark HEADLESS-2 bg", median_rgb(dark2, w2x_local + 40, w2y + 900, 120, 60), "#000000")
+# AudioPage first SliderRow card in dark mode (inside right content pane)
+assert_color("dark AudioPage card", median_rgb(dark1, w1x + 500, w1y + 150, 160, 12), "#0E0E0E")
+
+# Verify restrained single red accent (#D71921) is present (> 0 px) and sparse (< 2% of window)
+win_dark = np.asarray(dark1.crop((w1x, w1y, w1x + w1w, w1y + w1h)), dtype=int)
+red_mask = (
+    (np.abs(win_dark[:, :, 0] - 0xD7) <= 18)
+    & (np.abs(win_dark[:, :, 1] - 0x19) <= 18)
+    & (np.abs(win_dark[:, :, 2] - 0x21) <= 18)
+)
+red_px = int(red_mask.sum())
+win_area = max(1, w1w * w1h)
+if red_px < 10:
+    raise SystemExit(f"FAIL: signature red #D71921 not visible in dark Nothing Settings (only {red_px}px)")
+if red_px / win_area > 0.02:
+    raise SystemExit(f"FAIL: signature red #D71921 overused ({red_px}px = {100*red_px/win_area:.2f}% > 2%)")
+
+# Close button hover fills #D71921 inside 30x30 circular pill AND draws visible white X glyph at center
+hover1 = Image.open(shots / "part-nset-close-hover-WAYLAND-1.png").convert("RGB")
+assert_color("close hover fill", median_rgb(hover1, w1x + w1w - 32, w1y + 10, 10, 5), "#D71921", tol=6)
+close_center = np.asarray(hover1.crop((w1x + w1w - 35, w1y + 15, w1x + w1w - 19, w1y + 31)), dtype=int)
+white_x_px = int(((close_center[:, :, 0] > 180) & (close_center[:, :, 1] > 140) & (close_center[:, :, 2] > 140)).sum())
+if white_x_px < 10:
+    raise SystemExit(f"FAIL: close button white X glyph not visible on red hover (only {white_x_px} bright px)")
+
+# Page switch verification (Audio -> About changed content pane pixels meaningfully AND About actually rendered)
+about1 = Image.open(shots / "part-nset-about-WAYLAND-1.png").convert("RGB")
+a_audio = np.asarray(dark1.crop((w1x + 300, w1y + 60, w1x + 900, w1y + 650)), dtype=int)
+a_about = np.asarray(about1.crop((w1x + 300, w1y + 60, w1x + 900, w1y + 650)), dtype=int)
+about_bright = int((a_about.max(axis=2) > 80).sum())
+if about_bright < 1000:
+    raise SystemExit(f"FAIL: About page did not finish rendering (only {about_bright} bright pixels)")
+changed_px = int((np.abs(a_audio - a_about).max(axis=2) > 20).sum())
+if changed_px < 1000:
+    raise SystemExit(f"FAIL: NavPane click did not change page content (only {changed_px} changed pixels)")
+
+# Light mode (opposite Caelestia dark scheme!) on both outputs + contrast check
+light1 = Image.open(shots / "part-nset-light-WAYLAND-1.png").convert("RGB")
+light2 = Image.open(shots / "part-nset-light-HEADLESS-2.png").convert("RGB")
+assert_color("light WAYLAND-1 bg", median_rgb(light1, w1x + 40, w1y + 700, 120, 60), "#E9E9E9")
+assert_color("light HEADLESS-2 bg", median_rgb(light2, w2x_local + 40, w2y + 900, 120, 60), "#E9E9E9")
+content_light = np.asarray(light1.crop((w1x + 300, w1y + 60, w1x + 1100, w1y + 650)), dtype=int)
+ink_px = int((np.abs(content_light - np.array([255, 255, 255])).max(axis=2) >= 80).sum())
+if ink_px < 500:
+    raise SystemExit(f"FAIL: light mode content has too few dark ink pixels ({ink_px}); possible light-on-light contrast failure")
+
+# Live switch nothing -> default reverted open HEADLESS-2 Nexus window away from #E9E9E9
+def2 = Image.open(shots / "part-nset-default-HEADLESS-2.png").convert("RGB")
+def_bg = median_rgb(def2, w2x_local + 40, w2y + 900, 120, 60)
+if rgb_dist(def_bg, hex_rgb("#E9E9E9")) < 40:
+    raise SystemExit(f"FAIL: live switch nothing->default left HEADLESS-2 Nexus on light kit bg #{def_bg[0]:02X}{def_bg[1]:02X}{def_bg[2]:02X}")
+
+print(f"OK: pixel & interaction checks passed (red={red_px}px, page diff={changed_px}px, light ink={ink_px}px, default bg=#{def_bg[0]:02X}{def_bg[1]:02X}{def_bg[2]:02X})")
+PY
+
+# 11. Zero QML errors from Nexus or nothing settings kit
+if sed 's/\x1b\[[0-9;]*m//g' "$log" | grep -E 'modules/nexus|SettingsKit|styles/nothing/settings|WindowFrame' | grep -E 'WARN|ERROR|TypeError|ReferenceError'; then
+    echo "FAIL: QML warnings/errors detected in Nexus or nothing settings kit" >&2
+    exit 1
+fi
+
+echo "PASS: nothing-settings (dark/light both outputs, red restraint, close hover #D71921, nav click, close click, live switch, mixed profile)"

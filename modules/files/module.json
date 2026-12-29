@@ -1,0 +1,80 @@
+{
+  "format": 1,
+  "name": "files",
+  "description": "Dolphin file manager styled as File Explorer (windows) and minimal monochrome (nothing); untouched in default",
+  "provides": "files",
+  "needs": ["dolphin", "python3"],
+  "userFiles": [
+    {
+      "path": "${XDG_CONFIG_HOME:-~/.config}/mimeapps.list",
+      "reason": "Set muda File Manager (Dolphin) as default handler for folders (inode/directory)"
+    },
+    {
+      "path": "${XDG_DATA_HOME:-~/.local/share}/user-places.xbel",
+      "reason": "Side panel with your folders and drives only: created if you have none, else the groups Remote, Recent, Search and Tags are hidden; undone with the style"
+    },
+    {
+      "path": "${XDG_DATA_HOME:-~/.local/share}/dolphin/view_properties/global/.directory",
+      "reason": "Details view with Name, Date, Type, Size, only if you have no view of your own yet"
+    }
+  ],
+  "settings": [
+    {
+      "key": "set_default_for_folders",
+      "type": "bool",
+      "default": true,
+      "label": "Default handler for folders",
+      "description": "Register as the default application for inode/directory (requires consent)",
+      "profileOverride": false
+    },
+    {
+      "key": "details_view_default",
+      "type": "bool",
+      "default": true,
+      "label": "Details view by default",
+      "description": "Open folders in Details view (Name, Date modified, Type, Size) like File Explorer",
+      "profileOverride": true
+    },
+    {
+      "key": "show_hidden_files",
+      "type": "bool",
+      "default": false,
+      "label": "Show hidden files",
+      "description": "Display dotfiles and hidden directories by default",
+      "profileOverride": true
+    },
+    {
+      "key": "local_previews",
+      "type": "bool",
+      "default": true,
+      "label": "Local file previews",
+      "description": "Generate thumbnails for local images and SVGs only (remote previews stay off)",
+      "profileOverride": true
+    },
+    {
+      "key": "max_preview_mb",
+      "type": "int",
+      "default": 10,
+      "label": "Maximum preview file size",
+      "description": "Skip thumbnails for local files larger than this size",
+      "min": 1,
+      "max": 50,
+      "step": 1,
+      "unit": "MB",
+      "profileOverride": false
+    },
+    {
+      "key": "single_click_open",
+      "type": "bool",
+      "default": false,
+      "label": "Single-click to open",
+      "description": "Open files and folders on single click instead of Windows double-click",
+      "profileOverride": true
+    }
+  ],
+  "hooks": {
+    "apply": "hook-apply.sh",
+    "undo": "hook-undo.sh",
+    "check": "hook-check.sh"
+  }
+}

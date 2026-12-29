@@ -1,0 +1,41 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Explorer at 100 %: two rows of 48 px, buttons and places 32 px high. palette() and greys that
+   let the ground through: dark and light share this file, also when the mode changes meanwhile */
+QToolBar { border: none; spacing: 6px; padding: 7px 8px; min-height: 34px; }
+QToolBar#mainToolBar { background: palette(button); }
+QToolBar#commandBar { background: palette(base); border-top: 1px solid rgba(128, 128, 128, 30%); border-bottom: 1px solid rgba(128, 128, 128, 30%); }
+QToolBar::separator { background: rgba(128, 128, 128, 30%); width: 1px; margin: 0 6px; }
+QToolBar QToolButton { border: none; border-radius: 4px; background: transparent; min-width: 26px; min-height: 26px; padding: 3px; }
+QToolBar#commandBar QToolButton[popupMode="1"], QToolBar#commandBar QToolButton[popupMode="2"] { padding-right: 20px; }
+QToolBar QToolButton::menu-button { border: none; width: 16px; }
+QToolBar QToolButton:hover { background: rgba(128, 128, 128, 20%); }
+QToolBar QToolButton:pressed { background: rgba(128, 128, 128, 12%); }
+QToolBar QToolButton::menu-indicator { subcontrol-origin: padding; subcontrol-position: right center; right: 4px; width: 10px; height: 10px; }
+QToolBar#mainToolBar QToolButton::menu-indicator { image: none; width: 0; }
+
+KFilePlacesView { background: palette(base); border: none; min-width: 180px; selection-background-color: rgba(128, 128, 128, 25%); selection-color: palette(text); }
+KFilePlacesView::item { min-height: 32px; }
+KUrlNavigator { alternate-background-color: rgba(128, 128, 128, 14%); }
+/* Explorer shows no free space */
+StatusBarSpaceInfo { max-width: 0; max-height: 0; }
+
+DolphinTabBar { background: palette(window); }
+DolphinTabBar::tab { border: none; border-top-left-radius: 8px; border-top-right-radius: 8px; min-height: 32px; min-width: 160px; padding: 0 8px; }
+DolphinTabBar::tab:selected { background: palette(button); }
+DolphinTabBar::tab:hover:!selected { background: rgba(128, 128, 128, 14%); }
+
+/* Parts of plugins/explorer: tabs on top, search box, left pane */
+QToolBar#mudaTabs { background: palette(window); padding: 6px 8px 0 8px; spacing: 4px; min-height: 34px; }
+QTabBar#mudaTabBar::tab { border: none; border-top-left-radius: 8px; border-top-right-radius: 8px; height: 34px; min-width: 200px; max-width: 200px; padding: 0 10px; }
+QTabBar#mudaTabBar::tab:selected { background: palette(button); }
+QTabBar#mudaTabBar::tab:hover:!selected { background: rgba(128, 128, 128, 14%); }
+QLineEdit#mudaSearch { background: rgba(128, 128, 128, 14%); border: 1px solid transparent; border-radius: 4px; padding: 0 8px; }
+QLineEdit#mudaSearch:focus { background: palette(base); border-color: rgba(128, 128, 128, 40%); }
+QWidget#mudaPaneColumn, QScrollArea#mudaPane { background: palette(base); }
+QWidget#mudaLine { background: rgba(128, 128, 128, 30%); margin: 0 8px; }
+QPushButton#mudaHome { text-align: left; border: none; border-radius: 4px; background: transparent; min-height: 32px; max-height: 32px; padding: 0 0 0 2px; }
+QPushButton#mudaHome:hover { background: rgba(128, 128, 128, 14%); }
+QPushButton#mudaHome:checked { background: rgba(128, 128, 128, 25%); }
+FolderTree { background: palette(base); border: none; }
+FolderTree::item { min-height: 30px; }
+QLineEdit#mudaSearch QToolButton { min-width: 0; min-height: 0; padding: 0; background: transparent; }

@@ -1,0 +1,204 @@
+#!/usr/bin/env bash
+# Part test: the engine behind Wi-Fi, Ethernet and Bluetooth (shell/profiles/services/network.qml,
+# bluetooth.qml, shell/services/Nmcli.qml) with the real nmcli and bluetoothctl against made-up
+# services. No screen needed: about 30 s. The password must never be in a command line or a log.
+set -euo pipefail
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+if [[ ! -e /run/muda-nested ]]; then
+    # Two halves at once, each in a sandbox of its own (not nested/session: no screen needed)
+    status=0
+    for half in network bluetooth; do
+        "$root/tools/nested/quiet" "$root/tools/nested/connections" bash "$0" $half &
+    done
+    for job in $(jobs -p); do wait "$job" || status=1; done
+    exit $status
+fi
+eval "$("$root/tools/build/env.sh")"
+export XDG_CONFIG_HOME=/tmp/c XDG_STATE_HOME=/tmp/s XDG_CACHE_HOME=/tmp/k XDG_DATA_HOME=/tmp/d
+cp -r "$root/shell" /tmp/t # a copy, because Quickshell starts again when somebody edits a file
+cat >/tmp/t/shell.qml <<'QML'
+import QtQuick
+import Quickshell
+import Quickshell.Io
+import qs.services
+import "profiles/services"
+
+ShellRoot {
+    NetworkService { id: net; active: true }
+    BluetoothService { id: blue; active: true }
+    IpcHandler {
+        target: "t"
+        function run(js: string): string {
+            return JSON.stringify(new Function("n", "b", "E", js)(net, blue, Nmcli)) ?? "";
+        }
+    }
+}
+QML
+qs -p /tmp/t/shell.qml >/tmp/log 2>&1 &
+exec python3 -I -u - "$root" $! "$1" <<'PY'
+import json, os, re, subprocess, sys, threading, time
+root, pid, half = sys.argv[1:]
+PW = "correct horse"
+JSPW = "['correct', 'horse'].join(String.fromCharCode(32))"  # our own ipc call must not show it either
+
+def js(code):
+    r = subprocess.run(["qs", "ipc", "--pid", pid, "call", "t", "run", code], capture_output=True, text=True, timeout=5)
+    return json.loads(r.stdout) if r.stdout.strip() else None
+
+def fake(words):
+    r = subprocess.run([root + "/tools/nested/connections", "do", *words.split(" ")], capture_output=True, text=True, timeout=5)
+    return r.stdout.strip()
+
+bad = 0
+def until(what, code, want=True, secs=5):
+    global bad
+    end, got = time.time() + secs, None
+    while time.time() < end:
+        try:
+            got = js("return " + code)
+        except (ValueError, subprocess.TimeoutExpired):
+            pass
+        if got == want:
+            print("ok  ", what)
+            return
+        time.sleep(0.1)
+    bad += 1
+    print(f"FAIL {what}: wanted {want!r}, got {got!r}")
+    if not os.path.exists(f"/proc/{pid}"):
+        print(open("/tmp/log").read()[-3000:])
+        sys.exit("FAIL the shell is gone")
+
+# Everything that runs, all the time: the password must not be there
+leaks, stop = set(), False
+def watch():
+    while not stop:
+        for p in filter(str.isdigit, os.listdir("/proc")):
+            for f in ("cmdline", "environ"):
+                try:
+                    if PW.encode() in open(f"/proc/{p}/{f}", "rb").read():
+                        leaks.add(f)
+                except OSError:
+                    pass
+        time.sleep(0.02)
+threading.Thread(target=watch, daemon=True).start()
+
+until("shell answers", "true", secs=15)
+if half == "network":
+    until("cable wins over Wi-Fi", "[n.connected, n.type, n.link, n.ssid]", [True, "ethernet", "ethernet", "Blue Heron"])
+    until("internet access", "[n.online, n.internetText]", [True, "Internet access"])
+    until("network list", "n.networks.map(x => [x.ssid, x.secured, x.known, x.active].join())",
+          ["Blue Heron,true,true,true", "Lighthouse 5G,true,false,false", "Cafe: Corner,false,false,false", "Maple Street 12,true,false,false",
+           "Printer-Setup,false,false,false", "Harbour Office,true,false,false"])
+    until("cable details", "n.cards.filter(c => c.kind === 'ethernet').map(c => [c.cable, c.speed, c.ip, c.gateway, c.dns.length].join())", ["true,1000,192.0.2.20,192.0.2.1,2"])
+    until("saved networks", "n.known.map(k => k.ssid)", ["Blue Heron", "Old flat"])
+    fake("cable off")
+    until("cable out: Wi-Fi", "[n.type, n.connected, n.strength]", ["wifi", True, 88])
+    fake("internet none")
+    until("no internet", "[n.connected, n.online, n.internetText]", [True, False, "No internet access"])
+    fake("internet portal")
+    until("sign-in page", "n.internetText", "Sign-in required")
+    fake("internet full")
+
+    js("n.connect('Maple Street 12', 'wrong password', true)")
+    until("shows which one connects", "n.connectingSsid", "Maple Street 12")
+    until("wrong password says so", "[n.connectErrorKind, n.connectErrorSsid, n.connectingSsid]", ["password", "Maple Street 12", ""], 8)
+    until("wrong password is not kept", "n.known.map(k => k.ssid)", ["Blue Heron", "Old flat"])
+    js(f"n.connect('Maple Street 12', {JSPW}, false)")
+    until("right password connects", "[n.ssid, n.connectError]", ["Maple Street 12", ""], 8)
+    until("not automatic, as asked", "n.networks.filter(x => x.active).map(x => x.autoconnect)", [False])
+    js(f"n.connect('Lighthouse 5G', {JSPW})")
+    until("WPA3", "n.ssid", "Lighthouse 5G", 8)
+    js("n.connect('Cafe: Corner', '')")
+    until("open network, colon in its name", "n.ssid", "Cafe: Corner", 8)
+    js("n.connect('Blue Heron', '')")
+    until("saved password", "n.ssid", "Blue Heron", 8)
+    js("n.connect('Harbour Office', 'x')")
+    until("network with user names is explained", "n.connectErrorKind", "enterprise")
+    js("n.forget('Cafe: Corner')")
+    until("forget", "n.known.some(k => k.ssid === 'Cafe: Corner')", False)
+    js("n.disconnect()")
+    until("disconnect", "n.connected", False)
+    js(f"n.addNetwork('Lighthouse 5G', {JSPW}, 'wpa-psk', r => {{}})")
+    until("add by name", "n.ssid", "Lighthouse 5G", 8)
+
+    js("n.addNetwork('Blue Heron', 'wrong password', 'wpa-psk', r => n.fail('added', r.success ? '' : 'password'))")
+    until("add by name, wrong password: says so", "[n.connectErrorSsid, n.connectErrorKind]", ["added", "password"], 8)
+    until("and the working profile stays, once", "n.known.map(k => k.ssid)", ["Blue Heron", "Lighthouse 5G", "Maple Street 12", "Old flat"])
+    js(f"n.addNetwork('Wired connection 1', {JSPW}, 'wpa-psk', r => {{}})")
+    until("a network named like the cable profile leaves that one alone", "E.savedProfiles.some(p => p.name === 'Wired connection 1' && p.ssid === '')")
+    fake("cable on")
+    until("cable back", "n.type", "ethernet")
+    js("const c = n.cards.find(c => c.kind === 'ethernet'); n.writeAddress(c.uuid, {method: 'manual', address: '192.0.2.77/24', gateway: '192.0.2.1', dns: '9.9.9.9'}, r => {})")
+    until("fixed address", "n.cards.find(c => c.kind === 'ethernet').ip", "192.0.2.77", 8)
+    js("n.setMetered(n.cards.find(c => c.kind === 'ethernet').uuid, 'yes')")
+    until("metered", "n.cards.find(c => c.kind === 'ethernet').meteredChoice", "yes")
+
+    js("n.setAirplane(true)")
+    until("airplane mode", "[n.airplane, n.wifiProblem, b.enabled, n.networks.length]", [True, "airplane", False, 0])
+    js("n.setAirplane(false)")
+    until("airplane mode off", "[n.airplane, n.wifiProblem, b.enabled, n.networks.length > 0]", [False, "", True, True])
+    js("n.setWifi(false)")
+    until("Wi-Fi off", "[n.wifiEnabled, n.wifiProblem, n.networks.length]", [False, "off", 0])
+    js("n.setWifi(true)")
+    until("Wi-Fi on", "[n.wifiEnabled, n.networks.length > 0]", [True, True])
+    fake("wifi-switch off")
+    until("switch on the case", "n.wifiProblem", "switch")
+    fake("wifi-switch on")
+    fake("stick off")
+    until("adapter pulled out", "[n.wifiProblem, n.networks.length]", ["adapter", 0])
+    fake("stick on")
+    until("adapter back", "[n.wifiProblem, n.networks.length > 0]", ["", True])
+    fake("nm off")
+    until("service stopped", "[n.wifiProblem, n.connected, n.networks.length]", ["service", False, 0])
+    fake("nm on")
+    until("service back", "[n.wifiProblem, n.networks.length > 0]", ["", True], 8)
+
+else:
+    until("Bluetooth devices", "b.devices.map(d => [d.name, d.connected, Math.round(d.battery * 100)].join())",
+          ["MX Master 3S,true,45", "WH-1000XM5,true,70", "Xbox Wireless Controller,false,-100"])
+    js("b.watch(true)")
+    until("finds new ones", "b.devices.length", 6)
+    js("b.pair('AA:BB:CC:00:00:04')")
+    until("shows the code", "b.pairing", {"id": "AA:BB:CC:00:00:04", "name": "Pixel 9", "step": "confirm", "code": "384156"})
+    js("b.answerPairing(false)")
+    until("code refused", "[b.pairing, b.device('AA:BB:CC:00:00:04').paired]", [None, False])
+    js("b.pair('AA:BB:CC:00:00:04')")
+    until("asks again", "b.pairing && b.pairing.code", "384156")
+    js("b.answerPairing(true)")
+    until("paired and connected", "[b.pairing, b.devices.filter(d => d.name === 'Pixel 9').map(d => d.paired && d.connected)]", [None, [True]])
+    js("b.pair('AA:BB:CC:00:00:05')")
+    until("code to type there", "b.pairing && [b.pairing.step, b.pairing.code]", ["type", "902417"])
+    until("keyboard paired", "b.devices.filter(d => d.name === 'Keychron K3').map(d => d.connected)", [True], 9)
+    js("b.connectDevice('AA:BB:CC:00:00:03')")
+    until("a device that is off", "[b.errorId, b.error.length > 0]", ["AA:BB:CC:00:00:03", True])
+    js("b.rename('AA:BB:CC:00:00:02', 'Desk mouse')")
+    until("rename", "b.devices.some(d => d.name === 'Desk mouse')")
+    js("b.forget('AA:BB:CC:00:00:02')")
+    until("remove", "b.devices.some(d => d.name === 'Desk mouse')", False)
+    js("b.watch(false)")
+    until("stops looking", "b.discovering", False)
+    fake("bluetooth off")
+    until("Bluetooth off", "[b.problem, b.connectedCount]", ["off", 0])
+    fake("bt-adapter off")
+    until("no Bluetooth adapter", "b.problem", "adapter")
+    fake("bt-adapter on")
+    until("Bluetooth adapter back", "b.available")
+    fake("bluez off")
+    js("b.watch(true)")
+    until("Bluetooth service stopped", "b.problem", "service")
+
+stop = True
+log = re.sub(r"\x1b\[[0-9;]*m", "", open("/tmp/log").read())
+if leaks:
+    bad += 1
+    print("FAIL the password was readable in", ", ".join(leaks))
+if PW in log or "wrong password" in log:
+    bad += 1
+    print("FAIL the password is in the log")
+errors = [l for l in log.splitlines() if re.search(r"services/(Nmcli|network|bluetooth)\.qml|TypeError|ReferenceError", l)]
+if errors:
+    bad += 1
+    print("FAIL errors:\n" + "\n".join(errors[:12]))
+print(f"PASS: connections-engine, {half}" if not bad else f"{bad} FAILED")
+sys.exit(bool(bad))
+PY

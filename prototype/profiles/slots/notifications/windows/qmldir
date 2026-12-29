@@ -1,0 +1,10 @@
+CalendarWidget 1.0 CalendarWidget.qml
+DateHeader 1.0 DateHeader.qml
+FocusRow 1.0 FocusRow.qml
+NotificationCenterContent 1.0 NotificationCenterContent.qml
+NotificationPaneContent 1.0 NotificationPaneContent.qml
+SmallBorderedIconAndTextButton 1.0 SmallBorderedIconAndTextButton.qml
+SmallBorderedIconButton 1.0 SmallBorderedIconButton.qml
+Surface 1.0 Surface.qml
+WNotificationAppIcon 1.0 WNotificationAppIcon.qml
+WNotificationGroup 1.0 WNotificationGroup.qml

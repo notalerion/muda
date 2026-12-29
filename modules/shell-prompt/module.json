@@ -1,0 +1,66 @@
+{
+  "format": 1,
+  "name": "shell-prompt",
+  "description": "Fast interactive zsh configuration and native per-style prompts",
+  "provides": "shell-prompt",
+  "needs": ["zsh", "python3"],
+  "userFiles": [
+    {
+      "path": "~/.zshrc",
+      "reason": "Add guarded source block for muda zsh config (respects ZDOTDIR; backed up before editing; preserves symlinks)"
+    }
+  ],
+  "settings": [
+    {
+      "key": "asciiPrompt",
+      "type": "bool",
+      "default": false,
+      "label": "ASCII prompt glyphs",
+      "description": "Use plain ASCII separators instead of powerline or Unicode glyphs",
+      "profileOverride": false
+    },
+    {
+      "key": "durationThreshold",
+      "type": "int",
+      "default": 2,
+      "label": "Command duration threshold",
+      "description": "Minimum seconds before showing elapsed time (0 disables)",
+      "min": 0,
+      "max": 60,
+      "step": 1,
+      "unit": "s",
+      "profileOverride": false
+    },
+    {
+      "key": "showGitBranch",
+      "type": "bool",
+      "default": true,
+      "label": "Show Git branch",
+      "description": "Display current Git branch without spawning git",
+      "profileOverride": false
+    },
+    {
+      "key": "historySize",
+      "type": "int",
+      "default": 50000,
+      "label": "History size",
+      "min": 1000,
+      "max": 200000,
+      "step": 5000,
+      "profileOverride": false
+    },
+    {
+      "key": "windowsPromptUser",
+      "type": "string",
+      "default": "",
+      "label": "Windows prompt username",
+      "description": "Visual name drawn in PS C:\\Users\\<name> (empty uses $USER; real paths stay untouched)",
+      "profileOverride": false
+    }
+  ],
+  "hooks": {
+    "apply": "apply.sh",
+    "undo": "undo.sh",
+    "check": "check.sh"
+  }
+}

@@ -1,0 +1,124 @@
+#!/usr/bin/env bash
+# Inside a session: shoot a profile of prototype/profiles with realistic content, on both outputs.
+#
+#   tools/nested/session tools/nested/look [--light] [--open SLOT] [--profile NAME] [--from DIR] [--do STEPS] SHOT
+#
+# Content: wallpaper, four windows of three apps, pinned apps, three notifications, Wi-Fi,
+# battery, volume 60 %. It goes into a copy; the parts know nothing about it.
+# --from takes the parts from another copy of prototype/profiles.
+# --do uses the pointer after the first shot (steps: see `pointer`); its shots are SHOT-NAME.
+# Saves build/shots/SHOT-<output>.png and prints the load state and QML warnings.
+. "$(dirname "$0")/guard.sh"
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+root=$(cd "$here/../.." && pwd)
+mode=dark open='' steps='' profile=windows from=$root/prototype/profiles
+while (($#)); do
+    case $1 in
+        --light) mode=light; shift ;;
+        --open) open=${2:?--open needs a slot}; shift 2 ;;
+        --profile) profile=${2:?--profile needs a name}; shift 2 ;;
+        --do) steps=${2:?--do needs steps}; shift 2 ;;
+        --from) from=${2:?--from needs a folder}; shift 2 ;;
+        *) break ;;
+    esac
+done
+shot=${1:?usage: look [--light] [--open SLOT] [--profile NAME] [--from DIR] [--do STEPS] SHOT}
+
+export MUDA_MODULES_ROOT=$root/modules
+# The style's own pictures, if it has any
+own=$root/shell/assets/wallpapers/$profile-$mode
+if [[ ! ${TEST_WALLPAPER:-} && -f $own-landscape.webp ]]; then
+    export TEST_WALLPAPER=$own-landscape.webp TEST_WALLPAPER_PORTRAIT=$own-portrait.webp
+fi
+export TEST_WALLPAPER=${TEST_WALLPAPER:-$root/shell/assets/wallpaper.webp}
+icons=breeze-dark
+[[ $mode == dark ]] || icons=breeze
+[[ $profile != windows || ! -d /usr/share/icons/Win11-dark ]] || icons=Win11$([[ $mode == light ]] || echo -dark)
+export QS_ICON_THEME=${QS_ICON_THEME:-$icons}
+copy=/tmp/look
+cp -r "$from" "$copy"
+cp "$here/content/TestContent.qml" "$copy/"
+sed -i '0,/^    Services {/s//    TestContent {\n        services: shellServices\n        bus: shellBus\n    }\n\n    Services {/' "$copy/shell.qml"
+# The prototype never locks and gives a lock part no window: show it in one per output
+if [[ $open == lock ]]; then
+    cp "$here/content/LockPreview.qml" "$copy/"
+    sed -i 's/^    function applyPart(comp, implName, tokens, loadError) {/    LockPreview {\n        id: preview\n        services: root.services\n        bus: root.bus\n    }\n\n&\n        preview.part = comp;\n        preview.tokens = tokens || ({});/' "$copy/StubLockHost.qml"
+fi
+json=$copy/profiles/$profile.json
+jq --arg mode "$mode" '.mode = $mode' "$json" >/tmp/look.json && cp /tmp/look.json "$json"
+
+# What a style changes for other programs: colours, names, icons, simpler menus
+python3 "$root/themes/apply.py" apply "$profile" --mode "$mode" --no-live >/tmp/themes.log 2>&1 ||
+    echo "look: themes/apply.py failed: $(tail -n 1 /tmp/themes.log)" >&2
+python3 "$root/modules/apps/apply.py" apply "$profile" --mode "$mode" >/tmp/apps.log 2>&1 ||
+    echo "look: modules/apps/apply.py failed: $(tail -n 1 /tmp/apps.log)" >&2
+overlay=$HOME/.local/share/muda/apps/current
+export QT_QPA_PLATFORMTHEME=kde
+export XDG_DATA_DIRS=$overlay:/usr/local/share:/usr/share XDG_CONFIG_DIRS=$overlay/xdg-config:/etc/xdg
+
+qs -p "$here/content/wallpaper.qml" >/tmp/wallpaper.log 2>&1 &
+printf 'Shopping\n- bread\n- coffee\n\nCall the bike shop\n' >/tmp/notes.txt
+# Files opened last, for the Start menu
+mkdir -p "$HOME/Documents" "$HOME/.local/share"
+{
+    echo '<xbel version="1.0" xmlns:mime="http://www.freedesktop.org/standards/shared-mime-info">'
+    ago=4
+    for f in Holiday.png:image/png "Shopping list.txt:text/plain" Invoice.pdf:application/pdf Beach.jpg:image/jpeg Song.mp3:audio/mpeg; do
+        echo sample >"$HOME/Documents/${f%%:*}"
+        t=$(date -u -d "-$ago minutes" +%FT%TZ) ago=$((ago * 5))
+        echo "<bookmark href=\"file://$HOME/Documents/$(sed 's/ /%20/g' <<<"${f%%:*}")\" modified=\"$t\" visited=\"$t\"><info><metadata><mime:mime-type type=\"${f#*:}\"/></metadata></info></bookmark>"
+    done
+    echo '</xbel>'
+} >"$HOME/.local/share/recently-used.xbel"
+# Before the rules, because loading a plugin reads the config again and forgets them
+if [[ -e $root/build/plugins/hyprbars.so ]]; then
+    hyprctl plugin load "$(realpath "$root/build/plugins/hyprbars.so")" >/dev/null
+    hyprctl eval 'hl.config({ plugin = { hyprbars = { enabled = false } } })' >/dev/null
+    sleep 1
+fi
+hyprctl eval 'hl.window_rule({ match = { class = ".*" }, float = true })' >/dev/null
+hyprctl eval 'hl.window_rule({ match = { title = "Terminal" }, move = { 120, 90 }, size = { 760, 460 } })' >/dev/null
+hyprctl eval 'hl.window_rule({ match = { class = "org.kde.kwrite" }, move = { 620, 200 }, size = { 820, 520 } })' >/dev/null
+hyprctl eval 'hl.window_rule({ match = { class = "org.kde.kcalc" }, move = { 1330, 110 }, size = { 420, 560 } })' >/dev/null
+hyprctl eval 'hl.window_rule({ match = { title = "Build" }, move = { 260, 440 }, size = { 720, 420 } })' >/dev/null
+windows() { hyprctl -j clients | jq length; }
+n=0
+for app in "kitty -o cursor_blink_interval=0 --title Terminal sh -c 'echo All tests passed; exec sleep infinity'" "kwrite /tmp/notes.txt" \
+    "kcalc" "kitty -o cursor_blink_interval=0 --title Build sh -c 'echo Build finished in 12 s; exec sleep infinity'"; do
+    bash -c "exec $app" >/dev/null 2>&1 &
+    n=$((n + 1))
+    for _ in {1..80}; do (($(windows) >= n)) && break; sleep 0.1; done
+done
+echo "windows: $(windows)"
+
+# The style's own side of the compositor: title bars, borders, shadows, blur, window rules
+if [[ -f $root/hypr/profiles/$profile.lua ]]; then
+    hyprctl eval "package.path = '$root/hypr/?.lua;' .. package.path
+        package.preload['scheme.current'] = function() return require('scheme.default') end
+        local ok, done, err = pcall(function() return require('hyprland.profiles').apply('$profile', nil, { mode = '$mode' }) end)
+        if '${MUDA_NO_BLUR:-0}' == '1' then hl.config({ decoration = { blur = { enabled = false } } }) end
+        local f = io.open('/tmp/style', 'w'); f:write(ok and done and 'ok' or tostring(err or done)); f:close()" >/dev/null
+    [[ $(cat /tmp/style 2>/dev/null) == ok ]] || echo "look: the compositor side of $profile failed: $(cat /tmp/style 2>/dev/null)" >&2
+fi
+
+export MUDA_PROFILE=$profile
+[[ -z $open ]] || export MUDA_TEST_OPEN_SLOTS=$profile:$open
+qs -p "$copy" >/tmp/look.log 2>&1 &
+pid=$!
+status() { qs ipc --pid $pid call profile status 2>/dev/null | jq -c '[.profile, .state, .lastError]' 2>/dev/null; }
+for _ in {1..40}; do [[ $(status) == *'"ready"'* ]] && break; sleep 0.5; done
+sleep 3
+# Then until nothing moves: a busy machine needs longer
+picture() { for o in WAYLAND-1 HEADLESS-2; do grim -t ppm -o $o - | md5sum; done; }
+last=''
+for _ in {1..12}; do now=$(picture); [[ $now == "$last" ]] && break; last=$now; sleep 1.5; done
+[[ $now == "$last" ]] || echo "look: the picture was still changing" >&2
+echo "$shot: $(status)"
+"$here/shot" "$shot"
+if [[ $steps ]]; then
+    read -ra steps <<<"$steps"
+    SHOT_PREFIX=$shot- "$here/pointer" "${steps[@]}"
+fi
+sed 's/\x1b\[[0-9;]*m//g' /tmp/look.log | grep -E 'WARN|ERROR' | grep -vE 'portal|textinput' |
+    cut -c1-300 | sort | uniq -c | sort -rn || true

@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# Part test: the user's own profiles, styles and parts next to ours, in the real shell.
+# Runs inside tools/nested/session (tools/nested/part user-styles).
+set -euo pipefail
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+export QML_IMPORT_PATH=$root/build/prefix/lib/qt6/qml
+export MUDA_USER_DIR=/tmp/user-styles/muda
+u=$MUDA_USER_DIR log=/tmp/user-styles/shell.log
+rm -rf /tmp/user-styles; mkdir -p "$u"/{profiles,styles/mine,slots/{bar,power}/mine,slots/bar/bad}
+failed=0 pid=''
+trap 'kill $pid 2>/dev/null || true' EXIT
+
+t0=$SECONDS
+ok() { if [[ $2 == "$3" ]]; then echo "ok    $1 ($((SECONDS - t0)) s)"; else echo "FAIL  $1: got '$2', wanted '$3'"; failed=1; fi; }
+call() { qs ipc --pid "$pid" call profile "$@" 2>/dev/null; }
+until_is() { # seconds expected command...
+    local n=$(($1 * 5)) want=$2 got=''; shift 2
+    for ((; n > 0; n--)); do got=$("$@" || true); [[ $got != "$want" ]] || break; sleep 0.2; done
+    echo "$got"
+}
+state() { call status | jq -r '.profile + " " + .state' 2>/dev/null; }
+of() { call list | jq -r --arg n "$1" ".[] | select(.name == \$n) | $2" 2>/dev/null; }
+start() {
+    [[ ! $pid ]] || { kill "$pid"; timeout 3 tail --pid="$pid" -f /dev/null || kill -9 "$pid"; } 2>/dev/null
+    qs -p "$root/shell" >"$log" 2>&1 &
+    pid=$!
+    until_is 15 true bash -c 'qs ipc --pid "$1" call profile listSlots 2>/dev/null | jq "has(\"bar\")"' _ "$pid" >/dev/null
+}
+
+cat >"$u/styles/mine/Look.qml" <<'Q'
+import QtQuick
+QtObject { property color accent: "#ff0000" }
+Q
+echo 'Look 1.0 Look.qml' >"$u/styles/mine/qmldir"
+for slot in bar power; do cat >"$u/slots/$slot/mine/Surface.qml" <<'Q'
+import QtQuick
+import Quickshell
+import "../../../styles/mine"
+PanelWindow {
+    id: root
+    required property var tokens
+    required property var services
+    required property var bus
+    property bool committed: false
+    readonly property bool surfaceReady: true
+    readonly property string surfaceNamespace: "mine"
+    visible: committed
+    implicitHeight: 40
+    anchors { top: true; left: true; right: true }
+    Look { id: look }
+    color: look.accent
+}
+Q
+done
+echo 'import QtQuick
+Item { nonsense: 1 }' >"$u/slots/bar/bad/Surface.qml"
+echo '{ "name": "Mine", "extends": "windows", "slots": { "bar": { "impl": "mine" } } }' >"$u/profiles/mine.json"
+echo '{ "extends": "windows", "slots": { "bar": { "impl": "bad" } } }' >"$u/profiles/badpart.json"
+echo '{ "extends": ' >"$u/profiles/badjson.json"
+echo '{ "extends": "windows", "slots": { "bar": { "impl": "nobody" } } }' >"$u/profiles/nopart.json"
+echo '{ "extends": "nothing", "mode": "light", "newkey": 1 }' >"$u/profiles/nothing.json"
+
+start
+ok "ours and the user's are listed, test profiles are not" "$(call list | jq -c '[.[].name]')" \
+    '["badjson","badpart","default","mine","nopart","nothing","windows"]'
+ok "a good one of the user" "$(of mine '.label + " " + .source + " " + .state')" "Mine user ok"
+ok "ours" "$(of windows '.source + " " + .state')" "shipped ok"
+ok "the user's wins over ours, and may extend it" "$(of nothing '.source + " " + .state + " " + .mode + " " + .slots.power.impl')" "user ok light nothing"
+for n in badjson badpart nopart; do ok "$n is listed as broken with its error" "$(of $n '.state + " " + (.error | length > 0 | tostring)')" "broken true"; done
+ok "the user's parts are listed too" "$(call listSlots | jq -c '.bar | contains(["mine", "windows"])')" true
+
+ok "a broken one cannot be chosen" "$(call switchTo badpart | jq .ok)" false
+ok "nothing was kept for the next login" "$(cat "$u/profile" 2>/dev/null)" ""
+call switchTo mine >/dev/null
+ok "the user's own can be chosen" "$(until_is 6 "mine ready" state)" "mine ready"
+ok "its bar is on both outputs" "$(call status | jq -c '[.monitors[].surfaces.bar.impl]')" '["mine","mine"]'
+ok "the rest comes from ours" "$(call status | jq -c '[.monitors[].surfaces.launcher.impl]')" '["windows","windows"]'
+ok "it is kept for the next login" "$(until_is 3 mine cat "$u/profile")" mine
+
+cp "$u/profiles/mine.json" "$u/profiles/later.json"
+ok "a file that comes later appears by itself" "$(until_is 5 ok of later .state)" ok
+ok "saving a profile" "$(call saveUserProfile saved '{ "extends": "mine" }' | jq -c '[.ok, .error]')" '[true,""]'
+echo '{ "extends": "default" }' >"$u/profiles/saved.json" # the user edits it by hand
+call saveUserProfile saved '{ "extends": "nothing" }' >/dev/null
+ok "what the user wrote by hand is kept" "$(cat "$u/profiles/saved.json.bak" 2>/dev/null)" '{ "extends": "default" }'
+ok "our names are refused" "$(call saveUserProfile windows '{}' | jq .ok)" false
+ok "and names that leave the folder" "$(call saveUserProfile ../x '{}' | jq .ok)" false
+
+start
+ok "the next login starts with it" "$(until_is 8 "mine ready" state)" "mine ready"
+echo 'import QtQuick
+Item { nonsense: 1 }' >"$u/slots/bar/mine/Surface.qml"
+start
+ok "a choice that broke since falls back to no profile" "$(until_is 5 " idle" state)" " idle"
+echo '{ broken' >"$u/profiles/default.json"
+ok "a broken default does not take ours down" "$(of windows .state)" ok
+((failed == 0)) || grep -E "WARN|ERROR" "$log" | tail -15
+exit "$failed"

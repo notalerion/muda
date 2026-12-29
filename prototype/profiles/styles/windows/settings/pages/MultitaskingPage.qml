@@ -1,0 +1,84 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+pragma ComponentBehavior: Bound
+
+import QtQuick
+
+// System > Multitasking: what this desktop has of it. The choices live in services.multitasking
+Page {
+    id: root
+
+    readonly property var options: root.services?.multitasking ?? null
+    readonly property var desktops: [
+        { text: root.tr("Only on the desktop I'm using"), value: "current" },
+        { text: root.tr("On all desktops"), value: "all" }
+    ]
+
+    component Option: InnerRow {
+        id: row
+
+        required property string key
+
+        page: root
+        enabled: Boolean(root.options?.get("snap"))
+        opacity: enabled ? 1 : 0.4
+
+        RowSwitch {
+            page: root
+            anchors.rightMargin: 16
+            on: Boolean(root.options?.get(row.key))
+            onMoved: on => root.options.set(row.key, on)
+        }
+    }
+
+    SwitchRow {
+        page: root
+        icon: "multitasking"
+        title: root.tr("Snap windows")
+        sub: root.tr("Snap windows to automatically resize and arrange them into layouts")
+        on: Boolean(root.options?.get("snap"))
+        onMoved: on => root.options.set("snap", on)
+    }
+    Expander {
+        page: root
+        open: true
+        icon: "dashboard"
+        title: root.tr("Snap options")
+        sub: root.tr("Dragging, layouts and neighbours")
+
+        Option {
+            key: "snapLayouts"
+            title: root.tr("Show snap layouts when I press Win + Z")
+        }
+        Option {
+            key: "snapTop"
+            enabled: true
+            title: root.tr("Maximize a window when I drag it to the top of the screen")
+        }
+        Option {
+            key: "snapResize"
+            title: root.tr("When I resize a snapped window, resize the ones next to it")
+        }
+    }
+    Expander {
+        page: root
+        open: true
+        icon: "workspaces"
+        title: root.tr("Desktops")
+        sub: root.tr("Which open windows the taskbar and Alt + Tab show")
+
+        InnerCombo {
+            page: root
+            title: root.tr("On the taskbar, show all the open windows")
+            choices: root.desktops
+            value: root.options?.get("taskbarWindows")
+            onPicked: value => root.options.set("taskbarWindows", value)
+        }
+        InnerCombo {
+            page: root
+            title: root.tr("Show all open windows when I press Alt + Tab")
+            choices: root.desktops
+            value: root.options?.get("altTabWindows")
+            onPicked: value => root.options.set("altTabWindows", value)
+        }
+    }
+}
