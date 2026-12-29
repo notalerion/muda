@@ -48,15 +48,26 @@ Singleton {
     readonly property color accentBase1: Qt.hsla(Math.max(0, root.accentBase.hslHue), root.accentBase.hslSaturation, Math.min(root.accentBase.hslLightness, 0.28), 1)
     property bool transparencyEnabled: root.tokens?.transparency !== undefined ? Boolean(root.tokens.transparency) : true
     readonly property bool batterySaver: Boolean(root.tokens?.batterySaver)
-        || String(root.services?.power?.profile ?? "") === "power-saver"
+        || (root.services?.power?.hasBattery === true && String(root.services.power.profile ?? "") === "power-saver")
     readonly property bool effectiveTransparency: root.transparencyEnabled && !root.batterySaver
         && Boolean(root.services?.system?.transparencyEffects ?? true)
+
+    // Light acrylic takes the hue of the wallpaper; without this it is a dull grey
+    readonly property string wallpaperPath: String(root.services?.wallpaper?.currentStill ?? root.services?.wallpaper?.current ?? "").replace(/^file:\/\//, "")
+    readonly property ColorQuantizer wallpaperColour: ColorQuantizer {
+        source: !root.dark && root.effectiveTransparency && root.wallpaperPath !== "" ? Qt.resolvedUrl(`file://${root.wallpaperPath}`) : ""
+        depth: 0
+        rescaleSize: 64
+    }
+    function glass(grey) {
+        return root.tinted(Tint.glass(grey, !root.dark && root.effectiveTransparency ? root.wallpaperColour.colors[0] ?? null : null));
+    }
 
     // Calibrated with Hyprland Dual-Kawase blur (hypr/profiles/windows.lua) against
     // WinUI 3 Acrylic (microsoft/microsoft-ui-xaml, MIT): frosted tint with >= 4.5:1
     // text contrast over white (dark) and black (light); exact solid fallback when off.
     property real backgroundTransparency: root.effectiveTransparency ? (root.dark ? 0.20 : 0.12) : 0
-    property real panelBackgroundTransparency: root.effectiveTransparency ? (root.dark ? 0.16 : 0.12) : 0
+    property real panelBackgroundTransparency: root.effectiveTransparency ? (root.dark ? 0.16 : 0.08) : 0
     property real panelLayerTransparency: root.dark ? 0.9 : 0.7
     property real contentTransparency: root.dark ? 0.87 : 0.5
 
@@ -71,21 +82,21 @@ Singleton {
     readonly property var lightColors: QtObject {
         id: lightPalette
 
-        property color bgPanelBody: root.tinted("#F2F2F2")
+        property color bgPanelBody: root.glass("#F2F2F2")
         property color bgPanelSeparator: root.tinted("#E0E0E0")
-        property color bg0: root.tinted("#F3F3F3")
-        property color bg1Base: root.tinted("#F9F9F9")
-        property color bg1: root.tinted("#F9F9F9")
-        property color bg1Hover: root.tinted("#F7F7F7")
+        property color bg0: root.glass("#F3F3F3")
+        property color bg1Base: root.glass("#F9F9F9")
+        property color bg1: root.glass("#F9F9F9")
+        property color bg1Hover: root.glass("#F7F7F7")
         property color bg1Active: root.tinted("#EFEFEF")
         property color bg1Border: root.tinted("#E9E9E9")
-        property color bg2: root.tinted("#FBFBFB")
-        property color bg2Base: root.tinted("#FBFBFB")
-        property color bg2Hover: root.tinted("#FFFFFF")
+        property color bg2: root.glass("#FBFBFB")
+        property color bg2Base: root.glass("#FBFBFB")
+        property color bg2Hover: root.glass("#FFFFFF")
         property color bg2Active: root.tinted("#EEEEEE")
         property color bg2Border: root.tinted("#E0E0E0")
         property color subfg: "#5C5C5C"
-        property color fg: "#000000"
+        property color fg: "#1B1B1B"
         property color fg1: "#626262"
         property color inactiveIcon: root.tinted("#C4C4C4")
         property color controlBgInactive: root.tinted("#555458")
@@ -181,8 +192,8 @@ Singleton {
         property color warning: "#FF9900"
 
         property color accent: root.accentColor
-        property color accentHover: ColorUtils.mix(root.accentColor, root.dark ? "#FFFFFF" : "#000000", 0.88)
-        property color accentActive: ColorUtils.mix(root.accentColor, root.dark ? "#000000" : "#FFFFFF", 0.85)
+        property color accentHover: ColorUtils.mix(root.accentColor, root.dark ? "#000000" : "#FFFFFF", 0.9) // WinUI: the accent at 90 % and 80 %
+        property color accentActive: ColorUtils.mix(root.accentColor, root.dark ? "#000000" : "#FFFFFF", 0.8)
         property color accentText: root.dark ? Qt.lighter(root.accentColor, 1.3) : Qt.darker(root.accentColor, 1.3)
         // Taskbar buttons: hover and open, pressed, outline
         property color barButton: root.dark ? "#0FFFFFFF" : "#80FFFFFF"

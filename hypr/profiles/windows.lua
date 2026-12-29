@@ -59,8 +59,8 @@ local FRAME = {
 -- - Exact-sized card overlays (`osd`, `notifications-popup`, `fallback-notifs`, and card-sized
 --   `quickSettings`, `notifications`, `altTab` whose click-catchers are separate `*-backdrop-*` layers)
 --   use live Acrylic blur.
--- - Remaining wrapper slots (`launcher`, `clipboard`, `desktop-menu`) enable blur only if sized smaller
---   than the screen; full-screen transparent wrappers and `*-backdrop-*` layers get no blur.
+-- - `launcher`, `clipboard`, `desktop-menu` span the screen; ignore_alpha leaves all but their card alone.
+--   The `*-backdrop-*` layers get no blur.
 -- - Opaque layers (`power`, `taskView`, `run`, `wallpaper`, `snap`, `titlebar-menu`, `polkit`) get no blur.
 local MUDA_BAR_NAMESPACE    = "^muda-(proto-)?bar-windows$"
 local MUDA_WIDGETS_NAMESPACE = "^muda-(proto-)?widgets-windows$"
@@ -71,22 +71,6 @@ local MUDA_CARD_SPECS       = {
     { slot = "desktop-menu",  xray = false },
 }
 local MUDA_LAYER_NAMESPACE  = "^muda-.*"
-
--- True when a layer surface spans the whole screen (including ExclusionMode.Normal above the 48 px bar).
-local function is_fullscreen_layer(ls)
-    if not ls or type(ls.w) ~= "number" or type(ls.h) ~= "number" or ls.w <= 0 or ls.h <= 0 then
-        return true
-    end
-    local mon = ls.monitor or (hl.get_active_monitor and hl.get_active_monitor())
-    if not mon or type(mon.width) ~= "number" or type(mon.height) ~= "number" then
-        return ls.w >= 1180 and ls.h >= 680
-    end
-    local sc  = (type(mon.scale) == "number" and mon.scale > 0) and mon.scale or 1
-    local rot = ((tonumber(mon.transform) or 0) % 2) == 1
-    local mw  = (rot and mon.height or mon.width) / sc
-    local mh  = (rot and mon.width or mon.height) / sc
-    return ls.w >= (mw - 16) and ls.h >= (mh - 96)
-end
 
 -- "on": behind what is more than half opaque; "low": also behind a weak colour; "off": not at all
 local function sync_bar_blur(ctx, reduced)
@@ -99,33 +83,9 @@ local function sync_bar_blur(ctx, reduced)
 end
 
 local function sync_card_blur_rules(ctx, reduced)
-    local rules = ctx.state.card_blur_rules
-    if type(rules) ~= "table" then
-        return
-    end
-    if reduced or not hl.get_layers then
-        for _, entry in ipairs(rules) do
-            if entry.handle and entry.handle.set_enabled then
-                pcall(entry.handle.set_enabled, entry.handle, false)
-            end
-        end
-        return
-    end
-    local layers = hl.get_layers() or {}
-    for _, entry in ipairs(rules) do
-        local want = false
-        for _, ls in ipairs(layers) do
-            if ls and ls.mapped and (ls.namespace == entry.ns_live or ls.namespace == entry.ns_proto) then
-                if not is_fullscreen_layer(ls) then
-                    want = true
-                else
-                    want = false
-                    break
-                end
-            end
-        end
-        if entry.handle and entry.handle.set_enabled then
-            pcall(entry.handle.set_enabled, entry.handle, want)
+    for _, handle in ipairs(ctx.state.card_blur_rules or {}) do
+        if handle and handle.set_enabled then
+            pcall(handle.set_enabled, handle, not reduced)
         end
     end
 end
@@ -421,15 +381,8 @@ return {
             if handle and handle.set_enabled then
                 pcall(handle.set_enabled, handle, false)
             end
-            ctx.state.card_blur_rules[#ctx.state.card_blur_rules + 1] = {
-                handle   = handle,
-                ns_live  = "muda-" .. spec.slot .. "-windows",
-                ns_proto = "muda-proto-" .. spec.slot .. "-windows",
-            }
+            ctx.state.card_blur_rules[#ctx.state.card_blur_rules + 1] = handle
         end
-        ctx.on("layer.opened", function()
-            sync_card_blur_rules(ctx, decoration.is_reduced_effects(ctx.look))
-        end)
         ctx.state.unsub_deco = decoration.on_change(function()
             if not ctx.state.gone then
                 paint(ctx)

@@ -31,8 +31,8 @@ QtObject {
         const c = root.accentBase;
         return Qt.hsla(c.hslHue, c.hslSaturation, root.dark ? Math.max(c.hslLightness, 0.65) : Math.min(c.hslLightness, 0.38), 1);
     }
-    readonly property color accentHover: root.dark ? Qt.lighter(root.accent, 1.08) : Qt.darker(root.accent, 1.08)
-    readonly property color accentPressed: root.dark ? Qt.darker(root.accent, 1.12) : Qt.darker(root.accent, 1.18)
+    readonly property color accentHover: Qt.tint(root.accent, root.dark ? "#1a000000" : "#1affffff")
+    readonly property color accentPressed: Qt.tint(root.accent, root.dark ? "#33000000" : "#33ffffff")
     readonly property color accentFg: Tint.textOn(root.accent)
     function tinted(grey) {
         return Tint.tinted(grey, root.accentBase, Number(root.tokens?.tint ?? 0));
