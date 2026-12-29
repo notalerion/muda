@@ -412,7 +412,7 @@ WPanelPageColumn {
                 }
 
                 WMenuItem {
-                    icon.name: "arrow-right"
+                    icon.name: "arrow-exit"
                     text: root.services.i18n.tr("Sign out")
                     onTriggered: {
                         root.bus.close("launcher", root.screenName);
@@ -473,6 +473,15 @@ WPanelPageColumn {
                     onTriggered: {
                         root.bus.close("launcher", root.screenName);
                         root.services.session.suspend();
+                    }
+                }
+
+                WMenuItem {
+                    icon.name: "arrow-exit"
+                    text: root.services.i18n.tr("Sign out")
+                    onTriggered: {
+                        root.bus.close("launcher", root.screenName);
+                        root.services.session.logout();
                     }
                 }
 
