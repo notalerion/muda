@@ -89,6 +89,12 @@ QString Translator::language() const {
 
 QLocale Translator::locale() const {
     const auto system = QLocale::system();
+    // Without a catalogue for the language of the system the words are English: the names of days and months too,
+    // with the order of a date and the first day of the week of the region
+    if (m_language.isEmpty() && system.language() != QLocale::English)
+        return QLocale(QLocale::English, system.dateFormat(QLocale::ShortFormat).startsWith(u'd', Qt::CaseInsensitive)
+                                             ? QLocale::UnitedKingdom
+                                             : QLocale::UnitedStates);
     if (m_language.isEmpty() || system.name() == m_language || system.bcp47Name() == m_language)
         return system;
     return QLocale(m_language);

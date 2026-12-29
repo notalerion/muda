@@ -578,6 +578,7 @@ Scope {
         const shippedAccent = String(resolved.profileTokens.accent ?? "");
         const chosenTokens = root.services?.accent?.tokensFor(name) ?? ({});
 
+        const mode = root.services?.profile?.chosen || resolved.mode;
         const slotKeys = Object.keys(resolved.rawSlots).sort();
         if (slotKeys.length === 0)
             return { ok: false, error: `profile "${name}" defines no slots` };
@@ -607,7 +608,7 @@ Scope {
                 scope: hasHost ? "global" : metaRes.meta.scope,
                 mustMap: hasHost ? false : metaRes.meta.mustMap,
                 engineHosted: hasHost,
-                tokens: Object.assign({ mode: resolved.mode }, resolved.profileTokens, entry.tokens, chosenTokens)
+                tokens: Object.assign({ mode: mode }, resolved.profileTokens, entry.tokens, chosenTokens)
             };
         }
 
@@ -617,7 +618,7 @@ Scope {
                 name: resolved.name,
                 parentName: resolved.parentName || "",
                 rootDir: rootDir,
-                mode: resolved.mode,
+                mode: mode,
                 tokens: Object.assign({}, resolved.profileTokens, chosenTokens),
                 shippedAccent: shippedAccent,
                 slots: finalizedSlots
@@ -732,8 +733,13 @@ Scope {
         return { ok: true, profile: "", state: "idle", error: "" };
     }
 
+    // The normal style is Caelestia itself: the profile "default" only fills gaps of the others, it is no desktop
+    function isPlain(name) {
+        return name === "" || name === "none" || name === "default";
+    }
+
     function switchProfile(name) {
-        if (name === "" || name === "none")
+        if (isPlain(name))
             return JSON.stringify(unloadProfile());
         return JSON.stringify(beginSwitch(name, false, null));
     }

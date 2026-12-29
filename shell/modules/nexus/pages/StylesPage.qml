@@ -204,7 +204,7 @@ PageBase {
                 first: index === 0
                 last: false
                 profileData: modelData
-                isActive: bridge.activeProfile !== "" && bridge.activeProfile === modelData.name
+                isActive: (bridge.activeProfile || "default") === modelData.name
                 isBase: root.draftBase === modelData.name
 
                 onActivateRequested: name => {
@@ -225,14 +225,6 @@ PageBase {
             enabled: bridge.activeProfile !== ""
             checked: bridge.activeMode === "dark"
             onToggled: bridge.setMode(checked ? "dark" : "light")
-        }
-
-        RowButton {
-            visible: bridge.activeProfile !== ""
-            icon: "close"
-            text: Tr.tr("Plain Caelestia")
-            subtext: Tr.tr("Unload the active style and use Caelestia as shipped")
-            onClicked: bridge.switchTo("none")
         }
 
         RowButton {

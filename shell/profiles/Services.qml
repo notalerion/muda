@@ -187,6 +187,7 @@ Scope {
     AppsService {
         id: appsService
 
+        mode: profileService.mode
         active: root.active
         sessionHost: sessionService
         onPinsChanged: root.savePins()
@@ -333,6 +334,7 @@ Scope {
     WallpaperService {
         id: wallpaperService
 
+        chooser: () => wallpaperPicker.open()
         active: root.active
         activeProfile: root.active ? profileService.name : ""
         mode: profileService.mode
@@ -504,6 +506,14 @@ Scope {
 
         chooser: () => facePicker.open()
         onPictureChanged: Live.UserPicture.refresh()
+    }
+
+    FileDialog {
+        id: wallpaperPicker
+
+        title: Tr.tr("Choose a picture")
+        filters: FileSystemModel.Images
+        onAccepted: path => wallpaperService.setWallpaper(path, wallpaperService.browsedFor)
     }
 
     FileDialog {

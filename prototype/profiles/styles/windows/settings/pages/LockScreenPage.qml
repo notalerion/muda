@@ -41,7 +41,9 @@ Page {
                 Label {
                     page: root
                     anchors.horizontalCenter: parent.horizontalCenter
-                    text: root.sys?.dateText ?? ""
+                    readonly property var words: Qt.locale(root.services?.i18n?.locale ?? "en_US")
+
+                    text: words.toString(root.services?.clock?.date ?? new Date(), words.name === "en_US" ? "dddd, MMMM d" : "dddd, d MMMM")
                     color: "#ffffff"
                     font.pixelSize: 10
                 }

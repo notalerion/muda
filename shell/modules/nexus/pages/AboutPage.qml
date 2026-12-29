@@ -38,6 +38,7 @@ PageBase {
                 spacing: Tokens.spacing.small
 
                 AnimatedLogo {
+                    visible: !SettingsKit.active
                     Layout.alignment: Qt.AlignHCenter
                     Layout.preferredWidth: implicitWidth
                     Layout.preferredHeight: implicitHeight
@@ -46,13 +47,13 @@ PageBase {
                 StyledText {
                     Layout.alignment: Qt.AlignHCenter
                     Layout.topMargin: Tokens.spacing.small
-                    text: "Caelestia"
+                    text: "Muda"
                     font: Tokens.font.headline.builders.large.width(110).build()
                 }
 
                 StyledText {
                     Layout.alignment: Qt.AlignHCenter
-                    text: CUtils.version ? `v${CUtils.version}` : "…"
+                    text: Tr.tr("Built on Caelestia %1").arg(CUtils.version)
                     color: Colours.palette.onSurfaceVariant
                     font: Tokens.font.body.medium
                 }

@@ -175,6 +175,18 @@ Colours::Colours(QObject* parent)
     loadSchemes();
 }
 
+bool Colours::grey() const {
+    return m_grey;
+}
+
+void Colours::setGrey(bool grey) {
+    if (m_grey == grey)
+        return;
+    m_grey = grey;
+    emit greyChanged();
+    syncPalette();
+}
+
 bool Colours::committed() const {
     return m_committed;
 }
@@ -415,8 +427,7 @@ void Colours::applyState(const lib::SchemeData& data, bool committed) {
         m_state.name != data.name || m_state.flavour != data.flavour || m_state.mode != data.mode;
 
     m_state = data;
-    m_palette->setColours(data.colours);
-    syncTPalette();
+    syncPalette();
 
     if (schemeChanged)
         emit this->schemeChanged();
@@ -425,6 +436,25 @@ void Colours::applyState(const lib::SchemeData& data, bool committed) {
         m_committed = committed;
         emit committedChanged();
     }
+}
+
+void Colours::syncPalette() {
+    lib::SchemeColours colours = m_state.colours;
+    if (m_grey) {
+        // Errors keep their red
+        const auto grey = [](const QColor& c) {
+            QColor out = oklch(toOklch(c).x(), 0, 0);
+            out.setAlphaF(c.alphaF());
+            return out;
+        };
+#define GREY_COLOUR(name, l)                                                                                           \
+    if (!QByteArrayView(#name).contains("rror"))                                                                       \
+        colours.name = grey(QColor(colours.name));
+        CAELESTIA_PALETTE_COLOURS(GREY_COLOUR)
+#undef GREY_COLOUR
+    }
+    m_palette->setColours(colours);
+    syncTPalette();
 }
 
 void Colours::syncTPalette() {

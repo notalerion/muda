@@ -7,6 +7,7 @@ import Caelestia.I18n
 import Caelestia.Scheme
 import qs.components
 import qs.modules.nexus
+import qs.services
 
 Singleton {
     id: root
@@ -35,6 +36,8 @@ Singleton {
                 return Number.isFinite(n) ? Math.max(0, Math.min(PageRegistry.pages.length - 1, Math.floor(n))) : -1;
             }
 
+            // Known before the window is there: its size is that of the screen it opens on
+            screen: Quickshell.screens.find(s => s.name === Hypr.focusedMonitor?.name) ?? Quickshell.screens[0]
             color: SettingsKit.active ? SettingsKit.colorValue("bg", Colours.tPalette.surface) : Colours.tPalette.surface
             surfaceFormat.opaque: false
 

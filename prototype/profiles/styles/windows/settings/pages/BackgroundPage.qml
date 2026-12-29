@@ -92,12 +92,20 @@ Page {
         title: root.tr("Use the picture of all displays here")
         onOpened: root.wall.clearScreen(root.screen)
     }
+    ButtonRow {
+        page: root
+        icon: "wallpaper"
+        title: root.tr("Choose a photo")
+        sub: root.tr("Any picture on this PC")
+        button: root.tr("Browse photos")
+        onPressed: root.wall?.browse(root.screen)
+    }
 
     Label {
         page: root
         visible: root.pictures.length === 0
         topPadding: 12
-        text: root.tr("No pictures found. Put some in Pictures/Wallpapers")
+        text: root.tr("Pictures in Pictures/Wallpapers show up here")
         soft: true
     }
     Repeater {

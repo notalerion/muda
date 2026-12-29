@@ -28,14 +28,18 @@ Singleton {
     readonly property string shownKernel: root.showReal ? root.kernel : root.identity.kernel ?? ""
     readonly property string graphics: (root.identity.graphics ?? []).join(", ")
 
-    onStyleChanged: identityReader.running = true
+    onStyleChanged: root.readIdentity()
+    Component.onCompleted: root.readIdentity()
     onShowRealChanged: osRelease.reload()
+
+    // exec stops a reader that is still busy with the style before
+    function readIdentity(): void {
+        identityReader.exec(["python3", `${Quickshell.env("MUDA_MODULES_ROOT") || Quickshell.shellPath("../modules")}/fetch/identity.py`, ...root.style]);
+    }
 
     Process {
         id: identityReader
 
-        running: true
-        command: ["python3", `${Quickshell.env("MUDA_MODULES_ROOT") || Quickshell.shellPath("../modules")}/fetch/identity.py`, ...root.style]
         stdout: StdioCollector {
             onStreamFinished: {
                 try {
@@ -44,11 +48,6 @@ Singleton {
                     root.identity = {};
                 }
             }
-        }
-        // The style changed again while it was reading
-        onExited: {
-            if (command.slice(2).join() !== root.style.join())
-                Qt.callLater(() => running = true);
         }
     }
 

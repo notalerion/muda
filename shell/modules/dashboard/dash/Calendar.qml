@@ -167,7 +167,7 @@ CustomMouseArea {
                 required property var model
 
                 horizontalAlignment: Text.AlignHCenter
-                text: model.shortName
+                text: model.shortName.slice(0, 3) // some languages write the whole word
                 font: Tokens.font.body.builders.small.weight(Font.Medium).build()
                 color: (model.day === 0 || model.day === 6) ? Colours.palette.tertiary : Colours.palette.onSurface
             }

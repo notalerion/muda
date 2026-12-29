@@ -74,6 +74,15 @@ def default_cache_dir() -> Path:
     return base / "muda" / "icons" / "v1"
 
 
+def desktop_folder() -> Path:
+    """Shortcuts that are only on the desktop have a picture too."""
+    try:
+        said = subprocess.run(["xdg-user-dir", "DESKTOP"], capture_output=True, text=True, timeout=5).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        said = ""
+    return Path(said or Path.home() / "Desktop")
+
+
 def default_overrides_dir() -> Path:
     xdg = os.environ.get("XDG_CONFIG_HOME", "").strip()
     base = Path(xdg) if xdg else (Path.home() / ".config")
@@ -1497,6 +1506,7 @@ def main(argv: list[str] | None = None) -> int:
             Path("/usr/share/applications"),
             Path("/var/lib/flatpak/exports/share/applications"),
             Path.home() / ".local" / "share" / "flatpak" / "exports" / "share" / "applications",
+            desktop_folder(),
         ]
         dark_dir = ns.out_dir / DARK_THEME
         converted = []

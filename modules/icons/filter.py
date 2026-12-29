@@ -19,6 +19,7 @@ Untrusted SVGs are sanitized statically and rendered inside bounded resource lim
 from __future__ import annotations
 
 import atexit
+import base64
 import hashlib
 import io
 import json
@@ -356,7 +357,7 @@ def safe_render_svg_bytes(svg_bytes: bytes, size: int, *, sanitize: bool = True)
             capture_output=True,
             timeout=RENDER_TIMEOUT_S,
             cwd=_empty_cwd(),
-            env=env,
+            env={**env, "RAYON_NUM_THREADS": "1"},  # one thread per core does not fit in the limits
             preexec_fn=_apply_rlimits,
             check=False,
         )
@@ -371,13 +372,28 @@ def safe_render_svg_bytes(svg_bytes: bytes, size: int, *, sanitize: bool = True)
     return canvas
 
 
+PNG_IN_SVG_RE = re.compile(rb'href="data:image/png;base64,([A-Za-z0-9+/=\s]+)"')
+VECTOR_SHAPE_RE = re.compile(rb"<(?:\w+:)?(?:path|rect|circle|ellipse|polygon|polyline|line|text)[\s>]")
+
+
+def wrapped_png(raw: bytes) -> bytes | None:
+    """Some programs ship a PNG wrapped in an SVG. Sanitizing would take it out and leave nothing."""
+    found = PNG_IN_SVG_RE.findall(raw) if len(raw) <= MAX_SVG_BYTES else []
+    return base64.b64decode(found[0]) if len(found) == 1 and not VECTOR_SHAPE_RE.search(raw) else None
+
+
 def safe_render_icon(path: Path, size: int, *, sanitize: bool = True) -> Image.Image:
     """Render any icon file (SVG or PNG only) safely into a square RGBA image."""
     suffix = path.suffix.lower()
+    source: Path | io.BytesIO = path
     if suffix == ".svg":
-        return safe_render_svg_bytes(path.read_bytes(), size, sanitize=sanitize)
+        raw = path.read_bytes()
+        wrapped = wrapped_png(raw) if sanitize else None
+        if wrapped is None:
+            return safe_render_svg_bytes(raw, size, sanitize=sanitize)
+        source = io.BytesIO(wrapped)
     try:
-        im = Image.open(path, formats=["PNG"]).convert("RGBA")
+        im = Image.open(source, formats=["PNG"]).convert("RGBA")
     except Exception as exc:
         raise UnsafeSvgError(f"Unsupported or invalid PNG icon {path.name}: {exc}") from exc
     scale = size / float(max(im.size) or 1)
@@ -1342,7 +1358,7 @@ def filter_icon(
         if cpath.is_file():
             return cpath.read_text(encoding="utf-8")
 
-    is_svg = source_path.suffix.lower() == ".svg"
+    is_svg = source_path.suffix.lower() == ".svg" and wrapped_png(src_bytes) is None
 
     if mode == "greyscale":
         if is_svg:

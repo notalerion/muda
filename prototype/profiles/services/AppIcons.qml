@@ -19,6 +19,8 @@ Scope {
     property var index: ({ style: "", classes: {}, icons: {}, apps: {}, ids: {}, generic: "" })
     // Set by apps.qml with the style. The list says in "classes" which picture each window has
     property string style: ""
+    property string mode: "dark"
+    onModeChanged: use(style, roles)
     property var roles: ({})
 
     // Shown for a program that nobody knows. Never empty, never a letter
@@ -55,7 +57,7 @@ Scope {
         if (!themed && /^(image|file|qrc|qs|data):/.test(raw))
             return raw;
         if (raw.startsWith("/"))
-            return address(raw);
+            return address(has(index.icons, raw) || raw);
         for (const key of spellings(themed ? decodeURIComponent(themed[1]) : raw)) {
             const hit = has(index.icons, key);
             if (hit)
@@ -163,7 +165,7 @@ Scope {
         property bool again: false
 
         running: true
-        command: ["nice", "-n", "15", "python3", root.script, root.file, "--style", root.style, "--roles", JSON.stringify(root.roles)]
+        command: ["nice", "-n", "15", "python3", root.script, root.file, "--style", root.style, "--mode", root.mode, "--roles", JSON.stringify(root.roles)]
         onStarted: again = false
         onExited: {
             if (again) // the style changed meanwhile

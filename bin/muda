@@ -504,8 +504,8 @@ tell_safe() { # level
     esac
     if ! command -v notify-send >/dev/null; then tell 0 "$text. Everything again: muda shell retry"; return; fi
     # The shell shows it, and needs a moment before it can
-    setsid bash -c 'gdbus wait --session --timeout 20 org.freedesktop.Notifications; [[ $(notify-send -a muda -u critical -A retry="Try again with everything" "Safe mode" "$1: $2.") != retry ]] || exec "$0" shell retry' \
-        "$tree/bin/muda" "$text" "$(tail -n 1 "$state/safe")" >/dev/null 2>&1 </dev/null &
+    setsid bash -c 'gdbus wait --session --timeout 20 org.freedesktop.Notifications; notify-send -p -a muda -u critical -A retry="Try again with everything" "Safe mode" "$1: $2." | { read -r id; echo "$id" >"$3"; read -r answer; [[ $answer != retry ]] || exec "$0" shell retry; }' \
+        "$tree/bin/muda" "$text" "$(tail -n 1 "$state/safe")" "$runtime/muda-safe.note" >/dev/null 2>&1 </dev/null &
 }
 
 # First line: the release. Second: yes when its compositor plugins fit this Hyprland.
@@ -591,6 +591,12 @@ start_shell() { # release; true once it shows
     dir=$(shell_dir "$r")
     ((level < 3)) || dir=$r/shell/rescue
     mkdir -p "$state"
+    # The colour library writes the files of fifteen other programs unless this file says no: they are the user's
+    if [[ ! -e $config/caelestia/config.json ]]; then
+        mkdir -p "$config/caelestia"
+        printf '{"theme":{"targets":{%s}}}\n' "$(printf '"%s":false,' terminal hypr discord spicetify pandora fuzzel btop nvtop \
+            htop gtk qt warp chromium zed | sed 's/$/"cava":false/')" >"$config/caelestia/config.json"
+    fi
     rm -f "$runtime"/muda-shell.{pid,up}
     (
         qml=$r/build/prefix/lib/qt6/qml
@@ -655,6 +661,12 @@ shell() {
         start) ;;
         run) run_shell "$2" "$3"; return ;;
         stop | restart | safe | retry)
+            # What it said about the start before is over; asked while the shell that shows it still runs
+            if [[ $action == retry && -s $runtime/muda-safe.note ]]; then
+                gdbus call --session -d org.freedesktop.Notifications -o /org/freedesktop/Notifications \
+                    -m org.freedesktop.Notifications.CloseNotification "$(<"$runtime/muda-safe.note")" >/dev/null 2>&1 || true
+                rm -f "$runtime/muda-safe.note"
+            fi
             rm -f "$runtime/muda-shell.pid"
             rm -f "$runtime/muda-shell.up"
             for dir in "$releases"/*/; do
@@ -716,7 +728,7 @@ shell() {
 
 # A program for the keys of Hyprland, also while the shell is in trouble
 app() { # terminal|audio|explorer|browser|editor
-    local id='' set=$config/caelestia/config.json
+    local id='' set=$config/caelestia/shell.json
     local -a chosen=() others=()
     case ${1:-} in
         browser) id=$(xdg-settings get default-web-browser 2>/dev/null) || true ;;

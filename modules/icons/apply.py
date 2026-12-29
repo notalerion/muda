@@ -22,6 +22,7 @@ import hashlib
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -222,7 +223,21 @@ def apply_profile(
             dot_density = 24
         per_app = B.parse_per_app_overrides(settings.get("perAppOverrides", ""))
 
+        theme_name = B.LIGHT_THEME if mode == "light" else B.DARK_THEME
+
+        def activate() -> None:
+            # Expose the themes to standard XDG icon discovery ($XDG_DATA_HOME/icons) via symlinks
+            # without ever touching a real user-created directory of the same name.
+            xdg_icons_dir.mkdir(parents=True, exist_ok=True)
+            for tname in (B.DARK_THEME, B.LIGHT_THEME):
+                export_link = xdg_icons_dir / tname
+                if not export_link.exists() or export_link.is_symlink():
+                    atomic_symlink(export_link, os.path.relpath(icons_root / tname, xdg_icons_dir))
+            atomic_symlink(current_link, theme_name)
+
         want_fp = _build_fingerprint(app_style, dot_density, per_app, overrides_dir)
+        if (icons_root / theme_name / "index.theme").is_file():
+            activate()  # the ones of before, should the new build be cut short
         build_info: dict[str, Any]
 
         if _themes_ready(icons_root, want_fp):
@@ -251,16 +266,7 @@ def apply_profile(
                 )
                 atomic_write_json(icons_root / FINGERPRINT_FILENAME, want_fp)
 
-        # Expose built themes to standard XDG icon discovery ($XDG_DATA_HOME/icons) via symlinks
-        # without ever touching a real user-created directory of the same name.
-        xdg_icons_dir.mkdir(parents=True, exist_ok=True)
-        for tname in (B.DARK_THEME, B.LIGHT_THEME):
-            export_link = xdg_icons_dir / tname
-            if not export_link.exists() or export_link.is_symlink():
-                atomic_symlink(export_link, os.path.relpath(icons_root / tname, xdg_icons_dir))
-
-        theme_name = B.LIGHT_THEME if mode == "light" else B.DARK_THEME
-        atomic_symlink(current_link, theme_name)
+        activate()
         st = {
             "format": 1,
             "active": True,
@@ -273,6 +279,13 @@ def apply_profile(
             "build": build_info,
         }
         atomic_write_json(s_dir / STATE_FILENAME, st)
+        if data_dir is None and settings.get("autoConvert", True):
+            # Programs installed since, and all of them the first time: up to half a minute, so not waited for
+            subprocess.Popen(
+                [sys.executable, str(Path(__file__).with_name("build.py")), "sync-installed", "--only-if-active",
+                 "--app-style", app_style, "--dot-density", str(dot_density)],
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
+            )
         return st
 
 

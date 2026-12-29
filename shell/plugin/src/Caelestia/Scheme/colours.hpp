@@ -134,6 +134,8 @@ class Colours : public QObject {
     /// Properties can be reset via `reset()`.
     Q_PROPERTY(bool committed READ committed NOTIFY committedChanged)
 
+    /// A style without colours of its own (Nothing): the shell shows the scheme in greys, the scheme itself stays
+    Q_PROPERTY(bool grey READ grey WRITE setGrey NOTIFY greyChanged)
     Q_PROPERTY(QString scheme READ scheme NOTIFY schemeChanged)
     Q_PROPERTY(QString flavour READ flavour NOTIFY schemeChanged)
     Q_PROPERTY(caelestia::shell::scheme::Colours::Mode mode READ mode NOTIFY schemeChanged)
@@ -167,6 +169,9 @@ public:
 
     [[nodiscard]] static bool layerNeedsUpdate();
 
+    [[nodiscard]] bool grey() const;
+    void setGrey(bool grey);
+
     Q_INVOKABLE void commit();
     Q_INVOKABLE void reset();
 
@@ -188,6 +193,7 @@ public:
     [[nodiscard]] Q_INVOKABLE static qreal maxChroma(qreal l, qreal h);
 
 signals:
+    void greyChanged();
     void committedChanged();
     void schemeChanged();
     void schemesChanged();
@@ -196,6 +202,7 @@ signals:
 
 private:
     bool m_committed = true;
+    bool m_grey = false;
 
     ColourPalette* const m_palette;
     ColourPalette* const m_tPalette;
@@ -216,6 +223,7 @@ private:
     QFuture<void> applyState(
         const QString& scheme, const QString& flavour, lib::Mode mode, bool committed, SmartSchemeOpts smart);
     void applyState(const lib::SchemeData& data, bool committed = false);
+    void syncPalette();
     void syncTPalette();
 };
 

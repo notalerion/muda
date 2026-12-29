@@ -12,7 +12,7 @@ Item {
 
     required property var entry
     property var services: null
-    property var skin: null // { font, capitals, radius } of another style
+    property var skin: null // { font, capitals, radius, ink } of another style; with ink the words have no shadow
     required property int iconPx
     required property int tileWidth
     required property int tileHeight
@@ -144,10 +144,10 @@ Item {
             width: Math.max(12, Math.round(root.iconPx * 0.28))
             height: width
             radius: 2
-            color: "#F3F3F3"
+            color: root.skin?.plate ?? "#F3F3F3"
             border {
                 width: 1
-                color: "#80000000"
+                color: root.skin?.line ?? "#80000000"
             }
 
             FluentIcon {
@@ -155,7 +155,7 @@ Item {
                 icon: "arrow-up-left"
                 rotation: 90 // the arrow of Windows points up and to the right
                 implicitSize: Math.max(8, parent.width - 4)
-                color: "#0067C0"
+                color: root.skin?.arrow ?? "#0067C0"
             }
         }
     }
@@ -196,7 +196,7 @@ Item {
             }
             lineHeight: 16
             lineHeightMode: Text.FixedHeight
-            color: "#CC000000"
+            color: root.skin?.ink ? "transparent" : "#CC000000"
         }
 
         Text {
@@ -216,7 +216,7 @@ Item {
             }
             lineHeight: 16
             lineHeightMode: Text.FixedHeight
-            color: "#FFFFFF"
+            color: root.skin?.ink ?? "#FFFFFF"
         }
     }
 

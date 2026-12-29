@@ -243,10 +243,14 @@ def build(theme: str, style: str = "", roles: dict[str, dict] | None = None) -> 
             icon = icon[7:]
         file = icon if icon.startswith("/") and os.path.exists(icon) else \
             next((icons[n] for n in names_of(icon) if n in icons), "") if icon else ""
+        # A picture by its path, which the style has made its own version of (modules/icons)
+        redrawn = icons.get(ident.lower(), "") if icon.startswith("/") else ""
+        if "/muda/icons/" in os.path.realpath(redrawn):
+            icons[icon] = file = redrawn
         if not file:
             file = next((icons[n] for n in (*names_of(ident), program(entry.get("Exec", "")).lower()) if n in icons), "")
         plain = next((installed_with[n] for n in names_of(icon) if n in installed_with), "")
-        if plain:
+        if plain and "/muda/icons/" not in os.path.realpath(file):
             own[ident.lower()] = plain
         for level, key in enumerate((ident, entry.get("StartupWMClass", ""), ident.rsplit(".", 1)[-1],
                                      program(entry.get("Exec", "")), entry.get("Name", ""))):
@@ -263,7 +267,7 @@ def build(theme: str, style: str = "", roles: dict[str, dict] | None = None) -> 
     return {"theme": theme, "style": style, "classes": classes, "icons": icons, "apps": apps, "ids": ids, "generic": generic}
 
 
-def of_style(style: str) -> str:
+def of_style(style: str, mode: str = "dark") -> str:
     """Muda beside another desktop leaves the theme of the programs alone (themes/keep.py): its own
     panels still show the icons of the style, the first of its list that is here."""
     script = Path(os.environ.get("MUDA_THEMES_SCRIPT") or "")
@@ -272,7 +276,7 @@ def of_style(style: str) -> str:
     private = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "muda/private/windows-icons/icons"
     roots = [private, Path.home() / ".icons"] + [d / "icons" for d in data_dirs()]
     try:
-        themes = json.loads((script.parent / "profiles" / f"{style}.json").read_text(encoding="utf-8"))["modes"]["dark"]["icon_theme"]
+        themes = json.loads((script.parent / "profiles" / f"{style}.json").read_text(encoding="utf-8"))["modes"][mode]["icon_theme"]
         return next((t for t in themes if any((r / t).is_dir() for r in roots)), "")
     except (OSError, ValueError, KeyError, TypeError):
         return ""
@@ -304,9 +308,10 @@ def main() -> int:
     parser.add_argument("out", type=Path)
     parser.add_argument("--theme", default="")
     parser.add_argument("--style", default="")
+    parser.add_argument("--mode", choices=("dark", "light"), default="dark")
     parser.add_argument("--roles", type=json.loads, default={})
     args = parser.parse_args()
-    text = json.dumps(build(args.theme or of_style(args.style) or current_theme(), args.style, args.roles), ensure_ascii=False, sort_keys=True)
+    text = json.dumps(build(args.theme or of_style(args.style, args.mode) or current_theme(), args.style, args.roles), ensure_ascii=False, sort_keys=True)
     try:
         if args.out.read_text(encoding="utf-8") == text:
             print("same")

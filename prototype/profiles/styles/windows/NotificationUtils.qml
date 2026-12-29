@@ -68,7 +68,7 @@ Singleton {
         if (messageTime.toDateString() === new Date(now.getTime() - 86400000).toDateString())
             return "Yesterday";
 
-        return Qt.formatDateTime(messageTime, "MMMM dd");
+        return Qt.locale(Qt.locale().dateFormat(Locale.ShortFormat).toLowerCase().startsWith("d") ? "en_GB" : "en_US").toString(messageTime, "d MMMM");
     }
 
     function processNotificationBody(body, appName) {

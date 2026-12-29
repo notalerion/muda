@@ -42,7 +42,7 @@ Scope {
 
     // What the user chooses is kept for the next login, once it works
     function choose(name: string): string {
-        const wanted = name === "none" ? "" : name;
+        const wanted = manager.isPlain(name) ? "" : name;
         pendingChoice = wanted;
         const result = manager.switchProfile(name);
         if (JSON.parse(result).ok)
@@ -56,6 +56,14 @@ Scope {
         const works = manager.currentProfile === pendingChoice && (pendingChoice === "" || manager.switchState === "ready");
         if (works && String(choiceStore.text()).trim() !== pendingChoice)
             choiceStore.setText(`${pendingChoice}\n`);
+    }
+
+    FileView {
+        id: modeStore
+
+        path: `${manager.userRoot}/mode`
+        blockLoading: true
+        printErrors: false
     }
 
     FileView {
@@ -249,8 +257,10 @@ Scope {
         target: shellServices.profile
 
         function onModeChangedByUser(nextMode: string): void {
+            modeStore.setText(`${nextMode}\n`);
             if (!manager.active)
                 return;
+            manager.refreshTokens();
             const fallback = manager.currentSpec ? (manager.currentSpec.parentName || "") : "";
             root.syncSettingsKit(manager.currentProfile, fallback);
             root.applyOutside(manager.currentProfile, fallback);
@@ -466,6 +476,7 @@ Scope {
 
         onProfileCommitted: (name, fallback) => {
             SysInfo.style = [name, fallback].filter(Boolean);
+            Colours.grey = SysInfo.style.includes("nothing");
             root.syncSettingsKit(name, fallback);
             if (manager.switchState === "ready") {
                 root.hasDeferredOutside = false;
@@ -481,6 +492,7 @@ Scope {
             root.readySlotNames = [];
             root.hasDeferredOutside = false;
             SysInfo.style = ["default"];
+            Colours.grey = false;
             SettingsKit.reset();
             moduleManager.reapplyAll("default", shellServices.profile.mode, ({}));
             Hypr.extras.message('eval require("hyprland.profiles").reset()');
@@ -565,6 +577,9 @@ Scope {
         // The variable wins ("none" for no profile), then the last choice
         const forced = String(Quickshell.env("MUDA_PROFILE") || "").trim();
         let initial = forced || String(choiceStore.text()).trim();
+        const mode = String(modeStore.text()).trim();
+        if (mode === "light" || mode === "dark")
+            shellServices.profile.chosen = mode;
         // Safe loading (bin/muda): a style of the user's own waits, the one it is made from does not
         if (Quickshell.env("MUDA_SAFE") === "1") {
             const own = manager.list().find(p => p.name === initial && p.source === "user");

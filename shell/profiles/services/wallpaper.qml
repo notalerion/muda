@@ -102,6 +102,15 @@ QtObject {
         return out;
     }
 
+    property var chooser: null // opens the picker of pictures
+    property string browsedFor: ""
+
+    // Any picture of the user's, for a screen or "" for all
+    function browse(screenName: string): void {
+        root.browsedFor = String(screenName ?? "");
+        root.chooser?.();
+    }
+
     function setWallpaper(path: string, screenName: string, doCommit: var): void {
         if (!root.active)
             return;

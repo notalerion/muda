@@ -121,6 +121,6 @@ BarButton {
     BarToolTip {
         barAtBottom: root.barAtBottom
         extraVisibleCondition: root.shouldShowTooltip && !contextMenu.active
-        text: root.shouldShowTooltip ? Qt.locale(root.services.i18n.locale).toString(root.services.clock.date, "dddd, MMMM d, yyyy") : ""
+        text: root.shouldShowTooltip ? Qt.locale(root.services.i18n.locale).toString(root.services.clock.date, root.uiLocale.name === "en_US" ? "dddd, MMMM d, yyyy" : "dddd, d MMMM yyyy") : ""
     }
 }

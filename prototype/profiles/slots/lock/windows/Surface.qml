@@ -115,7 +115,7 @@ Item {
         if (dt) {
             const fmt = root.activeLocale.name.toLowerCase().startsWith("es")
                 ? "dddd, d 'de' MMMM"
-                : "dddd, MMMM d";
+                : root.activeLocale.name === "en_US" ? "dddd, MMMM d" : "dddd, d MMMM";
             return root.activeLocale.toString(dt, fmt);
         }
         return String(root.services?.clock?.dateText ?? "");

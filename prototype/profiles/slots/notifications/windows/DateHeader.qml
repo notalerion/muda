@@ -19,7 +19,7 @@ FooterRectangle {
     readonly property var uiLocale: Qt.locale(String(root.services?.i18n?.locale || "en_US"))
     readonly property string formattedDate: {
         const dt = root.services?.clock?.date ?? new Date();
-        return root.uiLocale.toString(dt, "dddd, MMMM d");
+        return root.uiLocale.toString(dt, root.uiLocale.name === "en_US" ? "dddd, MMMM d" : "dddd, d MMMM");
     }
 
     implicitWidth: 0

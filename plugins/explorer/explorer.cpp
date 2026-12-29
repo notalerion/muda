@@ -613,7 +613,11 @@ public:
         m_later.setInterval(0);
         connect(&m_later, &QTimer::timeout, this, &Window::refresh);
         connect(w, SIGNAL(urlChanged(QUrl)), this, SLOT(moved(QUrl)));
-        connect(w, &QWidget::windowTitleChanged, this, [this] { title(); m_later.start(); });
+        connect(w, &QWidget::windowTitleChanged, this, [this] {
+            if (!m_naming) m_theirs = m_window->windowTitle();
+            title();
+            m_later.start();
+        });
         m_pages = w->findChild<QTabWidget *>("tabWidget");
         if (look == Look::Windows) {
             pane();
@@ -662,7 +666,11 @@ private:
     void title()
     {
         const QString ours = pageName(m_url);
-        if (!ours.isEmpty() && m_window->windowTitle() != ours) m_window->setWindowTitle(ours);
+        const QString wanted = ours.isEmpty() ? m_theirs : ours; // Dolphin may name the window before or after it says where it is
+        if (wanted.isEmpty() || m_window->windowTitle() == wanted) return;
+        m_naming = true;
+        m_window->setWindowTitle(wanted);
+        m_naming = false;
     }
 
     void crumbs() // the first button of the path has the label of the disk
@@ -1018,6 +1026,8 @@ private:
     QPushButton *m_home = nullptr;
     FolderTree *m_tree = nullptr;
     QTimer m_later;
+    QString m_theirs; // the title Dolphin gave
+    bool m_naming = false;
     QUrl m_url;
     bool m_syncing = false, m_onPc = false;
 };

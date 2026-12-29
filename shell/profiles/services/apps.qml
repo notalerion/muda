@@ -34,6 +34,8 @@ Scope {
     }
 
     readonly property AppIcons icons: Icons.apps
+    property string mode: "dark"
+    onModeChanged: icons.mode = mode
 
     Connections {
         target: root.icons
