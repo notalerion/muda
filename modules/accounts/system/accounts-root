@@ -96,6 +96,20 @@ def install_self():
     write(SELF, Path(__file__).read_text(), 0o755)
 
 
+def tidy():
+    """With neither a guest nor limits nothing of ours stays."""
+    data = policy()
+    if data["guest"] or data["limits"]:
+        return
+    for file in (SELF, POLICY, USED, STATE / "system-login.before"):
+        file.unlink(missing_ok=True)
+    for folder in (SELF.parent, POLICY.parent, STATE):
+        try:
+            folder.rmdir()  # only when empty
+        except OSError:
+            pass
+
+
 # ---- Guest ----
 
 
@@ -152,6 +166,10 @@ def guest_on():
     data["guest"] = {"uid": user.pw_uid}
     try:
         save(data)
+    except OSError:
+        run("userdel", GUEST)  # guest_off would not know of it
+        raise
+    try:
         for path, text in guest_files(user.pw_uid, user.pw_gid).items():
             write(path, text)
         must("systemctl", "daemon-reload")
@@ -195,6 +213,7 @@ def guest_off():
     run("systemctl", "reload", "systemd-logind")
     data["guest"] = None
     save(data)
+    tidy()
 
 
 def forget(uid=None):
@@ -255,6 +274,7 @@ def limits(name, wanted):
             file.unlink(missing_ok=True)
         run("systemctl", "daemon-reload")
         save(data)
+        tidy()
         return
     install_self()
     save(data)
@@ -273,7 +293,7 @@ def pam(on):
         return
     old = PAM.read_text()
     rows = old.split("\n")
-    if rows.count(BEGIN) != rows.count(END) or rows.count(BEGIN) > 1:
+    if rows.count(BEGIN) != rows.count(END) or rows.count(BEGIN) > 1 or BEGIN in rows and rows.index(END) < rows.index(BEGIN):
         raise OSError("The marks of muda in /etc/pam.d/system-login are damaged. Nothing was changed")
     if BEGIN in rows:
         rows = rows[:rows.index(BEGIN)] + rows[rows.index(END) + 1:]

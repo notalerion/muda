@@ -83,8 +83,11 @@ def widgets(shipped, own):
     # The user's widgets reach the kit as ../kit, like the shipped ones
     link, kit = Path(own) / "kit", Path(shipped) / "kit"
     if Path(own).is_dir() and (link.is_symlink() or not link.exists()) and (not link.is_symlink() or os.readlink(link) != str(kit)):
-        link.unlink(missing_ok=True)
-        link.symlink_to(kit)
+        try:
+            link.unlink(missing_ok=True)
+            link.symlink_to(kit)
+        except OSError as e:
+            print(f"widgets: {link}: {e}", file=sys.stderr)
     drawn = {i: [f.stem for f in (kit / i).glob("*.svg")] for i in ("fluent", "dots")}
     return {"widgets": sorted(found.values(), key=lambda w: w["name"]), "icons": drawn}
 
@@ -119,7 +122,7 @@ def pictures(folder, count):
 # --- News ---
 
 def words(text, most):
-    text = html.unescape(re.sub(r"<[^>]*>", " ", html.unescape(text or "")))
+    text = re.sub(r"<[^>]*>", " ", html.unescape(html.unescape(text or "")))  # last, so that no tag comes out of it
     return " ".join(text.split())[:most]
 
 
@@ -320,3 +323,6 @@ if __name__ == "__main__":
         print(json.dumps({"ok": True, **main(sys.argv[1:])}))
     except Problem as e:
         print(json.dumps({"ok": False, "error": str(e)}))
+    except Exception as e:  # an answer from outside in a form nobody thought of
+        print(f"widgets: {type(e).__name__}: {e}", file=sys.stderr)
+        print(json.dumps({"ok": False, "error": "The answer cannot be read"}))

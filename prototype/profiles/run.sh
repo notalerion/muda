@@ -124,17 +124,18 @@ proto_layers_summary() {
     '
 }
 
+# The desktop icons are one engine for every style (slots/desktop/windows), so its layer has one name
 expected_proto_layers_json() {
     case "$1" in
         default|broken-lock|wrong-lock) echo '["muda-proto-bar-default"]' ;;
-        nothing) echo '["muda-proto-bar-nothing","muda-proto-launcher-nothing"]' ;;
-        windows) echo '["muda-proto-bar-windows","muda-proto-launcher-windows"]' ;;
+        nothing) echo '["muda-proto-bar-nothing","muda-proto-desktop-windows","muda-proto-launcher-nothing"]' ;;
+        windows) echo '["muda-proto-bar-windows","muda-proto-desktop-windows","muda-proto-launcher-windows"]' ;;
         windows-red)
             local pwr_impl
             pwr_impl="$(jq -r '.slots.power.impl // "default"' "$SCRIPT_DIR/profiles/windows.json")"
-            jq -cn --arg p "muda-proto-power-${pwr_impl}" '["muda-proto-bar-windows", $p] | sort'
+            jq -cn --arg p "muda-proto-power-${pwr_impl}" '["muda-proto-bar-windows", "muda-proto-desktop-windows", $p] | sort'
             ;;
-        mixed) echo '["muda-proto-bar-nothing"]' ;;
+        mixed) echo '["muda-proto-bar-nothing","muda-proto-desktop-windows"]' ;;
         *) fail "unknown expected_proto_layers_json for profile '$1'" ;;
     esac
 }

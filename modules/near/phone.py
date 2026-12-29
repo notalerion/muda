@@ -166,7 +166,10 @@ def careful(bus, who):
     """A phone that was paired just now: what lets it act on this computer is off until the user wants it."""
     for plugin, on in ALLOWED.items():
         if not on:
-            bus.call(device_path(who), DEVICE, "setPluginEnabled", GLib.Variant("(sb)", (f"kdeconnect_{plugin}", False)))
+            try:
+                bus.call(device_path(who), DEVICE, "setPluginEnabled", GLib.Variant("(sb)", (f"kdeconnect_{plugin}", False)))
+            except Problem:
+                pass  # the others are switched off all the same
 
 
 def watch(bus):
@@ -181,10 +184,7 @@ def watch(bus):
             new = here - paired if paired is not None else set()
             paired = here
             for who in new:
-                try:
-                    careful(bus, who)
-                except Problem:
-                    pass
+                careful(bus, who)
             if new:
                 now = state(bus)
         if now != last:

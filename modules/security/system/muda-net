@@ -269,7 +269,8 @@ def around(state):
 def portal():
     try:
         p = json.loads(PORTAL.read_text())
-        return p if p["until"] > time.time() else {}
+        # nft refuses the whole table when the window is gone
+        return p if p["until"] > time.time() and Path("/sys/fs/cgroup" + p["cgroup"]).is_dir() else {}
     except (OSError, ValueError, KeyError):
         return {}
 
@@ -420,6 +421,17 @@ def split(text):
     return [x.strip() for x in (text or "").split(",") if x.strip()]
 
 
+def lookup(endpoint):
+    """HOST:PORT with the address in place of a name."""
+    host, _, port = endpoint.rpartition(":")
+    try:
+        found = socket.getaddrinfo(host.strip("[]"), int(port), type=socket.SOCK_DGRAM)
+    except (OSError, OverflowError, ValueError):
+        raise Silent(f"The server of the tunnel was not found: {host}")
+    ip = sorted(found, key=lambda f: f[0] != socket.AF_INET)[0][4][0]
+    return f"[{ip}]:{port}" if ":" in ip else f"{ip}:{port}"
+
+
 def for_wg(conf):
     """What `wg setconf` reads. The server's name is looked up here: inside the tunnel there is no DNS yet."""
     own = own_part(conf)
@@ -427,14 +439,8 @@ def for_wg(conf):
     for kind, v in conf:
         if kind != "peer":
             continue
-        host, _, port = v["endpoint"].rpartition(":")
-        try:
-            found = socket.getaddrinfo(host.strip("[]"), int(port), type=socket.SOCK_DGRAM)
-        except (OSError, OverflowError):
-            raise Silent(f"The server of the tunnel was not found: {host}")
-        ip = sorted(found, key=lambda f: f[0] != socket.AF_INET)[0][4][0]
         lines += ["[Peer]", f"PublicKey = {v['publickey']}", *([f"PresharedKey = {v['presharedkey']}"] if "presharedkey" in v else []),
-                  f"AllowedIPs = {v['allowedips']}", f"Endpoint = {f'[{ip}]' if ':' in ip else ip}:{port}", f"PersistentKeepalive = {v.get('persistentkeepalive', 25)}"]
+                  f"AllowedIPs = {v['allowedips']}", f"Endpoint = {lookup(v['endpoint'])}", f"PersistentKeepalive = {v.get('persistentkeepalive', 25)}"]
     return "\n".join(lines) + "\n"
 
 
@@ -690,19 +696,25 @@ def remember(what, value):
         write(file, value + "\n")
 
 
-def recall(what):
+def recall(what, undo):
+    """Puts a remembered value back, and forgets it only when that worked."""
     file = VAR / what
-    if not file.exists():
-        return None
-    value = file.read_text().strip()
-    file.unlink()
-    return value
+    if file.exists():
+        undo(file.read_text().strip())
+        file.unlink()
 
 
 def set_dns(service):
     text = service and ("[Resolve]\nDNS=" + DNS[service] + "\nDNSOverTLS=yes\nFallbackDNS=\nDomains=~.\nLLMNR=no\nMulticastDNS=no\n")
     changed = place("/etc/systemd/resolved.conf.d/90-muda.conf", text or None)
     link = Path("/etc/resolv.conf")
+
+    def lead(target):
+        new = link.with_name(".resolv.conf.muda")
+        new.unlink(missing_ok=True)
+        new.symlink_to(target)
+        os.replace(new, link)
+
     if service and run("systemctl", "is-active", "systemd-resolved", check=False) != "active":
         remember("resolved", "off")
         run("systemctl", "enable", "--now", "systemd-resolved")
@@ -715,21 +727,12 @@ def set_dns(service):
             remember("resolv.link", os.readlink(link))
         elif link.exists():
             remember("resolv.conf", link.read_text())
-        new = link.with_name(".resolv.conf.muda")
-        new.unlink(missing_ok=True)
-        new.symlink_to("../run/systemd/resolve/stub-resolv.conf")
-        os.replace(new, link)
+        lead("../run/systemd/resolve/stub-resolv.conf")
         run("nmcli", "general", "reload", check=False)
     if not service:
-        target, text = recall("resolv.link"), recall("resolv.conf")
-        if target:
-            link.unlink(missing_ok=True)
-            link.symlink_to(target)
-        elif text is not None:
-            link.unlink(missing_ok=True)
-            write(link, text + "\n")
-        if recall("resolved") == "off":
-            run("systemctl", "disable", "--now", "systemd-resolved", check=False)
+        recall("resolv.link", lead)
+        recall("resolv.conf", lambda text: write(link, text + "\n"))
+        recall("resolved", lambda _: run("systemctl", "disable", "--now", "systemd-resolved", check=False))
         run("nmcli", "general", "reload", check=False)
 
 
@@ -747,8 +750,8 @@ def set_clock(utc):
         if zone != "UTC":
             remember("timezone", zone)
             run("timedatectl", "set-timezone", "UTC")
-    elif zone := recall("timezone"):
-        run("timedatectl", "set-timezone", zone)
+    else:
+        recall("timezone", lambda zone: run("timedatectl", "set-timezone", zone))
 
 
 def set_everything(name):
@@ -835,27 +838,26 @@ def change(new, only_stricter):
         return
     if only_stricter and not as_strict(new, old):
         raise Lowers("This lowers the protection")
-    waits = risky(new, old)
-    if waits:
-        if not BEFORE.exists():
-            write(BEFORE, json.dumps(old))
-        write(RUN / "until", str(int(time.time()) + WAIT + 15))
-        # Set before the change: it comes back even if this program or the desktop dies
-        timer(WAIT + 15, "back", "muda-net-back")
+    waits, first = risky(new, old), not BEFORE.exists()
     try:
-        apply(new, old)
-    except Refused:
         if waits:
+            if first:
+                write(BEFORE, json.dumps(old))
+            write(RUN / "until", str(int(time.time()) + WAIT + 15))
+            # Set before the change: it comes back even if this program or the desktop dies
+            timer(WAIT + 15, "back", "muda-net-back")
+        apply(new, old)
+        if waits:
+            timer(WAIT, "back", "muda-net-back")
+            write(RUN / "until", str(int(time.time()) + WAIT))
+    except Exception:  # whatever it was, the way back is tried
+        if waits and first:
             settle()
         try:
             apply(old, new)
-        except Refused:
-            # Neither way works: at least the stricter rules
-            load_table(new if as_strict(new, old) else old)
+        except Exception:
+            load_table(old)
         raise
-    if waits:
-        timer(WAIT, "back", "muda-net-back")
-        write(RUN / "until", str(int(time.time()) + WAIT))
 
 
 def timer(seconds, verb, unit):
@@ -875,7 +877,9 @@ def settle():
 class locked:
     def __enter__(self):
         RUN.mkdir(parents=True, exist_ok=True)
-        self.file = open(RUN / "lock", "w")
+        # Only for root: whoever can open it can hold it for ever
+        self.file = os.fdopen(os.open(RUN / "lock", os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600), "w")
+        os.fchmod(self.file.fileno(), 0o600)
         end = time.time() + 60
         while True:
             try:
@@ -933,12 +937,20 @@ def read_state():
         raise Refused("Not a state")
 
 
+def unused(name):
+    state = load()
+    if named(name) in (state["everything"], state["outer"]):
+        raise Refused(f"{name} is in use for the whole computer or as outer tunnel")
+    if BEFORE.exists():
+        raise Refused("The last change still waits for an answer")  # the way back may need this tunnel
+
+
 def verb_import(name):
     text = sys.stdin.read(65536)
     parse(text)
-    named(name)
-    if name in (load()["everything"], load()["outer"]):
-        raise Refused(f"{name} is in use for the whole computer or as outer tunnel")
+    unused(name)
+    # Behind the kill switch a name could not be looked up after the next start
+    text = re.sub(r"(?mi)^(\s*endpoint\s*=\s*)([^\s#]+)", lambda m: m[1] + lookup(m[2]), text)
     TUNNELS.mkdir(parents=True, exist_ok=True, mode=0o700)
     os.chmod(TUNNELS, 0o700)
     if is_up(name):
@@ -947,8 +959,7 @@ def verb_import(name):
 
 
 def verb_remove(name):
-    if named(name) in (load()["everything"], load()["outer"]):
-        raise Refused(f"{name} is in use for the whole computer or as outer tunnel")
+    unused(name)
     down(name)
     (TUNNELS / f"{name}.conf").unlink(missing_ok=True)
 
@@ -1007,36 +1018,79 @@ def verb_portal_close():
 def verb_boot():
     """Before the network. What is only in memory is set again; the rest are files."""
     state = load()
-    if BEFORE.exists() and not (RUN / "until").exists():
-        # The computer went off while a change waited for "keep": nobody said yes
-        state = checked(json.loads(BEFORE.read_text()))
-        timer(20, "back", "muda-net-back")
+    # The computer went off while a change waited for "keep": nobody said yes
+    undo = BEFORE.exists() and not (RUN / "until").exists()
+    if undo:
+        try:
+            state = checked(json.loads(BEFORE.read_text()))
+        except (Refused, ValueError):
+            BEFORE.unlink()
+            undo = False
+    # First of all: with the kill switch the network waits for this program and does not start when it fails
     load_table(state)
     set_model(state["model"])
     if not state["bluetooth"]:
         run("rfkill", "block", "bluetooth", check=False)
+    if undo:
+        timer(20, "back", "muda-net-back")
 
 
 def verb_off():
-    settle()
-    PORTAL.unlink(missing_ok=True)
+    """The way out. Every step is tried, whatever happens to the others; the rules go first."""
     try:
-        old = load()
-    except (Refused, ValueError):
-        # A damaged file must not keep the computer closed
-        old = {**DEFAULT, **{k: True for k in STRICTER_ON}, "bluetooth": False, "dns": "quad9", "everything": "?"}
-    apply(dict(DEFAULT), old)
-    for p in list(SEEN.glob("*")):
-        down(p.name)
-    run("nft", "-f", "-", feed="table inet muda\ndelete table inet muda\n", check=False)
+        radio = load()["bluetooth"]
+    except (Refused, OSError):
+        radio = False  # a damaged file must not keep the computer closed
+
+    def network():
+        place("/etc/systemd/system/NetworkManager.service.d/90-muda.conf", None)
+        run("systemctl", "daemon-reload")
+        # The kill switch may have kept it from starting
+        if run("systemctl", "is-enabled", "NetworkManager", check=False) == "enabled":
+            run("systemctl", "start", "NetworkManager", wait=60)
+
+    def identity():
+        if place("/etc/NetworkManager/conf.d/90-muda.conf", None):
+            run("nmcli", "general", "reload", "conf", check=False)
+
+    problems = []
+    for step in (
+        lambda: run("nft", "-f", "-", feed="table inet muda\ndelete table inet muda\n"),
+        lambda: write(STATE, json.dumps(DEFAULT, indent=1) + "\n"),
+        settle,
+        lambda: PORTAL.unlink(missing_ok=True),
+        network,
+        lambda: set_everything(""),
+        lambda: set_dns(""),
+        identity,
+        lambda: bluetooth_unit(False),
+        lambda: place("/etc/environment.d/90-muda.conf", None),
+        lambda: set_model(False),
+        lambda: set_clock(False),
+        lambda: radio or run("rfkill", "unblock", "bluetooth", check=False),
+        lambda: [down(p.name) for p in list(SEEN.glob("*"))],
+        lambda: run("systemctl", "daemon-reload"),
+    ):
+        try:
+            step()
+        except Exception as e:
+            problems.append(str(e))
+    if problems:
+        raise Refused("Not everything could be undone: " + "; ".join(problems))
 
 
 def verb_back():
     if not BEFORE.exists():
         return
-    before = checked(json.loads(BEFORE.read_text()))
+    before, now = checked(json.loads(BEFORE.read_text())), load()
     settle()
-    apply(before, load())
+    try:
+        apply(before, now)
+    except Exception:
+        # At least the rules of before, now and at the next start
+        load_table(before)
+        write(STATE, json.dumps(before, indent=1) + "\n")
+        raise
 
 
 def main(args):
@@ -1056,10 +1110,18 @@ def main(args):
     with locked():
         try:
             verbs[verb][1](*rest)
-        except Refused as e:
-            tell("" if isinstance(e, Lowers) else str(e))
+        except Exception as e:
+            try:
+                tell("" if isinstance(e, Lowers) else str(e))
+            except Exception:
+                pass  # the first error is the one to show
             raise
-        said = tell()
+        try:
+            said = tell()
+        except Exception:
+            # The desktop then knows less, but the work is done: `boot` must not fail for this
+            if verb == "status":
+                raise
     if verb == "status":
         print(json.dumps(said))
 

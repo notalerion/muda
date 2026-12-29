@@ -256,8 +256,8 @@ class Near:
                 self.seen(card, host)
                 if card.get("announce") and self.shows(card["fingerprint"].upper()):
                     threading.Thread(target=self.reply, args=(card, host), daemon=True).start()
-            except (ValueError, KeyError, AttributeError, TypeError):
-                continue
+            except (ValueError, KeyError, AttributeError, TypeError, RuntimeError):
+                continue  # RuntimeError: nested too deep, or too many at once. One bad packet must not end the listening
 
     def shows(self, who):
         """Whether this device may see us."""
@@ -652,7 +652,7 @@ class Answer(BaseHTTPRequestHandler):
             {"register": self.register, "prepare-upload": self.prepare, "upload": self.upload, "cancel": self.cancel}[url.path.removeprefix(API)](query)
         except KeyError:
             self.no(404, "Not found")
-        except (ValueError, TypeError, AttributeError):
+        except (ValueError, TypeError, AttributeError, RecursionError):
             self.no(400, "Invalid body")
 
     def register(self, _):

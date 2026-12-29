@@ -15,6 +15,7 @@
 the running desktop, which may end in the middle. How far it is: /run/muda-update/status.json
 """
 
+import ctypes
 import difflib
 import fcntl
 import glob
@@ -32,7 +33,9 @@ STATUS, POINTS, LOG = RUN / "status.json", KEPT / "points.json", Path("/var/log/
 SYNC, LOCK, PACLOG = Path("/var/lib/pacman/sync"), Path("/var/lib/pacman/db.lck"), Path("/var/log/pacman.log")
 TITLE = "Muda: before the update"
 # A wrong one of these locks everybody out or stops the start: only by hand
-NEVER = {"passwd", "shadow", "group", "gshadow", "subuid", "subgid", "fstab", "crypttab", "sudoers"}
+NEVER = {"passwd", "shadow", "group", "gshadow", "subuid", "subgid", "fstab", "crypttab", "sudoers", "nsswitch.conf", "login.defs", "shells",
+         "mkinitcpio.conf", "grub"}
+NEVER_IN = ("/etc/sudoers.d", "/etc/pam.d", "/etc/security", "/etc/mkinitcpio.d")
 ENV = {"PATH": "/usr/bin:/usr/sbin:/bin:/sbin", "LC_ALL": "C.UTF-8", "HOME": "/root"}
 said = {}
 
@@ -172,6 +175,21 @@ def home_inside():
     return os.path.isdir("/home") and os.stat("/home").st_dev == os.stat("/").st_dev and any(os.scandir("/home"))
 
 
+def swap(a, b):
+    """Two folders change names in one step: there is no moment without a system."""
+    libc = ctypes.CDLL(None, use_errno=True)
+    if libc.renameat2(-100, os.fsencode(a), -100, os.fsencode(b), 2):  # AT_FDCWD, RENAME_EXCHANGE
+        code = ctypes.get_errno()
+        raise OSError(code, os.strerror(code), str(b))
+
+
+def lock_file():
+    """Only for root: whoever can open it can hold it for ever."""
+    fd = os.open(RUN / "lock", os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    os.fchmod(fd, 0o600)
+    return os.fdopen(fd, "w")
+
+
 def back(ident):
     which = kind()
     if which == "none" or ident not in [p["id"] for p in points()["points"]]:
@@ -189,29 +207,31 @@ def back(ident):
         return
     if ".." in main.split("/") or "subvolid=" in Path("/proc/cmdline").read_text():
         raise Problem("layout")
+    if not re.search(r"rootflags=\S*?subvol=", Path("/proc/cmdline").read_text()) and \
+            not must("back", "btrfs", "subvolume", "get-default", "/").startswith("ID 5 "):
+        raise Problem("layout")  # it starts by number, so another folder under the same name would change nothing
     device = mounts()["/"][2]
     top = RUN / "top"
     top.mkdir(exist_ok=True)
     must("back", "mount", "-t", "btrfs", "-o", "subvolid=5", device, str(top))
     try:
-        now, new = top / main, top / f"{main}.muda-new"
+        now = top / main
+        # The point is made ready under the name that the system of now gets
         old = top / f"{main}-before-{time.strftime('%Y%m%d-%H%M%S')}"
         if not now.is_dir() or now.stat().st_ino != 256:
             raise Problem("layout")
-        if new.exists():
-            must("back", "btrfs", "subvolume", "delete", str(new))
         inner = [line.split(" path ", 1)[1] for line in must("back", "btrfs", "subvolume", "list", "-o", str(now)).splitlines() if " path " in line]
-        must("back", "btrfs", "subvolume", "snapshot", str(source), str(new))
-        # Taken in the middle of a transaction, and the number of the subvolume is another one now
-        (new / "var/lib/pacman/db.lck").unlink(missing_ok=True)
-        table = new / "etc/fstab"
-        lines = table.read_text().splitlines(keepends=True)
-        table.write_text("".join(re.sub(r"subvolid=\d+,|,subvolid=\d+", "", x) if len(x.split()) > 1 and x.split()[1] == "/" else x for x in lines))
-        now.rename(old)
+        must("back", "btrfs", "subvolume", "snapshot", str(source), str(old))
         try:
-            new.rename(now)
+            # Taken in the middle of a transaction, and the number of the subvolume is another one now
+            (old / "var/lib/pacman/db.lck").unlink(missing_ok=True)
+            table = old / "etc/fstab"
+            lines = table.read_text().splitlines(keepends=True)
+            table.write_text("".join(re.sub(r"subvolid=\d+,|,subvolid=\d+", "", x) if len(x.split()) > 1 and x.split()[1] == "/" else x for x in lines))
+            os.sync()
+            swap(old, now)
         except OSError:
-            old.rename(now)
+            run("btrfs", "subvolume", "delete", str(old))
             raise
         # Subvolumes inside, such as the restore points themselves, are not part of a point: they move along
         left = []
@@ -371,14 +391,17 @@ def pacnew(verb, name):
         raise Problem("file")
     old = new.with_suffix("")
     if verb == "show":
+        if old.name in ("shadow", "gshadow"):
+            raise Problem("byhand")  # passwords do not go to the desktop
         a, b = (p.read_text(errors="replace").splitlines() if p.is_file() else [] for p in (old, new))
         return {"text": "\n".join(difflib.unified_diff(a, b, "now", "new", lineterm="", n=2))[:60000]}
     if verb == "take":
-        if old.name in NEVER or old.is_relative_to("/etc/sudoers.d") or old.is_relative_to("/etc/pam.d"):
+        if old.name in NEVER or any(old.is_relative_to(d) for d in NEVER_IN):
             raise Problem("byhand")
         if old.is_symlink():
             raise Problem("file")
         if old.exists():
+            os.umask(0o077)  # the copy gets the rights of the original at the end
             shutil.copy2(old, old.with_name(f"{old.name}.before-{time.strftime('%Y%m%d-%H%M%S')}"))
         new.replace(old)
     elif verb == "keep":
@@ -408,7 +431,7 @@ def start(verb, ident, rest):
     if verb not in shape or not re.fullmatch(r"[0-9]{1,20}", ident) or len(rest) > 1 or not re.fullmatch(shape[verb], "".join(rest)):
         raise Problem("verb")
     RUN.mkdir(mode=0o755, exist_ok=True)
-    with open(RUN / "lock", "w") as lock:
+    with lock_file() as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
@@ -432,7 +455,7 @@ def start(verb, ident, rest):
 
 def work(verb, ident, rest):
     os.umask(0o022)
-    with open(RUN / "lock", "w") as lock:
+    with lock_file() as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         LOG.write_text("")
         KEPT.mkdir(mode=0o755, exist_ok=True)

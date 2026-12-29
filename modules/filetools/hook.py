@@ -114,7 +114,8 @@ def apply(ask):
     take_back(keep=new)
     for path, text in new.items():
         data = text.encode()
-        if path.is_symlink() or path.exists() and str(path) not in before and path.read_bytes() != data:
+        # Not from us, or changed by the user since
+        if path.is_symlink() or path.exists() and path.read_bytes() != data and checksum(path.read_bytes()) != before.get(str(path)):
             print(f"{path} is not ours and stays", file=sys.stderr)
             continue
         path.parent.mkdir(parents=True, exist_ok=True)

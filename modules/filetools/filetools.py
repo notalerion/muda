@@ -406,8 +406,15 @@ def undo(_ask):
     levels = {}
     for pair in pairs:  # folders first, then what is in them
         levels.setdefault(pair[1].count("/"), []).append(pair)
-    for level in sorted(levels):
-        carry_out(levels[level])
+    done = []
+    try:
+        for level in sorted(levels):
+            carry_out(levels[level])
+            done.append(levels[level])
+    except Wrong:
+        for level in reversed(done):  # all or nothing, over the folders too
+            carry_out([(old, new) for new, old in reversed(level)])
+        raise
     undo_file().write_text(json.dumps({"version": 1, "done": kept}))
     return {"ok": True, "count": len(pairs), "files": [old for old, _ in last["pairs"]]}
 
@@ -668,8 +675,9 @@ def unpack(job, ask):
             inside = list(made.iterdir())
             if not inside:
                 raise Wrong("It is empty")
-            # One thing in it does not need a folder of its own
-            return place(inside[0], target, inside[0].name) if len(inside) == 1 else place(made, target, stem)
+            # One thing in it does not need a folder of its own; a hidden one gets it, or a .zshenv would lie in the home folder unseen
+            alone = len(inside) == 1 and not inside[0].name.startswith(".")
+            return place(inside[0], target, inside[0].name) if alone else place(made, target, stem)
     job.each(ask["files"], work, 2)
 
 

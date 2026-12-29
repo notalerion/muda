@@ -263,6 +263,21 @@ def build(theme: str, style: str = "", roles: dict[str, dict] | None = None) -> 
     return {"theme": theme, "style": style, "classes": classes, "icons": icons, "apps": apps, "ids": ids, "generic": generic}
 
 
+def of_style(style: str) -> str:
+    """Muda beside another desktop leaves the theme of the programs alone (themes/keep.py): its own
+    panels still show the icons of the style, the first of its list that is here."""
+    script = Path(os.environ.get("MUDA_THEMES_SCRIPT") or "")
+    if script.name != "keep.py" or not re.fullmatch(r"[\w-]+", style):
+        return ""
+    private = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "muda/private/windows-icons/icons"
+    roots = [private, Path.home() / ".icons"] + [d / "icons" for d in data_dirs()]
+    try:
+        themes = json.loads((script.parent / "profiles" / f"{style}.json").read_text(encoding="utf-8"))["modes"]["dark"]["icon_theme"]
+        return next((t for t in themes if any((r / t).is_dir() for r in roots)), "")
+    except (OSError, ValueError, KeyError, TypeError):
+        return ""
+
+
 def current_theme() -> str:
     """What the style chose, else what KDE uses."""
     state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "muda/theme-state.json"
@@ -291,7 +306,7 @@ def main() -> int:
     parser.add_argument("--style", default="")
     parser.add_argument("--roles", type=json.loads, default={})
     args = parser.parse_args()
-    text = json.dumps(build(args.theme or current_theme(), args.style, args.roles), ensure_ascii=False, sort_keys=True)
+    text = json.dumps(build(args.theme or of_style(args.style) or current_theme(), args.style, args.roles), ensure_ascii=False, sort_keys=True)
     try:
         if args.out.read_text(encoding="utf-8") == text:
             print("same")

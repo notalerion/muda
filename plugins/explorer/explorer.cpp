@@ -795,7 +795,7 @@ private:
         real->installEventFilter(this);
         connect(m_tabs, &QTabBar::currentChanged, this, [this](int i) { if (!m_syncing) m_pages->setCurrentIndex(i); });
         connect(m_tabs, &QTabBar::tabMoved, this, [this, real](int from, int to) { if (!m_syncing) real->moveTab(from, to); });
-        connect(m_tabs, &QTabBar::tabCloseRequested, this, [real](int i) { Q_EMIT real->tabCloseRequested(i); });
+        connect(m_tabs, &QTabBar::tabCloseRequested, this, [real](int i) { if (i < real->count()) Q_EMIT real->tabCloseRequested(i); });
         connect(m_pages, &QTabWidget::currentChanged, this, [this] { m_later.start(); });
         connect(real, &QTabBar::tabMoved, this, [this] { m_later.start(); });
         connect(m_pages, SIGNAL(tabCountChanged(int)), &m_later, SLOT(start()));

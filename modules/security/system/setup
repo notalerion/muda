@@ -32,7 +32,10 @@ case ${1:-} in
         rm -rf /run/muda-net /var/lib/muda-net
         systemctl daemon-reload
         # The tunnels hold keys that cannot be got again: they stay until the user deletes them
-        [[ -n $(ls -A /etc/muda/tunnels 2>/dev/null) ]] && echo "The tunnels stay in /etc/muda/tunnels" || rm -rf /etc/muda
+        # /etc/muda is also of other modules: only what is ours goes
+        rm -f /etc/muda/net.json /etc/muda/bluetooth.conf
+        if [[ -d /etc/muda/tunnels ]] && ! rmdir /etc/muda/tunnels 2>/dev/null; then echo "The tunnels stay in /etc/muda/tunnels"; fi
+        rmdir /etc/muda 2>/dev/null || true
         ;;
     *) sed -n '3,4s/^# *//p' "$0" >&2; exit 2 ;;
 esac

@@ -25,6 +25,7 @@ if [[ ${1:-} == inside ]]; then
     plugins=$(hyprctl plugin list)
     ok "a second start changes nothing" bash -c '"$1" shell start | grep -q "is running"' _ "$root/build/lts/$case/releases/tree/bin/muda"
     if [[ $case == old ]]; then ok "no plugin is loaded" grep -q "no plugins" <<<"$plugins"; fi
+    if [[ $case == beside ]]; then ok "the other desktop's folder stays away" test ! -e ~/.config/hypr; fi
     if ((failed)); then
         MUDA_SHARE=$root/build/lts/$case "$root/bin/muda" session
         hyprctl -j layers; hyprctl -j monitors | jq -c '.[] | [.name, .width, .height, .transform]'
@@ -46,13 +47,14 @@ prepare() { # case: a release that is this tree, except for what the case change
     echo "hyprland $(Hyprland --version-json | sed -n 's/.*"abiHash": *"\([^"]*\)".*/\1/p')" >"$release/build/built-for"
     case $1 in
         old) echo "hyprland other" >"$release/build/built-for" ;;
+        beside) touch "$dir/beside" ;;
         broken) rm "$release/hypr"; mkdir "$release/hypr"; echo 'error("on purpose")' >"$release/hypr/hyprland.lua" ;;
     esac
     "$root/bin/muda" start-file "$dir" >"$dir/hyprland.lua"
 }
 
 cases=("$@")
-((${#cases[@]})) || cases=(good old broken)
+((${#cases[@]})) || cases=(good old broken beside)
 pids=()
 for case in "${cases[@]}"; do
     prepare "$case"
