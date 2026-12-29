@@ -1,5 +1,22 @@
 local scheme = require("scheme.current")
 
+-- The first of these pointers that is on this computer: Hyprland draws its own logo for one that is not
+local function installed_pointer(names)
+    local home = os.getenv("HOME") or ""
+    for _, name in ipairs(names) do
+        for _, dir in ipairs({ home .. "/.local/share/icons/", home .. "/.icons/", "/usr/share/icons/" }) do
+            for _, file in ipairs({ "/cursors/left_ptr", "/manifest.hl" }) do
+                local found = io.open(dir .. name .. file)
+                if found then
+                    found:close()
+                    return name
+                end
+            end
+        end
+    end
+    return names[#names]
+end
+
 return {
     ------------------
     ---- HYPRLAND ----
@@ -51,7 +68,7 @@ return {
     -- Misc
     volumeStep                 = 10,
     volumeMax                  = 100,
-    cursorTheme                = "sweet-cursors",
+    cursorTheme                = installed_pointer({ "sweet-cursors", "Win10OS-cursors", "breeze_cursors", "Adwaita" }),
     cursorSize                 = 24,
     sleepGestureCmd            = "systemctl suspend-then-hibernate",
     specialWsCloseAny          = true,
