@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Puts the changed files of the tree in the installed releases, to try them without a build. usage: put [since-commit]
+cd "$(dirname "$(readlink -f "$0")")/../.." || exit
+q=build/prefix/etc/xdg/quickshell/caelestia
+for r in "$HOME"/.local/share/muda/releases/*/; do
+    { git diff --name-only "${1:-HEAD}"; git ls-files -o --exclude-standard shell modules prototype hypr bin tools; } | while read -r f; do
+        case $f in bin/* | shell/* | modules/* | prototype/* | hypr/* | tools/*) [[ -f $f ]] || continue ;; *) continue ;; esac
+        install -D "$f" "$r$f" # keeps nothing but the mode bits below
+        [[ -x $f ]] || chmod 644 "$r$f"
+        [[ $f != shell/* ]] || { mkdir -p "$r$q/$(dirname "${f#shell/}")"; cp "$f" "$r$q/${f#shell/}"; [[ ! -x $f ]] || chmod +x "$r$q/${f#shell/}"; }
+    done
+    cp build/plugins/muda-explorer.so "$r/build/plugins/" 2>/dev/null
+done
+# The parts of the plugin that were built since (ninja -C build/obj/tree/shell)
+t=build/obj/tree/shell
+for r in "$HOME"/.local/share/muda/releases/*/; do
+    o=$r/build/prefix/lib/qt6/qml/Caelestia
+    for m in Scheme I18n Services; do
+        l=${m,,}
+        for f in "$t/plugin/src/Caelestia/$m/libcaelestia-$l.so:$o/lib" "$t/qml/Caelestia/$m/libcaelestia-${l}plugin.so:$o/$m"; do
+            s=${f%%:*} d=${f#*:}/$(basename "${f%%:*}")
+            [[ $s -nt $d ]] || continue
+            cp "$s" "$d.new" && patchelf --set-rpath "$(patchelf --print-rpath "$d")" "$d.new" && mv "$d.new" "$d" # never into a file in use
+        done
+    done
+done

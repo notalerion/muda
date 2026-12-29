@@ -1,0 +1,109 @@
+# Make a widget in 5 minutes
+
+A widget is one folder with two files. It appears in all three styles (`default`, `nothing`, `windows`): the frame, the
+title, the menu, the sizes, the colours and the settings page come by themselves.
+
+    ~/.config/muda/widgets/water/
+        widget.json     what it is
+        Widget.qml      what it shows
+        icon.svg        optional (or icon.png), for the title in `windows`
+
+Those that come along lie in `modules/widgets/`, one folder each, and are good examples. A folder of yours with the same
+name wins. New folders are seen when the shell starts.
+
+## A whole example: glasses of water
+
+`widget.json`
+
+```json
+{
+  "name": "Water",
+  "description": "Glasses of today",
+  "symbol": "water_drop",
+  "sizes": ["small", "medium"],
+  "settings": [
+    { "key": "goal", "type": "choice", "default": 8, "label": "Goal",
+      "choices": [{ "value": 6, "label": "6 glasses" }, { "value": 8, "label": "8 glasses" }] }
+  ]
+}
+```
+
+`Widget.qml`
+
+```qml
+import QtQuick
+import "../kit"
+
+Item {
+    id: root
+
+    property var w                                       // everything comes from here
+    readonly property string today: new Date().toDateString()
+    readonly property int glasses: root.w.store.day === root.today ? root.w.store.glasses : 0
+
+    Column {
+        anchors.centerIn: parent
+        spacing: 8
+
+        Num { text: root.glasses; px: root.w.small ? 32 : 56 }
+        Meter { width: 200; value: root.glasses / root.w.settings.goal }
+        Btn {
+            main: true
+            icon: "add"
+            text: root.w.tr("One more")
+            onClicked: root.w.save({ day: root.today, glasses: root.glasses + 1 })
+        }
+    }
+}
+```
+
+Start the shell again, open the widgets, "Add widgets", Water.
+
+## widget.json
+
+|Key|What|
+|-|-|
+|`name`, `description`|English; translated where the shell has the words|
+|`symbol`|a name from Material Symbols, for the title in `default` and `nothing`|
+|`sizes`|of `small` (300 x 146), `medium` (300 x 304), `large` (300 x 462). The first is the usual one|
+|`settings`|`key`, `type` (`bool`, `choice`, `text`, `folder`), `default`, `label`, `hint`, and `choices` for `choice`|
+
+## A free widget: the same in every style
+
+`"free": true`, with a `width` and `height` in pixels instead of `sizes`. No card, no title, no style: it stands on the
+wallpaper as you draw it. Letters come from `Ink` (`face`: `wide`, `thin`, `tall`, `pixel`; `tone`: a colour), the time
+from `Now`. Give it a setting `tone`, so that it can be read on any wallpaper. Examples: `horizon`, `elegance`, `bars`,
+`playing`, `rings`, `blockclock`, `blockhud`.
+
+## On the desktop
+
+Right click on the desktop, "Edit desktop widgets" (or `ipc call widgets arrange`). Drag; the corner or the wheel changes
+the size; the small bar changes the ground (Card, Glass, Clear). "Layouts" has whole desktops ready: they are the list
+`layouts` in `engine/Arrange.qml`, `[widget, size, x, y, ground, zoom]`; x and y up to 1 are a share of the room, above
+that pixels, below 0 from the other side.
+
+A film as wallpaper: put it in the folder of the wallpapers. It stops while windows cover it.
+
+## `w`
+
+|What|For|
+|-|-|
+|`w.size`, `w.small`, `w.large`|the size now|
+|`w.settings`, `w.set(key, value)`|settings of this one widget|
+|`w.store`, `w.save(object)`|data shared by all widgets of this kind, kept on disk; `save` replaces all of it|
+|`w.live`|true while somebody can see it. **Every Timer: `running: root.w.live`**|
+|`w.trial`|true in the gallery|
+|`w.services`|the services of the shell: `system`, `media`, `audio`, `weather`, `files`, `near`, `care` ...|
+|`w.look`|colours and measures: `fg`, `sub`, `accent`, `tile`, `line`, `dark`, `windows`, `nothing`|
+|`w.tr(text)`, `w.locale`, `w.timeText(ms)`, `w.age(ms)`|words, dates|
+|`w.openLink(url)`, `w.openFile(path)`|opens it with the usual program|
+|`w.ask([...], seconds, done)`|runs `widgets.py`; an answer younger than `seconds` is used again|
+
+The first item may also have `heading` (another title), `ground` (two colours) and `ink` (writing on that ground).
+
+## The kit
+
+`Txt` (`strong`, `sub`), `Num`, `Glyph`, `Btn`, `Tile`, `Rows` (a list), `Field`, `Toggle`, `Tick`, `Slide`, `Meter`, `Ring`,
+`Graph`, `Photo`, `Sky` (weather), `Empty` (nothing to show). Each is a short file in `modules/widgets/kit`.
+
+A widget is a program: it runs with your rights. Only put folders there that you trust.
