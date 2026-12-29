@@ -248,7 +248,7 @@ ClipRect {
                             width: minCol.width
                             grade: 0
                             horizontalAlignment: Text.AlignHCenter
-                            text: Icons.getAppCategoryIcon(modelData.lastIpcObject.class, "terminal")
+                            text: Icons.getAppCategoryIcon(Hypr.ipc(modelData)?.class, "terminal")
                             color: Colours.palette.outline
 
                             MouseArea {

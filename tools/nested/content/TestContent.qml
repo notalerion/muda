@@ -30,27 +30,61 @@ Scope {
                 icon: e.icon,
                 categories: e.categories
             }))
-    readonly property var windows: Hyprland.toplevels.values.map(t => {
-        const ipc = t.lastIpcObject ?? {};
-        return {
-            address: t.address,
-            title: t.title,
-            appId: String(ipc.class ?? ""),
-            workspaceId: t.workspace?.id ?? 1,
-            monitor: t.monitor?.name ?? "",
-            isMinimized: false,
-            activated: t.wayland?.activated ?? t.activated,
-            floating: Boolean(ipc.floating),
-            pinned: false,
-            maximized: Number(ipc.fullscreen) === 1,
-            focusHistoryId: Number(ipc.focusHistoryID ?? -1),
-            x: ipc.at?.[0] ?? 0,
-            y: ipc.at?.[1] ?? 0,
-            width: ipc.size?.[0] ?? 0,
-            height: ipc.size?.[1] ?? 0,
-            wayland: t.wayland
-        };
-    })
+
+    // Taken outside a binding: one that reads title, workspace and lastIpcObject of a window crashes Quickshell (shell/services/Hypr.qml)
+    property var windows: []
+
+    function takeWindows(): void {
+        windows = listWindows();
+    }
+
+    Instantiator {
+        model: Hyprland.toplevels
+        delegate: Connections {
+            required property HyprlandToplevel modelData
+
+            target: modelData
+
+            function onLastIpcObjectChanged(): void {
+                Qt.callLater(takeWindows);
+            }
+            function onTitleChanged(): void {
+                Qt.callLater(takeWindows);
+            }
+            function onWorkspaceChanged(): void {
+                Qt.callLater(takeWindows);
+            }
+            function onActivatedChanged(): void {
+                Qt.callLater(takeWindows);
+            }
+        }
+        onObjectAdded: Qt.callLater(takeWindows)
+        onObjectRemoved: Qt.callLater(takeWindows)
+    }
+
+    function listWindows(): var {
+        return Hyprland.toplevels.values.map(t => {
+            const ipc = t.lastIpcObject ?? {};
+            return {
+                address: t.address,
+                title: t.title,
+                appId: String(ipc.class ?? ""),
+                workspaceId: t.workspace?.id ?? 1,
+                monitor: t.monitor?.name ?? "",
+                isMinimized: false,
+                activated: t.wayland?.activated ?? t.activated,
+                floating: Boolean(ipc.floating),
+                pinned: false,
+                maximized: Number(ipc.fullscreen) === 1,
+                focusHistoryId: Number(ipc.focusHistoryID ?? -1),
+                x: ipc.at?.[0] ?? 0,
+                y: ipc.at?.[1] ?? 0,
+                width: ipc.size?.[0] ?? 0,
+                height: ipc.size?.[1] ?? 0,
+                wayland: t.wayland
+            };
+        });
+    }
 
     function notification(id, appName, appIcon, summary, body, timeStr) {
         return {

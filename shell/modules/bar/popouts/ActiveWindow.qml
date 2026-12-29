@@ -35,7 +35,7 @@ Item {
                 asynchronous: true
                 Layout.alignment: Qt.AlignVCenter
                 implicitSize: details.implicitHeight
-                source: Icons.getAppIcon(Hypr.activeToplevel?.lastIpcObject.class ?? "", "image-missing")
+                source: Icons.getAppIcon(Hypr.ipc(Hypr.activeToplevel)?.class ?? "", "image-missing")
             }
 
             ColumnLayout {
@@ -53,7 +53,7 @@ Item {
 
                 StyledText {
                     Layout.fillWidth: true
-                    text: Hypr.activeToplevel?.lastIpcObject.class ?? ""
+                    text: Hypr.ipc(Hypr.activeToplevel)?.class ?? ""
                     color: Colours.palette.onSurfaceVariant
                     elide: Text.ElideRight
                 }

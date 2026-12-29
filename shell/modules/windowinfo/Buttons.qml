@@ -114,18 +114,18 @@ ColumnLayout {
         Layout.rightMargin: Tokens.padding.large
         Layout.bottomMargin: Tokens.padding.large
 
-        spacing: root.client?.lastIpcObject.floating ? Tokens.spacing.medium : Tokens.spacing.small
+        spacing: Hypr.ipc(root.client)?.floating ? Tokens.spacing.medium : Tokens.spacing.small
 
         WButton {
             color: Colours.palette.secondaryContainer
             textColor: Colours.palette.onSecondaryContainer
-            text: root.client?.lastIpcObject.floating ? Tr.tr("Tile") : Tr.tr("Float")
+            text: Hypr.ipc(root.client)?.floating ? Tr.tr("Tile") : Tr.tr("Float")
             onClicked: Hypr.dispatch(`hl.dsp.window.float({ window = "address:0x${root.client?.address}" })`)
         }
 
         Loader {
             asynchronous: true
-            active: root.client?.lastIpcObject.floating ?? false
+            active: Hypr.ipc(root.client)?.floating ?? false
             Layout.fillWidth: active
             Layout.leftMargin: active ? 0 : -parent.spacing
             Layout.rightMargin: active ? 0 : -parent.spacing
@@ -133,7 +133,7 @@ ColumnLayout {
             sourceComponent: WButton {
                 color: Colours.palette.secondaryContainer
                 textColor: Colours.palette.onSecondaryContainer
-                text: root.client?.lastIpcObject.pinned ? Tr.tr("Unpin") : Tr.tr("Pin")
+                text: Hypr.ipc(root.client)?.pinned ? Tr.tr("Unpin") : Tr.tr("Pin")
                 onClicked: Hypr.dispatch(`hl.dsp.window.pin({ window = "address:0x${root.client?.address}" })`)
             }
         }

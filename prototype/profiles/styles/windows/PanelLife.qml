@@ -53,8 +53,9 @@ Scope {
         }
     }
 
+    // Closed panels keep their memory until this
     Timer {
-        interval: 300000
+        interval: 60000
         running: root.built && !root.showing && !(root.keep && root.home)
         onTriggered: root.release()
     }

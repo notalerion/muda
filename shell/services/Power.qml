@@ -328,7 +328,7 @@ Singleton {
     Process {
         id: openLook
 
-        command: ["ps", "-o", "comm=", "-p", [1, ...Hyprland.toplevels.values.map(t => Math.floor(t.lastIpcObject?.pid ?? 1))].join(",")]
+        command: ["ps", "-o", "comm=", "-p", [1, ...Object.values(Hypr.windowFacts).map(f => Math.floor(f.ipc?.pid ?? 1))].join(",")]
         stdout: StdioCollector {
             onStreamFinished: root.openPrograms = root.programNames(text).filter(n => !["systemd", "init", "bwrap", "qs", "quickshell"].includes(n)).sort()
         }
@@ -364,11 +364,11 @@ Singleton {
                     detail: String(p.trackTitle ?? "")
                 });
         if (reasonHolders > 0)
-            for (const t of Hyprland.toplevels.values.filter(t => t.lastIpcObject?.inhibitingIdle))
+            for (const ipc of Object.values(Hypr.windowFacts).map(f => f.ipc).filter(i => i?.inhibitingIdle))
                 out.push({
                     kind: "window",
-                    name: String(t.lastIpcObject.class ?? ""),
-                    detail: String(t.title ?? "")
+                    name: String(ipc.class ?? ""),
+                    detail: String(ipc.title ?? "")
                 });
         for (const i of PowerManager.inhibitors.filter(i => i.who !== "muda"))
             out.push({

@@ -5,6 +5,7 @@ import Caelestia.Config
 import Caelestia.I18n
 import Caelestia.Scheme
 import qs.components
+import qs.services
 
 ColumnLayout {
     id: root
@@ -24,7 +25,7 @@ ColumnLayout {
     }
 
     Label {
-        text: root.client?.lastIpcObject.class ?? Tr.tr("No active client")
+        text: Hypr.ipc(root.client)?.class ?? Tr.tr("No active client")
         color: Colours.palette.tertiary
 
         font: Tokens.font.body.large
@@ -55,13 +56,13 @@ ColumnLayout {
     Detail {
         icon: "location_searching"
         // TRANSLATORS: %1/%2 = x and y position in pixels
-        text: Tr.tr("Position: %1, %2").arg(root.client?.lastIpcObject.at[0] ?? -1).arg(root.client?.lastIpcObject.at[1] ?? -1)
+        text: Tr.tr("Position: %1, %2").arg(Hypr.ipc(root.client)?.at[0] ?? -1).arg(Hypr.ipc(root.client)?.at[1] ?? -1)
     }
 
     Detail {
         icon: "resize"
         // TRANSLATORS: %1/%2 = width and height in pixels; the x is a multiplication sign
-        text: Tr.tr("Size: %1 x %2").arg(root.client?.lastIpcObject.size[0] ?? -1).arg(root.client?.lastIpcObject.size[1] ?? -1)
+        text: Tr.tr("Size: %1 x %2").arg(Hypr.ipc(root.client)?.size[0] ?? -1).arg(Hypr.ipc(root.client)?.size[1] ?? -1)
         color: Colours.palette.tertiary
     }
 
@@ -86,7 +87,7 @@ ColumnLayout {
     Detail {
         icon: "page_header"
         text: {
-            const title = root.client?.lastIpcObject.initialTitle;
+            const title = Hypr.ipc(root.client)?.initialTitle;
             if (title)
                 return Tr.tr("Initial title: %1").arg(title);
             return Tr.tr("Initial title: unknown");
@@ -97,7 +98,7 @@ ColumnLayout {
     Detail {
         icon: "category"
         text: {
-            const cls = root.client?.lastIpcObject.initialClass;
+            const cls = Hypr.ipc(root.client)?.initialClass;
             if (cls)
                 return Tr.tr("Initial class: %1").arg(cls);
             return Tr.tr("Initial class: unknown");
@@ -107,31 +108,31 @@ ColumnLayout {
     Detail {
         icon: "account_tree"
         // TRANSLATORS: %1 = process id
-        text: Tr.tr("Process id: %1").arg(String(root.client?.lastIpcObject.pid ?? -1))
+        text: Tr.tr("Process id: %1").arg(String(Hypr.ipc(root.client)?.pid ?? -1))
         color: Colours.palette.primary
     }
 
     Detail {
         icon: "picture_in_picture_center"
-        text: root.client?.lastIpcObject.floating ? Tr.tr("Floating: yes") : Tr.tr("Floating: no")
+        text: Hypr.ipc(root.client)?.floating ? Tr.tr("Floating: yes") : Tr.tr("Floating: no")
         color: Colours.palette.secondary
     }
 
     Detail {
         icon: "gradient"
-        text: root.client?.lastIpcObject.xwayland ? Tr.tr("Xwayland: yes") : Tr.tr("Xwayland: no")
+        text: Hypr.ipc(root.client)?.xwayland ? Tr.tr("Xwayland: yes") : Tr.tr("Xwayland: no")
     }
 
     Detail {
         icon: "keep"
-        text: root.client?.lastIpcObject.pinned ? Tr.tr("Pinned: yes") : Tr.tr("Pinned: no")
+        text: Hypr.ipc(root.client)?.pinned ? Tr.tr("Pinned: yes") : Tr.tr("Pinned: no")
         color: Colours.palette.secondary
     }
 
     Detail {
         icon: "fullscreen"
         text: {
-            const fs = root.client?.lastIpcObject.fullscreen;
+            const fs = Hypr.ipc(root.client)?.fullscreen;
             if (fs === 0)
                 return Tr.tr("Fullscreen state: off");
             if (fs === 1)

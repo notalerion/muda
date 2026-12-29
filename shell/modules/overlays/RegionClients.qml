@@ -26,7 +26,7 @@ Item {
     readonly property int borderWidth: 1
 
     function rectForClient(client: HyprlandToplevel): rect {
-        const ipc = client.lastIpcObject;
+        const ipc = Hypr.ipc(client);
         if (!ipc || !ipc.at || !ipc.size)
             return Qt.rect(0, 0, 0, 0);
         return Qt.rect(ipc.at[0] - screen.x, ipc.at[1] - screen.y, ipc.size[0], ipc.size[1]);
@@ -43,8 +43,8 @@ Item {
 
         return Hypr.toplevelsForWs(wsAddress).sort((a, b) => {
             // Pinned first, then fullscreen, then floating, then by stacking order
-            const ac = a?.lastIpcObject;
-            const bc = b?.lastIpcObject;
+            const ac = Hypr.ipc(a);
+            const bc = Hypr.ipc(b);
             if (!ac || !bc)
                 return !ac - !bc; // Missing IPC last
             return (bc.pinned - ac.pinned) || ((bc.fullscreen !== 0) - (ac.fullscreen !== 0)) || (bc.floating - ac.floating) || ((order[bc.address] ?? -1) - (order[ac.address] ?? -1));
@@ -211,7 +211,7 @@ Item {
             property color borderColor: Colours.palette.primary
 
             readonly property var props: root.clientProps[modelData.address]
-            readonly property real rounding: modelData.lastIpcObject?.fullscreen === 2 ? 0 : (props?.rounding ?? 0)
+            readonly property real rounding: Hypr.ipc(modelData)?.fullscreen === 2 ? 0 : (props?.rounding ?? 0)
             readonly property real roundingPower: props?.rounding_power ?? 0
             readonly property real thick: props?.border_size ?? root.borderWidth
 

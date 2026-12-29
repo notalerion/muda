@@ -243,7 +243,7 @@ Item {
 
         grade: 0
         horizontalAlignment: Text.AlignHCenter
-        text: Icons.getAppCategoryIcon(modelData.lastIpcObject.class, "terminal")
+        text: Icons.getAppCategoryIcon(Hypr.ipc(modelData)?.class, "terminal")
         color: root.onOtherMonitor ? root.offMonitorColour : Colours.palette.onSurfaceVariant
 
         opacity: LazyListView.adding || LazyListView.removing ? 0 : 1

@@ -123,7 +123,8 @@ QtObject {
         for (const t of Hypr.toplevels.values) {
             if (!t || Hypr.isToplevelIgnored(t))
                 continue;
-            const ipc = t.lastIpcObject ?? ({});
+            const known = Hypr.windowFacts[t.address];
+            const ipc = known?.ipc ?? ({});
             const at = ipc.at ?? [0, 0] // a list of Qt, not an Array;
             const sz = ipc.size ?? [0, 0];
             const appId = String(ipc.class ?? "");
@@ -135,8 +136,8 @@ QtObject {
                 title: String(t.title ?? ipc.title ?? ""),
                 appId: appId,
                 displayName: ident ? ident.name : appId,
-                workspaceId: wsNumber(t.workspace, ipc.workspace),
-                monitor: String(t.monitor?.name ?? ""),
+                workspaceId: wsNumber(known?.workspace, ipc.workspace),
+                monitor: String(known?.monitor ?? ""),
                 isMinimized: Hypr.isMinimized(t),
                 activated: Boolean(Hypr.activeToplevel === t || t.activated || t.wayland?.activated),
                 focusHistoryId: Number(ipc.focusHistoryID ?? -1),

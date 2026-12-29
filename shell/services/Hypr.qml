@@ -56,8 +56,45 @@ Singleton {
         return workspaceByAddress(mon?.lastIpcObject.specialWorkspace?.address ?? "");
     }
 
+    // What Hyprland says of each window, by address: { ipc, workspace, monitor }. Bindings read this, never lastIpcObject
+    // of a window: Quickshell announces title, workspace and lastIpcObject as one group, and when the first one makes a
+    // binding let go of a later one, Qt calls what is already gone and the shell crashes
+    property var windowFacts: ({})
+
+    function ipc(toplevel: HyprlandToplevel): var {
+        return windowFacts[toplevel?.address ?? ""]?.ipc ?? null;
+    }
+
+    function takeWindowFacts(): void {
+        const out = {};
+        for (const t of toplevels.values)
+            out[t.address] = { ipc: t.lastIpcObject, workspace: t.workspace, monitor: t.monitor?.name ?? "" };
+        windowFacts = out;
+    }
+
+    Instantiator {
+        model: Hyprland.toplevels
+        delegate: Connections {
+            required property HyprlandToplevel modelData
+
+            target: modelData
+
+            function onLastIpcObjectChanged(): void {
+                Qt.callLater(root.takeWindowFacts);
+            }
+            function onWorkspaceChanged(): void {
+                Qt.callLater(root.takeWindowFacts);
+            }
+            function onMonitorChanged(): void {
+                Qt.callLater(root.takeWindowFacts);
+            }
+        }
+        onObjectAdded: Qt.callLater(root.takeWindowFacts)
+        onObjectRemoved: Qt.callLater(root.takeWindowFacts)
+    }
+
     function hasFullscreenWindowOnWs(ws: HyprlandWorkspace): bool {
-        return ws?.toplevels.values.some(t => t.lastIpcObject.fullscreen > 1) ?? false;
+        return ws?.toplevels.values.some(t => ipc(t)?.fullscreen > 1) ?? false;
     }
 
     function hasFullscreenWindow(mon: HyprlandMonitor): bool {
@@ -80,7 +117,8 @@ Singleton {
     }
 
     function isMinimized(toplevel: HyprlandToplevel): bool {
-        return (toplevel?.workspace?.name ?? toplevel?.lastIpcObject?.workspace?.name) === "special:minimized";
+        const known = windowFacts[toplevel?.address ?? ""];
+        return (known?.workspace?.name ?? known?.ipc?.workspace?.name) === "special:minimized";
     }
 
     function minimizedToplevels(ignoredTags = []): list<HyprlandToplevel> {
@@ -225,15 +263,15 @@ Singleton {
     }
 
     function toplevelsForWs(ws: string, ignoredTags = []): list<HyprlandToplevel> {
-        return ws ? toplevels.values.filter(t => t.workspace?.address === ws && !isToplevelIgnored(t, ignoredTags)) : [];
+        return ws ? toplevels.values.filter(t => windowFacts[t.address]?.workspace?.address === ws && !isToplevelIgnored(t, ignoredTags)) : [];
     }
 
     function isToplevelIgnored(toplevel: HyprlandToplevel, ignoredTags = []): bool {
-        const ipc = toplevel?.lastIpcObject;
-        if (!ipc?.class || !ipc.mapped)
+        const said = ipc(toplevel);
+        if (!said?.class || !said.mapped)
             return true;
 
-        return ipc.tags?.some(tag => ignoredTags.includes(tag.replace(/\*$/, ""))) ?? false;
+        return said.tags?.some(tag => ignoredTags.includes(tag.replace(/\*$/, ""))) ?? false;
     }
 
     function reloadDynamicConfs(): void {
