@@ -82,10 +82,44 @@ Item {
 
                                 Layout.fillWidth: true
                                 text: choice.modelData.text
-                                checked: !root.awake ? choice.modelData.minutes < 0 : root.end > 0 ? choice.modelData.minutes === root.chosen : choice.modelData.minutes === 0
+                                checked: !root.power?.awakeByHand ? choice.modelData.minutes < 0 && !root.awake : root.end > 0 ? choice.modelData.minutes === root.chosen : choice.modelData.minutes === 0
                                 onClicked: {
                                     root.chosen = choice.modelData.minutes;
                                     root.power.keepAwake(choice.modelData.minutes);
+                                }
+                            }
+                        }
+
+                        SectionText {
+                            text: root.tr("While it is awake")
+                        }
+
+                        Repeater {
+                            model: [
+                                { text: root.tr("Keep the screen on"), key: "screen", on: Boolean(root.power?.awakeScreen) },
+                                ...(root.power?.hasLid ? [{ text: root.tr("With the lid closed too"), key: "lid", on: Boolean(root.power?.awakeLid) }] : [])
+                            ]
+
+                            delegate: RowLayout {
+                                id: option
+
+                                required property var modelData
+
+                                Layout.fillWidth: true
+                                Layout.leftMargin: 12
+                                Layout.rightMargin: 12
+                                Layout.preferredHeight: 36
+
+                                WText {
+                                    Layout.fillWidth: true
+                                    text: option.modelData.text
+                                    elide: Text.ElideRight
+                                }
+
+                                WSwitch {
+                                    checked: option.modelData.on
+                                    Accessible.name: option.modelData.text
+                                    onToggled: root.power.setAwake(option.modelData.key, checked)
                                 }
                             }
                         }

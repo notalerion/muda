@@ -1,0 +1,5 @@
+{ "name": "Clock", "description": "The time here and in other cities", "symbol": "schedule", "sizes": ["small", "medium", "large"],
+  "settings": [
+    { "key": "cities", "type": "text", "default": "New York, London, Tokyo", "label": "Cities", "hint": "New York, London, Tokyo" },
+    { "key": "seconds", "type": "bool", "default": false, "label": "Seconds" }
+  ] }

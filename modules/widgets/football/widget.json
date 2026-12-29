@@ -1,0 +1,2 @@
+{ "name": "Football", "description": "Matches of the week (OpenLigaDB)", "symbol": "sports_soccer", "sizes": ["medium", "large"],
+  "settings": [{ "key": "league", "type": "text", "default": "ucl", "label": "League (short name of openligadb.de)", "hint": "ucl, bl1, bl2, dfb, unl" }] }

@@ -378,6 +378,11 @@ Scope {
         root._enqueue("trust-and-open", ["trust-and-open", p, ex, sha], { path: p });
     }
 
+    // This PC
+    function openComputer(): void {
+        root._enqueue("open-computer", ["open-computer"], null);
+    }
+
     function openTrash(): void {
         root._enqueue("open-trash", ["open-trash"], null);
     }

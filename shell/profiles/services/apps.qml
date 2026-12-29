@@ -5,6 +5,7 @@ import Quickshell
 import Quickshell.Io
 import Caelestia.Config
 import qs.modules.launcher.services
+import qs.services
 import qs.utils
 
 Scope {
@@ -477,6 +478,11 @@ Scope {
         return out;
     }
 
+    // The file manager opens through modules/files/open, with the look of the style
+    function isFiles(entry) {
+        return Boolean(root.sessionHost) && ["org.kde.dolphin", "muda-files"].includes(String(entry?.id ?? ""));
+    }
+
     function launch(appId) {
         const id = String(appId ?? "");
         if (normalizeKey(id) === "muda-settings" && root.sessionHost) {
@@ -484,7 +490,9 @@ Scope {
             return;
         }
         const entry = DesktopEntries.byId(id) ?? DesktopEntries.heuristicLookup(id);
-        if (entry)
+        if (root.isFiles(entry))
+            root.sessionHost.execApp("explorer");
+        else if (entry)
             Apps.launch(entry);
     }
 
@@ -535,7 +543,14 @@ Scope {
         return [...(entryOf(appId)?.actions ?? [])].map(a => ({
             name: String(a.name ?? ""),
             icon: String(a.icon ?? ""),
-            run: () => a.execute()
+            run: () => {
+                if (!Limits.allowed(String(entryOf(appId)?.id ?? "")))
+                    return;
+                if (root.isFiles(entryOf(appId)) && a.id === "new-window")
+                    root.sessionHost.execApp("explorer");
+                else
+                    a.execute();
+            }
         }));
     }
 
@@ -543,7 +558,7 @@ Scope {
     function openWith(appId, path) {
         const entry = entryOf(appId);
         const file = String(path ?? "");
-        if (entry && !entry.runInTerminal && file.startsWith("/"))
+        if (entry && Limits.allowed(entry.id) && !entry.runInTerminal && file.startsWith("/"))
             AppRun.start([...entry.command, file], "");
     }
 

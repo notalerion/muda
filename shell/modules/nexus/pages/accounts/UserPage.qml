@@ -54,12 +54,26 @@ PageBase {
 
         ToggleRow {
             first: true
-            last: true
+            last: !limits.visible
             disabled: !root.can
             text: Tr.tr("Administrator")
             subtext: Tr.tr("May change this computer and other accounts")
             checked: root.user?.admin ?? false
             onToggled: root.accounts.setAdmin(root.user.uid, checked)
+        }
+
+        NavRow {
+            id: limits
+
+            last: true
+            visible: root.user !== null && !root.user.admin
+            icon: "timer"
+            text: Tr.tr("Time limits and programs")
+            subtext: root.accounts?.limited(root.user) ? Tr.tr("On") : Tr.tr("For a child: hours, time per day, chosen programs")
+            onClicked: {
+                root.accounts.editLimits(root.user);
+                root.nState.openSubPage(5);
+            }
         }
 
         SectionHeader {

@@ -1,0 +1,500 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Updates of the system, programs, firmware and Muda, and the ways back. All done by modules/updates/updates.py, which
+// lives on when this ends; this reads what it writes and sends wishes. No polling: one timer, for the next time to look.
+// Same file in shell/profiles/services and prototype/profiles/services.
+pragma ComponentBehavior: Bound
+
+import QtQuick
+import Quickshell
+import Quickshell.Io
+
+Scope {
+    id: root
+
+    property var tr: text => text
+    property bool locked: false
+    // Opens the page of the updates
+    property var opener: null
+
+    property var state: ({})
+    readonly property bool ready: state.settings !== undefined
+    property bool available: true
+    readonly property var settings: state.settings ?? ({})
+    readonly property var found: state.found ?? ({})
+    readonly property var tools: state.tools ?? ({})
+    readonly property var ways: state.ways ?? ({})
+    readonly property var muda: state.muda ?? ({})
+    readonly property var restart: state.restart ?? ({ need: "", why: [] })
+    readonly property var pacnew: state.pacnew ?? []
+    readonly property var undo: state.undo ?? ({ at: 0, count: 0, missing: [] })
+
+    // The run, live from its file
+    property var run: ({})
+    readonly property bool running: run.state === "working"
+    readonly property bool looking: helper.running === "look"
+    readonly property bool busy: root.running || helper.busy || slow.busy
+    property string error: ""
+    // [{ kind, name, text }] of the last check of Muda; null: not looked
+    property var broken: null
+    property var past: []
+    // { file, text } of the settings file that is shown
+    property var difference: null
+
+    readonly property var system: found.system ?? []
+    readonly property var aur: found.aur ?? []
+    readonly property var flatpak: found.flatpak ?? []
+    readonly property var firmware: found.firmware ?? []
+    readonly property var news: found.news ?? []
+    // Ask for something by hand and were not read: the update waits for it
+    readonly property var warnings: news.filter(n => n.hand && !n.read)
+    readonly property var newMuda: muda.release && found.muda?.new ? found.muda : null
+    readonly property bool looked: (found.at ?? 0) > 0
+    readonly property int count: system.length + (settings.aur ? aur.length : 0) + (settings.flatpak ? flatpak.length : 0)
+    readonly property real size: system.reduce((sum, p) => sum + p.size, 0)
+    readonly property bool canInstall: root.count > 0 && !root.busy && root.warnings.length === 0 && !state.low
+    readonly property bool paused: (settings.pausedUntil ?? 0) * 1000 > Date.now()
+
+    // Groups with something in them: [{ key, title, items: [{ name, from, to, size, kind }] }]
+    readonly property var groups: [
+        { key: "system", title: root.tr("System"), items: root.system },
+        { key: "aur", title: root.tr("AUR"), items: root.aur },
+        { key: "flatpak", title: root.tr("Flatpak"), items: root.flatpak }
+    ].filter(g => g.items.length > 0)
+
+    // One of: working, broken, failed, restart, session, warning, waiting, fine, unknown, none
+    readonly property string level: !root.available || root.ready && !tools.pacman ? "none" : root.running ? "working" : (root.broken ?? []).length > 0 ? "broken"
+        : run.state === "failed" && !root.seen ? "failed" : restart.need === "restart" ? "restart" : root.warnings.length > 0 && root.count > 0 ? "warning"
+        : root.count > 0 ? "waiting" : restart.need === "session" ? "session" : root.looked ? "fine" : "unknown"
+    // The failure was read
+    property bool seen: false
+
+    readonly property string headline: ({
+            none: root.tr("Updates come with your system"),
+            working: ({ undo: root.tr("Going back"), back: root.tr("Going back"), point: root.tr("Making a restore point") })[run.kind] ?? root.tr("Updating"),
+            broken: root.tr("Something of the desktop does not load"),
+            failed: root.tr("That did not work"),
+            restart: root.tr("Restart needed"),
+            session: root.tr("Sign out to finish"),
+            warning: root.tr("Read this first"),
+            waiting: root.count === 1 ? root.tr("1 update available") : root.tr("%1 updates available").arg(root.count),
+            fine: root.tr("You're up to date"),
+            unknown: root.tr("Check for the latest updates")
+        })[root.level]
+
+    readonly property string sentence: {
+        switch (root.level) {
+        case "working":
+            return [root.stepText, root.run.total > 0 ? root.tr("%1 of %2").arg(Math.min(root.run.done, root.run.total)).arg(root.run.total) : "", root.run.name ?? ""].filter(Boolean).join(" · ");
+        case "broken":
+            return root.broken.map(b => root.brokenText(b)).slice(0, 4).join(" ");
+        case "failed":
+            return [root.explain(root.run.error, root.run.detail), root.run.changed === false ? root.tr("Nothing was changed.") : ""].filter(Boolean).join(" ");
+        case "restart":
+        case "session":
+            return root.restart.why.length > 0 ? root.tr("New since the start: %1").arg(root.restart.why.join(", ")) : "";
+        case "warning":
+            return root.tr("Arch asks for something by hand before this update.");
+        case "waiting":
+            return [root.size > 0 ? root.tr("%1 to download").arg(root.sizeText(root.size)) : "", root.restartAfter ? root.tr("needs a restart") : "", root.lookedText].filter(Boolean).join(" · ");
+        case "none":
+            return "";
+        }
+        return [root.lookedText, root.last > 0 ? root.tr("Last update: %1").arg(root.dayText(root.last)) : ""].filter(Boolean).join(" · ");
+    }
+    readonly property real last: state.last ?? 0
+    readonly property string lookedText: root.looked ? root.tr("Last checked: %1").arg(root.timeText(found.at)) : ""
+    readonly property bool restartAfter: system.some(p => p.kind === "kernel" || p.kind === "driver")
+    // 0 to 1, -1 while nobody can tell
+    readonly property real progress: !root.running ? 0 : run.total > 0 ? Math.min(1, run.done / run.total) : -1
+
+    readonly property string stepText: ({
+            password: root.tr("Waiting for your password"),
+            point: root.tr("Making a restore point"),
+            lists: root.tr("Reading the lists"),
+            keys: root.tr("Renewing the keys"),
+            download: root.tr("Downloading"),
+            install: root.run.kind === "undo" ? root.tr("Putting back") : root.tr("Installing"),
+            finish: root.tr("Finishing"),
+            back: root.tr("Bringing the old state back"),
+            build: root.tr("Building")
+        })[run.phase] ?? ({
+            aur: root.tr("Programs from the AUR"),
+            flatpak: root.tr("Flatpak programs"),
+            fit: root.tr("Fitting Muda to the new system"),
+            check: root.tr("Checking that everything loads")
+        })[run.step] ?? root.tr("Starting")
+
+    // What did not work in a run that went on: [text]
+    readonly property var leftovers: run.state !== "done" ? [] : [...(run.steps ?? []).filter(s => s.state === "failed").map(s => `${({ aur: root.tr("AUR"), flatpak: root.tr("Flatpak"), fit: "Muda", check: "Muda" })[s.name] ?? s.name}: ${root.explain(s.error, s.detail)}`)]
+
+    // --- Restore points ---
+    readonly property var points: ways.known ?? []
+    readonly property bool hasPoints: (ways.kind ?? "none") !== "none"
+    readonly property string waysText: root.hasPoints ? root.tr("Before each update the system is saved with %1. Your own files are not part of it").arg(ways.kind) : ways.file && ways.file !== "btrfs" ? root.tr("This disk uses %1, which cannot save states of the system. The packages of before are kept, to go back with them").arg(ways.file) : root.tr("No program for restore points is set up (snapper or timeshift). The packages of before are kept, to go back with them")
+    readonly property string menuText: ({
+            on: root.tr("Restore points are in the menu when the computer starts (GRUB)"),
+            limine: root.tr("Restore points are in the menu when the computer starts (Limine)"),
+            off: root.tr("Restore points can be in the menu when the computer starts")
+        })[ways.menu] ?? root.tr("This boot loader does not show restore points; go back from here")
+    readonly property string undoText: undo.count === 0 ? root.tr("There is no update to undo") : undo.missing.length > 0 ? root.tr("Not possible: %1 packages of before are gone").arg(undo.missing.length) : root.tr("%1 packages back to the version before %2").arg(undo.count).arg(root.dayText(undo.at))
+
+    // --- Choices ---
+    readonly property var everyChoices: [
+        { text: root.tr("Only when I ask"), value: 0 },
+        { text: root.tr("Every day"), value: 1 },
+        { text: root.tr("Every week"), value: 7 }
+    ]
+    readonly property var hourChoices: Array.from({ length: 24 }, (_, h) => ({ text: new Date(2000, 0, 1, h).toLocaleTimeString(Qt.locale(), Locale.ShortFormat), value: h }))
+    readonly property string mudaText: {
+        if (!muda.release)
+            return root.tr("Runs from its source here, so it does not update itself");
+        if (helper.running === "muda" || slow.running === "muda")
+            return root.tr("Building and checking the new version. This takes some minutes");
+        if (root.newMuda)
+            return [root.tr("Version %1 is there").arg(root.newMuda.to), root.newMuda.signed === "yes" ? root.tr("signed") : root.newMuda.signed === "no" ? root.tr("the signature is wrong, it is not installed") : root.tr("not signed, checked by its checksums")].join(" · ");
+        return root.tr("Version %1").arg(muda.version || muda.release);
+    }
+
+    function dayText(seconds: real): string {
+        return new Date(seconds * 1000).toLocaleDateString(Qt.locale(), Locale.ShortFormat);
+    }
+
+    function timeText(seconds: real): string {
+        const day = new Date(seconds * 1000);
+        const time = day.toLocaleTimeString(Qt.locale(), Locale.ShortFormat);
+        return day.toDateString() === new Date().toDateString() ? root.tr("Today, %1").arg(time) : `${root.dayText(seconds)}, ${time}`;
+    }
+
+    function sizeText(bytes: real): string {
+        return bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : bytes >= 1e6 ? `${Math.round(bytes / 1e6)} MB` : bytes > 0 ? `${Math.max(1, Math.round(bytes / 1e3))} kB` : "";
+    }
+
+    function versions(p: var): string {
+        return p.from ? `${p.from} → ${p.to}` : p.to;
+    }
+
+    function brokenText(b: var): string {
+        return ({
+                libs: root.tr("Libraries are gone: %1.").arg(b.name),
+                safe: root.tr("The desktop started with less, because it failed before."),
+                module: root.tr("The module %1 does not start.").arg(b.name),
+                part: root.tr("%1 does not load.").arg(b.name),
+                shell: root.tr("The program of the desktop does not start.")
+            })[b.kind] ?? b.name;
+    }
+
+    // A word of updates.py, or the text of a program
+    function explain(word: string, detail: string): string {
+        return ({
+                cancelled: root.tr("The password was not given."),
+                refused: root.tr("The password was not given."),
+                locked: root.tr("Another program is installing now. Try again when it is done."),
+                battery: root.tr("The battery is too low. Plug in the charger first."),
+                news: root.tr("Read the news of Arch first."),
+                busy: root.tr("It is already working."),
+                offline: root.tr("The servers could not be reached."),
+                space: root.tr("There is not enough space on the disk."),
+                conflict: root.tr("Two packages exclude each other, and one has to be chosen by hand: %1").arg(detail),
+                files: root.tr("Files that belong to no package are in the way: %1").arg(detail),
+                keys: root.tr("A signature is not right."),
+                depends: root.tr("Something installed needs an older version: %1").arg(detail),
+                point: root.tr("The restore point could not be made, so the update did not start. %1").arg(detail),
+                contrib: root.tr("Needs the packages pacman-contrib and fakeroot."),
+                polkit: root.tr("Needs the package polkit."),
+                interrupted: root.tr("It was cut off."),
+                nopoint: root.tr("This restore point is gone."),
+                home: root.tr("Here your own files are part of the system's restore points and would go back too. Undo the last update instead."),
+                boot: root.tr("The kernel lies outside the restore points and would not fit. Undo the last update instead."),
+                layout: root.tr("The disk is arranged in a way that is not known here. Use the menu when the computer starts."),
+                missing: root.tr("These packages of before are gone: %1").arg(detail),
+                nothing: root.tr("There is no update to undo."),
+                byhand: root.tr("This file can lock you out. Change it by hand."),
+                rebuild: root.tr("Muda could not be fitted to the new system; the old build stays. %1").arg(detail),
+                muda: root.tr("Muda could not be updated; the version of now stays. %1").arg(detail)
+            })[word] ?? (detail || word || "");
+    }
+
+    // --- Wishes ---
+    function ask(args: var, then: var): void {
+        root.error = "";
+        helper.call(args, said => {
+            root.error = said.ok ? "" : root.explain(said.error, said.detail ?? "");
+            root.load();
+            then?.(said);
+        }, null);
+    }
+
+    function load(): void {
+        helper.call(["status"], said => {
+            root.available = said.ok || said.error !== "No answer";
+            if (!said.ok)
+                return;
+            root.state = said;
+            if (Object.keys(said.run).length > 0)
+                root.run = said.run;
+            // The program that told how far it is ended with the old desktop
+            if (said.stale)
+                Quickshell.execDetached(["python3", root.program, "follow"]);
+            root.plan();
+        }, null);
+    }
+
+    function refresh(): void {
+        if (!root.running)
+            root.load();
+    }
+
+    function look(): void {
+        root.seen = true;
+        root.ask(["look"], null);
+    }
+
+    function start(args: var): void {
+        if (root.running)
+            return;
+        root.error = "";
+        root.seen = false;
+        root.broken = null;
+        starter.command = ["setsid", "--fork", "--wait", "python3", root.program, "run", ...args];
+        starter.running = true;
+    }
+
+    function install(): void {
+        if (root.canInstall)
+            root.start([]);
+    }
+
+    function undoLast(): void {
+        root.start(["undo"]);
+    }
+
+    function makePoint(): void {
+        root.start(["point"]);
+    }
+
+    function goBack(id: string): void {
+        root.start(["back", id]);
+    }
+
+    function findPoints(): void {
+        root.ask(["points"], null);
+    }
+
+    function prepare(): void {
+        root.ask(["prepare"], null);
+    }
+
+    function showInMenu(): void {
+        root.ask(["bootmenu"], null);
+    }
+
+    function set(key: string, value: var): void {
+        root.ask(["set", key, JSON.stringify(value)], null);
+    }
+
+    function pause(days: int): void {
+        root.set("pausedUntil", days > 0 ? Math.round(Date.now() / 1000) + days * 86400 : 0);
+    }
+
+    function readNews(id: string): void {
+        root.ask(["read", id], null);
+    }
+
+    function openNews(item: var): void {
+        if (/^https:\/\/([a-z]+\.)?archlinux\.org\//.test(item.link))
+            Qt.openUrlExternally(item.link);
+    }
+
+    function installFirmware(id: string): void {
+        root.askSlow(["firmware", id]);
+    }
+
+    function updateMuda(): void {
+        root.askSlow(["muda"]);
+    }
+
+    function mudaBack(): void {
+        root.askSlow(["muda-back"]);
+    }
+
+    function askSlow(args: var): void {
+        root.error = "";
+        slow.call(args, said => {
+            root.error = said.ok ? "" : root.explain(said.error, said.detail ?? "");
+            root.load();
+        }, null);
+    }
+
+    function showDifference(file: string): void {
+        root.ask(["pacnew", "show", file], said => root.difference = said.ok ? { file, text: said.text } : null);
+    }
+
+    // take: true for the new file, false for the one of now
+    function settle(file: string, take: bool): void {
+        root.difference = null;
+        root.ask(["pacnew", take ? "take" : "keep", file], null);
+    }
+
+    function check(): void {
+        helper.call(["check"], said => root.broken = said.broken ?? null, null);
+    }
+
+    function readPast(): void {
+        helper.call(["history"], said => root.past = said.items ?? [], null);
+    }
+
+    function dismiss(): void {
+        root.seen = true;
+        root.broken = null;
+    }
+
+    function restartNow(): void {
+        Quickshell.execDetached(["systemctl", "reboot"]);
+    }
+
+    // --- By itself ---
+
+    // In the waiting hours nobody looks, tells or builds
+    function quietUntil(now: date): real {
+        const s = root.settings;
+        let until = Math.max(0, (s.pausedUntil ?? 0) * 1000);
+        if (!s.quiet || s.quietFrom === s.quietTo)
+            return until;
+        const hour = now.getHours();
+        const inside = s.quietFrom < s.quietTo ? hour >= s.quietFrom && hour < s.quietTo : hour >= s.quietFrom || hour < s.quietTo;
+        if (inside) {
+            const end = new Date(now);
+            end.setHours(s.quietTo, 0, 0, 0);
+            if (end <= now)
+                end.setDate(end.getDate() + 1);
+            until = Math.max(until, end.getTime());
+        }
+        return until;
+    }
+
+    function plan(): void {
+        next.stop();
+        if (!(root.settings.every > 0))
+            return;
+        const due = Math.max(((root.found.at ?? 0) + root.settings.every * 86400) * 1000, root.triedAt + 3600000, root.quietUntil(new Date()));
+        // Five minutes after the start at the soonest; a timer cannot wait longer than 24 days
+        next.interval = Math.min(Math.max(due - Date.now(), 300000), 86400000);
+        next.start();
+    }
+
+    property real triedAt: 0
+
+    function byItself(): void {
+        const now = new Date();
+        const due = ((root.found.at ?? 0) + root.settings.every * 86400) * 1000;
+        if (root.busy || due > now.getTime() || root.quietUntil(now) > now.getTime()) {
+            root.plan();
+            return;
+        }
+        root.triedAt = now.getTime();
+        const before = root.count;
+        helper.call(["look"], () => {
+            helper.call(["status"], said => {
+                if (!said.ok)
+                    return;
+                root.state = said;
+                root.plan();
+                if (root.count > 0 && root.count !== before || root.warnings.length > 0)
+                    notice.tell(root.headline, root.sentence, root.tr("Show"), "show");
+                if (root.settings.autoMuda && root.newMuda && root.newMuda.signed !== "no" && !said.low)
+                    root.updateMuda();
+            }, null);
+        }, null);
+    }
+
+    Timer {
+        id: next
+
+        onTriggered: root.byItself()
+    }
+
+    // After an update the first start looks once whether everything loads
+    Timer {
+        interval: 30000
+        running: Boolean(root.state.after) && !root.running
+        onTriggered: helper.call(["checked"], said => {
+            root.broken = said.broken ?? [];
+            if (root.broken.length > 0)
+                notice.tell(root.tr("Something of the desktop does not load"), root.broken.map(b => root.brokenText(b)).slice(0, 3).join(" "), root.tr("Go back"), "show");
+        }, null)
+    }
+
+    onRunChanged: {
+        if (root.run.state === "done" && root.run.broken?.length > 0 && !root.seen)
+            root.broken = root.run.broken;
+    }
+
+    readonly property string folder: `${String(Quickshell.env("MUDA_MODULES_ROOT") || "") || Quickshell.shellPath("../modules")}/updates`
+    readonly property string program: `${root.folder}/updates.py`
+    readonly property string stateFolder: `${Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state"}/muda/updates`
+
+    HelperProcess {
+        id: helper
+
+        script: `file://${root.program}`
+    }
+
+    // Minutes: the rest does not wait for it
+    HelperProcess {
+        id: slow
+
+        script: `file://${root.program}`
+    }
+
+    // In a session of its own (setsid), so that it goes on without the desktop
+    Process {
+        id: starter
+
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    const said = JSON.parse(text.trim().split("\n").pop());
+                    root.error = said.ok ? "" : root.explain(said.error, said.detail ?? "");
+                } catch (e) {}
+            }
+        }
+        onExited: { // qmllint disable signal-handler-parameters
+            progressFile.reload();
+            root.load();
+        }
+    }
+
+    FileView {
+        id: progressFile
+
+        path: root.ready ? `${root.stateFolder}/run.json` : ""
+        watchChanges: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: {
+            try {
+                root.run = JSON.parse(text());
+            } catch (e) {}
+        }
+    }
+
+    Process {
+        id: notice
+
+        function tell(title: string, text: string, action: string, name: string): void {
+            if (notice.running)
+                return;
+            command = ["notify-send", "-a", root.tr("Updates"), "-i", "system-software-update", "-A", `${name}=${action}`, "--", title, text.replace(/&/g, "&amp;").replace(/</g, "&lt;")];
+            running = true;
+        }
+
+        stdout: StdioCollector {
+            onStreamFinished: {
+                if (text.trim() === "show" && !root.locked)
+                    root.opener?.();
+            }
+        }
+    }
+
+    Component.onCompleted: root.load()
+}

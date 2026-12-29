@@ -42,15 +42,24 @@ Scope {
     readonly property alias timelang: timelangService
     readonly property alias fonts: fontsService
     readonly property alias privacy: privacyService
+    readonly property alias security: securityService
+    readonly property alias near: nearService
     readonly property alias devices: devicesService
     readonly property alias printers: printersService
     readonly property alias inputs: inputsService
     readonly property alias storage: storageService
     readonly property alias sound: soundService
+    readonly property alias equaliser: equaliserService
     readonly property alias disks: disksService
+    readonly property alias care: careService
     readonly property alias gamepads: gamepadsService
     readonly property alias known: knownService
     readonly property alias accounts: accountsService
+    readonly property alias deviceKeys: deviceKeysService
+    readonly property alias hardware: hardwareService
+    readonly property alias updates: updatesService
+    readonly property alias widgets: widgetsService
+    readonly property alias search: searchService
 
     ProfileService { id: profileService }
     ClockService { id: clockService }
@@ -95,10 +104,17 @@ Scope {
     }
     DevicesService { id: devicesService }
     PrintersService { id: printersService }
+    DeviceKeysService { id: deviceKeysService; inputs: inputsService; network: networkService; layouts: layoutsService; apps: appsService; shortcuts: shortcutsService }
     InputsService { id: inputsService }
+    HardwareService { id: hardwareService; style: profileService.name }
+    UpdatesService { id: updatesService }
+    WidgetsService { id: widgetsService; services: root }
+    SearchService { id: searchService }
     StorageService { id: storageService }
     DisksService { id: disksService }
+    CareService { id: careService; storage: storageService }
     SoundService { id: soundService; audio: audioService }
+    EqualiserService { id: equaliserService }
     GamepadsService { id: gamepadsService }
     KnownService { id: knownService; displays: displaysService; system: systemService; taskbar: taskbarService; wallpaper: wallpaperService; inputs: inputsService }
 
@@ -115,4 +131,6 @@ Scope {
     TimeLanguageService { id: timelangService }
     FontsService { id: fontsService }
     PrivacyService { id: privacyService }
+    SecurityService { id: securityService; privacy: privacyService }
+    NearService { id: nearService; security: securityService }
 }

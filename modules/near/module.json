@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "name": "near",
+  "description": "Phones by KDE Connect, files to near devices by LocalSend and Bluetooth",
+  "provides": "near",
+  "needs": ["python3", "openssl"],
+  "settings": [],
+  "hooks": {}
+}

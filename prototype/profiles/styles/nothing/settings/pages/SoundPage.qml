@@ -44,6 +44,10 @@ Column {
         onMoved: v => root.audio.setVolume(v)
         onMuteMoved: root.audio.toggleMute()
     }
+    EqualiserGroup {
+        kit: root.kit
+        eq: root.services?.equaliser ?? null
+    }
     Side {
         title: root.tr("Input")
         kind: "in"

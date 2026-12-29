@@ -1,0 +1,491 @@
+#!/usr/bin/python3 -I
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""The part of the updates that needs the administrator. Asked for through pkexec, one password per call.
+
+  muda-update start install ID [no-point]   restore point, then pacman -Syu
+  muda-update start point ID                only a restore point
+  muda-update start back ID POINT           the system as it was at that point, from the next start on
+  muda-update start undo ID                 the packages of the last update, back from the cache; all or none
+  muda-update points                        the restore points there are
+  muda-update pacnew show|keep|take FILE    a new version of a settings file under /etc
+  muda-update bootmenu                      restore points in the menu of GRUB, by grub-btrfs
+  muda-update prepare                       snapper for a btrfs system that has no restore points yet
+
+`start` copies this file to /run/muda-update and goes on as a service of the system: an update replaces parts of
+the running desktop, which may end in the middle. How far it is: /run/muda-update/status.json
+"""
+
+import difflib
+import fcntl
+import glob
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+RUN, KEPT = Path("/run/muda-update"), Path("/var/lib/muda-update")
+STATUS, POINTS, LOG = RUN / "status.json", KEPT / "points.json", Path("/var/log/muda-update.log")
+SYNC, LOCK, PACLOG = Path("/var/lib/pacman/sync"), Path("/var/lib/pacman/db.lck"), Path("/var/log/pacman.log")
+TITLE = "Muda: before the update"
+# A wrong one of these locks everybody out or stops the start: only by hand
+NEVER = {"passwd", "shadow", "group", "gshadow", "subuid", "subgid", "fstab", "crypttab", "sudoers"}
+ENV = {"PATH": "/usr/bin:/usr/sbin:/bin:/sbin", "LC_ALL": "C.UTF-8", "HOME": "/root"}
+said = {}
+
+
+class Problem(Exception):
+    """A word the interface knows, and more about it."""
+
+    def __init__(self, word, detail=""):
+        super().__init__(word)
+        self.word, self.detail = word, detail
+
+
+def run(*args, env=None, wait=None):
+    try:
+        done = subprocess.run(args, capture_output=True, text=True, errors="replace", stdin=subprocess.DEVNULL,
+                              env={**ENV, **(env or {})}, timeout=wait)
+        return done.returncode, done.stdout.strip(), done.stderr.strip()
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return 127, "", str(e)
+
+
+def must(word, *args, **more):
+    code, out, err = run(*args, **more)
+    if code:
+        raise Problem(word, (err or out)[-600:])
+    return out
+
+
+def write(path, data):
+    path.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
+    new = path.with_name(f".{path.name}.new")
+    new.write_text(json.dumps(data))
+    new.chmod(0o644)
+    new.replace(path)
+
+
+def tell(**more):
+    said.update(more)
+    write(STATUS, said)
+
+
+# --- What this computer is ---
+
+def mounts():
+    """{ place: (root inside the file system, kind, device) }"""
+    found = {}
+    for line in Path("/proc/self/mountinfo").read_text().splitlines():
+        left, right = line.split(" - ", 1)
+        f, r = left.split(), right.split()
+        found[f[4]] = (f[3], r[0], r[1])
+    return found
+
+
+def snapper_config():
+    """Name of snapper's configuration for the system, "" without one. Only root can read them."""
+    for path in sorted(glob.glob("/etc/snapper/configs/*")):
+        try:
+            if re.search(r'^\s*SUBVOLUME="?/"?\s*$', Path(path).read_text(), re.M):
+                return os.path.basename(path)
+        except OSError:
+            continue
+    return ""
+
+
+def timeshift_ready():
+    try:
+        said = json.loads(Path("/etc/timeshift/timeshift.json").read_text())
+        return bool(shutil.which("timeshift") and said.get("backup_device_uuid"))
+    except (OSError, ValueError):
+        return False
+
+
+def kind():
+    if shutil.which("snapper") and snapper_config():
+        return "snapper"
+    return "timeshift" if timeshift_ready() else "none"
+
+
+def main_subvolume():
+    """The name the system starts from, as fstab or the boot loader say it; "" when it is the default one"""
+    for line in Path("/etc/fstab").read_text().splitlines():
+        f = line.split("#")[0].split()
+        if len(f) > 3 and f[1] == "/" and (m := re.search(r"(?:^|,)subvol=([^,]+)", f[3])):
+            return m[1].strip("/")
+    m = re.search(r"rootflags=\S*?subvol=([^,\s]+)", Path("/proc/cmdline").read_text())
+    return m[1].strip("/") if m else ""
+
+
+def started_point():
+    """Number of the restore point that runs now, chosen in the boot menu; "" for the usual system"""
+    m = re.search(r"/(\d+)/snapshot$", mounts().get("/", ("",))[0])
+    return m[1] if m else ""
+
+
+# --- Restore points ---
+
+def points():
+    which, found = kind(), []
+    if which == "snapper":
+        name = snapper_config()
+        out = must("points", "snapper", "-c", name, "--iso", "--jsonout", "list", "--columns", "number,type,date,description")
+        for p in json.loads(out).get(name, []):
+            if p.get("number"):
+                found.append({"id": str(p["number"]), "date": str(p.get("date") or ""), "text": str(p.get("description") or "")[:120]})
+    elif which == "timeshift":
+        for line in must("points", "timeshift", "--list", "--scripted").splitlines():
+            if m := re.match(r"\d+\s+>\s+(\d{4}-\d\d-\d\d)_(\d\d)-(\d\d)-(\d\d)\s*(.*)", line.strip()):
+                found.append({"id": f"{m[1]}_{m[2]}-{m[3]}-{m[4]}", "date": f"{m[1]} {m[2]}:{m[3]}:{m[4]}", "text": m[5].strip()[:120]})
+    said = {"at": int(time.time()), "kind": which, "points": found[::-1][:60], "started": started_point()}
+    write(POINTS, said)
+    return said
+
+
+def point():
+    which = kind()
+    if which == "snapper":
+        return must("point", "snapper", "-c", snapper_config(), "create", "--type", "single", "--cleanup-algorithm", "number",
+                    "--print-number", "--description", TITLE)
+    if which == "timeshift":
+        must("point", "timeshift", "--create", "--scripted", "--comments", TITLE)
+        return points()["points"][0]["id"]
+    return ""
+
+
+def kernels(root):
+    return {os.path.basename(os.path.dirname(p)) for p in glob.glob(f"{glob.escape(str(root))}/usr/lib/modules/*/pkgbase")}
+
+
+def kernel_outside():
+    """The kernel lies on a partition that restore points do not hold"""
+    place = mounts().get("/boot")
+    return bool(place and place[1] != "btrfs") or any(glob.glob(f"{d}/EFI/Linux/*.efi") for d in ("/efi", "/boot/efi", "/boot"))
+
+
+def home_inside():
+    """The files of the users are part of the system's subvolume and would go back with it"""
+    return os.path.isdir("/home") and os.stat("/home").st_dev == os.stat("/").st_dev and any(os.scandir("/home"))
+
+
+def back(ident):
+    which = kind()
+    if which == "none" or ident not in [p["id"] for p in points()["points"]]:
+        raise Problem("nopoint")
+    if which == "timeshift":
+        must("back", "timeshift", "--restore", "--snapshot", ident, "--scripted", "--yes")
+        return
+    source, main = Path(f"/.snapshots/{ident}/snapshot"), main_subvolume()
+    if home_inside():
+        raise Problem("home")
+    if kernel_outside() and kernels(source) != kernels("/"):
+        raise Problem("boot")
+    if not main:
+        must("back", "snapper", "-c", snapper_config(), "rollback", ident)
+        return
+    if ".." in main.split("/") or "subvolid=" in Path("/proc/cmdline").read_text():
+        raise Problem("layout")
+    device = mounts()["/"][2]
+    top = RUN / "top"
+    top.mkdir(exist_ok=True)
+    must("back", "mount", "-t", "btrfs", "-o", "subvolid=5", device, str(top))
+    try:
+        now, new = top / main, top / f"{main}.muda-new"
+        old = top / f"{main}-before-{time.strftime('%Y%m%d-%H%M%S')}"
+        if not now.is_dir() or now.stat().st_ino != 256:
+            raise Problem("layout")
+        if new.exists():
+            must("back", "btrfs", "subvolume", "delete", str(new))
+        inner = [line.split(" path ", 1)[1] for line in must("back", "btrfs", "subvolume", "list", "-o", str(now)).splitlines() if " path " in line]
+        must("back", "btrfs", "subvolume", "snapshot", str(source), str(new))
+        # Taken in the middle of a transaction, and the number of the subvolume is another one now
+        (new / "var/lib/pacman/db.lck").unlink(missing_ok=True)
+        table = new / "etc/fstab"
+        lines = table.read_text().splitlines(keepends=True)
+        table.write_text("".join(re.sub(r"subvolid=\d+,|,subvolid=\d+", "", x) if len(x.split()) > 1 and x.split()[1] == "/" else x for x in lines))
+        now.rename(old)
+        try:
+            new.rename(now)
+        except OSError:
+            old.rename(now)
+            raise
+        # Subvolumes inside, such as the restore points themselves, are not part of a point: they move along
+        left = []
+        for path in inner:
+            if not path.startswith(main + "/"):
+                continue
+            rest = path[len(main) + 1:]
+            try:
+                if (now / rest).is_dir():
+                    (now / rest).rmdir()
+                (now / rest).parent.mkdir(parents=True, exist_ok=True)
+                (old / rest).rename(now / rest)
+            except OSError:
+                left.append(rest)
+        tell(kept=old.name, left=left)
+    finally:
+        run("umount", str(top))
+
+
+# --- Packages ---
+
+def transactions(text):
+    """Of pacman.log: [{ at, full, done, items: [{ name, from, to }] }], oldest first"""
+    found, full, now = [], False, None
+    for line in text.splitlines():
+        m = re.match(r"\[([^\]]+)\] \[(PACMAN|ALPM)\] (.*)", line)
+        if not m:
+            continue
+        what = m[3]
+        if what == "starting full system upgrade":
+            full = True
+        elif what == "transaction started":
+            now = {"at": m[1], "full": full, "done": False, "items": []}
+            found.append(now)
+        elif what == "transaction completed" and now:
+            now["done"], full = True, False
+        elif now and (u := re.fullmatch(r"(?:upgraded|downgraded) (\S+) \((\S+) -> (\S+)\)", what)):
+            now["items"].append({"name": u[1], "from": u[2], "to": u[3]})
+    return found
+
+
+def tail(path, size):
+    try:
+        with open(path, "rb") as f:
+            f.seek(max(0, os.path.getsize(path) - size))
+            return f.read().decode(errors="replace")
+    except OSError:
+        return ""
+
+
+def undo_plan():
+    """The last whole update and the files to undo it: { at, count, files, missing }"""
+    last = next((t for t in reversed(transactions(tail(PACLOG, 8_000_000))) if t["full"] and t["items"]), None)
+    if not last:
+        return {"at": "", "count": 0, "files": [], "missing": []}
+    installed = dict(x.split(" ", 1) for x in run("pacman", "-Q")[1].splitlines() if " " in x)
+    folders = run("pacman-conf", "CacheDir")[1].splitlines() or ["/var/cache/pacman/pkg/"]
+    files, missing = [], []
+    for i in last["items"]:
+        if installed.get(i["name"]) != i["to"]:
+            continue # changed again since, or gone
+        name = glob.escape(f"{i['name']}-{i['from']}")
+        hits = [p for d in folders for p in glob.glob(f"{glob.escape(d)}/{name}-*.pkg.tar.*") if re.search(r"-[a-z0-9_]+\.pkg\.tar\.(zst|xz|gz)$", p[len(d):])]
+        files.append(hits[0]) if hits else missing.append(i["name"])
+    return {"at": last["at"], "count": len(files) + len(missing), "files": files, "missing": missing}
+
+
+def pacman(*args, env=None):
+    """Runs it and tells every step. Returns (code, output)"""
+    lines, count = [], 0
+    proc = subprocess.Popen(["pacman", "--noconfirm", *args], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                            text=True, errors="replace", env={**ENV, **(env or {})})
+    with open(LOG, "a") as log:
+        for line in proc.stdout:
+            log.write(line)
+            log.flush()
+            line = line.strip()
+            lines.append(line)
+            if m := re.match(r"Packages \((\d+)\)", line):
+                tell(total=int(m[1]), done=0)
+            elif line.endswith(" downloading..."):
+                tell(step="download", name=line.split()[0])
+            elif m := re.match(r"(?:\(\d+/\d+\) )?(?:upgrading|installing|reinstalling|downgrading|removing) (\S+?)\.\.\.", line):
+                count += 1
+                tell(step="install", name=m[1], done=count)
+            elif "Running post-transaction hooks" in line:
+                tell(step="finish", name="")
+    return proc.wait(), "\n".join(lines[-60:])
+
+
+def trouble(text):
+    """pacman's last words as one of ours"""
+    known = [("conflict", r"unresolvable package conflicts|are in conflict"), ("files", r"exists in filesystem|conflicting files"),
+             ("space", r"not enough free disk space|No space left"), ("keys", r"signature|PGP|keyring"), ("depends", r"could not satisfy dependencies"),
+             ("offline", r"failed to synchronize|failed retrieving|Could not resolve host|failed to retrieve"), ("locked", r"unable to lock database")]
+    word = next((w for w, find in known if re.search(find, text, re.I)), "pacman")
+    return Problem(word, "\n".join(x for x in text.splitlines() if re.match(r"error|::|.*exists in filesystem", x))[-900:] or text[-600:])
+
+
+def install(with_point):
+    if LOCK.exists():
+        raise Problem("locked")
+    if with_point:
+        tell(step="point")
+        tell(point=point())
+    # Lists that are newer than the programs make the next small installation a partial upgrade
+    saved = KEPT / "sync"
+    shutil.rmtree(saved, ignore_errors=True)
+    if SYNC.is_dir():
+        shutil.copytree(SYNC, saved)
+    start = PACLOG.stat().st_size if PACLOG.exists() else 0
+    quiet = {"SNAP_PAC_SKIP": "y", "SKIP_AUTOSNAP": "1"} if said.get("point") else {}
+    tell(step="lists")
+    code, text = pacman("-Syu", env=quiet)
+    if code and trouble(text).word == "keys":
+        rings = [p for p in run("pacman", "-Qq")[1].splitlines() if p.endswith("-keyring") and not run("pacman", "-Si", p)[0]]
+        if rings:
+            tell(step="keys")
+            pacman("-Sy", "--needed", *rings, env=quiet)
+            start = PACLOG.stat().st_size
+            tell(step="lists")
+            code, text = pacman("-Syu", env=quiet)
+    with open(PACLOG, errors="replace") as f:
+        f.seek(start)
+        began = "transaction started" in f.read()
+    if code and not began and saved.is_dir():
+        old = SYNC.with_name("sync.muda-old")
+        shutil.rmtree(old, ignore_errors=True)
+        SYNC.rename(old)
+        shutil.move(saved, SYNC)
+        shutil.rmtree(old, ignore_errors=True)
+    shutil.rmtree(saved, ignore_errors=True)
+    tell(changed=began)
+    if code:
+        raise trouble(text)
+
+
+def undo():
+    plan = undo_plan()
+    if plan["missing"]:
+        raise Problem("missing", " ".join(plan["missing"]))
+    if not plan["files"]:
+        raise Problem("nothing")
+    if LOCK.exists():
+        raise Problem("locked")
+    code, text = pacman("-U", *plan["files"])
+    if code:
+        raise trouble(text)
+    tell(changed=True)
+
+
+# --- Settings files with a new version ---
+
+def pacnew(verb, name):
+    new = Path(name)
+    if not new.is_absolute() or new.suffix != ".pacnew" or Path(os.path.realpath(new)) != new or not new.is_relative_to("/etc") or not new.is_file():
+        raise Problem("file")
+    old = new.with_suffix("")
+    if verb == "show":
+        a, b = (p.read_text(errors="replace").splitlines() if p.is_file() else [] for p in (old, new))
+        return {"text": "\n".join(difflib.unified_diff(a, b, "now", "new", lineterm="", n=2))[:60000]}
+    if verb == "take":
+        if old.name in NEVER or old.is_relative_to("/etc/sudoers.d") or old.is_relative_to("/etc/pam.d"):
+            raise Problem("byhand")
+        if old.is_symlink():
+            raise Problem("file")
+        if old.exists():
+            shutil.copy2(old, old.with_name(f"{old.name}.before-{time.strftime('%Y%m%d-%H%M%S')}"))
+        new.replace(old)
+    elif verb == "keep":
+        new.unlink()
+    else:
+        raise Problem("verb")
+    return {}
+
+
+def prepare():
+    if mounts()["/"][1] != "btrfs":
+        raise Problem("nobtrfs")
+    if not shutil.which("snapper"):
+        raise Problem("nosnapper")
+    if kind() != "none" or os.path.exists("/.snapshots"):
+        raise Problem("exists")
+    must("prepare", "snapper", "-c", "root", "create-config", "/")
+    must("prepare", "snapper", "-c", "root", "set-config", "TIMELINE_CREATE=no", "NUMBER_LIMIT=10", "NUMBER_LIMIT_IMPORTANT=5")
+    run("systemctl", "enable", "--now", "snapper-cleanup.timer")
+    return points()
+
+
+# --- Ways in ---
+
+def start(verb, ident, rest):
+    shape = {"install": r"(no-point)?", "point": "", "undo": "", "back": r"\d+|\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d"}
+    if verb not in shape or not re.fullmatch(r"[0-9]{1,20}", ident) or len(rest) > 1 or not re.fullmatch(shape[verb], "".join(rest)):
+        raise Problem("verb")
+    RUN.mkdir(mode=0o755, exist_ok=True)
+    with open(RUN / "lock", "w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            raise Problem("busy") from None
+    mine = RUN / "muda-update"
+    shutil.copyfile(__file__, RUN / "new")
+    (RUN / "new").chmod(0o755)
+    (RUN / "new").replace(mine)
+    said.clear()
+    tell(id=ident, verb=verb, state="working", step="start", done=0, total=0, name="")
+    order = [str(mine), "work", verb, ident, *rest]
+    if os.path.isdir("/run/systemd/system"):
+        order = ["systemd-inhibit", "--what=sleep:shutdown:handle-lid-switch", "--who=Muda", "--why=The system is being updated", *order]
+    if os.path.isdir("/run/systemd/system"):
+        run("systemctl", "reset-failed", "muda-update.service")
+        must("start", "systemd-run", "--unit=muda-update", "--collect", "--quiet", "--description=Update of the system by Muda", *order)
+    else:
+        subprocess.Popen(order, start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=ENV)
+    return {}
+
+
+def work(verb, ident, rest):
+    os.umask(0o022)
+    with open(RUN / "lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        LOG.write_text("")
+        KEPT.mkdir(mode=0o755, exist_ok=True)
+        said.update(id=ident, verb=verb, state="working", step="start", done=0, total=0, name="")
+        try:
+            if verb == "install":
+                install(rest != ["no-point"])
+            elif verb == "point":
+                tell(step="point")
+                tell(point=point())
+            elif verb == "back":
+                tell(step="back")
+                back(rest[0])
+            else:
+                undo()
+            end = {"state": "done", "error": "", "detail": ""}
+        except Problem as e:
+            end = {"state": "failed", "error": e.word, "detail": e.detail}
+        except Exception as e:
+            end = {"state": "failed", "error": "other", "detail": f"{type(e).__name__}: {e}"}
+        try:
+            points()
+        except (Problem, ValueError, OSError):
+            pass
+        tell(name="", **end)
+
+
+def main(args):
+    os.umask(0o022)
+    match args:
+        case ["start", verb, ident, *rest]:
+            return start(verb, ident, rest)
+        case ["points"]:
+            return points()
+        case ["pacnew", verb, name]:
+            return pacnew(verb, name)
+        case ["bootmenu"]:
+            must("bootmenu", "systemctl", "enable", "--now", "grub-btrfsd.service")
+            return {}
+        case ["prepare"]:
+            return prepare()
+    raise Problem("verb")
+
+
+if __name__ == "__main__":
+    if os.geteuid():
+        sys.exit("muda-update: needs the administrator")
+    if sys.argv[1:2] == ["work"]:
+        work(sys.argv[2], sys.argv[3], sys.argv[4:])
+        sys.exit()
+    try:
+        print(json.dumps({"ok": True, **main(sys.argv[1:])}))
+    except Problem as e:
+        print(json.dumps({"ok": False, "error": e.word, "detail": e.detail}))
+    except Exception as e:
+        print(json.dumps({"ok": False, "error": "other", "detail": f"{type(e).__name__}: {e}"}))

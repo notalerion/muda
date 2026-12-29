@@ -1,15 +1,31 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Explorer look for Dolphin: see README.md
+#include <KActionCollection>
+#include <KColorScheme>
+#include <KConfigGroup>
 #include <KFilePlacesModel>
+#include <KIO/FileSystemFreeSpaceJob>
 #include <KIO/Global>
 #include <KLocalizedString>
 #include <KPropertiesDialog>
+#include <KSharedConfig>
 #include <KUrlNavigator>
+#include <KXMLGUIFactory>
+#include <KXmlGuiWindow>
 #include <QtWidgets>
 
 namespace {
 
+// Windows: all of Explorer. Nothing: our layout, names and This PC. Plain: names and This PC in the user's own Dolphin
+enum class Look { Windows, Nothing, Plain };
+Look look = Look::Windows;
+
 const QUrl homePage(QStringLiteral("recentlyused:/files"));
+const QUrl pcPage(QStringLiteral("recentlyused:/locations")); // an address that Dolphin can open; the page covers its list
+
+bool isPc(const QUrl &url) { return url.scheme() == pcPage.scheme() && url.path().startsWith(pcPage.path()); }
+bool isHome(const QUrl &url) { return look == Look::Windows && url.scheme() == homePage.scheme() && !isPc(url); }
+bool isRoot(const QUrl &url) { return url.isLocalFile() && url.path() == "/"; }
 
 // --- Names as Windows has them: English, Portuguese, Brazilian Portuguese, Spanish ---
 
@@ -37,7 +53,18 @@ const QHash<QString, QStringList> &names()
         {"recent", {"Recent", "Recentes", "Recentes", "Recientes"}},
         {"local", {"Stored locally", "Armazenado localmente", "Armazenado localmente", "Almacenado localmente"}},
         {"pc", {"This PC", "Este PC", "Este Computador", "Este equipo"}},
-        {"disk", {"Local Disk (/)", "Disco Local (/)", "Disco Local (/)", "Disco local (/)"}},
+        {"disk", {"Local Disk (C:)", "Disco Local (C:)", "Disco Local (C:)", "Disco local (C:)"}},
+        {"system", {"System", "Sistema", "Sistema", "Sistema"}},
+        {"folders", {"Folders", "Pastas", "Pastas", "Carpetas"}},
+        {"drives", {"Devices and drives", "Dispositivos e unidades", "Dispositivos e unidades", "Dispositivos y unidades"}},
+        {"network", {"Network locations", "Localizações de rede", "Locais de rede", "Ubicaciones de red"}},
+        {"free", {"%1 free of %2", "%1 livres de %2", "%1 livres de %2", "%1 disponibles de %2"}},
+        {"openwith", {"Open with", "Abrir com", "Abrir com", "Abrir con"}},
+        {"share", {"Share", "Partilhar", "Compartilhar", "Compartir"}},
+        {"tools", {"File tools", "Ferramentas de ficheiros", "Ferramentas de arquivos", "Herramientas de archivos"}},
+        {"refresh", {"Refresh", "Atualizar", "Atualizar", "Actualizar"}},
+        {"more", {"Show more options", "Mostrar mais opções", "Mostrar mais opções", "Mostrar más opciones"}},
+        {"eject", {"Eject", "Ejetar", "Ejetar", "Expulsar"}},
         {"search", {"Search %1", "Procurar em %1", "Pesquisar em %1", "Buscar en %1"}},
         {"newtab", {"Add new tab", "Adicionar novo separador", "Adicionar nova guia", "Agregar nueva pestaña"}},
     };
@@ -54,6 +81,23 @@ int language() // column of the table, -1 for any other language
 }
 
 QString name(const QString &key) { return names().value(key).value(qMax(0, language())); }
+
+QString rootName() { return name(look == Look::Windows ? "disk" : "system"); }
+
+// The label of a disk is often the name of the system on it: no window shows that. The disk keeps its label
+QString neutral(const QString &label)
+{
+    static const QStringList real = [] {
+        QStringList out{QSysInfo::prettyProductName(), QSysInfo::productType(), QSysInfo::machineHostName()};
+        QSettings os(QStringLiteral("/etc/os-release"), QSettings::IniFormat);
+        out << os.value("NAME").toString() << os.value("ID").toString();
+        out.removeIf([](const QString &s) { return s.size() < 3; });
+        return out;
+    }();
+    for (const QString &r : real)
+        if (label.contains(r, Qt::CaseInsensitive)) return look == Look::Windows ? name("disk").section(" (", 0, 0) : name("system");
+    return label;
+}
 
 void rename(QAction *action)
 {
@@ -106,7 +150,7 @@ public:
             fit();
         });
         connect(this, &QTreeWidget::itemClicked, this, [this](QTreeWidgetItem *i) {
-            if (path(i).isEmpty()) i->setExpanded(!i->isExpanded());
+            if (path(i).isEmpty()) Q_EMIT chosen(pcPage);
             else Q_EMIT chosen(QUrl::fromLocalFile(path(i)));
         });
         connect(&m_watch, &QFileSystemWatcher::directoryChanged, this, [this](const QString &dir) {
@@ -127,12 +171,13 @@ public:
         });
     }
 
-    void mark(const QString &dir) // open the way to a folder and select it; empty selects nothing
+    void mark(const QString &dir, bool pc) // open the way to a folder and select it; empty selects nothing
     {
         const QSignalBlocker quiet(this);
         clearSelection();
         setCurrentItem(nullptr);
-        if (!dir.isEmpty()) {
+        if (pc) topLevelItem(0)->setSelected(true);
+        else if (!dir.isEmpty()) {
             const QString home = QDir::homePath();
             const bool own = dir == home || dir.startsWith(home + '/');
             QTreeWidgetItem *at = topLevelItem(0)->child(own ? 0 : 1);
@@ -271,6 +316,291 @@ private:
     QList<QPushButton *> m_tiles;
 };
 
+// --- This PC: folders, drives with their free space, places in the network ---
+
+class Tile : public QAbstractButton // one click selects, two open
+{
+    Q_OBJECT
+public:
+    Tile(const QIcon &icon, const QString &text, QWidget *parent) : QAbstractButton(parent)
+    {
+        setIcon(icon);
+        setText(text);
+        setCheckable(true);
+        setAutoExclusive(true);
+        setFocusPolicy(Qt::StrongFocus);
+        setAttribute(Qt::WA_Hover);
+        setContextMenuPolicy(Qt::CustomContextMenu);
+        connect(this, &QWidget::customContextMenuRequested, this, [this] { setChecked(true); });
+    }
+    void setSpace(qulonglong size, qulonglong free)
+    {
+        m_size = size;
+        m_free = free;
+        update();
+    }
+Q_SIGNALS:
+    void opened();
+
+protected:
+    void mouseDoubleClickEvent(QMouseEvent *e) override { if (e->button() == Qt::LeftButton) Q_EMIT opened(); }
+    void keyPressEvent(QKeyEvent *e) override
+    {
+        if (e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter) Q_EMIT opened();
+        else QAbstractButton::keyPressEvent(e);
+    }
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.setPen(Qt::NoPen);
+        const qreal strength = isChecked() ? (underMouse() ? 0.18 : 0.13) : underMouse() ? 0.07 : 0;
+        p.setBrush(veil(palette(), strength));
+        p.drawRoundedRect(rect(), 4, 4);
+        icon().paint(&p, QRect(8, (height() - 48) / 2, 48, 48));
+        const int left = 64, wide = width() - left - 10, line = fontMetrics().height();
+        const int rows = m_size ? line * 2 + 20 : line;
+        int y = (height() - rows) / 2;
+        const auto write = [&](const QString &text, qreal strength) {
+            p.setPen(veil(palette(), strength));
+            p.drawText(QRect(left, y, wide, line), Qt::AlignLeft | Qt::AlignVCenter, fontMetrics().elidedText(text, Qt::ElideRight, wide));
+            y += line;
+        };
+        write(text(), 1);
+        if (!m_size) return;
+        const double used = 1 - double(m_free) / m_size;
+        const bool full = used > 0.9;
+        const QColor bar = look == Look::Windows ? QColor(full ? "#da2626" : "#26a0da")
+            : look == Look::Nothing              ? (full ? QColor("#d71921") : palette().color(QPalette::Text))
+                                                 : (full ? KColorScheme(QPalette::Active).foreground(KColorScheme::NegativeText).color() : palette().color(QPalette::Highlight));
+        const QRectF track(left, y + 3, wide, 14);
+        QPainterPath shape;
+        shape.addRoundedRect(track, 2, 2);
+        p.setPen(Qt::NoPen);
+        p.fillPath(shape, veil(palette(), 0.14));
+        p.setClipPath(shape);
+        p.fillRect(QRectF(track.x(), track.y(), track.width() * used, track.height()), bar);
+        p.setClipping(false);
+        y += 20;
+        const auto size = [](qulonglong b) { return QLocale::system().formattedDataSize(b, b < (10ULL << 30) ? 2 : 0, QLocale::DataSizeTraditionalFormat); };
+        write(name("free").arg(size(m_free), size(m_size)), 0.7);
+    }
+
+private:
+    qulonglong m_size = 0, m_free = 0;
+};
+
+class PcPage : public QScrollArea
+{
+    Q_OBJECT
+public:
+    PcPage(QWidget *view, KFilePlacesModel *model, const QHash<QString, QString> &shown) : QScrollArea(view), m_view(view), m_model(model), m_shown(shown)
+    {
+        setObjectName("mudaPc");
+        setFrameShape(QFrame::NoFrame);
+        setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        setWidgetResizable(true);
+        m_ground = new QWidget;
+        m_ground->setAutoFillBackground(true);
+        m_ground->setBackgroundRole(QPalette::Base);
+        setWidget(m_ground);
+        setContextMenuPolicy(Qt::PreventContextMenu); // else that of the toolbars opens
+        m_ground->setContextMenuPolicy(Qt::PreventContextMenu);
+        m_soon.setSingleShot(true);
+        m_soon.setInterval(100);
+        connect(&m_soon, &QTimer::timeout, this, [this] { if (isVisible()) fill(); });
+        const auto again = qOverload<>(&QTimer::start);
+        connect(model, &QAbstractItemModel::rowsInserted, &m_soon, again);
+        connect(model, &QAbstractItemModel::rowsRemoved, &m_soon, again);
+        connect(model, &QAbstractItemModel::dataChanged, &m_soon, again);
+        connect(model, &QAbstractItemModel::modelReset, &m_soon, again);
+        connect(model, &KFilePlacesModel::setupDone, this, [this](const QModelIndex &i, bool good) {
+            if (good && i == m_wanted) Q_EMIT chosen(m_model->url(i));
+            m_wanted = QPersistentModelIndex();
+        });
+        view->installEventFilter(this);
+    }
+
+    void setShown(bool on)
+    {
+        if (on == !isHidden() && on == m_filled) return;
+        m_filled = on;
+        setGeometry(m_view->rect());
+        setVisible(on);
+        if (!on) return;
+        raise();
+        fill();
+        setFocus();
+    }
+
+Q_SIGNALS:
+    void chosen(const QUrl &url);
+    void beside(const QUrl &url); // in a new tab
+
+protected:
+    bool eventFilter(QObject *o, QEvent *e) override
+    {
+        if (o == m_view && e->type() == QEvent::Resize) setGeometry(m_view->rect());
+        return QScrollArea::eventFilter(o, e);
+    }
+    void resizeEvent(QResizeEvent *e) override
+    {
+        QScrollArea::resizeEvent(e);
+        place();
+    }
+
+private:
+    struct Group {
+        QString key;
+        QToolButton *head;
+        QList<Tile *> tiles;
+    };
+
+    void fill()
+    {
+        for (const Group &g : std::as_const(m_groups)) {
+            g.head->deleteLater();
+            for (Tile *t : g.tiles) {
+                t->hide();
+                t->deleteLater();
+            }
+        }
+        m_groups.clear();
+        group("folders");
+        for (auto place : {QStandardPaths::DesktopLocation, QStandardPaths::DocumentsLocation, QStandardPaths::DownloadLocation,
+                           QStandardPaths::MusicLocation, QStandardPaths::PicturesLocation, QStandardPaths::MoviesLocation}) {
+            const QString dir = QStandardPaths::writableLocation(place);
+            if (!QFileInfo(dir).isDir() || dir == QDir::homePath()) continue;
+            const QUrl url = QUrl::fromLocalFile(dir);
+            add(QIcon::fromTheme(KIO::iconNameForUrl(url)), m_shown.value(dir, QDir(dir).dirName()), url, {}, false);
+        }
+        group("drives");
+        const QUrl root = QUrl::fromLocalFile("/");
+        add(icon("muda-drive-system", "drive-harddisk"), rootName(), root, {}, true);
+        for (int i = 0; i < m_model->rowCount(); ++i) {
+            const QModelIndex at = m_model->index(i, 0);
+            if (m_model->isDevice(at) && !m_model->isHidden(at) && !isRoot(m_model->url(at)))
+                add(at.data(KFilePlacesModel::IconNameRole).toString().isEmpty() ? QIcon::fromTheme(at.data(KFilePlacesModel::FixedDeviceRole).toBool() ? "drive-harddisk" : "drive-removable-media") : m_model->icon(at), neutral(m_model->text(at)), m_model->url(at), at, true);
+        }
+        group("network");
+        for (int i = 0; i < m_model->rowCount(); ++i) {
+            const QModelIndex at = m_model->index(i, 0);
+            if (!m_model->isDevice(at) && !m_model->isHidden(at) && m_model->groupType(at) == KFilePlacesModel::RemoteType)
+                add(m_model->icon(at), m_model->text(at), m_model->url(at), at, false);
+        }
+        place();
+    }
+
+    void group(const char *key)
+    {
+        auto *head = new QToolButton(m_ground);
+        head->setText(" " + name(key));
+        head->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+        head->setAutoRaise(true);
+        head->setStyleSheet("QToolButton { border: none; background: transparent; font-weight: 600; }");
+        connect(head, &QToolButton::clicked, this, [this, k = QString(key)] {
+            if (!m_closed.removeOne(k)) m_closed << k;
+            place();
+        });
+        m_groups << Group{key, head, {}};
+    }
+
+    void add(const QIcon &picture, const QString &text, const QUrl &url, const QPersistentModelIndex &at, bool space)
+    {
+        auto *tile = new Tile(picture, text, m_ground);
+        const auto open = [this, url, at] {
+            if (at.isValid() && m_model->setupNeeded(at)) {
+                m_wanted = at;
+                m_model->requestSetup(at); // asks for a password by itself
+            } else {
+                Q_EMIT chosen(at.isValid() ? m_model->url(at) : url);
+            }
+        };
+        connect(tile, &Tile::opened, this, open);
+        connect(tile, &QWidget::customContextMenuRequested, this, [this, tile, url, at, open](const QPoint &where) {
+            auto *menu = new QMenu(this);
+            menu->setAttribute(Qt::WA_DeleteOnClose);
+            menu->addAction(QIcon::fromTheme("document-open"), name("open"), this, open);
+            const bool there = !at.isValid() || !m_model->setupNeeded(at);
+            if (there) menu->addAction(icon("tab-new", "tab-new"), name("open_in_new_tab"), this, [this, url] { Q_EMIT beside(url); });
+            const bool eject = at.isValid() && m_model->isEjectAllowed(at);
+            if (eject || (at.isValid() && m_model->isTeardownAllowed(at) && !at.data(KFilePlacesModel::FixedDeviceRole).toBool()))
+                menu->addAction(QIcon::fromTheme("media-eject"), name("eject"), this, [this, at, eject] {
+                    if (at.isValid()) eject ? m_model->requestEject(at) : m_model->requestTeardown(at);
+                });
+            if (there && url.isLocalFile()) {
+                menu->addSeparator();
+                menu->addAction(QIcon::fromTheme("document-properties"), name("properties"), this, [this, url] {
+                    KPropertiesDialog::showDialog(url, window(), false); // ours takes its place, see ownProperties
+                });
+            }
+            menu->popup(tile->mapToGlobal(where));
+        });
+        if (space && url.isValid() && (!at.isValid() || !m_model->setupNeeded(at))) {
+            KIO::FileSystemFreeSpaceJob *job = KIO::fileSystemFreeSpace(url);
+            connect(job, &KJob::result, tile, [tile, job] { if (!job->error()) tile->setSpace(job->size(), job->availableSize()); });
+        }
+        m_groups.last().tiles << tile;
+    }
+
+    void place()
+    {
+        const int width = viewport()->width(), columns = qMax(1, (width - 24) / 270);
+        int y = 10;
+        for (const Group &g : std::as_const(m_groups)) {
+            const bool any = !g.tiles.isEmpty(), open = any && !m_closed.contains(g.key);
+            g.head->setVisible(any);
+            if (!any) continue;
+            g.head->setIcon(QIcon::fromTheme(open ? "arrow-down" : "arrow-right"));
+            g.head->setIconSize({12, 12});
+            g.head->setGeometry(QRect(QPoint(12, y), g.head->sizeHint()).adjusted(0, 0, 0, 4));
+            y += g.head->height() + 6;
+            for (int i = 0; i < g.tiles.size(); ++i) {
+                g.tiles[i]->setVisible(open);
+                g.tiles[i]->setGeometry(16 + i % columns * 270, y + i / columns * 76, 262, 72);
+            }
+            if (open) y += (g.tiles.size() + columns - 1) / columns * 76 + 8;
+        }
+        m_ground->setMinimumHeight(y);
+    }
+
+    QWidget *m_view, *m_ground;
+    KFilePlacesModel *m_model;
+    QHash<QString, QString> m_shown;
+    QList<Group> m_groups;
+    QStringList m_closed;
+    QPersistentModelIndex m_wanted;
+    QTimer m_soon;
+    bool m_filled = false;
+};
+
+// The row of the system's disk in KDE's own list of places, under a neutral name
+class RootRow : public QStyledItemDelegate
+{
+public:
+    RootRow(QAbstractItemView *view) : QStyledItemDelegate(view), m_view(view) {}
+    QSize sizeHint(const QStyleOptionViewItem &o, const QModelIndex &i) const override { return m_view->itemDelegate()->sizeHint(o, i); }
+    void paint(QPainter *p, const QStyleOptionViewItem &o, const QModelIndex &i) const override
+    {
+        const int size = m_view->iconSize().height(), high = qMin(o.rect.height(), qMax(size + 8, o.fontMetrics.height() + 8));
+        const QRect row = o.rect.adjusted(0, o.rect.height() - high, 0, 0); // above it can stand the name of the group
+        p->save();
+        p->setClipRect(o.rect.adjusted(0, 0, 0, -high));
+        m_view->itemDelegate()->paint(p, o, i);
+        p->restore();
+        QStyleOptionViewItem mine = o;
+        mine.rect = row;
+        m_view->style()->drawPrimitive(QStyle::PE_PanelItemViewItem, &mine, p, m_view);
+        const int gap = m_view->style()->pixelMetric(QStyle::PM_FocusFrameHMargin) + 4;
+        i.data(Qt::DecorationRole).value<QIcon>().paint(p, QRect(row.x() + gap, row.y() + (high - size) / 2, size, size));
+        p->setPen(o.palette.color(o.state & QStyle::State_Selected ? QPalette::HighlightedText : QPalette::Text));
+        p->drawText(row.adjusted(gap + size + gap, 0, -gap, 0), Qt::AlignLeft | Qt::AlignVCenter, rootName());
+    }
+
+private:
+    QAbstractItemView *m_view;
+};
+
 // --- One window ---
 
 class Window : public QObject
@@ -283,10 +613,15 @@ public:
         m_later.setInterval(0);
         connect(&m_later, &QTimer::timeout, this, &Window::refresh);
         connect(w, SIGNAL(urlChanged(QUrl)), this, SLOT(moved(QUrl)));
-        connect(w, &QWidget::windowTitleChanged, this, [this] { m_later.start(); });
+        connect(w, &QWidget::windowTitleChanged, this, [this] { title(); m_later.start(); });
         m_pages = w->findChild<QTabWidget *>("tabWidget");
-        pane();
-        dress();
+        if (look == Look::Windows) {
+            pane();
+            dress();
+        } else if (auto *dock = w->findChild<QDockWidget *>("placesDock")) {
+            m_list = qobject_cast<QListView *>(dock->widget());
+        }
+        if (m_pages) connect(m_pages, &QTabWidget::currentChanged, this, [this] { m_later.start(); });
         if (m_pages)
             if (KUrlNavigator *address = navigator()) m_url = address->locationUrl();
         m_later.start();
@@ -294,6 +629,7 @@ public:
 
     void dress() // also after KDE has made the toolbars again
     {
+        if (look != Look::Windows) return;
         auto *main = m_window->findChild<QToolBar *>("mainToolBar");
         if (!main) return;
         if (m_pages && !m_tabs) tabs();
@@ -313,10 +649,70 @@ public Q_SLOTS:
     void moved(const QUrl &url)
     {
         m_url = url;
+        title();
         m_later.start();
     }
 
 private:
+    static QString pageName(const QUrl &url) // ours, for the pages and the disk that Dolphin calls otherwise
+    {
+        return isPc(url) ? name("pc") : isHome(url) ? name("home") : isRoot(url) ? rootName() : QString();
+    }
+
+    void title()
+    {
+        const QString ours = pageName(m_url);
+        if (!ours.isEmpty() && m_window->windowTitle() != ours) m_window->setWindowTitle(ours);
+    }
+
+    void crumbs() // the first button of the path has the label of the disk
+    {
+        KUrlNavigator *bar = navigator();
+        if (!bar) return;
+        for (QAbstractButton *b : bar->findChildren<QAbstractButton *>())
+            if (b->inherits("KDEPrivate::KUrlNavigatorButton") && !b->text().isEmpty()) {
+                const QString text = b->text();
+                const QUrl at = m_model ? m_model->url(m_model->closestItem(m_url)) : QUrl();
+                if (isRoot(at) && text == m_model->text(m_model->closestItem(m_url)) && text != rootName()) {
+                    b->setText(rootName());
+                    b->setMinimumWidth(b->sizeHint().width());
+                }
+                break;
+            }
+    }
+
+    KFilePlacesModel *model()
+    {
+        QListView *list = m_places ? m_places : m_list;
+        if (!m_model && list) m_model = qobject_cast<KFilePlacesModel *>(list->model());
+        if (!m_model) m_model = new KFilePlacesModel(this);
+        return m_model;
+    }
+
+    QHash<QString, QString> shownNames() // the names Places has, except of the user's own folder
+    {
+        QHash<QString, QString> shown;
+        for (int i = 0; i < model()->rowCount(); ++i) {
+            const QModelIndex place = m_model->index(i, 0);
+            shown.insert(m_model->url(place).adjusted(QUrl::StripTrailingSlash).toLocalFile(), m_model->text(place));
+        }
+        shown.remove(QDir::homePath());
+        return shown;
+    }
+
+    void pc()
+    {
+        QWidget *view = activeView();
+        if (!view) return;
+        auto *page = view->findChild<PcPage *>(Qt::FindDirectChildrenOnly);
+        if (isPc(m_url) && !page) {
+            page = new PcPage(view, model(), shownNames());
+            connect(page, &PcPage::chosen, this, &Window::go);
+            connect(page, &PcPage::beside, this, [this](const QUrl &url) { QMetaObject::invokeMethod(m_window, "openNewTabAndActivate", Q_ARG(QUrl, url)); });
+        }
+        if (page) page->setShown(isPc(m_url));
+    }
+
     void go(const QUrl &url) { QMetaObject::invokeMethod(m_window, "changeUrl", Q_ARG(QUrl, url)); }
 
     QWidget *activeView() const // the DolphinViewContainer of the open tab
@@ -338,7 +734,7 @@ private:
         return any;
     }
 
-    void address(bool home) // "> Home" in place of KDE's "recentlyused: > Recent Files"
+    void address(const QString &page, const QString &picture) // "> Home" in place of KDE's "recentlyused: > Recent Files"
     {
         KUrlNavigator *bar = navigator();
         if (!bar) return;
@@ -348,20 +744,20 @@ private:
             connect(bar, &KUrlNavigator::editableStateChanged, &m_later, qOverload<>(&QTimer::start));
         }
         auto *cover = bar->findChild<QLabel *>("mudaAddress");
-        if (!home || bar->isUrlEditable()) {
+        if (page.isEmpty() || bar->isUrlEditable()) {
             if (cover) cover->hide();
             return;
         }
         if (!cover) {
-            cover = new QLabel("›    " + name("home"), bar);
+            cover = new QLabel(bar);
             cover->setIndent(34);
-            auto *picture = new QLabel(cover);
-            picture->setPixmap(QIcon::fromTheme("user-home").pixmap(QSize(16, 16), bar->devicePixelRatio()));
-            picture->setGeometry(8, 0, 16, 28);
+            (new QLabel(cover))->setGeometry(8, 0, 16, 28);
             cover->setObjectName("mudaAddress");
             cover->setAttribute(Qt::WA_TransparentForMouseEvents);
             bar->installEventFilter(this);
         }
+        cover->setText("›    " + page);
+        cover->findChild<QLabel *>()->setPixmap(QIcon::fromTheme(picture).pixmap(QSize(16, 16), bar->devicePixelRatio()));
         const QColor b = bar->palette().color(QPalette::Button); // the field: 14 % grey on the toolbar, as in the qss
         const auto mix = [](int c) { return c + (128 - c) * 14 / 100; };
         const QString look = QStringLiteral("background: rgb(%1, %2, %3);").arg(mix(b.red())).arg(mix(b.green())).arg(mix(b.blue()));
@@ -534,7 +930,29 @@ private:
 
     void refresh()
     {
-        const bool home = m_url.scheme() == homePage.scheme();
+        const bool home = isHome(m_url), computer = isPc(m_url);
+        title();
+        model();
+        pc();
+        if (auto *gui = qobject_cast<KXmlGuiWindow *>(m_window); gui && computer != m_onPc && look != Look::Plain) {
+            m_onPc = computer; // nothing there can be cut or renamed
+            for (const char *own : {"edit_cut", "edit_copy", "renamefile", "movetotrash"})
+                if (QAction *a = gui->actionCollection()->action(QLatin1String(own)); a && (computer || own == QLatin1String("edit_copy"))) a->setEnabled(!computer);
+        }
+        if (look != Look::Windows) {
+            if (m_pages)
+                for (int i = 0; i < m_pages->count(); ++i) {
+                    const QString ours = pageName(i == m_pages->currentIndex() ? m_url : QUrl::fromUserInput(m_pages->tabToolTip(i)));
+                    if (!ours.isEmpty() && m_pages->tabText(i) != ours) m_pages->setTabText(i, ours);
+                }
+            for (int i = 0; m_list && i < m_model->rowCount(); ++i) {
+                const bool mine = isRoot(m_model->url(m_model->index(i, 0)));
+                if (mine && !m_root) m_root = new RootRow(m_list);
+                if (mine || m_list->itemDelegateForRow(i)) m_list->setItemDelegateForRow(i, mine ? m_root : nullptr);
+            }
+            address(computer ? name("pc") : QString(), "computer");
+            return crumbs();
+        }
         if (m_tabs) {
             m_syncing = true;
             QTabBar *real = m_pages->tabBar();
@@ -543,10 +961,10 @@ private:
             if (real->currentIndex() >= 0 && m_url.isValid()) real->setTabToolTip(real->currentIndex(), m_url.toDisplayString(QUrl::PreferLocalFile)); // Dolphin leaves out the first
             for (int i = 0; i < real->count(); ++i) {
                 const QUrl url = i == real->currentIndex() ? m_url : QUrl::fromUserInput(real->tabToolTip(i));
-                const bool isHome = url.scheme() == homePage.scheme();
-                m_tabs->setTabText(i, isHome ? name("home") : real->tabText(i));
-                m_tabs->setTabToolTip(i, isHome ? name("home") : url.toDisplayString(QUrl::PreferLocalFile));
-                m_tabs->setTabIcon(i, QIcon::fromTheme(isHome ? QStringLiteral("user-home") : KIO::iconNameForUrl(url)));
+                const QString ours = pageName(url);
+                m_tabs->setTabText(i, ours.isEmpty() ? real->tabText(i) : ours);
+                m_tabs->setTabToolTip(i, ours.isEmpty() ? url.toDisplayString(QUrl::PreferLocalFile) : ours);
+                m_tabs->setTabIcon(i, QIcon::fromTheme(isPc(url) ? QStringLiteral("computer") : isHome(url) ? QStringLiteral("user-home") : isRoot(url) ? QStringLiteral("drive-harddisk") : KIO::iconNameForUrl(url)));
             }
             m_tabs->setCurrentIndex(real->currentIndex());
             m_syncing = false;
@@ -559,7 +977,7 @@ private:
                 isPlace |= !m_places->isRowHidden(i)
                     && m_places->model()->index(i, 0).data(KFilePlacesModel::UrlRole).toUrl().matches(m_url, QUrl::StripTrailingSlash);
             if (!isPlace) m_places->clearSelection();
-            m_tree->mark(isPlace || !m_url.isLocalFile() ? QString() : dir.isEmpty() ? QStringLiteral("/") : dir);
+            m_tree->mark(isPlace || !m_url.isLocalFile() ? QString() : dir.isEmpty() ? QStringLiteral("/") : dir, computer);
             m_home->setChecked(home);
         }
         if (m_hidden && !m_url.scheme().contains("search")) { // Ctrl+F needs it
@@ -570,19 +988,14 @@ private:
             m_syncing = true;
             if (!m_box->hasFocus()) m_box->clear();
             m_syncing = false;
-            m_box->setPlaceholderText(name("search").arg(home ? name("home") : m_pages ? m_pages->tabBar()->tabText(m_pages->currentIndex()).remove('&') : m_url.fileName()));
+            m_box->setPlaceholderText(name("search").arg(!pageName(m_url).isEmpty() ? pageName(m_url) : m_pages ? m_pages->tabBar()->tabText(m_pages->currentIndex()).remove('&') : m_url.fileName()));
         }
-        address(home);
+        address(computer || home ? pageName(m_url) : QString(), computer ? "computer" : "user-home");
+        crumbs();
         if (QWidget *view = activeView()) {
             auto *quick = view->findChild<QuickAccess *>(Qt::FindDirectChildrenOnly);
             if (home && !quick) {
-                QHash<QString, QString> shown; // the names Places has, except of the user's own folder
-                for (int i = 0; m_places && i < m_places->model()->rowCount(); ++i) {
-                    const QModelIndex place = m_places->model()->index(i, 0);
-                    shown.insert(place.data(KFilePlacesModel::UrlRole).toUrl().adjusted(QUrl::StripTrailingSlash).toLocalFile(), place.data().toString());
-                }
-                shown.remove(QDir::homePath());
-                quick = new QuickAccess(view, shown);
+                quick = new QuickAccess(view, shownNames());
                 connect(quick, &QuickAccess::chosen, this, &Window::go);
             }
             if (quick) quick->setShown(home);
@@ -596,73 +1009,256 @@ private:
     QPointer<QLineEdit> m_box;
     QPointer<QLineEdit> m_hidden;
     QPointer<QAction> m_toggle; // KDE's search button, out of the toolbar
-    QListView *m_places = nullptr;
+    QListView *m_places = nullptr; // in our pane
+    QListView *m_list = nullptr; // KDE's own, in the other styles
+    QStyledItemDelegate *m_root = nullptr;
+    KFilePlacesModel *m_model = nullptr;
     QWidget *m_clip = nullptr;
     QWidget *m_line = nullptr;
     QPushButton *m_home = nullptr;
     FolderTree *m_tree = nullptr;
     QTimer m_later;
     QUrl m_url;
-    bool m_syncing = false;
+    bool m_syncing = false, m_onPc = false;
 };
 
-// --- Right click ---
+// --- Right click: short as in Windows 11, the rest behind "Show more options" ---
+
+bool isTool(const QAction *a) // an entry of a service menu, such as those of modules/filetools, or a menu of them
+{
+    if (a->menu()) return !a->menu()->actions().isEmpty() && isTool(a->menu()->actions().constFirst());
+    return a->objectName() == "menuaction";
+}
+
+QMenu *submenu(QMenu *menu, const char *key, const char *picture)
+{
+    auto *sub = new QMenu(name(key), menu);
+    sub->setIcon(QIcon::fromTheme(QLatin1String(picture)));
+    return sub;
+}
+
+// The row of pictures with their names below them
+QWidgetAction *pictures(QMenu *menu, const QHash<QString, QAction *> &found, QAction *share)
+{
+    auto *row = new QWidget(menu);
+    auto *line = new QHBoxLayout(row);
+    line->setContentsMargins(4, 4, 4, 4);
+    line->setSpacing(0);
+    QFont small = menu->font();
+    small.setPixelSize(12);
+    const auto add = [&](const char *key, const char *ours, const char *theirs) {
+        auto *button = new QToolButton(row);
+        button->setObjectName("mudaMenuButton");
+        button->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
+        button->setIcon(look == Look::Windows ? icon(ours, theirs) : QIcon::fromTheme(theirs));
+        button->setIconSize({16, 16});
+        button->setText(name(key));
+        button->setFont(small);
+        button->setStyleSheet(QStringLiteral("QToolButton { border: none; border-radius: %1px; background: transparent; padding: 4px 0; } QToolButton:hover { background: rgba(128, 128, 128, 20%); } QToolButton::menu-indicator { image: none; }").arg(look == Look::Windows ? 4 : 12));
+        button->setFixedSize(qMax(62, QFontMetrics(small).horizontalAdvance(name(key)) + 14), 50);
+        line->addWidget(button);
+        return button;
+    };
+    const QList<QList<const char *>> buttons{{"edit_cut", "muda-menu-cut", "edit-cut"}, {"edit_copy", "muda-menu-copy", "edit-copy"},
+                                             {"edit_paste", "muda-menu-paste", "edit-paste"}, {"renamefile", "muda-menu-rename", "edit-rename"},
+                                             {"movetotrash", "muda-menu-delete", "edit-delete"}};
+    for (const auto &b : buttons) {
+        if (b[0] == QLatin1String("movetotrash") && share) {
+            QToolButton *button = add("share", "muda-menu-share", "document-share");
+            button->setMenu(share->menu());
+            button->setPopupMode(QToolButton::InstantPopup);
+        }
+        QPointer<QAction> action = found.value(b[0]);
+        if (!action && b[0] == QLatin1String("movetotrash")) action = found.value("remove");
+        // Paste belongs to folders, and only when there is something to paste
+        if (!action || (b[0] == QLatin1String("edit_paste") && !action->isEnabled())) continue;
+        QToolButton *button = add(b[0], b[1], b[2]);
+        button->setEnabled(action->isEnabled());
+        QObject::connect(button, &QToolButton::clicked, menu, [menu, action] {
+            menu->close(); // first, as a menu does; the menu itself lives until this returns
+            if (action) action->trigger();
+        });
+    }
+    line->addStretch();
+    if (line->count() == 1) {
+        delete row;
+        return nullptr;
+    }
+    auto *all = new QWidgetAction(menu);
+    all->setDefaultWidget(row);
+    return all;
+}
 
 void dressMenu(QMenu *menu)
 {
     QMainWindow *window = qobject_cast<QMainWindow *>(menu->parentWidget() ? menu->parentWidget()->window() : nullptr);
     if (!window) window = qobject_cast<QMainWindow *>(QApplication::activeWindow());
+    QList<QAction *> rest = menu->actions();
     QHash<QString, QAction *> found;
-    for (QAction *a : menu->actions())
-        found.insert(a->inherits("DolphinRemoveAction") ? QStringLiteral("remove") : a->objectName(), a);
-    for (QAction *a : menu->actions()) rename(a);
-    static const QStringList strangers{"open_in_split_view", "duplicate", "tag", "activities", "preferences-desktop-activities"}; // Explorer has none of them; Ctrl+D stays
-    for (QAction *a : menu->actions())
-        if (strangers.contains(a->objectName()) || (a->menu() && strangers.contains(a->icon().name()))) menu->removeAction(a);
-    if (!found.contains("renamefile")) return; // on the ground of a folder
-
-    auto *row = new QWidget(menu);
-    auto *line = new QHBoxLayout(row);
-    line->setContentsMargins(8, 4, 8, 4);
-    line->setSpacing(4);
-    const QList<QList<const char *>> buttons{{"edit_cut", "muda-files-cut", "edit-cut"}, {"edit_copy", "muda-files-copy", "edit-copy"},
-                                             {"edit_paste", "muda-files-paste", "edit-paste"}, {"renamefile", "muda-files-rename", "edit-rename"},
-                                             {"remove", "muda-files-delete", "edit-delete"}, {"movetotrash", "muda-files-delete", "edit-delete"}};
-    for (const auto &b : buttons) {
-        QPointer<QAction> action = found.value(b[0]);
-        if (!action) continue;
-        auto *button = new QToolButton(row);
-        button->setAutoRaise(true);
-        button->setIcon(icon(b[1], b[2]));
-        button->setIconSize({16, 16});
-        button->setFixedSize(36, 32);
-        button->setEnabled(action->isEnabled());
-        button->setToolTip(action->text().remove('&'));
-        QObject::connect(button, &QToolButton::clicked, menu, [menu, action] {
-            menu->close(); // first, as a menu does; the menu itself lives until this returns
-            if (action) action->trigger();
-        });
-        line->addWidget(button);
-        menu->removeAction(action);
+    for (QAction *a : std::as_const(rest)) {
+        const QString key = a->inherits("DolphinRemoveAction") ? QStringLiteral("remove") : a->objectName();
+        if (!key.isEmpty()) found.insert(key, a);
     }
-    line->addStretch();
-    QAction *top = menu->actions().value(0);
-    auto *pictures = new QWidgetAction(menu);
-    pictures->setDefaultWidget(row);
-    menu->insertAction(top, pictures);
-    menu->insertSeparator(top);
+    if (!found.contains("properties") || found.contains("restore_from_trash") || (window && window->windowTitle().isEmpty())) return; // the wastebasket keeps Dolphin's
+    for (QAction *a : std::as_const(rest)) rename(a);
+    const bool item = found.contains("renamefile");
 
-    if (QPointer<QWidget> files = window ? window->focusWidget() : nullptr; files && files->inherits("KItemListContainer")) {
-        auto *open = new QAction(QIcon::fromTheme("document-open"), name("open"), menu);
-        QObject::connect(open, &QAction::triggered, files, [files] {
-            QTimer::singleShot(0, files, [files] {
-                QKeyEvent press(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier), release(QEvent::KeyRelease, Qt::Key_Return, Qt::NoModifier);
-                QApplication::sendEvent(files, &press);
-                QApplication::sendEvent(files, &release);
+    QList<QAction *> open, tools, top;
+    QAction *share = nullptr;
+    for (QAction *a : std::as_const(rest)) {
+        if (a->objectName().startsWith("openwith", Qt::CaseInsensitive) || (a->menu() && a->menu()->menuAction()->objectName().startsWith("openwith", Qt::CaseInsensitive))) open << a;
+        else if (isTool(a)) tools << a;
+        else if (a->menu() && a->icon().name() == "document-share") share = a;
+        else if (item && !a->isSeparator() && a->objectName().isEmpty() && top.isEmpty() && open.isEmpty()) open << a; // "Open with Ark" stands first, without a name
+    }
+    for (QAction *a : std::as_const(rest)) menu->removeAction(a);
+    const auto put = [&](const char *key, const char *picture) {
+        QAction *a = found.value(key);
+        if (!a) return;
+        rest.removeOne(a);
+        if (look == Look::Windows && *picture) a->setIcon(QIcon::fromTheme(QLatin1String(picture), a->icon()));
+        menu->addAction(a);
+    };
+    const auto line = [&] { if (!menu->actions().isEmpty()) menu->addSeparator(); };
+    const auto pack = [&](const QList<QAction *> &what, QMenu *into) {
+        for (QAction *a : what) {
+            rest.removeOne(a);
+            if (a->menu() && into->title() == name("openwith")) into->addActions(a->menu()->actions());
+            else into->addAction(a);
+        }
+        menu->addMenu(into);
+    };
+
+    if (QWidgetAction *row = pictures(menu, found, item ? share : nullptr)) {
+        menu->addAction(row);
+        menu->addSeparator();
+        for (const char *key : {"edit_cut", "edit_copy", "renamefile", "movetotrash", "remove"}) rest.removeOne(found.value(key));
+        if (QAction *paste = found.value("edit_paste"); paste && paste->isEnabled()) rest.removeOne(paste);
+        if (item) rest.removeOne(share);
+    }
+    if (item) {
+        if (QPointer<QWidget> files = window ? window->focusWidget() : nullptr; files && files->inherits("KItemListContainer")) {
+            auto *start = new QAction(found.contains("openwith") ? found["openwith"]->icon() : QIcon::fromTheme(found.contains("open_in_new_tab") ? "folder" : "document-open"), name("open") + "\tEnter", menu);
+            QObject::connect(start, &QAction::triggered, files, [files] {
+                QTimer::singleShot(0, files, [files] {
+                    QKeyEvent press(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier), release(QEvent::KeyRelease, Qt::Key_Return, Qt::NoModifier);
+                    QApplication::sendEvent(files, &press);
+                    QApplication::sendEvent(files, &release);
+                });
             });
-        });
-        menu->insertAction(top, open);
+            menu->addAction(start);
+        }
+        if (!open.isEmpty() && !found.contains("open_in_new_tab")) pack(open, submenu(menu, "openwith", look == Look::Windows ? "muda-menu-open-with" : "document-open"));
+        put("open_in_new_tab", "");
+        put("open_in_new_tabs", "");
+        put("open_in_new_window", "");
+        for (QAction *a : QList(tools)) // archives: Unpack here stands by itself, as "Extract all" does
+            if (a->icon().name() == "archive-extract") {
+                tools.removeOne(a);
+                rest.removeOne(a);
+                menu->addAction(a);
+            }
+        if (!tools.isEmpty()) pack(tools, submenu(menu, "tools", look == Look::Windows ? "muda-menu-zip" : "configure"));
+        put("open_terminal_here", "");
+        put("copy_location", "muda-menu-copy-path");
+    } else {
+        put("view_mode", "muda-menu-view");
+        put("sort", "muda-menu-sort");
+        if (QAction *again = qobject_cast<KXmlGuiWindow *>(window) ? static_cast<KXmlGuiWindow *>(window)->actionCollection()->action(QStringLiteral("view_redisplay")) : nullptr) {
+            auto *refresh = new QAction(look == Look::Windows ? QIcon::fromTheme("muda-menu-refresh") : again->icon(), name("refresh"), menu);
+            QObject::connect(refresh, &QAction::triggered, again, &QAction::trigger);
+            menu->addAction(refresh);
+        }
+        line();
+        for (QAction *a : std::as_const(rest)) // the menu New has no name of its own here
+            if (a->menu() && a->icon().name() == "list-add" && !found.contains("new_menu")) found.insert("new_menu", a);
+        put("new_menu", "muda-menu-new");
+        line();
+        put("open_terminal_here", "");
     }
+    put("properties", "muda-menu-properties");
+
+    // What is left: the whole menu of before, without what stands above
+    static const QStringList strangers{"open_in_split_view", "duplicate", "tag", "activities", "preferences-desktop-activities"}; // Explorer has none of them; Ctrl+D stays
+    QMenu *more = submenu(menu, "more", look == Look::Windows ? "muda-menu-more-options" : "view-more-symbolic");
+    for (QAction *a : std::as_const(rest)) {
+        if (look == Look::Windows && (strangers.contains(a->objectName()) || (a->menu() && strangers.contains(a->icon().name())))) continue;
+        if (a->isSeparator() && (more->actions().isEmpty() || more->actions().constLast()->isSeparator())) continue;
+        more->addAction(a);
+    }
+    while (!more->actions().isEmpty() && more->actions().constLast()->isSeparator()) more->removeAction(more->actions().constLast());
+    if (!more->isEmpty()) {
+        line();
+        menu->addMenu(more);
+    }
+}
+
+// How menus are drawn: sizes and colours of WMenuFlyout.qml, so that all menus of a style are alike
+struct Skin {
+    QColor pane, border, line, plate, hint;
+    int radius, plateRadius, row;
+};
+
+Skin skin()
+{
+    const bool dark = QApplication::palette().color(QPalette::Base).lightnessF() < 0.5;
+    if (look == Look::Windows)
+        return dark ? Skin{"#2c2c2c", QColor(0, 0, 0, 89), QColor(255, 255, 255, 21), QColor(255, 255, 255, 15), QColor(255, 255, 255, 197), 8, 4, 32}
+                    : Skin{"#f9f9f9", QColor(0, 0, 0, 36), QColor(0, 0, 0, 15), QColor(0, 0, 0, 9), QColor(0, 0, 0, 158), 8, 4, 32};
+    return dark ? Skin{"#141414", "#2a2a2a", "#262626", "#262626", "#8a8a8a", 18, 12, 34}
+                : Skin{"#ffffff", "#dcdcdc", "#e6e6e6", "#ececec", "#6a6a6a", 18, 12, 34};
+}
+
+constexpr int textLeft = 44, chevronRoom = 36;
+
+void drawRow(const QStyleOptionMenuItem *o, QPainter *p)
+{
+    const Skin s = skin();
+    p->save();
+    p->setRenderHint(QPainter::Antialiasing);
+    const QRect r = o->rect;
+    if (o->menuItemType == QStyleOptionMenuItem::Separator) {
+        p->fillRect(QRect(r.x() + 1, r.center().y(), r.width() - 2, 1), s.line);
+        return p->restore();
+    }
+    const bool usable = o->state & QStyle::State_Enabled;
+    if (usable && o->state & QStyle::State_Selected) {
+        p->setPen(Qt::NoPen);
+        p->setBrush(s.plate);
+        p->drawRoundedRect(r.adjusted(4, 1, -4, -1), s.plateRadius, s.plateRadius);
+    }
+    QColor ink = QApplication::palette().color(QPalette::Text), faint = s.hint;
+    if (!usable) ink.setAlphaF(0.36), faint = ink;
+    if (o->checkType != QStyleOptionMenuItem::NotCheckable && o->checked) {
+        const QPointF c(r.x() + 22, r.center().y() + 0.5);
+        if (o->checkType == QStyleOptionMenuItem::Exclusive) {
+            p->setPen(Qt::NoPen);
+            p->setBrush(ink);
+            p->drawEllipse(c, 2.5, 2.5);
+        } else {
+            p->setPen(QPen(ink, 1.3));
+            p->drawPolyline(QPolygonF{c + QPointF(-5, 0), c + QPointF(-1.5, 3.5), c + QPointF(5, -3.5)});
+        }
+    } else if (!o->icon.isNull()) {
+        o->icon.paint(p, QRect(r.x() + 14, r.center().y() - 7, 16, 16), Qt::AlignCenter, usable ? QIcon::Normal : QIcon::Disabled);
+    }
+    p->setFont(o->font);
+    const QStringList text = o->text.split('\t');
+    p->setPen(ink);
+    p->drawText(r.adjusted(textLeft, 0, -12, 0), Qt::AlignLeft | Qt::AlignVCenter | Qt::TextShowMnemonic | Qt::TextHideMnemonic, text.first());
+    if (text.size() > 1) {
+        QFont small = o->font;
+        small.setPixelSize(12);
+        p->setFont(small);
+        p->setPen(faint);
+        p->drawText(r.adjusted(0, 0, -14, 0), Qt::AlignRight | Qt::AlignVCenter, QString(text.last()).replace("Return", "Enter"));
+    }
+    if (o->menuItemType == QStyleOptionMenuItem::SubMenu) {
+        const QPointF c(r.right() - 17, r.center().y() + 0.5);
+        p->setPen(QPen(faint, 1.2));
+        p->drawPolyline(QPolygonF{c + QPointF(-2, -4), c + QPointF(2, 0), c + QPointF(-2, 4)});
+    }
+    p->restore();
 }
 
 // --- The style ---
@@ -687,12 +1283,15 @@ class Style : public QProxyStyle
 {
     Q_OBJECT
 public:
-    Style() : QProxyStyle(QStringLiteral("breeze")) {}
+    Style() : QProxyStyle(look == Look::Plain ? nullptr : QStyleFactory::create(QStringLiteral("breeze"))) {}
 
     using QProxyStyle::polish;
     void polish(QPalette &p) override
     {
         QProxyStyle::polish(p);
+        if (look == Look::Plain) return;
+        p = KColorScheme::createApplicationPalette(KSharedConfig::openConfig(QStringLiteral("kdeglobals"))); // ours, whatever the theme of the desktop says
+        if (look != Look::Windows) return;
         for (auto group : {QPalette::Active, QPalette::Inactive}) { // Explorer marks in grey; blue stays in the frames of KDE
             const QColor base = p.color(group, QPalette::Base), text = p.color(group, QPalette::Text);
             const qreal k = base.lightnessF() < 0.5 ? 0.14 : 0.12;
@@ -705,6 +1304,13 @@ public:
     {
         QProxyStyle::polish(app);
         app->installEventFilter(this);
+        if (look != Look::Plain) {
+            const KSharedConfigPtr globals = KSharedConfig::openConfig(QStringLiteral("kdeglobals"));
+            if (const QString theme = globals->group(QStringLiteral("Icons")).readEntry("Theme"); !theme.isEmpty()) QIcon::setThemeName(theme);
+            if (QFont font; font.fromString(globals->group(QStringLiteral("General")).readEntry("font"))) app->setFont(font);
+            // Dolphin keeps the views of folders under this name, apart from those of the user's own Dolphin
+            QCoreApplication::setOrganizationName(look == Look::Windows ? "muda/files-windows" : "muda/files-nothing");
+        }
         // Programs started from Dolphin do not need our folder
         QByteArrayList dirs = qgetenv("QT_PLUGIN_PATH").split(':');
         dirs.removeIf([](const QByteArray &d) { return d.isEmpty() || d.endsWith("/files/current/qt"); });
@@ -714,6 +1320,18 @@ public:
 
     void drawPrimitive(PrimitiveElement e, const QStyleOption *o, QPainter *p, const QWidget *w) const override
     {
+        if (look != Look::Plain && (e == PE_PanelMenu || e == PE_FrameMenu) && qobject_cast<const QMenu *>(w)) {
+            if (e == PE_FrameMenu) return;
+            const Skin s = skin();
+            p->save();
+            p->setRenderHint(QPainter::Antialiasing);
+            p->setPen(s.border);
+            p->setBrush(s.pane);
+            p->drawRoundedRect(QRectF(o->rect).adjusted(0.5, 0.5, -0.5, -0.5), s.radius, s.radius);
+            p->restore();
+            return;
+        }
+        if (look != Look::Windows) return QProxyStyle::drawPrimitive(e, o, p, w);
         if (e == PE_PanelItemViewItem) {
             const bool selected = o->state & State_Selected, hover = o->state & State_MouseOver && o->state & State_Enabled;
             if (!selected && !hover) return;
@@ -752,8 +1370,12 @@ public:
 
     void drawControl(ControlElement e, const QStyleOption *o, QPainter *p, const QWidget *w) const override
     {
+        if (look != Look::Plain && qobject_cast<const QMenu *>(w)) {
+            if (e == CE_MenuEmptyArea) return;
+            if (const auto *item = qstyleoption_cast<const QStyleOptionMenuItem *>(o); e == CE_MenuItem && item) return drawRow(item, p);
+        }
         const auto *h = qstyleoption_cast<const QStyleOptionHeader *>(o);
-        if (e != CE_Header || !h || !inFiles(w))
+        if (look != Look::Windows || e != CE_Header || !h || !inFiles(w))
             return QProxyStyle::drawControl(e, o, p, w);
         const QRect r = h->rect;
         p->save();
@@ -780,15 +1402,42 @@ public:
     {
         QSize size = QProxyStyle::sizeFromContents(t, o, s, w);
         const auto *item = qstyleoption_cast<const QStyleOptionMenuItem *>(o);
-        if (t == CT_MenuItem && item && item->menuItemType != QStyleOptionMenuItem::Separator) size.setHeight(qMax(size.height(), 32));
+        if (look != Look::Plain && t == CT_MenuItem && item && qobject_cast<const QMenu *>(w)) {
+            if (item->menuItemType == QStyleOptionMenuItem::Separator) return {10, 9};
+            const QStringList text = item->text.split('\t');
+            const QFontMetrics m(item->font);
+            int wide = textLeft + m.size(Qt::TextShowMnemonic | Qt::TextSingleLine, text.first()).width() + 16;
+            if (text.size() > 1) wide += m.horizontalAdvance(text.last()) + 24;
+            if (item->menuItemType == QStyleOptionMenuItem::SubMenu) wide += chevronRoom - 12;
+            return {qMax(wide, 160), skin().row};
+        }
+        if (look != Look::Windows) return size;
         if (t == CT_HeaderSection && !w) size.setHeight(28);
         return size;
+    }
+
+    int pixelMetric(PixelMetric m, const QStyleOption *o, const QWidget *w) const override
+    {
+        if (look != Look::Plain && qobject_cast<const QMenu *>(w)) {
+            if (m == PM_MenuPanelWidth || m == PM_MenuHMargin) return 1;
+            if (m == PM_MenuVMargin) return look == Look::Windows ? 3 : 6;
+        }
+        return QProxyStyle::pixelMetric(m, o, w);
     }
 
 protected:
     bool eventFilter(QObject *o, QEvent *e) override
     {
         switch (e->type()) {
+        case QEvent::Polish:
+            if (look != Look::Plain)
+                if (auto *menu = qobject_cast<QMenu *>(o)) {
+                    QFont font = menu->font();
+                    font.setPixelSize(look == Look::Windows ? 14 : 13);
+                    menu->setFont(font);
+                }
+            if (o->inherits("DolphinMainWindow")) layout(qobject_cast<KXmlGuiWindow *>(o));
+            break;
         case QEvent::KeyPress: {
             const int key = static_cast<QKeyEvent *>(e)->key();
             if (key == Qt::Key_Tab || (key >= Qt::Key_Home && key <= Qt::Key_PageDown)) usedKeys = true;
@@ -804,7 +1453,7 @@ protected:
                 if (auto *window = o->parent()->findChild<Window *>(Qt::FindDirectChildrenOnly)) QTimer::singleShot(0, window, &Window::dress);
             break;
         case QEvent::ActionAdded:
-            if (o->inherits("DolphinContextMenu") && !o->property("mudaMenu").toBool()) {
+            if (look != Look::Plain && o->inherits("DolphinContextMenu") && !o->property("mudaMenu").toBool()) {
                 o->setProperty("mudaMenu", true);
                 auto *menu = static_cast<QMenu *>(o);
                 connect(menu, &QMenu::aboutToShow, menu, [menu] { dressMenu(menu); }, Qt::SingleShotConnection);
@@ -815,6 +1464,33 @@ protected:
         }
         return QProxyStyle::eventFilter(o, e);
     }
+
+private:
+    // Our toolbars in place of those the user made for their own Dolphin, whose file is neither used nor written
+    static void layout(KXmlGuiWindow *window)
+    {
+        if (!window || window->property("mudaLayout").toBool()) return;
+        window->setProperty("mudaLayout", true);
+        const QString file = qEnvironmentVariable("MUDA_FILES_UI");
+        if (look != Look::Plain && QFileInfo(file).isFile()) {
+            window->guiFactory()->removeClient(window);
+            window->createGUI(file);
+            // What they change is kept in the files of the user's own Dolphin
+            for (const char *own : {"options_configure", "options_configure_toolbars", "options_configure_keybinding"})
+                if (QAction *a = window->actionCollection()->action(QLatin1String(own))) a->setVisible(false);
+            // The new layout switches all actions on; nothing is selected yet
+            for (const char *own : {"edit_cut", "renamefile", "movetotrash"})
+                if (QAction *a = window->actionCollection()->action(QLatin1String(own))) a->setEnabled(false);
+        }
+        // The size of the window and the like: kept in our folder, while programs started from here get the user's
+        static const KSharedConfigPtr state = KSharedConfig::openStateConfig();
+        if (qEnvironmentVariableIsSet("MUDA_FILES_STATE")) {
+            const QByteArray theirs = qgetenv("MUDA_FILES_STATE");
+            if (theirs.isEmpty()) qunsetenv("XDG_STATE_HOME");
+            else qputenv("XDG_STATE_HOME", theirs);
+            qunsetenv("MUDA_FILES_STATE");
+        }
+    }
 };
 
 class Plugin : public QStylePlugin
@@ -822,7 +1498,13 @@ class Plugin : public QStylePlugin
     Q_OBJECT
     Q_PLUGIN_METADATA(IID QStyleFactoryInterface_iid FILE "explorer.json")
 public:
-    QStyle *create(const QString &key) override { return key.compare("muda-explorer", Qt::CaseInsensitive) ? nullptr : new Style; }
+    QStyle *create(const QString &key) override 
+    {
+        const int found = QStringList{"muda-explorer", "muda-files", "muda-plain"}.indexOf(key.toLower());
+        if (found < 0) return nullptr;
+        look = Look(found);
+        return new Style;
+    }
 };
 
 } // namespace

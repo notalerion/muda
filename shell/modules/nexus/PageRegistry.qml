@@ -45,9 +45,10 @@ QtObject {
 
         // System
         {
+            id: "updates",
             label: Tr.tr("Updates"),
             icon: "update",
-            description: Tr.tr("System updates"),
+            description: Tr.tr("System, programs, firmware, restore points"),
             category: "system"
         },
         {
@@ -135,5 +136,65 @@ QtObject {
             description: Tr.tr("Recent files, camera, microphone, saved passwords"),
             category: "system"
         },
+
+        // Staying awake
+        {
+            id: "power",
+            label: Tr.tr("Power"),
+            icon: "coffee",
+            description: Tr.tr("Keep awake: how long, screen, lid, battery"),
+            category: "system"
+        },
+
+        // Modes, tunnels, firewall
+        {
+            id: "security",
+            label: Tr.tr("Security"),
+            icon: "security",
+            description: Tr.tr("Modes, tunnels, firewall, check of this computer"),
+            category: "system"
+        },
+
+        // Something is wrong, cleaning, backup
+        {
+            id: "care",
+            label: Tr.tr("Care"),
+            icon: "healing",
+            description: Tr.tr("Repair what is wrong, clean up, backup"),
+            category: "system"
+        },
+
+        // Phones and near devices
+        {
+            id: "near",
+            label: Tr.tr("Phone & nearby"),
+            icon: "smartphone",
+            description: Tr.tr("KDE Connect, notifications, files, send to near devices"),
+            category: "connectivity"
+        },
+
+        {
+            id: "again",
+            label: Tr.tr("Open again & sets"),
+            icon: "history",
+            description: Tr.tr("Windows after signing in, programs by one click"),
+            category: "system"
+        },
+
+        {
+            id: "games",
+            label: Tr.tr("Games"),
+            icon: "stadia_controller",
+            description: Tr.tr("All games, quiet and speed while one runs"),
+            category: "system"
+        },
+
+        {
+            id: "touch",
+            label: Tr.tr("Swipes & hot corners"),
+            icon: "swipe",
+            description: Tr.tr("Three and four fingers, corners of the screen"),
+            category: "system"
+        }
     ]
 }

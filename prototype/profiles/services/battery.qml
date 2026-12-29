@@ -15,7 +15,7 @@ Scope {
     property bool pluggedIn: false
     property int percent: 100
 
-    // "upower", "asusd", "missing" (a program is needed) or "" (this battery cannot)
+    // "upower", the name of a device (modules/devices), "missing" (a program is needed) or "" (this battery cannot)
     property string way: ""
     // What the battery really has: 100 none, 0 one that the system chooses by itself
     property int limit: 100
@@ -26,7 +26,7 @@ Scope {
     // Charging to 100 % this time
     property bool once: false
 
-    readonly property bool available: root.hasBattery && (root.way === "upower" || root.way === "asusd")
+    readonly property bool available: root.hasBattery && root.way !== "" && root.way !== "missing"
     readonly property bool limited: root.available && root.limit < 100
     // At the limit: plugged in and not charging is right
     readonly property bool resting: root.limited && root.limit > 0 && root.pluggedIn && root.percent >= root.limit - 1

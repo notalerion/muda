@@ -324,3 +324,17 @@ create_bind(
         " -a 'Shell' -A 'Test1=I got it!' -A 'Test2=Another action'"
     )
 )
+
+-- Special keys of keyboards, each with a job the user chose (modules/device-keys). Without it all stays as above
+do
+    local modules = os.getenv("MUDA_MODULES_ROOT")
+        or (debug.getinfo(1, "S").source:match("^@(.+)/hyprland/[^/]+$") or ".") .. "/../modules"
+    local file = io.open(modules .. "/device-keys/keys.lua")
+    if file then
+        file:close()
+        local ok, trouble = pcall(dofile, modules .. "/device-keys/keys.lua")
+        if not ok then
+            print("device-keys: " .. tostring(trouble))
+        end
+    end
+end

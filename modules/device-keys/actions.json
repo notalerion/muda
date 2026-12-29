@@ -1,0 +1,56 @@
+{
+  "format": 1,
+  "actions": [
+    { "id": "volume.up", "name": "Volume up", "group": "Sound", "key": "XF86AudioRaiseVolume", "locked": true, "repeating": true },
+    { "id": "volume.down", "name": "Volume down", "group": "Sound", "key": "XF86AudioLowerVolume", "locked": true, "repeating": true },
+    { "id": "volume.mute", "name": "Sound on or off", "group": "Sound", "key": "XF86AudioMute", "locked": true },
+    { "id": "microphone.mute", "name": "Microphone on or off", "group": "Sound", "key": "XF86AudioMicMute", "locked": true },
+    { "id": "media.toggle", "name": "Play or pause", "group": "Sound", "key": "XF86AudioPlay", "also": ["XF86AudioPause"], "locked": true },
+    { "id": "media.next", "name": "Next track", "group": "Sound", "key": "XF86AudioNext", "locked": true },
+    { "id": "media.previous", "name": "Previous track", "group": "Sound", "key": "XF86AudioPrev", "locked": true },
+    { "id": "media.stop", "name": "Stop playing", "group": "Sound", "key": "XF86AudioStop", "locked": true },
+
+    { "id": "brightness.up", "name": "Screen brighter", "group": "Screen", "key": "XF86MonBrightnessUp", "locked": true, "repeating": true, "here": true },
+    { "id": "brightness.down", "name": "Screen darker", "group": "Screen", "key": "XF86MonBrightnessDown", "locked": true, "repeating": true, "here": true },
+    { "id": "open.display", "name": "Display settings", "group": "Screen", "event": "settings>>display" },
+    { "id": "screenshot.region", "name": "Screenshot of a part of the screen", "group": "Screen", "variable": "kbScreenshotRegion" },
+    { "id": "screenshot.screen", "name": "Screenshot", "group": "Screen", "variable": "kbScreenshot", "shipped": "Print" },
+    { "id": "record.region", "name": "Record a part of the screen", "group": "Screen", "variable": "kbRecordRegion" },
+
+    { "id": "fans.next", "name": "Next fan mode", "group": "This device", "event": "event>>hardware.fansNext", "here": true },
+    { "id": "fans.previous", "name": "Previous fan mode", "group": "This device", "event": "event>>hardware.fansPrev", "here": true },
+    { "id": "light.up", "name": "Keyboard light brighter", "group": "This device", "event": "event>>hardware.lightUp", "locked": true, "here": true },
+    { "id": "light.down", "name": "Keyboard light darker", "group": "This device", "event": "event>>hardware.lightDown", "locked": true, "here": true },
+    { "id": "light.toggle", "name": "Keyboard light on or off", "group": "This device", "event": "event>>hardware.lightToggle", "locked": true, "here": true },
+    { "id": "light.next", "name": "Next light effect", "group": "This device", "event": "event>>hardware.lightEffectNext", "here": true },
+    { "id": "light.previous", "name": "Previous light effect", "group": "This device", "event": "event>>hardware.lightEffectPrev", "here": true },
+    { "id": "light.off", "name": "Keyboard light off", "group": "This device", "event": "event>>hardware.lightOff", "locked": true, "here": true },
+    { "id": "light.profile", "name": "Next light profile", "group": "This device", "event": "event>>hardware.lightProfileNext", "here": true },
+    { "id": "touchpad.toggle", "name": "Touchpad on or off", "group": "This device", "event": "event>>keys.touchpad", "here": true },
+    { "id": "touchpad.on", "name": "Touchpad on", "group": "This device", "event": "event>>keys.touchpadOn", "here": true },
+    { "id": "touchpad.off", "name": "Touchpad off", "group": "This device", "event": "event>>keys.touchpadOff", "here": true },
+    { "id": "airplane", "name": "Airplane mode", "group": "This device", "event": "event>>keys.airplane", "here": true },
+
+    { "id": "open.devices", "name": "Devices", "group": "Open", "event": "settings>>hardware", "here": true },
+    { "id": "open.keys", "name": "Special keys", "group": "Open", "event": "settings>>special-keys", "here": true },
+    { "id": "open.settings", "name": "Settings", "group": "Open", "event": "settings>>home" },
+    { "id": "open.start", "name": "Start", "group": "Open", "variable": "kbLauncher" },
+    { "id": "open.terminal", "name": "Terminal", "group": "Open", "variable": "kbTerminal" },
+    { "id": "open.browser", "name": "Browser", "group": "Open", "variable": "kbBrowser" },
+    { "id": "open.files", "name": "Files", "group": "Open", "variable": "kbFileExplorer" },
+    { "id": "open.notifications", "name": "Notifications", "group": "Open", "variable": "kbShowSidebar" },
+    { "id": "open.clipboard", "name": "Clipboard history", "group": "Open", "variable": "kbClipboard" },
+    { "id": "open.emoji", "name": "Emoji", "group": "Open", "variable": "kbEmoji" },
+    { "id": "open.shortcuts", "name": "All shortcuts", "group": "Open", "variable": "kbShortcuts" },
+
+    { "id": "layout.next", "name": "Next keyboard layout", "group": "System", "variable": "kbLayoutNext" },
+    { "id": "lock", "name": "Lock", "group": "System", "variable": "kbLock" },
+    { "id": "sleep", "name": "Sleep", "group": "System", "key": "XF86Sleep", "also": ["XF86Suspend"], "locked": true },
+    { "id": "session", "name": "Lock, sign out, shut down", "group": "System", "variable": "kbSession" }
+  ],
+  "usual": [
+    ["XF86AudioMute", "Mute"], ["XF86AudioLowerVolume", "Volume -"], ["XF86AudioRaiseVolume", "Volume +"], ["XF86AudioMicMute", "Microphone"],
+    ["XF86AudioPlay", "Play"], ["XF86AudioPrev", "Previous track"], ["XF86AudioNext", "Next track"], ["XF86AudioStop", "Stop"],
+    ["XF86MonBrightnessDown", "Brightness -"], ["XF86MonBrightnessUp", "Brightness +"], ["Print", "Print Screen"]
+  ]
+}

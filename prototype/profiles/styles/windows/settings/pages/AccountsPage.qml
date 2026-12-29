@@ -31,6 +31,13 @@ Page {
     }
     LinkRow {
         page: root
+        icon: "cloud_backup"
+        title: root.tr("Backup")
+        sub: root.services?.care?.target ? root.services.care.sentence : root.tr("Back up your files, restore, previous versions")
+        onOpened: root.go(1103, -1)
+    }
+    LinkRow {
+        page: root
         icon: "people_add"
         title: root.tr("Other users")
         sub: root.tr("Add, change and remove accounts of this device")

@@ -1,0 +1,16 @@
+{
+  "format": 1,
+  "compartments": [
+    { "id": "daily", "name": "Daily browser", "kind": "browser", "run": [["zen-browser"], ["firefox"], ["librewolf"], ["chromium"], ["brave"]], "home": "app", "tunnel": "" },
+    { "id": "medium", "name": "Private browser", "kind": "browser", "run": [["librewolf"], ["firefox"]], "home": "own", "prefs": "calls", "tunnel": "" },
+    { "id": "strict", "name": "Tor Browser", "kind": "browser", "run": [["torbrowser-launcher"], ["tor-browser"]], "home": "app", "tunnel": "" },
+    { "id": "once", "name": "Throwaway browser", "kind": "browser", "run": [["librewolf"], ["firefox"]], "home": "memory", "prefs": "once", "tunnel": "" },
+    { "id": "thunderbird", "name": "Thunderbird", "kind": "mail", "run": [["thunderbird"], ["flatpak", "org.mozilla.Thunderbird"]], "home": "own", "tunnel": "*" },
+    { "id": "discord", "name": "Discord", "kind": "chat", "run": [["flatpak", "com.discordapp.Discord"]], "camera": false, "tunnel": "" },
+    { "id": "telegram", "name": "Telegram", "kind": "chat", "run": [["flatpak", "org.telegram.desktop"], ["Telegram"]], "camera": false, "tunnel": "" },
+    { "id": "discord-web", "name": "Discord on the web", "kind": "web", "in": "medium", "url": "https://discord.com/app" },
+    { "id": "telegram-web", "name": "Telegram on the web", "kind": "web", "in": "medium", "url": "https://web.telegram.org/a/" },
+    { "id": "torrent", "name": "qBittorrent", "kind": "files", "run": [["qbittorrent"], ["flatpak", "org.qbittorrent.qBittorrent"]], "tunnel": "*" },
+    { "id": "stremio", "name": "Stremio", "kind": "files", "run": [["flatpak", "com.stremio.Stremio"], ["stremio"]], "tunnel": "*" }
+  ]
+}

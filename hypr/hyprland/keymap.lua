@@ -9,6 +9,8 @@ local json = require("utils.json")
 local M = {}
 local own   = {}
 local binds = {}
+-- Keys that have another job (modules/device-keys): true on all keyboards, or { names of keyboards }
+local taken = {}
 
 local function path()
     local state = os.getenv("XDG_STATE_HOME")
@@ -48,10 +50,18 @@ local function make(bind)
     bind.now = key
     bind.handle = nil
     -- Hyprland lists a disabled bind like any other, so one that is off is taken away
-    if key == "" or not bind.enabled then
+    local away = taken[M.id(key)]
+    if key == "" or not bind.enabled or away == true then
         return
     end
-    local ok, handle = pcall(hl.bind, key, bind.action, bind.flags)
+    local flags = bind.flags
+    if away then
+        flags = { device = { inclusive = false, list = away } }
+        for name, value in pairs(bind.flags) do
+            flags[name] = value
+        end
+    end
+    local ok, handle = pcall(hl.bind, key, bind.action, flags)
     if not ok then -- written by hand and wrong: the shipped one
         bind.now = bind.key
         handle = hl.bind(bind.key, bind.action, bind.flags)
@@ -99,6 +109,46 @@ function M.bind(key, action, flags, about)
     make(bind)
     binds[#binds + 1] = bind
     return bind
+end
+
+--- Shipped keys step aside: { ["XF86AudioMute"] = true, ["Print"] = { "second-keyboard" } }
+function M.take(keys)
+    local before = taken
+    taken = {}
+    for key, who in pairs(keys) do
+        taken[M.id(key)] = who
+    end
+    for _, bind in ipairs(binds) do
+        local id = M.id(bind.now)
+        if before[id] or taken[id] then
+            if bind.handle then
+                bind.handle:remove()
+            end
+            make(bind)
+        end
+    end
+end
+
+--- What a key does as shipped, also when another took its place; nil if nothing
+function M.action(key)
+    local id = M.id(key)
+    for _, bind in ipairs(binds) do
+        if M.id(bind.key) == id then
+            return bind.action
+        end
+    end
+end
+
+--- Does what a key does now. False if it is no shortcut
+function M.run(key)
+    local id = M.id(key)
+    for _, bind in ipairs(binds) do
+        if bind.enabled and bind.now ~= "" and M.id(bind.now) == id then
+            hl.dispatch(bind.action)
+            return true
+        end
+    end
+    return false
 end
 
 --- Read keys.json again

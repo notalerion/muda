@@ -48,6 +48,14 @@ Page {
     }
     LinkRow {
         page: root
+        visible: root.services?.deviceKeys?.available ?? false
+        icon: "keyboard"
+        title: root.tr("Special keys")
+        sub: root.tr("What each key does, new keys, layout of each keyboard")
+        onOpened: root.go(1086, -1)
+    }
+    LinkRow {
+        page: root
         icon: "globe"
         title: root.tr("Language & region")
         sub: root.tr("Keyboard layouts and languages")

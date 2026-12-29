@@ -3,11 +3,14 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Hyprland
+import Quickshell.Io
 import Quickshell.Services.UPower
 import Caelestia.Config
+import Caelestia.I18n
 import Caelestia.Services
 import Caelestia.State
 import qs.services
+import qs.utils
 
 // Sleep, screen off, buttons, lid and keep awake: the settings and what is true now.
 // The daemons IdleMonitors and PowerControl act on it; every style shows it.
@@ -92,31 +95,116 @@ Singleton {
         power.version = 1;
     }
 
-    // Keep awake: asked for by hand, for a time or until switched off
+    // Keep awake: asked for by hand (until off, for a time, until a clock time), or because a program
+    // from a list runs. Sleeping stops either way; the screen goes on being dimmed, darkened and
+    // locked as set, unless it has to stay on too
 
-    readonly property bool awake: RuntimeState.inhibitIdle
-    readonly property real awakeUntil: awake ? RuntimeState.inhibitIdleUntil : 0
+    readonly property bool byHand: RuntimeState.inhibitIdle
+    readonly property bool awake: byHand || awakeProgram !== ""
+    readonly property real awakeUntil: byHand ? RuntimeState.inhibitIdleUntil : 0
+    // Whole minutes left, -1 without an end. Changes once a minute
+    property int awakeMinutes: -1
 
+    // The program of the list that runs; one the user has overruled counts again after it has ended
+    readonly property string awakeProgram: runningProgram !== passedOver && !tooLow ? runningProgram : ""
+    property string runningProgram: ""
+    property string passedOver: ""
+
+    // Settings, in keep-awake.json
+    readonly property bool awakeScreen: stored.screen !== false
+    readonly property bool awakeLid: stored.lid === true
+    readonly property int awakeFloor: Math.max(10, Math.min(50, Math.round(Number(stored.floor)) || 15))
+    readonly property var awakePrograms: Array.isArray(stored.programs) ? programNames(stored.programs.join(",")) : []
+    property var stored: ({})
+
+    readonly property bool tooLow: onBattery && percent <= awakeFloor
+
+    // As pgrep knows them: at most 15 characters, nothing that reads as an option or a pattern
+    function programNames(text: string): list<string> {
+        const names = text.split(/[,\s]+/).map(n => n.slice(0, 15)).filter(n => /^[A-Za-z0-9][A-Za-z0-9._+-]*$/.test(n));
+        return [...new Set(names)].slice(0, 20);
+    }
+
+    // screen, lid, floor or programs
+    function setAwake(key: string, value: var): void {
+        stored = Object.assign({
+            version: 1
+        }, stored, {
+            [key]: key === "programs" ? [...programNames(String(value))] : value
+        });
+        awakeFile.setText(JSON.stringify(stored, null, 2));
+    }
+
+    FileView {
+        id: awakeFile
+
+        path: `${Paths.state}/keep-awake.json`
+        atomicWrites: true
+        printErrors: false
+        onLoaded: {
+            try {
+                const read = JSON.parse(text());
+                if (read && typeof read === "object")
+                    root.stored = read;
+            } catch (e) {
+                console.warn(`keep-awake.json: ${e}`);
+            }
+        }
+    }
+
+    // Minutes; 0: until switched off, -1: off
     function keepAwake(minutes: real): void {
+        if (minutes < 0)
+            passedOver = runningProgram;
+        else if (tooLow)
+            return tellLow();
         RuntimeState.inhibitIdleUntil = minutes > 0 ? Date.now() + minutes * 60000 : 0;
         RuntimeState.inhibitIdle = minutes >= 0;
+        checkAwake();
+    }
+
+    // "18:30", today or tomorrow. False when it is no time
+    function keepAwakeUntil(time: string): bool {
+        const parts = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(time.trim());
+        if (!parts)
+            return false;
+        const end = new Date();
+        end.setHours(Number(parts[1]), Number(parts[2]), 0, 0);
+        if (end.getTime() <= Date.now())
+            end.setDate(end.getDate() + 1);
+        keepAwake((end.getTime() - Date.now()) / 60000);
+        return true;
     }
 
     function checkAwake(): void {
-        if (awakeUntil > 0 && awakeUntil <= Date.now())
-            keepAwake(-1);
-        else if (awakeUntil > 0)
+        const left = awakeUntil - Date.now();
+        if (awakeUntil > 0 && left <= 0)
+            RuntimeState.inhibitIdle = false;
+        awakeMinutes = awakeUntil > 0 ? Math.ceil(left / 60000) : -1;
+        if (awakeUntil > 0) {
+            // To where the minutes left change
+            awakeTimer.interval = Math.max(200, left % 60000 + 20);
             awakeTimer.restart();
+        } else {
+            awakeTimer.stop();
+        }
+    }
+
+    function tellLow(): void {
+        Quickshell.execDetached(["notify-send", "-a", Tr.tr("Power"), "-i", "battery-low", Tr.tr("Keep awake is off"), Tr.tr("The battery is at %1%. Below %2% this computer may sleep again.").arg(percent).arg(awakeFloor)]);
     }
 
     onAwakeUntilChanged: checkAwake()
+    onTooLowChanged: {
+        if (!tooLow || (!byHand && runningProgram === ""))
+            return;
+        RuntimeState.inhibitIdle = false;
+        tellLow();
+    }
 
     Timer {
         id: awakeTimer
 
-        // One long wait would not fit in an int after 24 days
-        interval: Math.max(200, Math.min(86400000, root.awakeUntil - Date.now()))
-        running: root.awakeUntil > 0
         onTriggered: root.checkAwake()
     }
 
@@ -129,6 +217,123 @@ Singleton {
         target: SessionManager
     }
 
+    // At once when the list changes, after its command has followed
+    onAwakeProgramsChanged: {
+        if (awakePrograms.length > 0)
+            Qt.callLater(() => programLook.running = true);
+    }
+
+    // Nothing runs without a list
+    Timer {
+        interval: 20000
+        running: root.awakePrograms.length > 0
+        repeat: true
+        onTriggered: programLook.running = true
+        onRunningChanged: {
+            if (!running)
+                root.runningProgram = root.passedOver = "";
+        }
+    }
+
+    Process {
+        id: programLook
+
+        command: ["sh", "-c", 'for n; do pgrep -x -- "$n" >/dev/null && { echo "$n"; exit; }; done; echo', "sh", ...root.awakePrograms]
+        stdout: SplitParser {
+            onRead: name => {
+                root.runningProgram = root.awakePrograms.length > 0 ? name : "";
+                if (root.passedOver !== name)
+                    root.passedOver = "";
+            }
+        }
+    }
+
+    // logind keeps everybody from putting the machine to sleep. `cat` waits on a pipe that only we hold
+    // open: however the shell ends, cat ends, and the block with it.
+    // Closing the lid lets go, unless it is to stay awake with the lid closed too
+    readonly property bool lidAlone: PowerManager.lidClosed && !Quickshell.screens.some(s => !/^(eDP|LVDS|DSI)/.test(s.name))
+    readonly property bool holding: awake && !(lidAlone && !awakeLid)
+    readonly property bool held: PowerManager.inhibitors.some(i => i.who === "muda")
+
+    Instantiator {
+        model: root.holding ? [root.awakeScreen ? "sleep:idle" : "sleep"] : []
+
+        delegate: Process {
+            required property string modelData
+
+            running: true
+            stdinEnabled: true
+            command: ["systemd-inhibit", "--no-ask-password", `--what=${modelData}`, "--who=muda", "--why=Keep awake", "--mode=block", "cat"]
+            stderr: SplitParser {
+                onRead: line => console.warn(`Keep awake: ${line}`)
+            }
+        }
+    }
+
+    // Sleep chosen by hand wins: first let go, or logind asks for a password
+    property var waiting: null
+
+    function letGo(then: var): void {
+        if (awake)
+            keepAwake(-1);
+        if (!held)
+            return then();
+        waiting = then;
+        waitTimer.restart();
+    }
+
+    function goOn(): void {
+        const then = waiting;
+        waiting = null;
+        waitTimer.stop();
+        then?.();
+    }
+
+    onHeldChanged: {
+        if (!held)
+            goOn();
+    }
+
+    Timer {
+        id: waitTimer
+
+        interval: 1500
+        onTriggered: root.goOn()
+    }
+
+    // A command of the session menu: ["suspend"], ["systemctl", "hibernate"], ["poweroff"]...
+    function exec(command: list<string>): bool {
+        if (!/(suspend|hibernate)$/i.test(command.join(" ").replace(/[-_]/g, "")))
+            return SessionManager.exec(command);
+        letGo(() => {
+            if (!SessionManager.exec(command))
+                Quickshell.execDetached(command);
+        });
+        return true;
+    }
+
+    // What closing the lid does: awake with the lid closed too, it locks and darkens instead of sleeping
+    function lidShut(): void {
+        if (awake && awakeLid && !["nothing", "screenOff", "lock"].includes(plan.lidClosed)) {
+            SessionManager.lockRequested();
+            screenOffAsked();
+        } else {
+            act(plan.lidClosed, false);
+        }
+    }
+
+    // Programs with a window, by the names the list wants. Looked up while a page shows them
+    property list<string> openPrograms: []
+
+    Process {
+        id: openLook
+
+        command: ["ps", "-o", "comm=", "-p", [1, ...Hyprland.toplevels.values.map(t => Math.floor(t.lastIpcObject?.pid ?? 1))].join(",")]
+        stdout: StdioCollector {
+            onStreamFinished: root.openPrograms = root.programNames(text).filter(n => !["systemd", "init", "bwrap", "qs", "quickshell"].includes(n)).sort()
+        }
+    }
+
     // Who else keeps it awake. The compositor knows about windows but does not tell, so
     // they are only looked up while somebody shows them: holdReasons(true)
 
@@ -139,10 +344,16 @@ Singleton {
 
     readonly property var awakeReasons: {
         const out = [];
-        if (awake)
+        if (byHand)
             out.push({
                 kind: "user",
                 name: "",
+                detail: ""
+            });
+        if (awakeProgram !== "")
+            out.push({
+                kind: "program",
+                name: awakeProgram,
                 detail: ""
             });
         if (mediaPlaying)
@@ -159,7 +370,7 @@ Singleton {
                     name: String(t.lastIpcObject.class ?? ""),
                     detail: String(t.title ?? "")
                 });
-        for (const i of PowerManager.inhibitors)
+        for (const i of PowerManager.inhibitors.filter(i => i.who !== "muda"))
             out.push({
                 kind: "app",
                 name: i.who,
@@ -170,8 +381,10 @@ Singleton {
 
     function holdReasons(on: bool): void {
         reasonHolders = Math.max(0, reasonHolders + (on ? 1 : -1));
-        if (on)
+        if (on) {
             PowerManager.refresh();
+            openLook.running = true;
+        }
     }
 
     Timer {
@@ -199,6 +412,13 @@ Singleton {
 
     signal screenOffAsked
 
+    function sleep(how: string, asked: bool): void {
+        if (asked)
+            letGo(() => SessionManager[how](true));
+        else
+            SessionManager[how](false);
+    }
+
     // asked: by hand, so logind may ask for a password when something blocks it
     function act(action: string, asked: bool): void {
         switch (possible(action)) {
@@ -211,13 +431,10 @@ Singleton {
         case "sleep":
             // With a time for hibernating too, the machine wakes up to do it after the
             // system's own delay (HibernateDelaySec)
-            if (plan.hibernate > 0 && canHibernate)
-                SessionManager.suspendThenHibernate(asked);
-            else
-                SessionManager.suspend(asked);
+            sleep(plan.hibernate > 0 && canHibernate ? "suspendThenHibernate" : "suspend", asked);
             break;
         case "hibernate":
-            SessionManager.hibernate(asked);
+            sleep("hibernate", asked);
             break;
         case "shutdown":
             SessionManager.poweroff();

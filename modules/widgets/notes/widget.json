@@ -1,0 +1,2 @@
+{ "name": "Sticky note", "description": "A note that stays where you put it", "symbol": "sticky_note_2", "sizes": ["small", "medium", "large"],
+  "settings": [{ "key": "paper", "type": "choice", "default": "yellow", "label": "Paper", "choices": [{ "value": "yellow", "label": "Yellow" }, { "value": "green", "label": "Green" }, { "value": "pink", "label": "Pink" }, { "value": "purple", "label": "Purple" }, { "value": "blue", "label": "Blue" }, { "value": "", "label": "Plain" }] }] }

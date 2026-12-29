@@ -1,0 +1,54 @@
+{
+  "format": 1,
+  "id": "tuxedo",
+  "name": "TUXEDO",
+  "level": "maker",
+  "tried": false,
+  "note": "Light through the tuxedo-drivers package.",
+  "match": [
+    {
+      "dmi": {
+        "sys_vendor": "TUXEDO*"
+      }
+    },
+    {
+      "dmi": {
+        "board_vendor": "TUXEDO*"
+      }
+    }
+  ],
+  "light": [
+    {
+      "id": "keyboard",
+      "name": "Keyboard",
+      "kind": "keyboard",
+      "each": {
+        "file": "/sys/class/leds/rgb:kbd_backlight*"
+      },
+      "level": {
+        "max": {
+          "file": "{path}/max_brightness"
+        },
+        "get": {
+          "file": "{path}/brightness"
+        },
+        "set": {
+          "file": "{path}/brightness",
+          "text": "{level}"
+        }
+      },
+      "effects": {
+        "static": {
+          "name": "One colour",
+          "colors": 1,
+          "set": {
+            "file": "{path}/multi_intensity",
+            "text": "{rgb}",
+            "order": "{path}/multi_index"
+          }
+        }
+      }
+    }
+  ],
+  "keys": []
+}

@@ -12,6 +12,7 @@ import qs.components
 import qs.components.controls
 import qs.components.effects
 import qs.components.widgets
+import qs.services
 import qs.utils
 
 StyledRect {
@@ -189,7 +190,7 @@ StyledRect {
         required property list<string> command
 
         function exec(): void {
-            if (!SessionManager.exec(command))
+            if (!Power.exec(command))
                 Quickshell.execDetached(command);
         }
 

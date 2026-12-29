@@ -14,6 +14,7 @@ PageBase {
     id: root
 
     readonly property var dev: SettingsKit.services?.devices ?? null
+    readonly property var hw: SettingsKit.services?.hardware ?? null
 
     title: Tr.tr("Devices & storage")
 
@@ -25,6 +26,36 @@ PageBase {
 
         SectionHeader {
             first: true
+            text: root.hw?.machine.name || Tr.tr("This computer")
+        }
+
+        ChoiceRow {
+            visible: Boolean(root.hw?.fans.own)
+            first: true
+            label: Tr.tr("Fan mode")
+            subtext: Tr.tr("Quieter and cooler, or faster and louder")
+            choices: (root.hw?.fans.modes ?? []).map(m => ({ text: root.hw.modeNames[m], value: m }))
+            value: root.hw?.fans.mode ?? ""
+            onPicked: value => root.hw.setFanMode(value)
+        }
+
+        NavRow {
+            first: !root.hw?.fans.own
+            icon: "mode_fan"
+            text: Tr.tr("Fans and device support")
+            subtext: root.hw?.knownText ?? ""
+            onClicked: root.nState.openSubPage(9)
+        }
+
+        NavRow {
+            last: true
+            icon: "backlight_high"
+            text: Tr.tr("Lights")
+            subtext: (root.hw?.lights.length ?? 0) > 0 ? root.hw.lights.map(l => Tr.tr(l.name)).join(", ") : Tr.tr("No light was found that can be set")
+            onClicked: root.nState.openSubPage(10)
+        }
+
+        SectionHeader {
             text: Tr.tr("Removable drives")
         }
 
@@ -65,7 +96,7 @@ PageBase {
         }
 
         SectionHeader {
-            text: Tr.tr("This computer")
+            text: Tr.tr("More")
         }
 
         NavRow {
@@ -81,6 +112,14 @@ PageBase {
             text: Tr.tr("Mouse, touchpad, keyboard and pen")
             subtext: Tr.tr("Speed, scrolling, buttons, gestures")
             onClicked: root.nState.openSubPage(2)
+        }
+
+        NavRow {
+            visible: SettingsKit.services?.deviceKeys?.available ?? false
+            icon: "keyboard"
+            text: Tr.tr("Special keys")
+            subtext: Tr.tr("What each key does, new keys, layout of each keyboard")
+            onClicked: root.nState.openSubPage(8)
         }
 
         NavRow {

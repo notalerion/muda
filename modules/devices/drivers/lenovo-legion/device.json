@@ -1,0 +1,88 @@
+{
+  "format": 1,
+  "id": "lenovo-legion",
+  "name": "Lenovo Legion, IdeaPad and LOQ",
+  "level": "family",
+  "tried": false,
+  "note": "Fan modes through power-profiles-daemon. The charge limit needs a udev rule, or UPower.",
+  "match": [
+    {
+      "dmi": {
+        "sys_vendor": "LENOVO*",
+        "product_family": "*Legion*"
+      }
+    },
+    {
+      "dmi": {
+        "sys_vendor": "LENOVO*",
+        "product_family": "*IdeaPad*"
+      }
+    },
+    {
+      "dmi": {
+        "sys_vendor": "LENOVO*",
+        "product_family": "*LOQ*"
+      }
+    }
+  ],
+  "light": [
+    {
+      "id": "keyboard",
+      "name": "Keyboard",
+      "kind": "keyboard",
+      "each": {
+        "file": "/sys/class/leds/platform::kbd_backlight"
+      },
+      "level": {
+        "max": {
+          "file": "{path}/max_brightness"
+        },
+        "get": {
+          "file": "{path}/brightness"
+        },
+        "set": {
+          "file": "{path}/brightness",
+          "text": "{level}"
+        }
+      },
+      "effects": {
+        "static": {
+          "name": "One colour",
+          "colors": 1,
+          "set": {
+            "file": "{path}/multi_intensity",
+            "text": "{rgb}",
+            "order": "{path}/multi_index"
+          }
+        }
+      }
+    }
+  ],
+  "charge": {
+    "choices": [
+      80,
+      100
+    ],
+    "get": {
+      "file": "/sys/bus/platform/devices/VPC2004:*/conservation_mode"
+    },
+    "read": {
+      "0": 100,
+      "1": 80
+    },
+    "values": {
+      "100": 0,
+      "80": 1
+    },
+    "set": {
+      "file": "/sys/bus/platform/devices/VPC2004:*/conservation_mode",
+      "text": "{limit}"
+    }
+  },
+  "keys": [
+    { "name": "Fn+Q", "code": "XF86Launch4", "action": "fans.next", "event": "platform_profile" },
+    { "name": "Star", "code": "XF86Launch1" },
+    { "name": "Eye", "code": "XF86Launch3" },
+    { "name": "Star, older", "code": "XF86Favorites" }
+  ]
+}

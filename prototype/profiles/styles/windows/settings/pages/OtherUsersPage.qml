@@ -14,6 +14,10 @@ Page {
     }
 
     Component.onCompleted: root.accounts?.refresh()
+    Component.onDestruction: {
+        if (root.accounts)
+            root.accounts.draft = null;
+    }
 
     AccountError { page: root }
 
@@ -78,6 +82,28 @@ Page {
             }
             InnerRow {
                 page: root
+                visible: !person.modelData.admin
+                title: root.tr("Time limits and programs")
+                sub: root.accounts.limited(person.modelData) ? root.tr("On") : root.tr(root.accounts.special.why)
+
+                PushButton {
+                    page: root
+                    anchors.right: parent.right
+                    anchors.rightMargin: 16
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: root.accounts.draft?.name !== person.modelData.name
+                    text: root.tr("Choose")
+                    onClicked: root.accounts.editLimits(person.modelData)
+                }
+            }
+            Loader {
+                width: parent?.width ?? 0
+                active: root.accounts?.draft?.name === person.modelData.name
+                visible: active
+                sourceComponent: LimitsRows { page: root }
+            }
+            InnerRow {
+                page: root
                 title: root.tr("Account and data")
                 sub: person.modelData.here ? root.tr("Sign this person out first") : ""
 
@@ -99,6 +125,19 @@ Page {
         topPadding: 8
         soft: true
         text: root.tr("Nobody else has an account on this device")
+    }
+    Heading {
+        page: root
+        text: root.tr("Guest")
+    }
+    SwitchRow {
+        page: root
+        icon: "person"
+        enabled: root.can && root.accounts.special.can
+        title: root.tr("Guest account")
+        sub: root.accounts?.special.why ? root.tr(root.accounts.special.why) : root.tr("Signs in without a password. Files and settings are forgotten at sign-out")
+        on: Boolean(root.accounts?.special.guest)
+        onMoved: v => root.accounts.setGuest(v)
     }
 
     Dialog {

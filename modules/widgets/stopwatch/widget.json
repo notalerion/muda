@@ -1,0 +1,1 @@
+{ "name": "Stopwatch", "description": "Measures time, with laps", "symbol": "timer", "sizes": ["small", "medium"] }

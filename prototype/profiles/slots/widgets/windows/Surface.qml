@@ -144,10 +144,10 @@ Scope {
             height: backdropWin.height
 
             Region {
-                x: 0
-                y: 0
-                width: cardWin.width
-                height: backdropWin.height
+                x: contentLoader.x + 12
+                y: contentLoader.y + 12
+                width: contentLoader.width - 24
+                height: contentLoader.height - 24
                 intersection: Intersection.Subtract
             }
         }
@@ -180,6 +180,13 @@ Scope {
         color: "transparent"
         exclusiveZone: 0
         implicitWidth: Math.max(1, Math.ceil(contentLoader.implicitWidth) + 8)
+        // Clicks beside the board belong to the backdrop
+        mask: Region {
+            x: contentLoader.x + 12
+            y: contentLoader.y + 12
+            width: contentLoader.width - 24
+            height: contentLoader.height - 24
+        }
 
         WlrLayershell.namespace: "muda-proto-widgets-windows"
         WlrLayershell.layer: WlrLayer.Overlay

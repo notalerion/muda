@@ -17,6 +17,8 @@
   accounts.py photo PROGRAM           runs the camera program; { ok, file }: the photo taken with it
   accounts.py password                reads {"old", "new"} from stdin: the user's own, through passwd
   accounts.py add                     reads {"name", "fullName", "password", "admin"} from stdin
+  accounts.py guest on|off            the account that forgets everything (modules/accounts/system/accounts-root)
+  accounts.py limits NAME             reads the limits from stdin, null takes them away
 
 Passwords come by stdin and leave by a terminal of our own or by D-Bus: never on a command line,
 in a file or in an answer. polkit asks for whatever needs the administrator.
@@ -47,6 +49,11 @@ CAMERAS = ["snapshot", "cheese", "kamoso", "guvcview", "webcamoid"]
 SDDM = "/etc/sddm.conf.d/zz-muda-autologin.conf"
 PASSWD = "/usr/bin/passwd"
 WAIT = 180  # somebody types a password into polkit
+POLICY = pathlib.Path("/etc/muda/accounts.json")
+MODULES = pathlib.Path(os.environ.get("MUDA_MODULES_ROOT") or pathlib.Path(__file__).resolve().parents[3] / "modules")
+ROOT_PART = MODULES / "accounts" / "system" / "accounts-root"
+# It changes the sign-in: False until it was read by somebody else and used in a virtual machine
+ROOT_PART_READY = False
 
 
 def plain(text, limit=200):
@@ -413,12 +420,48 @@ def add():
     return {"ok": True}
 
 
+# ---- Guest, limits ----
+
+
+def special():
+    """What accounts-root has written. Everybody may read it."""
+    why = ""
+    if not ROOT_PART_READY:
+        why = "Not switched on yet: this part still has to be tried out"
+    elif not ROOT_PART.is_file() or not shutil.which("pkexec"):
+        why = "A part of muda is missing"
+    try:
+        data = json.loads(POLICY.read_text())
+        return {"can": not why, "why": why, "guest": data.get("guest") is not None, "limits": data.get("limits") or {}}
+    except (OSError, ValueError, AttributeError):
+        return {"can": not why, "why": why, "guest": False, "limits": {}}
+
+
+def as_root(*args, **more):
+    state = special()
+    if not state["can"]:
+        raise OSError(state["why"])
+    done = run("/usr/bin/pkexec", str(ROOT_PART), *args, seconds=WAIT, **more)
+    try:
+        return json.loads(done.stdout)
+    except ValueError:
+        raise OSError(reason(done.stderr))
+
+
+def limits(name):
+    data = json.loads(sys.stdin.readline())
+    if data is not None:
+        # The clock of the system can be in another zone than the one that is shown
+        data["zone"] = os.environ.get("MUDA_ZONE", "")
+    return as_root("limits", name, input=json.dumps(data) + "\n")
+
+
 # ---- All of it ----
 
 
 def listing():
     me = pwd.getpwuid(os.getuid())
-    out = {"ok": True, "state": "on", "users": [], "camera": camera(), "fingers": fingers(), "login": {"can": False, "on": False, "why": ""}}
+    out = {"ok": True, "state": "on", "users": [], "camera": camera(), "fingers": fingers(), "login": {"can": False, "on": False, "why": ""}, "special": special()}
     try:
         out["users"] = users()
         out["login"] = login_state(me.pw_name)
@@ -469,6 +512,10 @@ def main(args):
             return password()
         case ["add"]:
             return add()
+        case ["guest", ("on" | "off") as how]:
+            return as_root("guest", how)
+        case ["limits", name] if NAME.fullmatch(name):
+            return limits(name)
     raise OSError("Unknown request")
 
 

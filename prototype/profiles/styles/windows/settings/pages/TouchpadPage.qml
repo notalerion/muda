@@ -104,4 +104,11 @@ Page {
         value: root.v.fourFingers
         onPicked: value => root.inputs.set("fourFingers", value)
     }
+    LinkRow {
+        page: root
+        icon: "touchpad"
+        title: root.tr("Swipes & hot corners")
+        sub: root.tr("Up and down with three and four fingers, corners of the screen")
+        onOpened: root.go(1132, -1)
+    }
 }

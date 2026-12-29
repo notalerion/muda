@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Service
+MimeType=application/octet-stream;inode/directory;
+X-KDE-ServiceTypes=KonqPopupMenu/Plugin
+X-KDE-Priority=TopLevel
+X-KDE-Protocols=file
+Actions=mudaNear;
+TryExec=muda
+
+[Desktop Action mudaNear]
+Name=Send nearby
+Name[es]=Enviar a un dispositivo cercano
+Name[pt]=Enviar para um dispositivo próximo
+Icon=document-send
+Exec=muda near %F

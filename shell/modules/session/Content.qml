@@ -8,6 +8,7 @@ import Caelestia.Scheme
 import Caelestia.Services
 import qs.components
 import qs.components.controls
+import qs.services
 import qs.utils
 
 Column {
@@ -90,7 +91,7 @@ Column {
         required property list<string> command
 
         function exec(): void {
-            if (!SessionManager.exec(command))
+            if (!Power.exec(command))
                 Quickshell.execDetached(command);
         }
 

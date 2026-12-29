@@ -26,10 +26,10 @@ AppButton {
         ? root.services.i18n.tr("Sunny")
         : String(root.services.weather?.description ?? "")
 
-    leftInset: root.leftAlignApps ? 2 : 12
+    leftInset: root.leftAlignApps ? 2 : 4
     implicitWidth: root.expandedForm
-        ? Math.max(146, widgetRow.implicitWidth + 16) + root.leftInset + root.rightInset
-        : Math.max(40, root.height - 4) + (root.leftAlignApps ? 0 : 10)
+        ? Math.ceil(widgetRow.implicitWidth) + 16 + root.leftInset + root.rightInset
+        : root.slotWidth + (root.leftAlignApps ? 0 : 2)
     iconName: "widgets"
     checked: root.openSlot === "widgets"
 

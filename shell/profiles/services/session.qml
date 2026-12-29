@@ -80,11 +80,11 @@ QtObject {
     }
 
     function suspend() {
-        SessionManager.suspend();
+        Power.sleep("suspend", true);
     }
 
     function hibernate() {
-        SessionManager.hibernate();
+        Power.sleep("hibernate", true);
     }
 
     function reboot() {
@@ -110,6 +110,12 @@ QtObject {
         if (role === "diskManagement") {
             const modules = String(Quickshell.env("MUDA_MODULES_ROOT") || "") || Quickshell.shellPath("../modules");
             Quickshell.execDetached([`${modules}/disk-management/open`]);
+            return;
+        }
+        // Folders open in one way everywhere: modules/files/open
+        if (role === "explorer") {
+            const modules = String(Quickshell.env("MUDA_MODULES_ROOT") || "") || Quickshell.shellPath("../modules");
+            Quickshell.execDetached([`${modules}/files/open`]);
             return;
         }
         if (role === "settings") {
@@ -150,7 +156,6 @@ QtObject {
             services: "build",
             language: "globe",
             time: "globe",
-            power: "build",
             notifications: "build",
             display: "build", // Services has the displays in Caelestia's own settings
             "volume-mixer": "volume_up",
@@ -159,6 +164,11 @@ QtObject {
             "your-info": "account_circle",
             gaming: "hard_drive",
             storage: "hard_drive",
+            lights: "hard_drive",
+            "special-keys": "hard_drive",
+            backup: "healing",
+            versions: "healing",
+            repair: "healing",
             about: "info",
             system: "info"
         };

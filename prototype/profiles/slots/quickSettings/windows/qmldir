@@ -13,6 +13,7 @@ MediaPaneContent 1.0 MediaPaneContent.qml
 PanelButton 1.0 PanelButton.qml
 PanelCheckBox 1.0 PanelCheckBox.qml
 ProjectControl 1.0 ProjectControl.qml
+SecurityControl 1.0 SecurityControl.qml
 SectionText 1.0 SectionText.qml
 Surface 1.0 Surface.qml
 VolumeControl 1.0 VolumeControl.qml

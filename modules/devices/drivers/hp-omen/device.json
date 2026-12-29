@@ -1,0 +1,26 @@
+{
+  "format": 1,
+  "id": "hp-omen",
+  "name": "HP Omen and Victus",
+  "level": "family",
+  "tried": false,
+  "note": "Fan modes through power-profiles-daemon and the kernel driver hp-wmi.",
+  "match": [
+    {
+      "dmi": {
+        "sys_vendor": "HP*",
+        "product_name": "*OMEN*"
+      }
+    },
+    {
+      "dmi": {
+        "sys_vendor": "HP*",
+        "product_name": "*Victus*"
+      }
+    }
+  ],
+  "keys": [
+    { "name": "OMEN key", "code": "XF86Launch2", "action": "open.devices" },
+    { "name": "Calculator", "code": "XF86Calculator" }
+  ]
+}

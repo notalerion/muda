@@ -139,14 +139,14 @@
         <Action icon="muda-files-up" priority="0" name="go_up"/>
         <Action icon="muda-files-refresh" priority="0" name="view_redisplay"/>
         <Action icon="muda-files-search" priority="0" name="toggle_search"/>
-        <Action icon="muda-files-new" name="new_menu"/>
+        <Action icon="muda-files-new" priority="128" name="new_menu"/>
         <Action icon="muda-files-cut" priority="0" name="edit_cut"/>
         <Action icon="muda-files-copy" priority="0" name="edit_copy"/>
         <Action icon="muda-files-paste" priority="0" name="edit_paste"/>
         <Action icon="muda-files-rename" priority="0" name="renamefile"/>
         <Action icon="muda-files-delete" priority="0" name="movetotrash"/>
-        <Action icon="muda-files-sort" name="sort"/>
-        <Action icon="muda-files-view" name="view_mode"/>
+        <Action icon="muda-files-sort" priority="128" name="sort"/>
+        <Action icon="muda-files-view" priority="128" name="view_mode"/>
         <Action icon="muda-files-more" priority="0" name="hamburger_menu"/>
     </ActionProperties>
 </gui>

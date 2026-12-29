@@ -1,0 +1,27 @@
+{
+  "format": 1,
+  "name": "filetools",
+  "description": "Search in names and contents from Start; right click tools: rename many, pictures, PDF, films, archives, what uses a file",
+  "provides": "filetools",
+  "needs": ["python3", "qs", "gdbus"],
+  "userFiles": [],
+  "settings": [
+    {
+      "key": "search_inside",
+      "type": "bool",
+      "default": true,
+      "label": "Search inside files",
+      "description": "Start also looks for the words in texts, PDF and Office files. Nothing is stored; it runs only while you search",
+      "profileOverride": false
+    },
+    {
+      "key": "menu_entries",
+      "type": "bool",
+      "default": true,
+      "label": "Tools in the right click menu",
+      "description": "Rename several, change pictures, PDF and films, pack and unpack, what is using a file",
+      "profileOverride": false
+    }
+  ],
+  "hooks": { "apply": "hook.py", "undo": "hook-undo.sh", "check": "hook-check.sh" }
+}

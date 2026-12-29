@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "name": "security",
+  "description": "Modes, firewall, apps in tunnels, kill switch, checks",
+  "provides": "security",
+  "needs": ["python3", "pkexec"],
+  "settings": [],
+  "hooks": {}
+}

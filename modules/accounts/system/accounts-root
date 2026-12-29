@@ -1,0 +1,357 @@
+#!/usr/bin/python3 -I
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""The part of the accounts that needs the administrator. Asked for through pkexec by services/accounts.py.
+
+  accounts-root guest on|off    an account without password whose home is memory
+  accounts-root limits NAME     reads {"week", "weekend", "programs", "zone"} from stdin; null takes the limits away
+                                week, weekend: {"from", "to", "minutes"}, minutes of the day; "minutes": null = no amount
+  accounts-root tick            root's timer, once a minute: who may be signed in now
+  accounts-root forget          root's unit, before and after a guest: what is left outside the home
+
+The rule above all: a fault lets people in. PAM gets two lines that can refuse only a name written in CLOSED, and
+never an administrator. CLOSED is in memory: gone after a restart, empty when `tick` fails. By hand, from a console:
+delete the lines between the two "muda accounts" marks in /etc/pam.d/system-login.
+"""
+
+import datetime
+import grp
+import json
+import os
+import pwd
+import re
+import shutil
+import subprocess
+import sys
+import zoneinfo
+from pathlib import Path
+
+POLICY, STATE, RUN = Path("/etc/muda/accounts.json"), Path("/var/lib/muda-accounts"), Path("/run/muda-accounts")
+CLOSED, LEFT, USED = RUN / "closed", RUN / "left.json", STATE / "used.json"
+SELF = Path("/usr/local/lib/muda/accounts-root")
+UNITS, PAM = Path("/etc/systemd/system"), Path("/etc/pam.d/system-login")
+SERVICE, TIMER = UNITS / "muda-accounts.service", UNITS / "muda-accounts.timer"
+LOGIND, POLKIT = Path("/etc/systemd/logind.conf.d/50-muda-guest.conf"), Path("/etc/polkit-1/rules.d/50-muda-guest.rules")
+GUEST, HOME = "guest", Path("/home/guest")
+ENV = {"PATH": "/usr/bin", "LC_ALL": "C.UTF-8"}
+
+BEGIN, END = "# muda accounts: begin", "# muda accounts: end"
+# Any other answer than "listed" (module missing, file missing, error) is ignored: the sign-in goes on as without us
+LINES = [BEGIN,
+         "-account   [success=1 default=ignore]      pam_succeed_if.so quiet user ingroup wheel",
+         f"-account   [auth_err=die default=ignore]   pam_listfile.so onerr=succeed item=user sense=deny quiet file={CLOSED}",
+         END]
+
+
+def run(*argv, wait=30):
+    try:
+        done = subprocess.run(argv, capture_output=True, text=True, errors="replace", stdin=subprocess.DEVNULL, env=ENV, timeout=wait)
+        return done.returncode, done.stdout.strip(), done.stderr.strip()
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return 127, "", str(e)
+
+
+def must(*argv):
+    code, out, err = run(*argv)
+    if code:
+        raise OSError((err or out or f"{argv[0]} failed")[-300:])
+
+
+def write(path, text, mode=0o644):
+    """Whole or not at all."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    new = path.with_name(f".{path.name}.muda-new")
+    new.unlink(missing_ok=True)
+    with open(os.open(new, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as f:
+        f.write(text)
+        os.fchmod(f.fileno(), mode)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(new, path)
+
+
+def policy():
+    try:
+        data = json.loads(POLICY.read_text())
+    except FileNotFoundError:
+        data = {}
+    return {"version": 1, "guest": data.get("guest"), "limits": data.get("limits") or {}, "zone": data.get("zone") or ""}
+
+
+def save(data):
+    write(POLICY, json.dumps(data, indent=1) + "\n")
+
+
+def administrator(name):
+    user = pwd.getpwnam(name)
+    try:
+        wheel = grp.getgrnam("wheel")
+    except KeyError:
+        return user.pw_uid == 0
+    return user.pw_uid == 0 or user.pw_gid == wheel.gr_gid or name in wheel.gr_mem
+
+
+def install_self():
+    """Root's timer and unit must not run a file that a user can change."""
+    SELF.parent.mkdir(parents=True, exist_ok=True)
+    write(SELF, Path(__file__).read_text(), 0o755)
+
+
+# ---- Guest ----
+
+
+def guest_files(uid, gid):
+    return {
+        UNITS / "home-guest.mount": f"""# Written by muda (Accounts, Guest)
+[Unit]
+Description=Home of the guest, in memory
+PartOf=user@{uid}.service
+Before=user@{uid}.service
+
+[Mount]
+What=tmpfs
+Where={HOME}
+Type=tmpfs
+Options=mode=0700,uid={uid},gid={gid},size=25%,nosuid,nodev,noswap
+LazyUnmount=yes
+""",
+        # Without its memory the guest has a folder of root, where nothing can be written
+        UNITS / f"user@{uid}.service.d" / "muda-guest.conf": f"""# Written by muda (Accounts, Guest)
+[Unit]
+Requires=home-guest.mount
+After=home-guest.mount
+
+[Service]
+ExecStartPre=-+{SELF} forget
+ExecStartPre=-/usr/bin/cp -rT /etc/skel {HOME}
+ExecStopPost=-+{SELF} forget
+""",
+        # Programs left running would keep the memory of the last guest
+        LOGIND: f"# Written by muda (Accounts, Guest)\n[Login]\nKillOnlyUsers={GUEST}\n",
+        POLKIT: f"""// Written by muda (Accounts, Guest): staying after the sign-out, and changing the account
+polkit.addRule(function (action, subject) {{
+    if (subject.user === "{GUEST}" && (action.id === "org.freedesktop.login1.set-self-linger" || action.id.indexOf("org.freedesktop.accounts.") === 0))
+        return polkit.Result.NO;
+}});
+""",
+    }
+
+
+def guest_on():
+    data = policy()
+    if data["guest"]:
+        return
+    if any(u.pw_name == GUEST for u in pwd.getpwall()):
+        raise OSError("There is already an account called guest")
+    if os.path.realpath("/home") != "/home" or HOME.is_symlink() or HOME.exists() and any(HOME.iterdir()):
+        raise OSError("The folder /home/guest cannot be used")
+    install_self()
+    HOME.mkdir(mode=0o755, exist_ok=True)
+    os.chown(HOME, 0, 0)
+    must("useradd", "--no-create-home", "--home-dir", str(HOME), "--shell", "/bin/bash", "--comment", "Guest", GUEST)
+    user = pwd.getpwnam(GUEST)
+    data["guest"] = {"uid": user.pw_uid}
+    try:
+        save(data)
+        for path, text in guest_files(user.pw_uid, user.pw_gid).items():
+            write(path, text)
+        must("systemctl", "daemon-reload")
+        # Try it: only a home that really is memory gets an open door
+        must("systemctl", "start", "home-guest.mount")
+        memory = os.path.ismount(HOME)
+        must("systemctl", "stop", "home-guest.mount")
+        if not memory:
+            raise OSError("The home of the guest could not be put in memory")
+        run("systemctl", "reload", "systemd-logind")
+        must("passwd", "-d", GUEST)
+    except BaseException:
+        guest_off()
+        raise
+
+
+def guest_off():
+    data = policy()
+    if not data["guest"]:
+        return
+    uid = int(data["guest"]["uid"])
+    there = any(u.pw_name == GUEST and u.pw_uid == uid for u in pwd.getpwall())
+    if run("systemctl", "is-active", f"user@{uid}.service")[0] == 0:
+        raise OSError("This person is signed in. Sign them out first")
+    if there:
+        must("passwd", "-l", GUEST)
+    run("systemctl", "stop", "home-guest.mount")
+    if os.path.ismount(HOME):
+        raise OSError("The home of the guest is still in use")
+    if there:
+        forget(uid)
+        must("userdel", GUEST)
+    for path in guest_files(uid, uid):
+        path.unlink(missing_ok=True)
+    for folder in (UNITS / f"user@{uid}.service.d", HOME):
+        try:
+            folder.rmdir()  # only when empty
+        except OSError:
+            pass
+    run("systemctl", "daemon-reload")
+    run("systemctl", "reload", "systemd-logind")
+    data["guest"] = None
+    save(data)
+
+
+def forget(uid=None):
+    """What a guest can leave outside the home. Touches nothing that is not the guest's."""
+    if uid is None:
+        uid = int((policy()["guest"] or {}).get("uid", 0))
+    if uid < 1000 or pwd.getpwuid(uid).pw_name != GUEST:
+        return
+    run("pkill", "-KILL", "-U", str(uid))
+    run("find", "/tmp", "/var/tmp", "/dev/shm", "-xdev", "-user", str(uid), "-delete")
+    for file in (f"/var/spool/cron/{GUEST}", f"/var/lib/systemd/linger/{GUEST}"):
+        Path(file).unlink(missing_ok=True)
+    if run("passwd", "-S", GUEST)[1].split()[1:2] == ["P"]:
+        run("passwd", "-d", GUEST)  # one that a guest has set would keep the next one out
+
+
+# ---- Limits ----
+
+
+def checked(data):
+    def day(d):
+        begin, end, amount = d["from"], d["to"], d["minutes"]
+        if not all(type(n) is int for n in (begin, end)) or not 0 <= begin < end <= 1440:
+            raise ValueError
+        if amount is not None and (type(amount) is not int or not 0 <= amount <= 1440):
+            raise ValueError
+        return {"from": begin, "to": end, "minutes": amount}
+
+    try:
+        programs = data["programs"]
+        if programs is not None and not (len(programs) <= 500 and all(re.fullmatch(r"[\w.+ -]{1,150}", p) for p in programs)):
+            raise ValueError
+        return {"week": day(data["week"]), "weekend": day(data["weekend"]), "programs": programs}
+    except (KeyError, TypeError, ValueError):
+        raise OSError("These limits cannot be used")
+
+
+def limits(name, wanted):
+    data = policy()
+    if wanted is None:
+        data["limits"].pop(name, None)
+    else:
+        user = next((u for u in pwd.getpwall() if u.pw_name == name), None)
+        if not user or user.pw_uid < 1000 or name == GUEST:
+            raise OSError("This account does not exist")
+        if administrator(name) or str(user.pw_uid) == os.environ.get("PKEXEC_UID"):
+            raise OSError("An administrator cannot have limits")
+        data["limits"][name] = checked(wanted)
+        zone = str(wanted.get("zone") or "")
+        if zone and zone not in zoneinfo.available_timezones():
+            raise OSError("These limits cannot be used")
+        data["zone"] = zone
+    if not data["limits"]:
+        # First the sign-in, then the rest
+        pam(False)
+        run("systemctl", "disable", "--now", TIMER.name)
+        for file in (SERVICE, TIMER, CLOSED, LEFT):
+            file.unlink(missing_ok=True)
+        run("systemctl", "daemon-reload")
+        save(data)
+        return
+    install_self()
+    save(data)
+    write(SERVICE, f"[Unit]\nDescription=Time limits of accounts (muda)\n\n[Service]\nType=oneshot\nExecStart={SELF} tick\nTimeoutStartSec=30\n")
+    write(TIMER, "[Unit]\nDescription=Time limits of accounts (muda)\n\n[Timer]\nOnActiveSec=1\nOnUnitActiveSec=60\nAccuracySec=5\n\n[Install]\nWantedBy=timers.target\n")
+    must("systemctl", "daemon-reload")
+    must("systemctl", "enable", "--now", TIMER.name)
+    pam(True)
+
+
+def pam(on):
+    """Puts our two lines before the first account line, or takes them away. Everything else stays byte for byte."""
+    if PAM.is_symlink() or not PAM.is_file():
+        if on:
+            raise OSError("The time is counted, but the sign-in could not be changed: it has another form here")
+        return
+    old = PAM.read_text()
+    rows = old.split("\n")
+    if rows.count(BEGIN) != rows.count(END) or rows.count(BEGIN) > 1:
+        raise OSError("The marks of muda in /etc/pam.d/system-login are damaged. Nothing was changed")
+    if BEGIN in rows:
+        rows = rows[:rows.index(BEGIN)] + rows[rows.index(END) + 1:]
+    if on:
+        first = next((i for i, r in enumerate(rows) if re.match(r"-?account\s", r)), None)
+        if first is None:
+            raise OSError("The time is counted, but the sign-in could not be changed: it has another form here")
+        rows[first:first] = LINES
+    new = "\n".join(rows)
+    if new == old:
+        return
+    facts = PAM.stat()
+    STATE.mkdir(mode=0o755, exist_ok=True)
+    shutil.copy2(PAM, STATE / "system-login.before")
+    write(PAM, new, facts.st_mode & 0o777)
+
+
+def tick():
+    data = policy()
+    now = datetime.datetime.now(zoneinfo.ZoneInfo(data["zone"]) if data["zone"] else None)
+    today, minute = now.date().isoformat(), now.hour * 60 + now.minute
+    try:
+        used = json.loads(USED.read_text())
+        used = {str(k): int(v) for k, v in used["minutes"].items()} if used["day"] == today else {}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        used = {}
+    closed, left, out = [], {}, []
+    for name, rule in data["limits"].items():
+        try:
+            if administrator(name):
+                continue  # made an administrator later
+        except KeyError:
+            continue  # the account is gone
+        day = checked(rule)["weekend" if now.weekday() > 4 else "week"]
+        state = run("loginctl", "show-user", name, "-p", "State", "--value", wait=5)[1]
+        used[name] = used.get(name, 0) + (state == "active")
+        rest = day["to"] - minute
+        if day["minutes"] is not None:
+            rest = min(rest, day["minutes"] - used[name])
+        if minute < day["from"] or rest <= 0:
+            closed.append(name)
+            if state in ("active", "online"):
+                out.append(name)
+        else:
+            left[name] = rest
+    write(CLOSED, "".join(f"{n}\n" for n in closed))
+    write(USED, json.dumps({"day": today, "minutes": used}))
+    # In place: the desktop of the child watches this file
+    LEFT.write_text(json.dumps(left))
+    for name in out:
+        run("loginctl", "terminate-user", name, wait=10)
+
+
+def main(args):
+    match args:
+        case ["guest", "on"]:
+            guest_on()
+        case ["guest", "off"]:
+            guest_off()
+        case ["limits", name] if re.fullmatch(r"[a-z_][a-z0-9_-]{0,30}", name):
+            limits(name, json.loads(sys.stdin.readline(200000)))
+        case ["tick"]:
+            try:
+                tick()
+            except BaseException:
+                CLOSED.unlink(missing_ok=True)
+                raise
+        case ["forget"]:
+            forget()
+        case _:
+            raise OSError("Unknown request")
+
+
+if __name__ == "__main__":
+    os.umask(0o022)
+    try:
+        main(sys.argv[1:])
+        print(json.dumps({"ok": True}))
+    except (OSError, ValueError, KeyError) as e:
+        print(json.dumps({"ok": False, "error": str(e) if type(e) is OSError else "That did not work"}))
+        sys.exit(1)

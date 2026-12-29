@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# The system part of the security module, as root:  setup install | setup remove
+# Installing switches nothing on. Removing first undoes everything that is on.
+set -euo pipefail
+PATH=/usr/bin:/usr/sbin:/bin:/sbin
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+((EUID == 0)) || { echo "setup: needs the administrator" >&2; exit 1; }
+prog=/usr/local/lib/muda/muda-net
+policy=/usr/share/polkit-1/actions/org.muda.net.policy
+unit=/etc/systemd/system/muda-net.service
+hook=/etc/NetworkManager/dispatcher.d/90-muda
+
+case ${1:-} in
+    install)
+        for need in python3 nft ip wg nmcli; do
+            command -v "$need" >/dev/null || { echo "Missing: $need (packages python, nftables, iproute2, wireguard-tools, networkmanager)" >&2; exit 1; }
+        done
+        install -Dm755 "$here/muda-net" "$prog"
+        install -Dm644 "$here/org.muda.net.policy" "$policy"
+        install -Dm644 "$here/muda-net.service" "$unit"
+        install -Dm755 "$here/90-muda" "$hook"
+        install -dm700 /etc/muda/tunnels
+        systemctl daemon-reload
+        systemctl enable --now muda-net.service
+        "$prog" status >/dev/null
+        ;;
+    remove)
+        [[ ! -x $prog ]] || "$prog" off
+        systemctl disable --now muda-net.service 2>/dev/null || true
+        rm -f "$prog" "$policy" "$unit" "$hook"
+        rm -rf /run/muda-net /var/lib/muda-net
+        systemctl daemon-reload
+        # The tunnels hold keys that cannot be got again: they stay until the user deletes them
+        [[ -n $(ls -A /etc/muda/tunnels 2>/dev/null) ]] && echo "The tunnels stay in /etc/muda/tunnels" || rm -rf /etc/muda
+        ;;
+    *) sed -n '3,4s/^# *//p' "$0" >&2; exit 2 ;;
+esac

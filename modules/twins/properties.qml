@@ -29,7 +29,7 @@ ShellRoot {
         readonly property var item: facts.items.length === 1 && facts.count === 1 ? facts.items[0] : null
         readonly property bool many: facts.count > 1
         readonly property string kind: item?.app ? "app" : (item?.kind ?? "many")
-        readonly property string driveName: item?.drive ? `${item.drive.label || tr("Local Disk")} (${item.path})` : ""
+        readonly property string driveName: item?.drive ? item.path === "/" ? `${tr("Local Disk")} (C:)` : `${item.drive.label || tr("Local Disk")} (${item.path})` : ""
         readonly property bool dirty: Object.keys(changes).length > 0
         readonly property int mode: changes.mode ?? item?.mode ?? 0
         readonly property var tabs: {
@@ -764,7 +764,7 @@ ShellRoot {
                 PushButton {
                     ui: window
                     text: window.tr("Open File Location")
-                    onClicked: Quickshell.execDetached(["gdbus", "call", "--session", "--dest", "org.freedesktop.FileManager1", "--object-path", "/org/freedesktop/FileManager1", "--method", "org.freedesktop.FileManager1.ShowItems", `['file://${encodeURI(window.item.app.file).replace(/'/g, "%27")}']`, ""])
+                    onClicked: Quickshell.execDetached([Qt.resolvedUrl("../files/open").toString().replace("file://", ""), "--select", window.item.app.file])
                 }
             }
 

@@ -6,12 +6,17 @@ import Caelestia.Config
 import Caelestia.I18n
 import qs.services
 import qs.utils
+import qs.modules.nexus
 import qs.modules.nexus.common
 
 PageBase {
     id: root
 
+    readonly property var eq: SettingsKit.services?.equaliser ?? null
+
     title: Tr.tr("Audio")
+    Component.onCompleted: root.eq?.hold(true)
+    Component.onDestruction: root.eq?.hold(false)
 
     ColumnLayout {
         anchors.horizontalCenter: parent.horizontalCenter
@@ -81,6 +86,13 @@ PageBase {
             text: Tr.tr("App volumes")
             subtext: Audio.streams.length === 0 ? Tr.tr("No apps playing audio") : Tr.trN("%n app playing audio", "%n apps playing audio", Audio.streams.length)
             onClicked: root.nState.openSubPage(1)
+        }
+
+        NavRow {
+            icon: "graphic_eq"
+            text: Tr.tr("Equaliser")
+            subtext: !root.eq?.available ? (root.eq?.problem ?? "") : root.eq.on ? Tr.tr("On: %1").arg(root.eq.presetName) : Tr.tr("Off")
+            onClicked: root.nState.openSubPage(3)
         }
 
         NavRow {

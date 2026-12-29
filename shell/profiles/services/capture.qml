@@ -376,7 +376,7 @@ Scope {
     }
 
     function openFolder(): void {
-        AppRun.start(["sh", "-c", 'mkdir -p "$1" && exec xdg-open "$1"', "sh", root.folder], "");
+        Quickshell.execDetached(["sh", "-c", 'mkdir -p "$1" && exec "$2" "$1"', "sh", root.folder, `${Quickshell.env("MUDA_MODULES_ROOT") || Quickshell.shellPath("../modules")}/files/open`]);
     }
 
     // Graphics card, while a panel shows it

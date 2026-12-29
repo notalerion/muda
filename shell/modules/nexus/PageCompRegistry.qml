@@ -55,14 +55,22 @@ QtObject {
                 pageUrls: [
                     Qt.resolvedUrl("pages/AudioPage.qml"),
                     Qt.resolvedUrl("pages/audio/AppVolumes.qml"),
-                    Qt.resolvedUrl("pages/audio/DevicePage.qml")
+                    Qt.resolvedUrl("pages/audio/DevicePage.qml"),
+                    Qt.resolvedUrl("pages/audio/EqualiserPage.qml")
                 ]
             }
         },
 
         // System
         Component {
-            PlaceholderComp {}
+            StackPage {
+                pageUrls: [
+                    Qt.resolvedUrl("pages/UpdatesPage.qml"),
+                    Qt.resolvedUrl("pages/updates/WaysBackPage.qml"),
+                    Qt.resolvedUrl("pages/updates/FilesPage.qml"),
+                    Qt.resolvedUrl("pages/updates/HistoryPage.qml")
+                ]
+            }
         },
         Component {
             PlaceholderComp {}
@@ -153,7 +161,10 @@ QtObject {
                     Qt.resolvedUrl("pages/hardware/StoragePage.qml"),
                     Qt.resolvedUrl("pages/hardware/ControllersPage.qml"),
                     Qt.resolvedUrl("pages/hardware/DisksPage.qml"),
-                    Qt.resolvedUrl("pages/hardware/VolumePage.qml")
+                    Qt.resolvedUrl("pages/hardware/VolumePage.qml"),
+                    Qt.resolvedUrl("pages/hardware/SpecialKeysPage.qml"),
+                    Qt.resolvedUrl("pages/hardware/MachinePage.qml"),
+                    Qt.resolvedUrl("pages/hardware/LightsPage.qml")
                 ]
             }
         },
@@ -166,7 +177,8 @@ QtObject {
                     Qt.resolvedUrl("pages/accounts/PicturePage.qml"),
                     Qt.resolvedUrl("pages/accounts/PasswordPage.qml"),
                     Qt.resolvedUrl("pages/accounts/UserPage.qml"),
-                    Qt.resolvedUrl("pages/accounts/AddUserPage.qml")
+                    Qt.resolvedUrl("pages/accounts/AddUserPage.qml"),
+                    Qt.resolvedUrl("pages/accounts/LimitsPage.qml")
                 ]
             }
         },
@@ -179,6 +191,75 @@ QtObject {
                     Qt.resolvedUrl("pages/privacy/AppAccessPage.qml"),
                     Qt.resolvedUrl("pages/privacy/CredentialsPage.qml"),
                     Qt.resolvedUrl("pages/privacy/CredentialPage.qml")
+                ]
+            }
+        },
+
+        // Power
+        Component {
+            StackPage {
+                pageUrls: [
+                    Qt.resolvedUrl("pages/PowerPage.qml")
+                ]
+            }
+        },
+
+        // Security
+        Component {
+            StackPage {
+                pageUrls: [
+                    Qt.resolvedUrl("pages/SecurityPage.qml"),
+                    Qt.resolvedUrl("pages/security/TunnelsPage.qml"),
+                    Qt.resolvedUrl("pages/security/SecurityAppsPage.qml"),
+                    Qt.resolvedUrl("pages/security/CheckPage.qml")
+                ]
+            }
+        },
+
+        // Something is wrong, cleaning, backup
+        Component {
+            StackPage {
+                pageUrls: [
+                    Qt.resolvedUrl("pages/CarePage.qml"),
+                    Qt.resolvedUrl("pages/care/RepairPage.qml"),
+                    Qt.resolvedUrl("pages/care/BackupPage.qml"),
+                    Qt.resolvedUrl("pages/care/PlacePage.qml"),
+                    Qt.resolvedUrl("pages/care/CopyPage.qml"),
+                    Qt.resolvedUrl("pages/care/VersionsPage.qml"),
+                    Qt.resolvedUrl("pages/hardware/StoragePage.qml")
+                ]
+            }
+        },
+
+        // Phones and near devices
+        Component {
+            StackPage {
+                pageUrls: [
+                    Qt.resolvedUrl("pages/NearPage.qml"),
+                    Qt.resolvedUrl("pages/near/PhonePage.qml")
+                ]
+            }
+        },
+
+        // Open again and sets, games, swipes and corners
+        Component {
+            StackPage {
+                pageUrls: [
+                    Qt.resolvedUrl("pages/AgainPage.qml")
+                ]
+            }
+        },
+        Component {
+            StackPage {
+                pageUrls: [
+                    Qt.resolvedUrl("pages/GamesPage.qml")
+                ]
+            }
+        },
+        Component {
+            StackPage {
+                pageUrls: [
+                    Qt.resolvedUrl("pages/TouchPage.qml")
                 ]
             }
         }

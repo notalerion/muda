@@ -39,6 +39,13 @@ def remember(text):
     new.replace(FILE)
 
 
+def opener():
+    """Folders open in one way everywhere: modules/files/open. It hands files to their program."""
+    modules = os.environ.get("MUDA_MODULES_ROOT") or pathlib.Path(__file__).resolve().parents[3] / "modules"
+    path = pathlib.Path(modules) / "files" / "open"
+    return str(path) if os.access(path, os.X_OK) else "xdg-open"
+
+
 def command(text):
     """What to start for it, or None."""
     if re.match(r"[a-z][a-z0-9+.-]*://|mailto:", text, re.I):
@@ -47,7 +54,7 @@ def command(text):
         return ["xdg-open", "https://" + text]
     path = pathlib.Path(os.path.expandvars(os.path.expanduser(text.strip("\"'"))))
     if path.is_absolute() and path.exists():
-        return [str(path)] if path.is_file() and os.access(path, os.X_OK) else ["xdg-open", str(path)]
+        return [str(path)] if path.is_file() and os.access(path, os.X_OK) else [opener(), str(path)]
     try:
         first = next((w for w in shlex.split(text) if not re.match(r"\w+=", w)), "")
     except ValueError:

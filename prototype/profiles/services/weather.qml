@@ -13,6 +13,7 @@ QtObject {
     property string sunrise: ""
     property string sunset: ""
     property var forecast: []
+    property var hours: []
 
     function reload() {}
 }

@@ -1,0 +1,2 @@
+{ "name": "Performance", "description": "Processor, graphics, memory, disk and network, each with its graph", "symbol": "speed", "sizes": ["small", "medium", "large"],
+  "settings": [{ "key": "what", "type": "choice", "default": "cpu", "label": "Shown when small", "choices": [{ "value": "cpu", "label": "CPU" }, { "value": "gpu", "label": "GPU" }, { "value": "memory", "label": "Memory" }, { "value": "disk", "label": "Disk" }, { "value": "network", "label": "Network" }] }] }

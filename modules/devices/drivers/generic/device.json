@@ -1,0 +1,125 @@
+{
+  "format": 1,
+  "id": "generic",
+  "name": "Any computer",
+  "level": "generic",
+  "tried": true,
+  "note": "What the kernel and power-profiles-daemon offer everywhere.",
+  "match": [
+    {
+      "always": true
+    }
+  ],
+  "light": [
+    {
+      "id": "keyboard",
+      "name": "Keyboard",
+      "kind": "keyboard",
+      "each": {
+        "file": "/sys/class/leds/*kbd_backlight*"
+      },
+      "level": {
+        "max": {
+          "file": "{path}/max_brightness"
+        },
+        "get": {
+          "file": "{path}/brightness"
+        },
+        "set": {
+          "file": "{path}/brightness",
+          "text": "{level}"
+        }
+      },
+      "frames": {
+        "file": "{path}/multi_intensity",
+        "text": "{rgb}",
+        "order": "{path}/multi_index",
+        "fps": 5
+      },
+      "effects": {
+        "static": {
+          "name": "One colour",
+          "colors": 1,
+          "set": {
+            "file": "{path}/multi_intensity",
+            "text": "{rgb}",
+            "order": "{path}/multi_index"
+          }
+        }
+      }
+    }
+  ],
+  "fans": {
+    "modes": {
+      "own": false,
+      "values": {
+        "quiet": "power-saver",
+        "balanced": "balanced",
+        "performance": "performance"
+      },
+      "get": [
+        {
+          "dbus": "system",
+          "service": "org.freedesktop.UPower.PowerProfiles",
+          "path": "/org/freedesktop/UPower/PowerProfiles",
+          "interface": "org.freedesktop.UPower.PowerProfiles",
+          "property": "ActiveProfile"
+        },
+        {
+          "dbus": "system",
+          "service": "net.hadess.PowerProfiles",
+          "path": "/net/hadess/PowerProfiles",
+          "interface": "net.hadess.PowerProfiles",
+          "property": "ActiveProfile"
+        }
+      ],
+      "set": [
+        {
+          "dbus": "system",
+          "service": "org.freedesktop.UPower.PowerProfiles",
+          "path": "/org/freedesktop/UPower/PowerProfiles",
+          "interface": "org.freedesktop.UPower.PowerProfiles",
+          "property": "ActiveProfile",
+          "args": [
+            "s",
+            "{mode}"
+          ]
+        },
+        {
+          "dbus": "system",
+          "service": "net.hadess.PowerProfiles",
+          "path": "/net/hadess/PowerProfiles",
+          "interface": "net.hadess.PowerProfiles",
+          "property": "ActiveProfile",
+          "args": [
+            "s",
+            "{mode}"
+          ]
+        }
+      ]
+    }
+  },
+  "keys": [
+    { "name": "Keyboard light -", "code": "XF86KbdBrightnessDown", "action": "light.down" },
+    { "name": "Keyboard light +", "code": "XF86KbdBrightnessUp", "action": "light.up" },
+    { "name": "Keyboard light", "code": "XF86KbdLightOnOff", "action": "light.toggle" },
+    { "name": "Performance", "code": "XF86PerformanceMode", "action": "fans.next" },
+    { "name": "Display", "code": "XF86Display", "action": "open.display" },
+    { "name": "Touchpad", "code": "XF86TouchpadToggle", "action": "touchpad.toggle" },
+    { "name": "Touchpad on", "code": "XF86TouchpadOn", "action": "touchpad.on" },
+    { "name": "Touchpad off", "code": "XF86TouchpadOff", "action": "touchpad.off" },
+    { "name": "Part of the screen", "code": "XF86SelectiveScreenshot", "action": "screenshot.region" },
+    { "name": "Lock", "code": "XF86ScreenSaver", "action": "lock" },
+    { "name": "Sleep", "code": "XF86Sleep", "action": "sleep" },
+    { "name": "Airplane mode", "code": "XF86RFKill", "action": "airplane", "by": "kernel" },
+    { "name": "Wi-Fi", "code": "XF86WLAN", "action": "airplane", "by": "kernel" },
+    { "name": "Browser", "code": "XF86HomePage", "action": "open.browser" },
+    { "name": "Internet", "code": "XF86WWW", "action": "open.browser" },
+    { "name": "Files", "code": "XF86Explorer", "action": "open.files" },
+    { "name": "Search", "code": "XF86Search", "action": "open.start" },
+    { "name": "Calculator", "code": "XF86Calculator" },
+    { "name": "Mail", "code": "XF86Mail" },
+    { "name": "Music", "code": "XF86Tools" },
+    { "name": "Star", "code": "XF86Favorites" }
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "format": 1,
+  "name": "care",
+  "description": "Finds and repairs what is wrong, cleans by itself, keeps backups",
+  "provides": "care",
+  "needs": ["python3"],
+  "settings": [],
+  "hooks": {
+    "apply": "apply.sh",
+    "undo": "undo.sh"
+  }
+}

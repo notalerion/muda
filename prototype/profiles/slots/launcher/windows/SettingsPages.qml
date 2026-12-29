@@ -39,6 +39,7 @@ QtObject {
         { page: "accessibility", name: tr("Accessibility"), words: "text size animation transparency accesibilidad acessibilidade" },
         { page: "privacy", name: tr("Privacy & security"), words: "privacidad seguridad privacidade seguranca" },
         { page: "updates", name: tr("Windows Update"), words: "upgrade actualizar actualizaciones atualizar atualizacoes" },
+        { page: "security", name: tr("Windows Security"), words: "firewall vpn tunnel protection cortafuegos tunel proteccion seguridad tunel protecao seguranca" },
         { page: "credentials", name: tr("Credential Manager"), words: "password keyring wallet saved contrasenas guardadas credenciales administrador senhas credenciais gestor" },
         { page: "activity", name: tr("Activity history"), words: "recent files history archivos recientes historial actividad ficheiros recentes historico atividade" },
         { page: "app-access", name: tr("App permissions"), words: "camera microphone screen permission camara microfono permisos aplicaciones permissoes microfone" },

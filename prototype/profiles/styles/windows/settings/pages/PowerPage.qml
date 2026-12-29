@@ -326,8 +326,8 @@ Page {
             page: root
             title: root.tr("Keep my device awake")
             // A running time is no choice of the list; its end is shown instead
-            value: !root.power?.awake ? -1 : root.power.awakeUntil > 0 ? null : 0
-            otherText: root.tr("Until %1").arg(root.clock(root.power?.awakeUntil ?? 0))
+            value: !root.power?.awake ? -1 : root.power.awakeByHand && !root.power.awakeUntil ? 0 : null
+            otherText: root.power?.awakeUntil > 0 ? root.tr("Until %1").arg(root.clock(root.power.awakeUntil)) : root.tr("While %1 runs").arg(root.power?.awakeProgram ?? "")
             choices: [
                 { text: root.tr("Off"), value: -1 },
                 { text: root.tr("30 minutes"), value: 30 },
@@ -336,6 +336,74 @@ Page {
                 { text: root.tr("Until I turn it off"), value: 0 }
             ]
             onPicked: v => root.power.keepAwake(v)
+        }
+
+        InnerRow {
+            page: root
+            title: root.tr("Until a time")
+            sub: root.tr("Today or tomorrow, such as 18:30")
+
+            Field {
+                id: until
+
+                anchors { right: parent.right; rightMargin: 16; verticalCenter: parent.verticalCenter }
+                page: root
+                width: 110
+                hint: "18:30"
+                input.maximumLength: 5
+                input.onTextEdited: until.wrong = false
+                onAccepted: {
+                    until.wrong = !root.power.keepAwakeUntil(until.text);
+                    if (!until.wrong)
+                        until.text = "";
+                }
+            }
+        }
+        InnerSwitch {
+            page: root
+            title: root.tr("Keep the screen on")
+            sub: root.tr("Off: it may go dark and lock while everything goes on")
+            on: Boolean(root.power?.awakeScreen)
+            onMoved: on => root.power.setAwake("screen", on)
+        }
+        InnerSwitch {
+            page: root
+            visible: Boolean(root.power?.hasLid)
+            title: root.tr("With the lid closed too")
+            sub: root.tr("Locks and goes dark, but does not sleep")
+            on: Boolean(root.power?.awakeLid)
+            onMoved: on => root.power.setAwake("lid", on)
+        }
+        InnerCombo {
+            page: root
+            visible: root.battery
+            title: root.tr("Ends when the battery is at")
+            value: root.power?.awakeFloor ?? 15
+            choices: [10, 15, 20, 30, 50].map(n => ({ text: n + "%", value: n }))
+            onPicked: v => root.power.setAwake("floor", v)
+        }
+        InnerRow {
+            page: root
+            height: 58
+            title: root.tr("While a program runs")
+            sub: root.tr("Names with commas; Enter saves")
+
+            Field {
+                anchors { right: parent.right; rightMargin: 16; verticalCenter: parent.verticalCenter }
+                page: root
+                width: 248
+                hint: "rsync, blender"
+                text: (root.power?.awakePrograms ?? []).join(", ")
+                onAccepted: root.power.setAwake("programs", text)
+            }
+        }
+        InnerCombo {
+            page: root
+            visible: choices.length > 0
+            title: root.tr("Add an open program")
+            choices: (root.power?.openPrograms ?? []).filter(n => !root.power.awakePrograms.includes(n)).map(n => ({ text: n, value: n }))
+            otherText: root.tr("Choose")
+            onPicked: v => root.power.setAwake("programs", [...root.power.awakePrograms, v].join(","))
         }
 
         InnerRow {

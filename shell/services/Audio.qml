@@ -17,6 +17,8 @@ Singleton {
     property list<PwNode> sinks: []
     property list<PwNode> sources: []
     property list<PwNode> streams: []
+    // The equaliser's own nodes, which are no device and no program: [{ name, id }]
+    property var filters: []
 
     readonly property PwNode sink: Pipewire.defaultAudioSink
     readonly property PwNode source: Pipewire.defaultAudioSource
@@ -109,8 +111,16 @@ Singleton {
         const newSinks = [];
         const newSources = [];
         const newStreams = [];
+        const newFilters = [];
 
         for (const node of Pipewire.nodes.values) {
+            if (node.name.startsWith("muda-eq")) {
+                newFilters.push({
+                    name: node.name,
+                    id: node.id
+                });
+                continue;
+            }
             if (!node.isStream) {
                 if (node.isSink)
                     newSinks.push(node);
@@ -124,6 +134,7 @@ Singleton {
         root.sinks = newSinks;
         root.sources = newSources;
         root.streams = newStreams;
+        root.filters = newFilters;
     }
 
     onSinkChanged: {

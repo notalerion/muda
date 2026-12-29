@@ -1,0 +1,49 @@
+{
+  "format": 1,
+  "id": "framework",
+  "name": "Framework",
+  "level": "maker",
+  "tried": false,
+  "note": "Light and fan speeds through the kernel; the charge limit through UPower.",
+  "match": [
+    {
+      "dmi": {
+        "sys_vendor": "Framework*"
+      }
+    }
+  ],
+  "light": [
+    {
+      "id": "keyboard",
+      "name": "Keyboard",
+      "kind": "keyboard",
+      "each": {
+        "file": "/sys/class/leds/chromeos::kbd_backlight"
+      },
+      "level": {
+        "max": {
+          "file": "{path}/max_brightness"
+        },
+        "get": {
+          "file": "{path}/brightness"
+        },
+        "set": {
+          "file": "{path}/brightness",
+          "text": "{level}"
+        }
+      },
+      "effects": {
+        "static": {
+          "name": "One colour",
+          "colors": 1,
+          "set": {
+            "file": "{path}/multi_intensity",
+            "text": "{rgb}",
+            "order": "{path}/multi_index"
+          }
+        }
+      }
+    }
+  ],
+  "keys": []
+}

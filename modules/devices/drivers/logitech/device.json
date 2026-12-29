@@ -1,0 +1,50 @@
+{
+  "format": 1,
+  "id": "logitech",
+  "name": "Logitech G keyboards",
+  "level": "maker",
+  "tried": false,
+  "note": "Those the kernel driver hid-lg-g15 knows. Others and the mice work through OpenRGB.",
+  "match": [
+    {
+      "path": "/sys/class/leds/g1*kbd_backlight"
+    },
+    {
+      "path": "/sys/class/leds/g*:rgb:kbd_backlight"
+    }
+  ],
+  "light": [
+    {
+      "id": "logitech",
+      "name": "Logitech keyboard",
+      "kind": "keyboard",
+      "each": {
+        "file": "/sys/class/leds/g*kbd_backlight"
+      },
+      "level": {
+        "max": {
+          "file": "{path}/max_brightness"
+        },
+        "get": {
+          "file": "{path}/brightness"
+        },
+        "set": {
+          "file": "{path}/brightness",
+          "text": "{level}"
+        }
+      },
+      "effects": {
+        "static": {
+          "name": "One colour",
+          "colors": 1,
+          "set": {
+            "file": "{path}/multi_intensity",
+            "text": "{rgb}",
+            "order": "{path}/multi_index"
+          }
+        }
+      }
+    }
+  ],
+  "keys": []
+}

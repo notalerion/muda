@@ -5,10 +5,12 @@ import Quickshell
 import Quickshell.Io
 import Caelestia.I18n
 import Caelestia.Models
+import Caelestia.Scheme
 import Caelestia.Services
 import qs.services as Live
 import qs.components.filedialog
 import qs.utils
+import qs.modules.nexus.pages.styles
 import "services"
 
 // Real services facade backed by Caelestia singletons, split one file per service under services/.
@@ -59,15 +61,28 @@ Scope {
     readonly property alias timelang: timelangService
     readonly property alias fonts: fontsService
     readonly property alias privacy: privacyService
+    readonly property alias security: securityService
+    readonly property alias near: nearService
     readonly property alias devices: devicesService
     readonly property alias printers: printersService
     readonly property alias inputs: inputsService
     readonly property alias storage: storageService
     readonly property alias sound: soundService
+    readonly property alias equaliser: equaliserService
     readonly property alias disks: disksService
+    readonly property alias care: careService
     readonly property alias gamepads: gamepadsService
     readonly property alias known: knownService
     readonly property alias accounts: accountsService
+    readonly property alias deviceKeys: deviceKeysService
+    readonly property alias hardware: hardwareService
+    readonly property alias updates: updatesService
+    readonly property alias widgets: widgetsService
+    readonly property alias search: searchService
+    readonly property alias firstStart: firstStartService
+    readonly property alias openAgain: openAgainService
+    readonly property alias touch: touchService
+    readonly property alias games: gamesService
 
     // Persistent storage for bar/tray pins and the taskbar options. Without a profile too: the clipboard button is one of them.
     FileView {
@@ -146,7 +161,7 @@ Scope {
     ClockService {
         id: clockService
 
-        active: root.active
+        active: root.active || widgetsService.wanted
     }
 
     WmService {
@@ -174,7 +189,7 @@ Scope {
     AudioService {
         id: audioService
 
-        active: root.active
+        active: root.active || widgetsService.wanted
     }
 
     BrightnessService {
@@ -189,10 +204,45 @@ Scope {
         free: systemService.displayMode === "extend"
     }
 
+    // Every style, also without a profile
+    FirstStartService {
+        id: firstStartService
+
+        tr: Tr.tr
+    }
+
+    OpenAgainService {
+        id: openAgainService
+
+        tr: Tr.tr
+        system: systemService
+        notifications: notificationsService
+        style: root.active ? profileService.name : "none"
+        switchStyle: name => styles.switchTo(name)
+    }
+
+    TouchService {
+        id: touchService
+    }
+
+    GamesService {
+        id: gamesService
+
+        tr: Tr.tr
+        system: systemService
+        notifications: notificationsService
+        power: powerService
+        start: (command, folder) => AppRun.start(command, folder)
+    }
+
+    StylesBridge {
+        id: styles
+    }
+
     NetworkService {
         id: networkService
 
-        active: root.active
+        active: root.active || firstStartService.open
     }
 
     BluetoothService {
@@ -203,6 +253,8 @@ Scope {
 
     PowerService {
         id: powerService
+
+        fans: hardwareService
 
         active: root.active
     }
@@ -221,6 +273,8 @@ Scope {
 
         function onResumed(): void {
             batteryService.restore();
+            hardwareService.restore();
+            widgetsService.resumed();
         }
     }
 
@@ -233,14 +287,14 @@ Scope {
     MediaService {
         id: mediaService
 
-        active: root.active
+        active: root.active || widgetsService.wanted
     }
 
     SystemService {
         id: systemService
 
         mainDisplay: displaysService.main
-        active: root.active
+        active: root.active || widgetsService.wanted
     }
 
     TrayService {
@@ -254,7 +308,7 @@ Scope {
         id: taskbarService
 
         displays: displaysService
-        onChanged: root.savePins()
+        onChanged: root.saveTaskbar()
     }
 
     PolkitService {
@@ -285,7 +339,7 @@ Scope {
     WeatherService {
         id: weatherService
 
-        active: root.active
+        active: root.active || widgetsService.wanted
     }
 
     FilesService {
@@ -342,6 +396,55 @@ Scope {
         id: inputsService
     }
 
+    DeviceKeysService {
+        id: deviceKeysService
+
+        tr: Tr.tr
+        inputs: inputsService
+        network: networkService
+        layouts: layoutsService
+        apps: appsService
+        shortcuts: shortcutsService
+    }
+
+    // Every style, also without a profile: lights and fans
+    HardwareService {
+        id: hardwareService
+
+        tr: Tr.tr
+        launcher: command => AppRun.start(command, Quickshell.env("HOME"))
+        style: root.active ? profileService.name : "default"
+        accent: accentService.value || Colours.palette.primary.toString()
+        locked: SessionManager.locked
+        onBattery: Live.Power.onBattery
+        lidClosed: Live.Power.lidAlone
+        stylePalette: ({ windows: [accent, Qt.lighter(accent, 1.6).toString(), Qt.darker(accent, 2.2).toString()], nothing: ["#d71921", "#ffffff", "#303030"] })[style] ?? [Colours.palette.primary, Colours.palette.tertiary, Colours.palette.secondary].map(c => c.toString())
+        volume: Live.Audio.muted ? 0 : Math.min(1, Live.Audio.volume)
+        screenLevel: Live.Brightness.monitors[0]?.brightness ?? -1
+    }
+
+    // Every style, also without a profile
+    SearchService {
+        id: searchService
+    }
+
+    // Every style, also without a profile
+    WidgetsService {
+        id: widgetsService
+
+        services: root
+        palette: Colours.palette
+        locked: SessionManager.locked
+    }
+
+    UpdatesService {
+        id: updatesService
+
+        tr: Tr.tr
+        locked: SessionManager.locked
+        opener: () => sessionService.openSettings("updates")
+    }
+
     StorageService {
         id: storageService
     }
@@ -350,10 +453,29 @@ Scope {
         id: disksService
     }
 
+    CareService {
+        id: careService
+
+        tr: Tr.tr
+        storage: storageService
+    }
+
     SoundService {
         id: soundService
 
         audio: audioService
+    }
+
+    // Every style, also without a profile
+    EqualiserService {
+        id: equaliserService
+
+        tr: Tr.tr
+        folder: Paths.state
+        sink: Live.Audio.sink?.name ?? ""
+        sinks: Live.Audio.sinks.map(n => n.name).join(" ")
+        filters: Live.Audio.filters
+        picker: (title, filters, done) => Live.NetworkSignIn.picking = { title, filters, done }
     }
 
     GamepadsService {
@@ -408,6 +530,25 @@ Scope {
 
         tr: Tr.tr
         pamDir: Quickshell.shellPath("assets/pam.d")
+    }
+
+    SecurityService {
+        id: securityService
+
+        tr: Tr.tr
+        privacy: privacyService
+        locked: SessionManager.locked
+        place: networkService.internet === "full" ? networkService.ssid || "cable" : ""
+        picker: (title, filters, done) => Live.NetworkSignIn.picking = { title, filters, done }
+    }
+
+    // Every style, also without a profile: phones and near devices
+    NearService {
+        id: nearService
+
+        tr: Tr.tr
+        security: securityService
+        picker: (title, filters, done) => Live.NetworkSignIn.picking = { title, filters, done }
     }
 
     // Every style, also without a profile: what goes with each screen, place and device

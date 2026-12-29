@@ -1,0 +1,768 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Security for the user: modes, apps in compartments, tests. What needs the administrator is asked of muda-net.
+
+  security.py status                     { ok, installed, mode, holds, net, apps, ... }
+  security.py mode NAME                  unprotected | normal | private | strict | one of the user's
+  security.py keep | back                the last change stays, or is undone
+  security.py system KEY VALUE           one setting of the computer: on, off or a word
+  security.py trust on|off               the network of this moment is a home network
+  security.py open ID [ADDRESS...]       an app the way the mode says
+  security.py link ADDRESS...            the browser that belongs to the app it came from
+  security.py close ID
+  security.py app ID KEY VALUE           tunnel (NAME, *, -, or "" for as shipped) | camera on/off
+  security.py add mail|browser NAME      a compartment of the user's
+  security.py forget ID                  takes it out of the list; its folder stays
+  security.py option KEY VALUE           tunnel, mailDirect, links, menu, auto, sharing
+  security.py tunnel-add NAME FILE | tunnel-remove NAME | tunnel-free
+  security.py portal MINUTES             sign-in page of a hotel
+  security.py leaktest [TUNNEL]          asks am.i.mullvad.net and whoami.akamai.net, only now
+  security.py check                      what is open on this computer
+  security.py clean FILE...              copies without hidden data
+  security.py cut camera|microphone|screen
+  security.py vault create|open|close    the password on stdin
+  security.py panic | calm
+  security.py network                    after the network changed: { unknown, name }
+
+Every answer is one line of JSON. An error is a word that the service translates, or the text of the program.
+"""
+
+import json
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+import tomllib
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+HOME = Path.home()
+CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or HOME / ".config") / "muda"
+DATA = Path(os.environ.get("XDG_DATA_HOME") or HOME / ".local/share") / "muda" / "security"
+PROGRAMS = Path(os.environ.get("XDG_DATA_HOME") or HOME / ".local/share") / "applications"
+RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}") / "muda-security"
+MINE = CONFIG / "security.json"
+NET, SAID = "/usr/local/lib/muda/muda-net", Path("/run/muda-net/status.json")
+VERSION = 1
+NAME = re.compile(r"[a-z][a-z0-9-]{0,14}")
+WEB = re.compile(r"https?://[^\s\x00-\x1f]+", re.I)
+SHARING = ("muda-lan-mouse.service", "muda-shared-input.service")
+FIREFOX = ("librewolf", "firefox", "zen-browser", "thunderbird")
+VAULT, OPENED = DATA / "vault", HOME / "Vault"
+START = {"format": 1, "mode": "", "tunnel": "", "apps": {}, "added": [], "mailDirect": False, "links": False, "auto": False,
+         "menu": False, "sharing": [], "known": {}, "was": None, "stopped": []}
+
+
+class Problem(Exception):
+    pass
+
+
+def run(*args, feed=None, wait=20, env=None):
+    try:
+        done = subprocess.run(args, input=feed, capture_output=True, text=True, errors="replace", timeout=wait, env=env,
+                              **({} if feed is not None else {"stdin": subprocess.DEVNULL}))
+        return done.returncode, done.stdout.strip(), done.stderr.strip()
+    except FileNotFoundError:
+        return 127, "", "missing"
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return 1, "", str(e)
+
+
+def read(path, other):
+    try:
+        got = json.loads(Path(path).read_text())
+        return got if isinstance(got, type(other)) else other
+    except (OSError, ValueError):
+        return other
+
+
+def mine():
+    if MINE.exists() and not read(MINE, {}):
+        # Damaged: put aside, never written over
+        MINE.rename(MINE.with_name(f"security.json.damaged.{int(time.time())}"))
+    return {**START, **read(MINE, {})}
+
+
+def save(c):
+    MINE.parent.mkdir(parents=True, exist_ok=True)
+    new = MINE.with_name(".security.json.new")
+    new.write_text(json.dumps(c, indent=1))
+    new.chmod(0o600)
+    new.replace(MINE)
+
+
+def modes():
+    shipped = read(HERE / "modes.json", {}).get("modes", {})
+    return {**shipped, **read(CONFIG / "security-modes.json", {}).get("modes", {})}
+
+
+def table(c):
+    shipped = read(HERE / "compartments.json", {}).get("compartments", [])
+    return [{**a, **c["apps"].get(a["id"], {}), "own": a in c["added"]} for a in shipped + c["added"]]
+
+
+def net():
+    return read(SAID, {}) if Path(NET).exists() else {}
+
+
+def ask(verb, *args, feed=None):
+    """muda-net, through polkit. Problem with a word or its text."""
+    if not Path(NET).exists():
+        raise Problem("setup")
+    code, out, err = run("pkexec", NET, verb, *args, feed=feed, wait=180)
+    if code == 0:
+        return out
+    if code in (126, 127):
+        raise Problem("cancelled")
+    raise Problem("lowers" if code == 3 else err.splitlines()[-1] if err else "No answer")
+
+
+def wish(state):
+    """Without a question if it can be, with one if it lowers something."""
+    text = json.dumps(state)
+    try:
+        ask("tighten", feed=text)
+    except Problem as p:
+        if str(p) != "lowers":
+            raise
+        ask("apply", feed=text)
+
+
+# ---- Modes ----
+
+def home_ports():
+    """What home networks reach: phone, sending files, finding each other, and the shared desk when it is on."""
+    tcp, udp = ["1714-1764", "53317"], ["1714-1764", "53317", "5353"]
+    try:
+        own = tomllib.loads((CONFIG / "shared-input.toml").read_text())
+    except (OSError, ValueError):
+        own = {}
+    stored = read(CONFIG / "modules.json", {})
+    if "shared-input" in stored.get("enabled", {}):
+        values = {**own, **stored.get("settings", {}).get("shared-input", {})}
+        udp += [str(values.get("port", 4242)), str(values.get("clipboard_port", 47001))]
+        tcp += [str(values.get("clipboard_port", 47001))]
+    return {"tcp": tcp, "udp": udp}
+
+
+def first_tunnel(c, n):
+    names = [t["name"] for t in n.get("tunnels", []) if t["name"] != n["state"]["outer"]]
+    return c["tunnel"] if c["tunnel"] in names else names[0] if names else ""
+
+
+def differs(mode, n):
+    """The points of the computer that are not as the mode wants them."""
+    state = n.get("state", {})
+    return [k for k, v in mode.get("system", {}).items() if k in state and state[k] != v]
+
+
+def send_state(state):
+    # Opening ports needs the password, so they are only asked for when a home network is
+    if state["firewall"] and state["home"] and state["trusted"]:
+        state.update(home_ports())
+    wish(state)
+
+
+def set_mode(name):
+    c, all_modes = mine(), modes()
+    if name not in all_modes:
+        raise Problem("No such mode")
+    mode, n = all_modes[name], net()
+    if n:
+        state = {**n["state"], **mode.get("system", {})}
+        # The whole computer goes through the chosen tunnel; with none, through the VPN of another program
+        state["everything"] = (n["state"]["everything"] or first_tunnel(c, n)) if state["killswitch"] else ""
+        if state != n["state"]:
+            send_state(state)
+    elif any(mode.get("system", {}).values()):
+        raise Problem("setup")
+    before, c["mode"] = c["mode"], name
+    c["was"] = before if net().get("until") else None
+    if mode.get("sharing", True):
+        for unit in c["stopped"]:
+            run("systemctl", "--user", "start", unit)
+        c["stopped"] = []
+    else:
+        c["stopped"] = [u for u in SHARING if run("systemctl", "--user", "is-active", u)[1] == "active"] or c["stopped"]
+        for unit in SHARING:
+            run("systemctl", "--user", "stop", unit)
+        run("pkill", "-u", str(os.getuid()), "-x", "kdeconnectd")
+    save(c)
+    # Only what was started from here; a window that the user opened another way is theirs
+    for a in table(c):
+        if a["kind"] == "browser" and "only" in mode and a["id"] not in mode["only"]:
+            close(a["id"])
+
+
+def settle(verb):
+    ask(verb)
+    c = mine()
+    if verb == "back" and c["was"] is not None:
+        c["mode"] = c["was"]
+    c["was"] = None
+    save(c)
+
+
+# ---- Apps ----
+
+def tunnel_for(a, c, n):
+    """The name of a tunnel, "" for directly. Problem when it must have one and there is none."""
+    mode = modes().get(c["mode"], {"apps": "own"})
+    own = a.get("tunnel", "")
+    if mode["apps"] == "direct":
+        if a["kind"] != "mail" or c["mailDirect"]:
+            return ""
+    elif mode["apps"] == "tunnel" and a["id"] not in mode.get("direct", []):
+        own = own or "*"
+    if own in ("", "-"):
+        return ""
+    if own != "*":
+        return own
+    found = first_tunnel(c, n) if n else ""
+    if not found and not n.get("state", {}).get("killswitch"):
+        raise Problem("tunnel")
+    return found
+
+
+def flatpak(app):
+    return any((Path(p) / "app" / app).exists() for p in ("/var/lib/flatpak", HOME / ".local/share/flatpak"))
+
+
+def program(a):
+    for r in a.get("run", []):
+        if flatpak(r[1]) if r[0] == "flatpak" else shutil.which(r[0]):
+            return r
+    return None
+
+
+def by_id(c, ident):
+    a = next((a for a in table(c) if a["id"] == ident), None)
+    if not a:
+        raise Problem("No such app")
+    return a
+
+
+def profile(folder, prefs):
+    folder.mkdir(parents=True, exist_ok=True)
+    folder.chmod(0o700)
+    if prefs:
+        (folder / "user.js").write_text("".join((HERE / "browser" / f"{p}.js").read_text() for p in ("base", prefs)))
+    return folder
+
+
+def in_tunnel(name, command, env):
+    """The command as the user, inside the tunnel."""
+    keep = [k for k in env if re.fullmatch(r"WAYLAND_DISPLAY|DISPLAY|XAUTHORITY|XDG_[A-Z_]+|DBUS_SESSION_BUS_ADDRESS|LANG|LC_ALL|TZ|TERM|COLORTERM|QT_QPA_PLATFORM\w*"
+                                          r"|GDK_BACKEND|MOZ_ENABLE_WAYLAND|HYPRLAND_INSTANCE_SIGNATURE|MUDA_COMPARTMENT", k)]
+    return ["pkexec", NET, "run", name, *(x for k in keep for x in ("--env", f"{k}={env[k]}")), "--cwd", str(HOME), "--", *command]
+
+
+def scopes(ident):
+    out = run("systemctl", "--user", "list-units", "--type=scope", "--no-legend", "--plain", f"muda-app-{ident}-*.scope")[1]
+    return [line.split()[0] for line in out.splitlines() if re.fullmatch(rf"muda-app-{re.escape(ident)}-\d+\.scope", line.split()[0])]
+
+
+def say(title, text):
+    run("notify-send", "-a", "Muda", "-i", "security-high", title, text)
+
+
+def open_app(ident, addresses, via=None):
+    c, n = mine(), net()
+    a = by_id(c, ident)
+    addresses = [x for x in addresses if WEB.fullmatch(x) or a["kind"] == "mail" and x.startswith("mailto:") or a["kind"] == "files" and x.startswith("magnet:")]
+    if a["kind"] == "web":
+        return open_app(a["in"], [a["url"], *addresses], via)
+    mode = modes().get(c["mode"], {})
+    if a["kind"] == "browser" and "only" in mode and ident not in mode["only"]:
+        raise Problem("only")
+    prog = program(a)
+    if not prog:
+        raise Problem("missing:" + a["name"])
+    tunnel = tunnel_for(a, c, n) if via is None else via
+    if tunnel:
+        # First alone: then an error is ours and not one of the app
+        ask("run", tunnel, "--", "/usr/bin/true")
+    env = {k: v for k, v in os.environ.items() if k != "TZ"}
+    env["MUDA_COMPARTMENT"] = ident
+    if ident != "daily":
+        env["TZ"] = "UTC"
+    folder = None
+    if prog[0] == "flatpak":
+        limits = ["--nofilesystem=home", "--nofilesystem=host", "--env=TZ=UTC", f"--env=MUDA_COMPARTMENT={ident}"]
+        if a.get("camera") is False:
+            limits += ["--nodevice=all", "--device=dri"]
+        command = ["flatpak", "run", *limits, prog[1], *addresses]
+    else:
+        command = list(prog)
+        if a.get("home") in ("own", "memory"):
+            memory = a["home"] == "memory"
+            if memory:
+                RUNTIME.mkdir(mode=0o700, exist_ok=True)
+            folder = profile(Path(tempfile.mkdtemp(prefix="once-", dir=RUNTIME)) if memory else DATA / ident, a.get("prefs"))
+            command += ["--profile", str(folder), *(["--no-remote"] if memory else [])] if prog[0] in FIREFOX else [f"--user-data-dir={folder}"]
+            command += ["--name", f"muda-{ident}"] if prog[0] in FIREFOX else [f"--class=muda-{ident}"]
+            folder = folder if memory else None
+        command += addresses
+    if tunnel:
+        command = in_tunnel(tunnel, command, env)
+    unit = f"muda-app-{ident}-{os.getpid()}"
+    try:
+        subprocess.run(["systemd-run", "--user", "--scope", "--quiet", "--collect", f"--unit={unit}", "--", *command], env=env, cwd=HOME,
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    finally:
+        if folder:
+            # The browser may write for a moment after its window is gone
+            time.sleep(1)
+            shutil.rmtree(folder, ignore_errors=True)
+        if tunnel:
+            run("pkexec", NET, "release", tunnel)
+
+
+def link(addresses):
+    c, n = mine(), net()
+    mode = modes().get(c["mode"], {"links": "daily"})
+    came = os.environ.get("MUDA_COMPARTMENT", "")
+    origin = next((a for a in table(c) if a["id"] == came and a["kind"] in ("chat", "mail")), None)
+    if origin and "only" not in mode:
+        # Seen from outside, the link belongs to the same address as the app it was in
+        return open_app("medium", addresses, tunnel_for(origin, c, n))
+    open_app(mode.get("links", "daily"), addresses)
+
+
+def close(ident):
+    c = mine()
+    prog = program(by_id(c, ident))
+    units = scopes(ident)
+    if units:
+        run("systemctl", "--user", "stop", *units)
+        if prog and prog[0] == "flatpak":
+            run("flatpak", "kill", prog[1])
+
+
+def add(kind, name):
+    if not NAME.fullmatch(name) or len(name) > 10:
+        raise Problem("name")
+    c = mine()
+    ident = f"{kind}-{name}" if kind == "mail" else name
+    if any(a["id"] == ident for a in table(c)):
+        raise Problem("taken")
+    # A mail account gets a tunnel of its own name: no two accounts share an address
+    c["added"].append({"id": ident, "name": name, "kind": kind, "run": [["librewolf"], ["firefox"]], "home": "own",
+                       "prefs": "mail" if kind == "mail" else "calls", "tunnel": ident if kind == "mail" else ""})
+    save(c)
+    if c["menu"]:
+        entries(c)
+
+
+def set_app(ident, key, value):
+    c = mine()
+    by_id(c, ident)
+    own = c["apps"].setdefault(ident, {})
+    if key == "camera" and value in ("on", "off"):
+        own["camera"] = value == "on"
+    elif key == "tunnel" and (value in ("*", "-", "") or NAME.fullmatch(value)):
+        own["tunnel"] = value
+        if value == "":
+            del own["tunnel"]
+    else:
+        raise Problem("Wrong value")
+    save(c)
+
+
+def option(key, value):
+    c = mine()
+    if key in ("mailDirect", "links", "menu", "auto"):
+        c[key] = value == "on"
+    elif key == "tunnel" and (value == "" or NAME.fullmatch(value)):
+        c[key] = value
+    elif key == "sharing":
+        # Classes of windows that others do not see while the screen is shared
+        c[key] = [x for x in json.loads(value) if isinstance(x, str) and re.fullmatch(r"[\w. -]{1,80}", x)][:40]
+    else:
+        raise Problem("Wrong value")
+    if key == "links":
+        c = own_links(c, value == "on")
+    save(c)
+    if key == "menu":
+        entries(c)
+
+
+def entries(c):
+    """One entry in the menus of the desktop for each app here that is installed; those not wanted any more go."""
+    PROGRAMS.mkdir(parents=True, exist_ok=True)
+    wanted = {f"muda-app-{a['id']}.desktop": a for a in table(c) if program(by_id(c, a["in"]) if a["kind"] == "web" else a)} if c["menu"] else {}
+    for old in PROGRAMS.glob("muda-app-*.desktop"):
+        if old.name not in wanted:
+            old.unlink()
+    icons = {"browser": "web-browser", "mail": "mail-client", "chat": "internet-chat", "web": "internet-chat"}
+    for name, a in wanted.items():
+        (PROGRAMS / name).write_text(f"[Desktop Entry]\nType=Application\nName={a['name']} (Security)\nIcon={icons.get(a['kind'], 'folder-download')}\n"
+                                     f"Exec={HOME}/.local/bin/muda security open {a['id']} %u\nCategories=Network;\nStartupWMClass=muda-{a['id']}\n")
+
+
+def own_links(c, on):
+    entry = PROGRAMS / "muda-links.desktop"
+    if on:
+        now = run("xdg-settings", "get", "default-web-browser")[1]
+        if now != entry.name:
+            c["browser"] = now
+        PROGRAMS.mkdir(parents=True, exist_ok=True)
+        entry.write_text("[Desktop Entry]\nType=Application\nName=Browser of the app\nNoDisplay=true\nIcon=web-browser\n"
+                         f"Exec={HOME}/.local/bin/muda security link %u\nMimeType=x-scheme-handler/http;x-scheme-handler/https;text/html;\n")
+        code, _, err = run("xdg-settings", "set", "default-web-browser", entry.name)
+        if code:
+            raise Problem(err or "missing:xdg-settings")
+    else:
+        if c.get("browser"):
+            run("xdg-settings", "set", "default-web-browser", c.pop("browser"))
+        entry.unlink(missing_ok=True)
+    return c
+
+
+# ---- The computer ----
+
+def system(key, value):
+    n = net()
+    if not n:
+        raise Problem("setup")
+    state = dict(n["state"])
+    if key not in state or not isinstance(state[key], (bool, str)):
+        raise Problem("Wrong value")
+    state[key] = value == "on" if isinstance(state[key], bool) else "" if value == "off" else value
+    if key == "everything":
+        state["killswitch"] = bool(state["everything"]) or value == "other"
+        state["everything"] = "" if value == "other" else state["everything"]
+    send_state(state)
+
+
+def connections():
+    rows = [r.split(":") for r in run("nmcli", "-t", "-f", "UUID,TYPE,NAME", "connection", "show", "--active")[1].splitlines()]
+    return [(r[0], ":".join(r[2:]).replace("\\", "")) for r in rows if len(r) > 2 and r[1] in ("802-3-ethernet", "802-11-wireless")]
+
+
+def trust(on):
+    n, c = net(), mine()
+    if not n:
+        raise Problem("setup")
+    now = {u for u, _ in connections()}
+    if not now:
+        raise Problem("offline")
+    for u in now:
+        c["known"][u] = "home" if on else "other"
+    save(c)
+    old = set(n["state"]["trusted"])
+    if (old | now if on else old - now) != old:
+        send_state({**n["state"], "trusted": sorted(old | now if on else old - now)})
+
+
+def network():
+    """An unknown network raises the mode by itself; lowering it again is always asked."""
+    c = mine()
+    now = connections()
+    unknown = [x for x in now if x[0] not in c["known"]]
+    raised = False
+    if c["auto"] and any(c["known"].get(u) != "home" for u, _ in now) and c["mode"] == "normal":
+        set_mode("private")
+        raised = True
+    return {"unknown": bool(unknown), "name": unknown[0][1] if unknown else now[0][1] if now else "", "raised": raised, "home": bool(now) and all(c["known"].get(u) == "home" for u, _ in now)}
+
+
+def tunnel_add(name, file):
+    if not NAME.fullmatch(name):
+        raise Problem("name")
+    try:
+        text = Path(file.removeprefix("file://")).read_text()[:65536]
+    except (OSError, UnicodeDecodeError):
+        raise Problem("file")
+    ask("import", name, feed=text)
+
+
+def tunnel_free():
+    """Cloudflare WARP: no account and no file. Cloudflare sees the address of the user."""
+    if not shutil.which("wgcf"):
+        raise Problem("missing:wgcf")
+    folder = profile(DATA / "warp", None)
+    if not (folder / "wgcf-account.toml").exists():
+        code, _, err = run("wgcf", "register", "--accept-tos", "--config", str(folder / "wgcf-account.toml"), wait=60)
+        if code:
+            raise Problem(err.splitlines()[-1] if err else "No answer")
+    file = folder / "profile.conf"
+    code, _, err = run("wgcf", "generate", "--config", str(folder / "wgcf-account.toml"), "--profile", str(file), wait=60)
+    if code:
+        raise Problem(err.splitlines()[-1] if err else "No answer")
+    try:
+        ask("import", "warp", feed=file.read_text())
+    finally:
+        file.unlink()
+
+
+def sign_in(minutes):
+    """The page of a hotel in a browser of its own, which alone goes out directly for some minutes."""
+    prog = program({"run": [["librewolf"], ["firefox"], ["chromium"]]})
+    if not prog:
+        raise Problem("missing:LibreWolf")
+    RUNTIME.mkdir(mode=0o700, exist_ok=True)
+    folder = profile(Path(tempfile.mkdtemp(prefix="portal-", dir=RUNTIME)), "once")
+    unit = f"muda-portal-{os.getpid()}.scope"
+    # It waits for the way out before it starts
+    ready = folder / "ready"
+    where = ["--profile", str(folder), "--no-remote", "--name", "muda-portal"] if prog[0] in FIREFOX else [f"--user-data-dir={folder}"]
+    browser = subprocess.Popen(["systemd-run", "--user", "--scope", "--quiet", "--collect", f"--unit={unit}", "--", "sh", "-c",
+                                'while [ ! -e "$1" ]; do sleep 0.2; done; shift; exec "$@"', "sh", str(ready), *prog, *where, "http://neverssl.com"],
+                               start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        for _ in range(25):
+            group = run("systemctl", "--user", "show", "-p", "ControlGroup", "--value", unit)[1]
+            if group:
+                break
+            time.sleep(0.2)
+        ask("portal", str(minutes), group)
+        ready.touch()
+        print(json.dumps({"ok": True, "opened": True}), flush=True)
+        browser.wait()
+    finally:
+        run("systemctl", "--user", "stop", unit)
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+# ---- Tests, only when asked ----
+
+def seen(prefix):
+    code, out, _ = run(*prefix, "curl", "-q", "--noproxy", "*", "-fsS", "--max-time", "8", "https://am.i.mullvad.net/json", wait=25)
+    got = {}
+    try:
+        got = json.loads(out) if code == 0 else {}
+    except ValueError:
+        pass
+    code, out, _ = run(*prefix, "getent", "ahostsv4", "whoami.akamai.net", wait=25)
+    return {"ip": str(got.get("ip") or ""), "country": str(got.get("country") or ""), "dns": out.split()[0] if code == 0 and out else ""}
+
+
+def leaktest(name):
+    n = net()
+    name = name or (first_tunnel(mine(), n) if n else "")
+    if not name:
+        raise Problem("tunnel")
+    if not NAME.fullmatch(name):
+        raise Problem("name")
+    ask("run", name, "--", "/usr/bin/true")
+    with ThreadPoolExecutor() as pool:
+        direct, inside = pool.map(seen, ([], ["pkexec", NET, "run", name, "--"]))
+    run("pkexec", NET, "release", name)
+    whole = n["state"]["everything"] == name
+    verdict = "unknown" if not inside["ip"] else "good" if whole else "leak" if direct["ip"] == inside["ip"] else "dns" if direct["dns"] and direct["dns"] == inside["dns"] else "good"
+    return {"tunnel": name, "direct": direct, "inside": inside, "verdict": verdict}
+
+
+def check():
+    """[{ id, good (true, false, null: only to know), detail }]"""
+    n, out = net(), []
+
+    def tell(ident, good, detail=""):
+        out.append({"id": ident, "good": good, "detail": detail})
+
+    state = n.get("state", {})
+    other = next((u for u in ("ufw", "firewalld") if run("systemctl", "is-active", u)[1] == "active"), "")
+    ours = bool(state.get("firewall") and n.get("holds"))
+    tell("firewall", ours or bool(other), "" if ours else other)
+    heard = {}
+    for row in run("ss", "-Hltunp")[1].splitlines():
+        f = row.split()
+        where, _, port = f[4].rpartition(":")
+        if not re.match(r"127\.|\[::1\]|.*%lo$", where):
+            who = re.search(r'\(\("([^"]+)"', row)
+            heard[f"{port}/{f[0]}"] = who[1] if who else ""
+    tell("ports", ours or bool(other) or not heard, ", ".join(f"{k} {v}".strip() for k, v in sorted(heard.items(), key=lambda x: int(x[0].split("/")[0]) if x[0][0].isdigit() else 0)[:12]))
+
+    def crypt(tree, inside=False):
+        for d in tree:
+            now = inside or d.get("type") == "crypt"
+            if "/" in (d.get("mountpoints") or []):
+                return now
+            deeper = crypt(d.get("children", []), now)
+            if deeper is not None:
+                return deeper
+        return None
+
+    try:
+        disk = crypt(json.loads(run("lsblk", "-J", "-o", "NAME,TYPE,MOUNTPOINTS")[1])["blockdevices"])
+    except (ValueError, KeyError):
+        disk = None
+    tell("disk", disk)
+    efi = next(iter(Path("/sys/firmware/efi/efivars").glob("SecureBoot-*")), None)
+    try:
+        tell("boot", None if efi is None else efi.read_bytes()[-1] == 1)
+    except OSError:
+        tell("boot", None)
+    if shutil.which("arch-audit"):
+        code, holes, _ = run("arch-audit", "-qu", wait=30)
+        tell("holes", None if code else holes == "", ", ".join(holes.split()[:12]))
+    tell("restart", Path("/usr/lib/modules", os.uname().release).is_dir())
+    if run("systemctl", "is-active", "sshd")[1] == "active":
+        tell("ssh", None)
+    if run("systemctl", "is-active", "opensnitchd")[1] == "active":
+        tell("watch", True, "OpenSnitch")
+    tell("dns", bool(state.get("dns")) or "+DNSOverTLS" in run("resolvectl", "status")[1], state.get("dns", ""))
+    return out
+
+
+# ---- Files, recordings, vault, panic ----
+
+def clean(files):
+    if not shutil.which("mat2"):
+        raise Problem("missing:mat2")
+    done, failed = [], []
+    for f in files:
+        path = Path(f.removeprefix("file://")).resolve()
+        # mat2 writes NAME.cleaned.EXT beside it and leaves the file as it is
+        (done if path.is_file() and run("mat2", "--", str(path), wait=120)[0] == 0 else failed).append(path.name)
+    if failed:
+        raise Problem("clean:" + ", ".join(failed))
+    return {"cleaned": len(done)}
+
+
+def cut(kind):
+    """Ends the running recordings of one kind; the program may ask again."""
+    try:
+        nodes = json.loads(run("pw-dump")[1])
+    except ValueError:
+        raise Problem("missing:pipewire")
+    for node in nodes:
+        info = node.get("info") or {}
+        props = info.get("props") or {}
+        if node.get("type") != "PipeWire:Interface:Node" or info.get("state") != "running":
+            continue
+        if props.get("media.class") == ("Stream/Input/Audio" if kind == "microphone" else "Stream/Input/Video"):
+            run("pw-cli", "destroy", str(int(node["id"])))
+
+
+def vault(verb):
+    if not shutil.which("gocryptfs"):
+        raise Problem("missing:gocryptfs")
+    if verb == "close":
+        if os.path.ismount(OPENED):
+            code, _, err = run("fusermount3", "-u", str(OPENED))
+            if code:
+                raise Problem("busy")
+        return
+    word = sys.stdin.readline().rstrip("\n")
+    if len(word) < 8:
+        raise Problem("short")
+    if verb == "create":
+        if (VAULT / "gocryptfs.conf").exists():
+            raise Problem("taken")
+        VAULT.mkdir(parents=True, exist_ok=True, mode=0o700)
+        code, _, err = run("gocryptfs", "-init", "-q", "-passfile", "/dev/stdin", str(VAULT), feed=word + "\n", wait=60)
+    if verb == "open" or code == 0:
+        OPENED.mkdir(mode=0o700, exist_ok=True)
+        code, _, err = run("gocryptfs", "-q", "-idle", "15m", "-passfile", "/dev/stdin", str(VAULT), str(OPENED), feed=word + "\n", wait=60)
+    if code:
+        raise Problem("password" if code == 12 else err.splitlines()[-1] if err else "No answer")
+
+
+def panic():
+    run("nmcli", "networking", "off")
+    c = mine()
+    for a in table(c):
+        if a["id"] != "daily" and a["kind"] != "web":
+            close(a["id"])
+    run("wl-copy", "--clear")
+    try:
+        vault("close")
+    except Problem:
+        pass
+
+
+# ---- Answers ----
+
+def status():
+    c, n, all_modes = mine(), net(), modes()
+    if c["was"] is not None and not (n.get("until", 0) > time.time()):
+        # Nobody said "keep" and muda-net went back by itself, or it was kept elsewhere
+        if differs(all_modes.get(c["mode"], {}), n):
+            c["mode"] = c["was"]
+        c["was"] = None
+        save(c)
+    mode = all_modes.get(c["mode"], {})
+    apps = []
+    listed = run("systemctl", "--user", "list-units", "--type=scope", "--no-legend", "--plain", "muda-app-*.scope")[1]
+    for a in table(c):
+        base = by_id(c, a["in"]) if a["kind"] == "web" else a
+        lacks = False
+        try:
+            goes = tunnel_for(base, c, n)
+        except Problem:
+            goes, lacks = "", True
+        lacks = lacks or bool(goes) and goes not in [t["name"] for t in n.get("tunnels", [])]
+        apps.append({"id": a["id"], "name": a["name"], "kind": a["kind"], "present": program(base) is not None, "tunnel": base.get("tunnel", ""), "goes": goes, "lacks": lacks,
+                     "isolated": base.get("run", [[""]])[0][0] == "flatpak", "camera": base.get("camera", True), "own": a["own"], "memory": a.get("home") == "memory",
+                     "blocked": base["kind"] == "browser" and "only" in mode and base["id"] not in mode["only"],
+                     "running": re.search(rf"^muda-app-{re.escape(a['id'])}-\d+\.scope", listed, re.M) is not None})
+    now = connections()
+    trusted = n.get("state", {}).get("trusted", [])
+    wrong = differs(mode, n) if n else []
+    return {"installed": bool(n), "outdated": bool(n) and n.get("version") != VERSION, "mode": c["mode"], "modes": list(all_modes), "wrong": wrong,
+            "holds": n.get("holds", True) and not wrong, "net": n, "tunnel": first_tunnel(c, n) if n else "", "apps": apps,
+            "mailDirect": c["mailDirect"], "links": c["links"], "menu": c["menu"], "auto": c["auto"], "sharing": c["sharing"],
+            "network": now[0][1] if now else "", "home": bool(now) and all(u in trusted for u, _ in now),
+            "tools": {t: shutil.which(t) is not None for t in ("wgcf", "mat2", "gocryptfs")},
+            "vault": "open" if os.path.ismount(OPENED) else "closed" if (VAULT / "gocryptfs.conf").exists() else "none"}
+
+
+def main(args):
+    verb, rest = (args[0], args[1:]) if args else ("status", [])
+    if verb == "open" and rest or verb == "link":
+        # From a menu or another program nobody reads the answer
+        try:
+            open_app(rest[0], rest[1:]) if verb == "open" else link(rest)
+        except Problem as p:
+            if not sys.stdout.isatty() and os.environ.get("MUDA_ANSWER") != "1":
+                say("Not opened", {"tunnel": "It needs a tunnel, and there is none yet.", "only": "This mode only allows the strict browser.",
+                                   "setup": "Security is not set up yet."}.get(str(p), str(p).replace("missing:", "Not installed: ")))
+            raise
+        return {}
+    verbs = {
+        "status": (0, status), "mode": (1, set_mode), "keep": (0, lambda: settle("keep")), "back": (0, lambda: settle("back")), "system": (2, system),
+        "trust": (1, lambda v: trust(v == "on")), "close": (1, close), "app": (3, set_app), "option": (2, option), "tunnel-add": (2, tunnel_add),
+        "tunnel-remove": (1, lambda t: ask("remove", t)), "tunnel-free": (0, tunnel_free), "portal": (1, lambda m: sign_in(int(m))), "check": (0, lambda: {"items": check()}),
+        "panic": (0, panic), "calm": (0, lambda: run("nmcli", "networking", "on") and None), "network": (0, network),
+        "refresh": (0, lambda: ask("status") and None),
+    }
+    if verb in verbs and len(rest) == verbs[verb][0]:
+        return verbs[verb][1](*rest) or {}
+    if verb == "add" and len(rest) == 2 and rest[0] in ("mail", "browser"):
+        return add(*rest) or {}
+    if verb == "forget" and len(rest) == 1:
+        c = mine()
+        c["added"] = [a for a in c["added"] if a["id"] != rest[0]]
+        save(c)
+        if c["menu"]:
+            entries(c)
+        return {}
+    if verb == "leaktest" and len(rest) < 2:
+        return leaktest(*rest or [""])
+    if verb == "clean" and rest:
+        return clean(rest)
+    if verb == "cut" and rest and rest[0] in ("camera", "microphone", "screen"):
+        return cut(rest[0]) or {}
+    if verb == "vault" and rest and rest[0] in ("create", "open", "close"):
+        return vault(rest[0]) or {}
+    print(__doc__, file=sys.stderr)
+    raise Problem("Unknown question")
+
+
+if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
+    try:
+        said = {"ok": True, **main(sys.argv[1:])}
+    except Problem as p:
+        said = {"ok": False, "error": str(p)}
+    except (OSError, ValueError, KeyError) as e:
+        said = {"ok": False, "error": f"{type(e).__name__}: {e}"}
+    print(json.dumps(said))
+    sys.exit(0 if said["ok"] else 1)

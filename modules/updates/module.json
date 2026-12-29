@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "name": "updates",
+  "description": "One page for system, programs, firmware and Muda; restore points",
+  "provides": "updates",
+  "needs": ["python3", "pacman", "pkexec"],
+  "settings": [],
+  "hooks": {}
+}

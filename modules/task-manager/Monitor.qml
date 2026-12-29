@@ -489,7 +489,7 @@ Scope {
     function openLocation(row: var): void {
         const folder = String(row?.exe ?? "").replace(/\/[^/]*$/, "");
         if (folder)
-            Quickshell.execDetached(["xdg-open", folder]);
+            Quickshell.execDetached([Qt.resolvedUrl("../files/open").toString().replace("file://", ""), folder]);
     }
 
     function runNew(command: string): void {

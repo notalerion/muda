@@ -193,9 +193,9 @@ Column {
 
         Choice {
             kit: root.kit
-            title: root.tr("Keep the screen on")
-            value: !root.power?.awake ? -1 : root.power.awakeUntil > 0 ? null : 0
-            otherText: root.tr("Until %1").arg(root.clock(root.power?.awakeUntil ?? 0))
+            title: root.tr("Keep awake")
+            value: !root.power?.awake ? -1 : root.power.awakeByHand && !root.power.awakeUntil ? 0 : null
+            otherText: root.power?.awakeUntil > 0 ? root.tr("Until %1").arg(root.clock(root.power.awakeUntil)) : root.tr("While %1 runs").arg(root.power?.awakeProgram ?? "")
             choices: [
                 { text: root.tr("Off"), value: -1 },
                 { text: root.tr("30 minutes"), value: 30 },
@@ -204,6 +204,64 @@ Column {
                 { text: root.tr("Until I turn it off"), value: 0 }
             ]
             onPicked: v => root.power.keepAwake(v)
+        }
+
+        Entry {
+            id: until
+
+            kit: root.kit
+            title: root.tr("Until a time, today or tomorrow")
+            hint: "18:30"
+            input.maximumLength: 5
+            input.onTextEdited: until.wrong = false
+            onAccepted: {
+                until.wrong = !root.power.keepAwakeUntil(until.text);
+                if (!until.wrong)
+                    until.text = "";
+            }
+        }
+
+        Toggle {
+            kit: root.kit
+            title: root.tr("Keep the screen on")
+            sub: root.tr("Off: it may go dark and lock while everything goes on")
+            on: Boolean(root.power?.awakeScreen)
+            onMoved: on => root.power.setAwake("screen", on)
+        }
+
+        Toggle {
+            kit: root.kit
+            visible: Boolean(root.power?.hasLid)
+            title: root.tr("With the lid closed too")
+            sub: root.tr("Locks and goes dark, but does not sleep")
+            on: Boolean(root.power?.awakeLid)
+            onMoved: on => root.power.setAwake("lid", on)
+        }
+
+        Choice {
+            kit: root.kit
+            visible: root.battery
+            title: root.tr("Ends when the battery is at")
+            value: root.power?.awakeFloor ?? 15
+            choices: [10, 15, 20, 30, 50].map(n => ({ text: n + "%", value: n }))
+            onPicked: v => root.power.setAwake("floor", v)
+        }
+
+        Entry {
+            kit: root.kit
+            title: root.tr("While one of these runs")
+            hint: "rsync, blender"
+            text: (root.power?.awakePrograms ?? []).join(", ")
+            onAccepted: root.power.setAwake("programs", text)
+        }
+
+        Choice {
+            kit: root.kit
+            visible: choices.length > 0
+            title: root.tr("Add an open program")
+            otherText: root.tr("Choose")
+            choices: (root.power?.openPrograms ?? []).filter(n => !root.power.awakePrograms.includes(n)).map(n => ({ text: n, value: n }))
+            onPicked: v => root.power.setAwake("programs", [...root.power.awakePrograms, v].join(","))
         }
 
         Repeater {

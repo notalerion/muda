@@ -30,7 +30,7 @@ Scope {
             appIcon: String(n.appIcon ?? ""),
             image: String(n.image ?? ""),
             urgency: Number(n.urgency ?? 1),
-            timeStr: String(n.timeStr ?? ""),
+            timeStr: Tr.trMarked(String(n.timeStr ?? "")), // comes with its note for translators
             actions: n.actions ? [...n.actions].map(a => ({
                 identifier: String(a.identifier ?? ""),
                 text: String(a.text ?? "")
@@ -131,7 +131,7 @@ Scope {
     }
 
     onFocusUntilChanged: {
-        if (root.active && root.focus !== null) {
+        if (root.focus !== null) {
             focusTimer.interval = Math.max(1, Math.min(3600000, Math.round(root.focusUntil - Date.now())));
             focusTimer.restart();
         }
@@ -140,7 +140,7 @@ Scope {
     Timer {
         id: focusTimer
 
-        running: root.active && root.focus !== null
+        running: root.focus !== null
         interval: Math.max(1, Math.min(3600000, Math.round(root.focusUntil - Date.now())))
         repeat: false
         onTriggered: {
@@ -158,7 +158,7 @@ Scope {
     FileView {
         id: focusFile
 
-        path: root.active ? `${Paths.state}/focus-session.json` : ""
+        path: `${Paths.state}/focus-session.json`
         printErrors: false
         onLoaded: {
             try {

@@ -3,12 +3,14 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Caelestia.Config
+import Caelestia.I18n
 import Caelestia.Scheme
 import qs.components
 import qs.components.containers
 import qs.components.controls
 import qs.modules.launcher.items
 import qs.modules.launcher.services
+import qs.modules.nexus
 
 StyledListView {
     id: root
@@ -17,6 +19,7 @@ StyledListView {
     required property ScreenState screenState
 
     property string displayText
+    property string shownText
 
     readonly property string requestedState: stateForText(search.text)
     readonly property string displayState: stateForText(displayText)
@@ -48,18 +51,90 @@ StyledListView {
         case "scheme":
             return Schemes.query(text);
         default:
-            return Apps.search(text);
+            return root.finder && text.trim() !== "" ? [...Apps.search(text), ...root.files] : Apps.search(text);
+        }
+    }
+
+    readonly property var finder: SettingsKit.services?.search?.available ? SettingsKit.services.search : null
+    // Files come after the programs: a few names, then a few that have the words inside
+    readonly property var files: root.finder ? [...root.finder.names.slice(0, 8), ...root.finder.texts.slice(0, 8)] : []
+    readonly property bool finding: root.finder !== null && root.screenState.launcher && root.requestedState === "apps" && root.search.text.trim() !== ""
+
+    onFindingChanged: {
+        if (root.finding)
+            SettingsKit.services.search.begin();
+        else
+            SettingsKit.services?.search?.end();
+    }
+    Component.onDestruction: if (root.finding) SettingsKit.services?.search?.end()
+
+    headerPositioning: ListView.OverlayHeader
+    header: Item {
+        width: root.width
+        height: root.finding ? picks.implicitHeight + Tokens.spacing.small : 0
+        visible: root.finding
+        z: 3
+
+        // A click goes on to the next one
+        Row {
+            id: picks
+
+            spacing: Tokens.spacing.small
+
+            FilterPill {
+                names: root.finder?.kindNames ?? []
+                chosen: Math.max(0, (root.finder?.kinds ?? []).indexOf(root.finder?.kind ?? ""))
+                onPicked: index => root.finder.kind = root.finder.kinds[index]
+            }
+
+            FilterPill {
+                names: root.finder?.ageNames ?? []
+                chosen: Math.max(0, (root.finder?.ages ?? []).indexOf(root.finder?.since ?? 0))
+                onPicked: index => root.finder.since = root.finder.ages[index]
+            }
+        }
+    }
+
+    component FilterPill: StyledRect {
+        id: pill
+
+        property var names: []
+        property int chosen: 0
+
+        signal picked(index: int)
+
+        implicitWidth: pillText.implicitWidth + Tokens.padding.medium * 2
+        implicitHeight: pillText.implicitHeight + Tokens.padding.small * 2
+        radius: Tokens.rounding.full
+        color: pill.chosen > 0 ? Colours.palette.primary : Colours.palette.surfaceContainerHigh
+
+        StateLayer {
+            onClicked: pill.picked((pill.chosen + 1) % pill.names.length)
+        }
+
+        StyledText {
+            id: pillText
+
+            anchors.centerIn: parent
+            text: Tr.tr(pill.names[pill.chosen] ?? "")
+            font: Tokens.font.body.small
+            color: pill.chosen > 0 ? Colours.palette.onPrimary : Colours.palette.onSurface
         }
     }
 
     model: ScriptModel {
         values: root.resultsForText(root.displayText)
-        onValuesChanged: root.currentIndex = 0
+        // Hits inside files come one after the other: the choice stays where it is
+        onValuesChanged: {
+            if (root.shownText !== root.displayText)
+                root.currentIndex = 0;
+            root.shownText = root.displayText;
+        }
     }
 
     spacing: Tokens.spacing.small
     orientation: Qt.Vertical
-    implicitHeight: (Tokens.sizes.launcher.itemHeight + spacing) * Math.min(Config.launcher.maxShown, count) - spacing
+    implicitHeight: (Tokens.sizes.launcher.itemHeight + spacing) * Math.min(Config.launcher.maxShown, count) - spacing + (root.finding ? root.headerItem?.height ?? 0 : 0)
 
     preferredHighlightBegin: 0
     preferredHighlightEnd: height
@@ -236,8 +311,32 @@ StyledListView {
     Component {
         id: appItem
 
-        AppItem {
-            screenState: root.screenState
+        Loader {
+            id: entry
+
+            required property var modelData
+
+            anchors.left: parent?.left
+            anchors.right: parent?.right
+            sourceComponent: entry.modelData?.path !== undefined ? fileEntry : appEntry
+
+            Component {
+                id: appEntry
+
+                AppItem {
+                    modelData: entry.modelData
+                    screenState: root.screenState
+                }
+            }
+
+            Component {
+                id: fileEntry
+
+                FileItem {
+                    hit: entry.modelData
+                    screenState: root.screenState
+                }
+            }
         }
     }
 
@@ -268,6 +367,7 @@ StyledListView {
     Connections {
         function onTextChanged() {
             root.syncDisplayText();
+            root.finder?.ask(root.requestedState === "apps" ? root.search.text : "");
         }
 
         target: root.search

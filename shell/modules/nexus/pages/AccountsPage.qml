@@ -231,5 +231,19 @@ PageBase {
             disabled: !root.can
             onClicked: root.nState.openSubPage(4)
         }
+
+        SectionHeader {
+            text: Tr.tr("Guest")
+        }
+
+        ToggleRow {
+            first: true
+            last: true
+            disabled: !root.can || !root.accounts.special.can
+            text: Tr.tr("Guest account")
+            subtext: root.accounts?.special.why ? Tr.tr(root.accounts.special.why) : Tr.tr("Signs in without a password. Files and settings are forgotten at sign-out")
+            checked: Boolean(root.accounts?.special.guest)
+            onToggled: root.accounts.setGuest(checked)
+        }
     }
 }

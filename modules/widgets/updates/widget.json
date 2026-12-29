@@ -1,0 +1,1 @@
+{ "name": "Updates", "description": "Whether the system is up to date", "symbol": "update", "sizes": ["small", "medium"] }

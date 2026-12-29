@@ -14,7 +14,12 @@ Item {
     property string screenName: ""
     property bool output: true
 
+    readonly property var eq: root.services?.equaliser ?? null
+
     signal backRequested()
+
+    Component.onCompleted: root.eq?.hold(true)
+    Component.onDestruction: root.eq?.hold(false)
 
     function tr(text: string): string {
         return root.services?.i18n ? root.services.i18n.tr(text) : text;
@@ -145,6 +150,60 @@ Item {
                                     if (sid !== undefined && sid !== null && root.services?.audio?.setStreamVolume)
                                         root.services.audio.setStreamVolume(sid, value);
                                 }
+                            }
+                        }
+
+                        WPanelSeparator {
+                            visible: root.output && Boolean(root.eq?.available)
+                            color: Looks.colors.bg2Hover
+                        }
+
+                        // The equaliser of the output in use
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Layout.rightMargin: 12
+                            visible: root.output && Boolean(root.eq?.available)
+
+                            SectionText {
+                                Layout.fillWidth: true
+                                text: root.tr("Equaliser")
+                            }
+
+                            WSwitch {
+                                checked: Boolean(root.eq?.on)
+                                Accessible.name: root.tr("Equaliser")
+                                onToggled: root.eq.setOn(root.eq.current, checked)
+                            }
+                        }
+
+                        Loader {
+                            Layout.fillWidth: true
+                            Layout.leftMargin: 12
+                            Layout.rightMargin: 12
+                            Layout.preferredHeight: 48
+                            active: root.output && Boolean(root.eq?.available)
+                            visible: active
+                            sourceComponent: root.eq?.graph ?? null
+                            onLoaded: {
+                                const g = item as Item;
+                                g.still = true;
+                                g.gains = Qt.binding(() => root.eq?.gains(root.eq.current) ?? []);
+                                g.lit = Qt.binding(() => Boolean(root.eq?.on));
+                                g.accent = Qt.binding(() => Looks.colors.accent);
+                                g.grid = Qt.binding(() => Looks.colors.bg2Hover);
+                            }
+                        }
+
+                        Repeater {
+                            model: root.output && root.eq?.available ? root.eq.presets : []
+
+                            delegate: WChoiceButton {
+                                required property var modelData
+
+                                Layout.fillWidth: true
+                                text: modelData.name
+                                checked: Boolean(root.eq?.on) && root.eq.preset(root.eq.current) === modelData.id
+                                onClicked: root.eq.pick(root.eq.current, modelData.id)
                             }
                         }
                     }

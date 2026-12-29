@@ -271,7 +271,8 @@ def picture(video):
 def saved(video):
     answer = note("Screen recording saved", video.name, *picture(video), "--action=default=Open", "--action=folder=Show in folder")
     if answer in ("default", "folder"):
-        subprocess.Popen(["xdg-open", str(video if answer == "default" else video.parent)], start_new_session=True)
+        modules = os.environ.get("MUDA_MODULES_ROOT") or Path(__file__).resolve().parents[3] / "modules"
+        subprocess.Popen([str(Path(modules) / "files/open"), *([] if answer == "default" else ["--select"]), str(video)], start_new_session=True)
 
 
 def replay(folder, screen, seconds, sound, mic):

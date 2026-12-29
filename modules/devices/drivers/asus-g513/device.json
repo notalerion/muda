@@ -1,0 +1,36 @@
+{
+  "format": 1,
+  "id": "asus-g513",
+  "name": "ASUS ROG Strix G15 (G513)",
+  "level": "model",
+  "tried": false,
+  "note": "Light, fans and charge limit come from the device asus; asusd knows which zones and effects each G513 has.",
+  "match": [
+    {
+      "dmi": {
+        "board_name": "G513*"
+      }
+    }
+  ],
+  "keys": [
+    { "name": "M1", "code": "XF86AudioLowerVolume", "action": "volume.down", "place": "top" },
+    { "name": "M2", "code": "XF86AudioRaiseVolume", "action": "volume.up", "place": "top" },
+    { "name": "M3", "code": "XF86AudioMicMute", "action": "microphone.mute", "place": "top" },
+    { "name": "M4, Fn+F5", "code": "XF86Launch4", "action": "fans.next", "place": "top", "event": "platform_profile" },
+    { "name": "Shift+M4", "code": "SHIFT + XF86Launch4", "action": "fans.previous", "place": "top" },
+    { "name": "M5 (ROG logo)", "code": "XF86Launch1", "action": "open.devices", "place": "top" },
+    { "name": "Fn+F1", "code": "XF86AudioMute", "action": "volume.mute", "place": "row" },
+    { "name": "Fn+F2", "code": "XF86KbdBrightnessDown", "action": "light.down", "place": "row", "event": "kbd_light" },
+    { "name": "Fn+F3", "code": "XF86KbdBrightnessUp", "action": "light.up", "place": "row", "event": "kbd_light" },
+    { "name": "Fn+F4", "code": "XF86Launch3", "action": "light.next", "place": "row" },
+    { "name": "Shift+Fn+F4", "code": "SHIFT + XF86Launch3", "action": "light.previous", "place": "row" },
+    { "name": "Fn+Left", "code": "XF86Launch2", "action": "light.previous", "place": "row" },
+    { "name": "Fn+F6", "code": "XF86SelectiveScreenshot", "action": "screenshot.region", "place": "row" },
+    { "name": "Fn+F7", "code": "XF86MonBrightnessDown", "action": "brightness.down", "place": "row" },
+    { "name": "Fn+F8", "code": "XF86MonBrightnessUp", "action": "brightness.up", "place": "row" },
+    { "name": "Fn+F9", "code": "XF86Display", "action": "open.display", "place": "row" },
+    { "name": "Fn+F10", "code": "XF86TouchpadToggle", "action": "touchpad.toggle", "place": "row" },
+    { "name": "Fn+F11", "code": "XF86Sleep", "action": "sleep", "place": "row" },
+    { "name": "Fn+F12", "code": "XF86RFKill", "action": "airplane", "place": "row", "by": "kernel" }
+  ]
+}

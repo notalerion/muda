@@ -93,7 +93,7 @@ Scope {
     }
 
     function openPath(path: string): void {
-        root.launcher(["xdg-open", path]);
+        Quickshell.execDetached([`${Quickshell.env("MUDA_MODULES_ROOT") || Quickshell.shellPath("../modules")}/files/open`, path]);
     }
 
     function mount(device: string, done: var): void {

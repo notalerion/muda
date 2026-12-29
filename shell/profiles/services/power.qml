@@ -8,6 +8,9 @@ QtObject {
     id: root
 
     property bool active: false
+    // hardware.qml. A computer with fan modes of its own is set there, both at once
+    property var fans: null
+    readonly property bool ownModes: root.fans?.fans.own === true
 
     readonly property bool hasBattery: root.active ? Power.hasBattery : false
     readonly property int batteryPercent: root.active ? Power.percent : 100
@@ -16,12 +19,14 @@ QtObject {
     readonly property real secondsLeft: root.active ? (root.charging ? UPower.displayDevice.timeToFull : UPower.displayDevice.timeToEmpty) : 0
 
     // Power mode
-    readonly property bool hasProfiles: root.active && Power.hasProfiles
-    readonly property bool hasPerformanceProfile: root.active ? Boolean(PowerProfiles.hasPerformanceProfile) : false
+    readonly property bool hasProfiles: root.active && (Power.hasProfiles || root.ownModes)
+    readonly property bool hasPerformanceProfile: root.active ? Boolean(PowerProfiles.hasPerformanceProfile) || (root.ownModes && root.fans.fans.modes.includes("performance")) : false
     readonly property string profile: {
         // Without the daemon PowerProfiles reads as power saver
         if (!root.hasProfiles)
             return "balanced";
+        if (root.ownModes && root.fans.fans.mode !== "")
+            return root.fans.fans.mode === "quiet" ? "power-saver" : root.fans.fans.mode;
         switch (PowerProfiles.profile) {
         case PowerProfile.PowerSaver:
             return "power-saver";
@@ -43,10 +48,44 @@ QtObject {
     // Keep awake. awakeUntil: ms since 1970, 0 is until switched off
     readonly property bool awake: Power.awake
     readonly property real awakeUntil: Power.awakeUntil
-    // [{ kind: user, media, window or app, name, detail }]; windows only between holdReasons(true) and (false)
+    // [{ kind: user, program, media, window or app, name, detail }]; windows only between holdReasons(true) and (false)
     readonly property var awakeReasons: Power.awakeReasons
 
+    // Asked for by hand, not because of a program
+    readonly property bool awakeByHand: Power.byHand
+    readonly property string awakeProgram: Power.awakeProgram
+    // Whole minutes left, -1: no end. awakeLeft says it short: "42m", "1:05", ""
+    readonly property int awakeMinutes: Power.awakeMinutes
+    readonly property string awakeLeft: root.shortTime(root.awakeMinutes)
+    // Settings. floor: ends at this battery level; programs: names that keep it awake while they run
+    readonly property bool awakeScreen: Power.awakeScreen
+    readonly property bool awakeLid: Power.awakeLid
+    readonly property int awakeFloor: Power.awakeFloor
+    readonly property var awakePrograms: Power.awakePrograms
+    // Programs with a window, to choose from; read at holdReasons(true)
+    readonly property var openPrograms: Power.openPrograms
+
+    function shortTime(minutes) {
+        if (minutes < 0)
+            return "";
+        return minutes < 60 ? `${minutes}m` : `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, "0")}`;
+    }
+
+    // key: screen, lid, floor or programs (names with commas)
+    function setAwake(key, value) {
+        Power.setAwake(key, value);
+    }
+
+    // "18:30"; false when it is no time
+    function keepAwakeUntil(time) {
+        return Power.keepAwakeUntil(time);
+    }
+
     function setProfile(nextProfile) {
+        if (root.ownModes) {
+            root.fans.setFanMode(({ "power-saver": "quiet", performance: "performance" })[nextProfile] ?? "balanced");
+            return;
+        }
         if (nextProfile === "power-saver")
             PowerProfiles.profile = PowerProfile.PowerSaver;
         else if (nextProfile === "performance")

@@ -166,6 +166,30 @@ StyledRect {
             }
         }
 
+        AwakeStatus {
+            readonly property string name: "awake"
+
+            Layout.topMargin: root.firstPresent === -1 ? 0 : root.spacing
+            Layout.alignment: Qt.AlignHCenter
+            colour: root.colour
+        }
+
+        PhoneStatus {
+            readonly property string name: "phone"
+
+            Layout.topMargin: root.firstPresent === -1 ? 0 : root.spacing
+            Layout.alignment: Qt.AlignHCenter
+            colour: root.colour
+        }
+
+        SecurityStatus {
+            readonly property string name: "security"
+
+            Layout.topMargin: root.firstPresent === -1 ? 0 : root.spacing
+            Layout.alignment: Qt.AlignHCenter
+            colour: root.colour
+        }
+
         ClipboardStatus {
             readonly property string name: "clipboard"
 

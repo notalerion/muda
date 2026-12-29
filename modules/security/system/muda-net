@@ -1,0 +1,1074 @@
+#!/usr/bin/python3 -IB
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""The part of Muda's security that needs the administrator. One state file, one function that applies it.
+
+Without a question (see org.muda.net.policy):
+  muda-net status                 looks again, writes /run/muda-net/status.json and prints it
+  muda-net tighten  < STATE       a state that is at least as strict in every point; else exit 3
+  muda-net keep                   the last change stays
+  muda-net back                   the last change is undone, while it waits for "keep"
+  muda-net run TUNNEL [--env K=V]... [--cwd DIR] -- CMD...   as the user who asks, inside the tunnel
+  muda-net release TUNNEL         down, if nobody is in it
+With the administrator's password:
+  muda-net apply < STATE
+  muda-net import NAME < FILE     a WireGuard file
+  muda-net remove NAME
+  muda-net portal MINUTES CGROUP  sign-in page of a hotel: this one browser goes out directly
+Only from the system itself, or on a text console with sudo:
+  muda-net boot | network | portal-close | off
+
+STATE is JSON with the keys of DEFAULT; one that is missing keeps its default, an unknown one is refused.
+Exit codes: 1 error (words on stderr), 3 this would lower the protection, 4 the tunnel gives no answer.
+"""
+
+import ctypes
+import fcntl
+import grp
+import ipaddress
+import json
+import os
+import pwd
+import re
+import socket
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+VERSION = 1
+os.environ.clear()
+os.environ.update(PATH="/usr/bin:/usr/sbin:/bin:/sbin", LC_ALL="C.UTF-8")
+os.umask(0o022)
+
+ETC, VAR, RUN = Path("/etc/muda"), Path("/var/lib/muda-net"), Path("/run/muda-net")
+STATE, TUNNELS = ETC / "net.json", ETC / "tunnels"
+BEFORE, PORTAL, STATUS, SEEN = VAR / "before.json", RUN / "portal.json", RUN / "status.json", RUN / "up"
+SELF = "/usr/local/lib/muda/muda-net"
+WAIT = 30  # seconds in which a change that can cut the network waits for "keep"
+MARK = 0x6D756461
+WG, OUTER, GLOBAL = "tunnel", "muda-outer", "muda-vpn"
+NAME = re.compile(r"[a-z][a-z0-9-]{0,14}")
+UUID = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+DEV = re.compile(r"[A-Za-z0-9_.-]{1,15}")
+
+DEFAULT = {
+    "version": VERSION,
+    "firewall": False,     # nothing comes in that was not asked for
+    "home": True,          # the ports below are open in home networks
+    "trusted": [],         # home networks: ids of NetworkManager connections
+    "tcp": [], "udp": [],  # "1714-1764"
+    "killswitch": False,   # nothing leaves outside a tunnel
+    "everything": "",      # this tunnel carries the whole computer; needs killswitch
+    "outer": "",           # the other tunnels go through this one
+    "dns": "",             # one of DNS
+    "identity": False,     # changing MAC, no name sent
+    "model": False,        # make and model only for root
+    "clock": False,        # UTC
+    "telemetry": False,    # programs are asked not to send any
+    "bluetooth": True,     # False: radio off, also at the next start
+}
+STRICTER_ON = ("firewall", "killswitch", "identity", "model", "clock", "telemetry")
+
+DNS = {
+    "quad9": "9.9.9.9#dns.quad9.net 149.112.112.112#dns.quad9.net 2620:fe::fe#dns.quad9.net 2620:fe::9#dns.quad9.net",
+    "adguard": "94.140.14.14#dns.adguard-dns.com 94.140.15.15#dns.adguard-dns.com 2a10:50c0::ad1:ff#dns.adguard-dns.com 2a10:50c0::ad2:ff#dns.adguard-dns.com",
+    "cloudflare": "1.1.1.1#cloudflare-dns.com 1.0.0.1#cloudflare-dns.com 2606:4700:4700::1111#cloudflare-dns.com 2606:4700:4700::1001#cloudflare-dns.com",
+}
+NM_IDENTITY = """[device-90-muda]
+wifi.scan-rand-mac-address=yes
+
+[connection-90-muda]
+wifi.cloned-mac-address=random
+ethernet.cloned-mac-address=random
+ipv6.ip6-privacy=2
+ipv6.addr-gen-mode=stable-privacy
+ipv4.dhcp-send-hostname=0
+ipv6.dhcp-send-hostname=0
+# From the MAC of the moment: NetworkManager's own identifiers stay the same in every network
+ipv4.dhcp-client-id=mac
+ipv6.dhcp-duid=ll
+connection.mdns=0
+connection.llmnr=0
+
+[connectivity]
+enabled=false
+"""
+TELEMETRY = "DO_NOT_TRACK=1\nDOTNET_CLI_TELEMETRY_OPTOUT=1\nHOMEBREW_NO_ANALYTICS=1\nNEXT_TELEMETRY_DISABLED=1\nGATSBY_TELEMETRY_DISABLED=1\n"
+NM_WAITS = f"# No network before the rules are loaded, and none if they cannot be\n[Service]\nExecStartPre={SELF} boot\n"
+DMI = ("sys_vendor", "product_name", "product_family", "product_version", "product_sku", "board_name", "board_vendor",
+       "board_version", "chassis_vendor", "chassis_version", "modalias")
+
+# What an app inside a tunnel keeps of the user's session
+ENV_OK = re.compile(r"(WAYLAND_DISPLAY|DISPLAY|XAUTHORITY|XDG_[A-Z_]+|DBUS_SESSION_BUS_ADDRESS|PULSE_SERVER|LANG|LANGUAGE|LC_[A-Z]+|TZ|TERM|COLORTERM"
+                    r"|MOZ_ENABLE_WAYLAND|QT_QPA_PLATFORM|QT_QPA_PLATFORMTHEME|GDK_BACKEND|ELECTRON_OZONE_PLATFORM_HINT|HYPRLAND_INSTANCE_SIGNATURE|MUDA_COMPARTMENT)")
+
+
+class Refused(Exception):
+    code = 1
+
+
+class Lowers(Refused):
+    code = 3
+
+
+class Silent(Refused):
+    code = 4
+
+
+# ---- Small tools ----
+
+def run(*args, feed=None, check=True, wait=20):
+    try:
+        done = subprocess.run(args, input=feed, capture_output=True, text=True, errors="replace", timeout=wait)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        if check:
+            raise Refused(f"{args[0]}: {e}")
+        return ""
+    if check and done.returncode:
+        raise Refused(f"{args[0]}: {(done.stderr.strip() or done.stdout.strip() or done.returncode)}")
+    return done.stdout.strip() if check or done.returncode == 0 else ""
+
+
+def ask_json(*args):
+    try:
+        return json.loads(run(*args, check=False) or "[]")
+    except ValueError:
+        return []
+
+
+def write(path, text, mode=0o644):
+    """Whole or not at all; never through a link."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    new = path.with_name(f".{path.name}.new")
+    new.unlink(missing_ok=True)
+    with os.fdopen(os.open(new, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, mode), "w") as f:
+        f.write(text)
+        f.flush()
+        os.fsync(f.fileno())
+    os.chmod(new, mode)
+    os.replace(new, path)
+
+
+def place(path, text):
+    """A small file of ours, or none (text None). True when something changed."""
+    path = Path(path)
+    now = path.read_text() if path.exists() else None
+    if now == text:
+        return False
+    if text is None:
+        path.unlink()
+    else:
+        write(path, text)
+    return True
+
+
+def named(name):
+    if not isinstance(name, str) or not NAME.fullmatch(name) or name in (OUTER, GLOBAL):
+        raise Refused("The name of a tunnel: a-z, 0-9 and -, at most 15, a letter first")
+    return name
+
+
+# ---- State ----
+
+def ports(value):
+    ok = []
+    for p in value:
+        m = re.fullmatch(r"(\d{1,5})(?:-(\d{1,5}))?", p) if isinstance(p, str) else None
+        low, high = (int(m[1]), int(m[2] or m[1])) if m else (0, 0)
+        if not 1024 <= low <= high <= 65535 or high - low > 100:
+            raise Refused(f"Not a port that may be opened: {p}")
+        ok.append((low, high))
+    # nft refuses ranges that overlap
+    merged = []
+    for low, high in sorted(ok):
+        if merged and low <= merged[-1][1] + 1:
+            merged[-1][1] = max(high, merged[-1][1])
+        else:
+            merged.append([low, high])
+    return [str(a) if a == b else f"{a}-{b}" for a, b in merged]
+
+
+def checked(raw):
+    if not isinstance(raw, dict) or set(raw) - set(DEFAULT):
+        raise Refused("Not a state that this version knows")
+    s = {**DEFAULT, **raw}
+    if s["version"] != VERSION:
+        raise Refused("The state is of another version")
+    for key, value in DEFAULT.items():
+        if type(s[key]) is not type(value) or isinstance(value, list) and len(s[key]) > 64:
+            raise Refused(f"Wrong value: {key}")
+    if any(not isinstance(u, str) or not UUID.fullmatch(u) for u in s["trusted"]):
+        raise Refused("Wrong value: trusted")
+    s["trusted"] = sorted(set(s["trusted"]))
+    s["tcp"], s["udp"] = ports(s["tcp"]), ports(s["udp"])
+    if s["dns"] and s["dns"] not in DNS:
+        raise Refused("Wrong value: dns")
+    for key in ("everything", "outer"):
+        if s[key] and not (TUNNELS / f"{named(s[key])}.conf").exists():
+            raise Refused(f"There is no tunnel {s[key]}")
+    if s["everything"] and not s["killswitch"]:
+        raise Refused("A tunnel for everything needs the kill switch")
+    if s["everything"] and s["everything"] == s["outer"]:
+        raise Refused("One tunnel cannot be the outer one and carry everything")
+    return s
+
+
+def load():
+    try:
+        return checked(json.loads(STATE.read_text()))
+    except FileNotFoundError:
+        return dict(DEFAULT)
+    except ValueError:
+        raise Refused(f"{STATE} is damaged. On a text console: sudo {SELF} off")
+
+
+def covered(new, old):
+    spans = [tuple(map(int, (p.split("-") * 2)[:2])) for p in old]
+    return all(any(a <= int(p.split("-")[0]) and int(p.split("-")[-1]) <= b for a, b in spans) for p in new)
+
+
+def as_strict(new, old):
+    """True when no point of new protects less than the same point of old."""
+    return (all(new[k] >= old[k] for k in STRICTER_ON) and new["home"] <= old["home"] and new["bluetooth"] <= old["bluetooth"]
+            and set(new["trusted"]) <= set(old["trusted"]) and covered(new["tcp"], old["tcp"]) and covered(new["udp"], old["udp"])
+            and all(old[k] in ("", new[k]) for k in ("dns", "everything", "outer")))
+
+
+# ---- What the network looks like now ----
+
+def nm_active():
+    """[(uuid, type, device)]; empty while NetworkManager does not run."""
+    rows = [line.split(":") for line in run("nmcli", "-t", "-f", "UUID,TYPE,DEVICE", "connection", "show", "--active", check=False, wait=5).splitlines()]
+    return [r for r in rows if len(r) == 3 and UUID.fullmatch(r[0]) and DEV.fullmatch(r[2])]
+
+
+def around(state):
+    """home: [(device, network or peer)], shared: devices whose network this computer makes itself (hotspot)."""
+    addresses = {}
+    for link in ask_json("ip", "-j", "address", "show"):
+        for a in link.get("addr_info", []):
+            if a.get("scope") == "global":
+                addresses.setdefault(link["ifname"], []).append(ipaddress.ip_interface(f"{a['local']}/{a['prefixlen']}"))
+    leads_out = {r.get("dev") for r in ask_json("ip", "-j", "route", "show", "default")}
+    home, shared = [], []
+    for uuid, kind, dev in nm_active():
+        if kind not in ("802-3-ethernet", "802-11-wireless"):
+            continue
+        if run("nmcli", "-g", "ipv4.method", "connection", "show", uuid, check=False, wait=5) == "shared":
+            shared.append(dev)
+        elif uuid in state["trusted"]:
+            home += [(dev, str(a.network)) for a in addresses.get(dev, [])] + [(dev, "fe80::/10")]
+        elif kind == "802-3-ethernet" and dev not in leads_out:
+            # A cable straight to another computer: a private network for two, and no way out
+            for a in addresses.get(dev, []):
+                if a.version == 4 and a.network.prefixlen in (30, 31) and a.is_private and not a.is_link_local:
+                    home += [(dev, str(h)) for h in a.network if h != a.ip and (a.network.prefixlen == 31 or h not in (a.network[0], a.network[-1]))]
+    return {"home": home if state["home"] else [], "shared": shared}
+
+
+def portal():
+    try:
+        p = json.loads(PORTAL.read_text())
+        return p if p["until"] > time.time() else {}
+    except (OSError, ValueError, KeyError):
+        return {}
+
+
+# ---- The rules: one table, always written whole ----
+
+def table(state, net, hole):
+    """The nftables text of a state. Pure: the same input gives the same text."""
+    head = "table inet muda\ndelete table inet muda\n"
+    if not state["firewall"] and not state["killswitch"]:
+        return head
+    boxes = '{ "virbr*", "docker0", "br-*" }'
+    tunnel = 'meta oifkind { "wireguard", "tun" }'
+    out = [head + "table inet muda {"]
+
+    def chain(name, hook, policy, *rules):
+        out.append(f"  chain {name} {{\n    type filter hook {hook} priority filter; policy {policy};\n" + "".join(f"    {r}\n" for r in rules if r) + "  }")
+
+    def fam(network):
+        return "ip6" if ":" in network else "ip"
+
+    if state["firewall"]:
+        rules = [
+            "ct state established,related accept", "ct state invalid drop", 'iif "lo" accept',
+            # Virtual machines get names and addresses, nothing else; containers reach the computer as before
+            'iifname "virbr*" udp dport { 53, 67 } accept', 'iifname "virbr*" tcp dport 53 accept', 'iifname { "docker0", "br-*" } accept',
+            *(f'iifname "{d}" {p} accept' for d in net["shared"] for p in ("udp dport { 53, 67 }", "tcp dport 53")),
+            # Getting and keeping an address. No answer to ping
+            "icmpv6 type { nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert, nd-redirect } ip6 hoplimit 255 accept",
+            "icmpv6 type mld-listener-query ip6 saddr fe80::/10 accept",
+            "icmpv6 type { destination-unreachable, packet-too-big, time-exceeded, parameter-problem } accept",
+            "ip6 saddr fe80::/10 udp sport 547 udp dport 546 accept",
+        ]
+        for dev, network in net["home"]:
+            for proto in ("tcp", "udp"):
+                if state[proto]:
+                    rules.append(f'iifname "{dev}" {fam(network)} saddr {network} {proto} dport {{ {", ".join(state[proto])} }} accept')
+        chain("incoming", "input", "drop", *rules)
+        # This computer does not call out its services in networks that are not home
+        homes = sorted({d for d, _ in net["home"]} | set(net["shared"]))
+        chain("announce", "output", "accept", 'oifname "lo" accept', tunnel + " accept",
+              f"oifname {{ {', '.join(chr(34) + d + chr(34) for d in homes)} }} accept" if homes else "",
+              f"oifname {boxes} accept", "udp dport { 1716, 1900, 5353, 5355 } drop")
+
+    if state["killswitch"]:
+        rules = [
+            'oifname "lo" accept', f"oifname {boxes} accept", tunnel + " accept",
+            # The packets of the tunnels themselves, by a mark that only root can set: ours, Mullvad's program, Proton's program
+            f"meta l4proto udp meta mark {{ {MARK:#x}, 0x6d6f6c65, 0x0ea13b2c }} accept",
+            "udp sport 68 udp dport 67 accept", "meta nfproto ipv6 udp sport 546 udp dport 547 accept",
+            "icmpv6 type { nd-router-solicit, nd-neighbor-solicit, nd-neighbor-advert } ip6 hoplimit 255 accept",
+            "icmpv6 type { mld-listener-report, mld2-listener-report } ip6 hoplimit 1 accept",
+            *(f'oifname "{d}" udp sport {{ 53, 67 }} accept' for d in net["shared"]),
+        ]
+        for user in ("tor",):
+            try:
+                rules.append(f"meta skuid {pwd.getpwnam(user).pw_uid} accept")
+            except KeyError:
+                pass
+        if Path("/sys/fs/cgroup/system.slice/mullvad-daemon.service").is_dir():
+            rules.append('socket cgroupv2 level 2 "system.slice/mullvad-daemon.service" accept')
+        if hole.get("cgroup"):
+            path = hole["cgroup"].strip("/")
+            rules.append(f'socket cgroupv2 level {path.count("/") + 1} "{path}" accept')
+            for server in hole.get("dns", []):
+                rules.append(f'meta skuid {hole["resolver"]} {fam(server)} daddr {server} th dport 53 accept')
+        chain("outgoing", "output", "drop", *rules)
+        chain("through", "forward", "drop", tunnel + " accept", 'meta iifkind { "wireguard", "tun" } ct state established,related accept',
+              f"iifname {boxes} oifname {boxes} accept")
+    return "\n".join([*out, "}"]) + "\n"
+
+
+def load_table(state):
+    run("nft", "-f", "-", feed=table(state, around(state), portal()))
+
+
+# ---- WireGuard files ----
+
+KEY = r"[A-Za-z0-9+/]{43}="
+
+
+def networks(text):
+    for part in text.split(","):
+        ipaddress.ip_interface(part.strip())
+    return True
+
+
+def addresses(text):
+    for part in text.split(","):
+        ipaddress.ip_address(part.strip())
+    return True
+
+
+FIELDS = {
+    "interface": {"privatekey": KEY, "address": networks, "dns": addresses, "mtu": r"\d{3,5}"},
+    "peer": {"publickey": KEY, "presharedkey": KEY, "allowedips": networks, "persistentkeepalive": r"\d{1,5}|off",
+             "endpoint": r"([A-Za-z0-9][A-Za-z0-9.-]{0,252}|\[[0-9A-Fa-f:.]+\]):\d{1,5}"},
+}
+
+
+def parse(text):
+    """[(section, { key: value })]. Only the plain keys of WireGuard: PostUp and its like are commands for root."""
+    parts = []
+    for n, line in enumerate(text.splitlines(), 1):
+        line = line.split("#")[0].strip()
+        if not line:
+            continue
+        head = re.fullmatch(r"\[(\w+)\]", line)
+        if head:
+            if head[1].lower() not in FIELDS:
+                raise Refused(f"Line {n}: unknown part {line}")
+            parts.append((head[1].lower(), {}))
+            continue
+        key, eq, value = (x.strip() for x in line.partition("="))
+        rule = FIELDS[parts[-1][0]].get(key.lower()) if parts and eq else None
+        if not rule:
+            raise Refused(f"Line {n}: {key[:30]} is not allowed in the file of a tunnel")
+        try:
+            good = rule(value) if callable(rule) else re.fullmatch(rule, value)
+        except ValueError:
+            good = False
+        if not good:
+            raise Refused(f"Line {n}: wrong value of {key}")
+        values = parts[-1][1]
+        many = key.lower() in ("address", "dns", "allowedips") and key.lower() in values
+        values[key.lower()] = f"{values[key.lower()]}, {value}" if many else value
+    kinds = [k for k, _ in parts]
+    if kinds.count("interface") != 1 or "peer" not in kinds:
+        raise Refused("Not the file of a WireGuard tunnel")
+    own = next(v for k, v in parts if k == "interface")
+    if not {"privatekey", "address"} <= set(own) or any(not {"publickey", "endpoint", "allowedips"} <= set(v) for k, v in parts if k == "peer"):
+        raise Refused("The file lacks a key, an address or a server")
+    return parts
+
+
+def tunnel_file(name):
+    try:
+        return parse((TUNNELS / f"{name}.conf").read_text())
+    except FileNotFoundError:
+        raise Refused(f"There is no tunnel {name}")
+
+
+def own_part(conf):
+    return next(v for k, v in conf if k == "interface")
+
+
+def split(text):
+    return [x.strip() for x in (text or "").split(",") if x.strip()]
+
+
+def for_wg(conf):
+    """What `wg setconf` reads. The server's name is looked up here: inside the tunnel there is no DNS yet."""
+    own = own_part(conf)
+    lines = ["[Interface]", f"PrivateKey = {own['privatekey']}", f"FwMark = {MARK:#x}"]
+    for kind, v in conf:
+        if kind != "peer":
+            continue
+        host, _, port = v["endpoint"].rpartition(":")
+        try:
+            found = socket.getaddrinfo(host.strip("[]"), int(port), type=socket.SOCK_DGRAM)
+        except (OSError, OverflowError):
+            raise Silent(f"The server of the tunnel was not found: {host}")
+        ip = sorted(found, key=lambda f: f[0] != socket.AF_INET)[0][4][0]
+        lines += ["[Peer]", f"PublicKey = {v['publickey']}", *([f"PresharedKey = {v['presharedkey']}"] if "presharedkey" in v else []),
+                  f"AllowedIPs = {v['allowedips']}", f"Endpoint = {f'[{ip}]' if ':' in ip else ip}:{port}", f"PersistentKeepalive = {v.get('persistentkeepalive', 25)}"]
+    return "\n".join(lines) + "\n"
+
+
+# ---- Tunnels: a network of its own whose only way out is one WireGuard interface ----
+
+def is_up(name):
+    return Path("/run/netns", name).exists() and (SEEN / name).exists()
+
+
+def through(name):
+    """The outer tunnel that this one was built in, or ''."""
+    return (SEEN / name).read_text().strip() if (SEEN / name).exists() else ""
+
+
+def age(name):
+    """Seconds since the last answer of the server; None: never."""
+    times = [int(line.split()[1]) for line in run("ip", "netns", "exec", name, "wg", "show", WG, "latest-handshakes", check=False).splitlines()]
+    return int(time.time()) - max(times) if times and max(times) else None
+
+
+def answers(name, seconds):
+    end = time.time() + seconds
+    server = split(own_part(tunnel_file(source(name))).get("dns"))
+    while True:
+        old = age(name)
+        if old is not None and old < 195:
+            return True
+        if time.time() > end:
+            return False
+        # Any packet makes WireGuard say hello
+        run("ip", "netns", "exec", name, "ping", "-c1", "-W1", (server or ["9.9.9.9"])[0], check=False)
+
+
+def source(name):
+    return load()["outer"] if name == OUTER else name
+
+
+def users(name):
+    return len(run("ip", "netns", "pids", name, check=False).split())
+
+
+def down(name):
+    # The interface first: whoever is still inside keeps the network alive, but with no way out
+    run("ip", "-n", name, "link", "del", WG, check=False)
+    if is_up(name):
+        run("ip", "netns", "del", name, check=False)
+    (SEEN / name).unlink(missing_ok=True)
+
+
+def build(name, conf, outer):
+    if Path("/run/netns", name).exists() and not is_up(name):
+        raise Refused(f"There is already a network called {name}, and it is not ours")
+    down(name)
+    config = for_wg(conf)
+    SEEN.mkdir(parents=True, exist_ok=True)
+    run("ip", "netns", "add", name)
+    (SEEN / name).write_text(outer)
+    try:
+        inside = ("ip", "-n", name)
+        # The interface is born where its own packets must leave (here, or inside the outer tunnel) and then moved
+        born = ("ip", "-n", OUTER) if outer else ("ip",)
+        temp = f"muda{os.getpid()}"
+        run(*born, "link", "add", temp, "type", "wireguard")
+        try:
+            run(*born, "link", "set", temp, "netns", name)
+        except Refused:
+            run(*born, "link", "del", temp, check=False)
+            raise
+        run(*inside, "link", "set", temp, "name", WG)
+        run("ip", "netns", "exec", name, "wg", "setconf", WG, "/dev/stdin", feed=config)
+        own = own_part(conf)
+        v6 = False
+        for a in split(own["address"]):
+            run(*inside, "address", "add", a, "dev", WG)
+            v6 = v6 or ":" in a
+        # WireGuard inside WireGuard needs 80 bytes more
+        run(*inside, "link", "set", WG, "mtu", str(min(int(own.get("mtu", 1420)), 1340 if outer else 1500)), "up")
+        run(*inside, "link", "set", "lo", "up")
+        run(*inside, "route", "add", "default", "dev", WG)
+        if v6:
+            run(*inside, "-6", "route", "add", "default", "dev", WG)
+        # Programs that still ask the resolver of the computer (127.0.0.53) reach the one of the tunnel
+        server = next((d for d in split(own.get("dns")) if ":" not in d), "9.9.9.9")
+        run("ip", "netns", "exec", name, "sysctl", "-qw", f"net.ipv4.conf.{WG}.route_localnet=1", check=False)
+        run("ip", "netns", "exec", name, "nft", "-f", "-", feed=f"""table ip muda {{
+  chain ask {{
+    type nat hook output priority dstnat;
+    ip daddr 127.0.0.53 udp dport 53 dnat to {server}
+    ip daddr 127.0.0.53 tcp dport 53 dnat to {server}
+  }}
+  chain leave {{
+    type nat hook postrouting priority srcnat;
+    oifname "{WG}" ip saddr 127.0.0.0/8 masquerade
+  }}
+}}
+""")
+    except Refused:
+        down(name)
+        raise
+
+
+def bring_up(name, state):
+    outer = state["outer"] if name not in (OUTER, state["outer"]) else ""
+    if outer:
+        bring_up(OUTER, state)
+    if name == state["outer"] and name:
+        raise Refused(f"{name} is the outer tunnel: apps use another one")
+    conf = tunnel_file(source(name))
+    # One key is one connection at the provider: twice in use, both fail
+    key = own_part(conf)["privatekey"]
+    for other in sorted(p.name for p in SEEN.glob("*")):
+        if other != name and is_up(other) and own_part(tunnel_file(source(other)))["privatekey"] == key:
+            raise Refused(f"{other} uses the same key: get a file of its own for {name}")
+    if state["everything"] and state["everything"] != name and own_part(tunnel_file(state["everything"]))["privatekey"] == key:
+        raise Refused(f"{state['everything']} uses the same key: get a file of its own for {name}")
+    if not is_up(name) or through(name) != outer:
+        build(name, conf, outer)
+    if not answers(name, 8):
+        raise Silent("The tunnel gives no answer. Its file may be too old, or the server is down")
+
+
+def release(name):
+    if is_up(name) and users(name) == 0:
+        down(name)
+    if is_up(OUTER) and not any(through(p.name) for p in SEEN.glob("*")):
+        down(OUTER)
+
+
+# ---- An app inside ----
+
+libc = ctypes.CDLL(None, use_errno=True)
+
+
+def mount(what, where, kind=None, flags=0, data=None):
+    b = [x.encode() if x else None for x in (what, where, kind)]
+    if libc.mount(b[0], b[1], b[2], ctypes.c_ulong(flags), data.encode() if data else None):
+        raise Refused(f"mount {where}: {os.strerror(ctypes.get_errno())}")
+
+
+def enter(name, conf):
+    """This process into the network of the tunnel, with its DNS and without the resolver of the computer."""
+    REC, PRIVATE, BIND = 0x4000, 1 << 18, 0x1000
+    with open(f"/run/netns/{name}") as ns:
+        os.setns(ns.fileno(), os.CLONE_NEWNET)
+    os.unshare(os.CLONE_NEWNS)
+    mount("none", "/", None, REC | PRIVATE)
+    groups = os.open("/sys/fs/cgroup", os.O_PATH) if Path("/sys/fs/cgroup").is_dir() else -1
+    # Else /sys tells the names and addresses of the real network cards
+    mount("muda", "/sys", "sysfs", 0xE)
+    if groups >= 0:
+        mount(f"/proc/self/fd/{groups}", "/sys/fs/cgroup", None, BIND | REC)
+        os.close(groups)
+    here = RUN / "files"
+    here.mkdir(exist_ok=True)
+    mount("muda", str(here), "tmpfs", 0xE, "mode=755,size=64k")
+    servers = split(own_part(conf).get("dns")) or ["9.9.9.9"]
+    (here / "resolv.conf").write_text("".join(f"nameserver {s}\n" for s in servers))
+    try:
+        names = Path("/etc/nsswitch.conf").read_text()
+    except OSError:
+        names = "hosts: files dns\n"
+    (here / "nsswitch.conf").write_text(re.sub(r"(?m)^hosts:.*$", "hosts: files myhostname dns", names))
+    for hidden in ("/run/systemd/resolve", "/run/nscd", "/run/avahi-daemon"):
+        if Path(hidden).is_dir():
+            mount("muda", hidden, "tmpfs", 0xE, "mode=755,size=64k")
+            if hidden.endswith("resolve"):
+                for file in ("stub-resolv.conf", "resolv.conf"):
+                    Path(hidden, file).write_text((here / "resolv.conf").read_text())
+    for file in ("resolv.conf", "nsswitch.conf"):
+        if Path("/etc", file).exists():
+            mount(str(here / file), str(Path("/etc", file).resolve()), None, BIND)
+
+
+def become(uid):
+    who = pwd.getpwuid(uid)
+    if not TRYING:
+        os.initgroups(who.pw_name, who.pw_gid)
+        os.setresgid(who.pw_gid, who.pw_gid, who.pw_gid)
+        os.setresuid(uid, uid, uid)
+        if os.getresuid() != (uid,) * 3 or os.geteuid() == 0:
+            raise Refused("Could not become the user")
+    return who
+
+
+# In a user namespace of tests root is not root and there is nobody else to become
+TRYING = Path("/proc/self/uid_map").read_text().split() != ["0", "0", "4294967295"]
+
+
+def caller():
+    uid = int(sys_env.get("PKEXEC_UID") or sys_env.get("SUDO_UID") or 0)
+    if uid == 0 and not TRYING:
+        raise Refused("run: ask as a user, through pkexec")
+    return uid
+
+
+def verb_run(args):
+    uid = caller()
+    name, env, cwd = named(args.pop(0) if args else ""), {}, "/"
+    while args and args[0] != "--":
+        option, value = args.pop(0), args.pop(0) if args else ""
+        if option == "--env" and ENV_OK.fullmatch(value.partition("=")[0]):
+            env[value.partition("=")[0]] = value.partition("=")[2]
+        elif option == "--cwd":
+            cwd = value
+        elif option != "--env":
+            raise Refused(f"run: unknown option {option}")
+    command = args[1:]
+    if not command:
+        raise Refused("run: no command")
+    with locked():
+        state = load()
+        whole = state["everything"] == name
+        if not whole:
+            bring_up(name, state)
+    if not whole:
+        enter(name, tunnel_file(name))
+    who = become(uid)
+    try:
+        os.chdir(cwd)
+    except OSError:
+        os.chdir("/")
+    home = Path(who.pw_dir)
+    env.update(HOME=who.pw_dir, USER=who.pw_name, LOGNAME=who.pw_name, SHELL=who.pw_shell, MUDA_TUNNEL=name,
+               PATH=f"{home}/.local/bin:/usr/local/bin:/usr/bin:/bin")
+    os.closerange(3, 256)
+    try:
+        os.execvpe(command[0], command, env)
+    except OSError as e:
+        raise Refused(f"{command[0]}: {e.strerror}")
+
+
+# ---- Settings of the system: files of ours, put or taken away ----
+
+def bluetooth_unit(on):
+    """bluetoothd gets a copy of its settings with ours in it; the file of the package stays as it is."""
+    program = re.search(r"path=(\S+)", run("systemctl", "show", "-p", "ExecStart", "bluetooth.service", check=False))
+    unit, own = "/etc/systemd/system/bluetooth.service.d/90-muda.conf", ETC / "bluetooth.conf"
+    if not on or not program:
+        return place(unit, None) | place(own, None)
+    ours = {"Name": "Computer", "Privacy": "device", "DiscoverableTimeout": "60"}
+    try:
+        base = Path("/etc/bluetooth/main.conf").read_text()
+    except OSError:
+        base = "[General]\n"
+    base = re.sub(rf"(?m)^\s*({'|'.join(ours)})\s*=.*\n?", "", base)
+    base = base.replace("[General]\n", "[General]\n" + "".join(f"{k} = {v}\n" for k, v in ours.items()), 1)
+    return place(own, base) | place(unit, f"[Service]\nExecStart=\nExecStart={program[1]} -f {own}\n")
+
+
+def remember(what, value):
+    file = VAR / what
+    if not file.exists():
+        write(file, value + "\n")
+
+
+def recall(what):
+    file = VAR / what
+    if not file.exists():
+        return None
+    value = file.read_text().strip()
+    file.unlink()
+    return value
+
+
+def set_dns(service):
+    text = service and ("[Resolve]\nDNS=" + DNS[service] + "\nDNSOverTLS=yes\nFallbackDNS=\nDomains=~.\nLLMNR=no\nMulticastDNS=no\n")
+    changed = place("/etc/systemd/resolved.conf.d/90-muda.conf", text or None)
+    link = Path("/etc/resolv.conf")
+    if service and run("systemctl", "is-active", "systemd-resolved", check=False) != "active":
+        remember("resolved", "off")
+        run("systemctl", "enable", "--now", "systemd-resolved")
+        changed = False
+    if changed:
+        run("systemctl", "restart", "systemd-resolved", check=False)
+    stub = Path("/run/systemd/resolve/stub-resolv.conf")
+    if service and stub.exists() and link.resolve() != stub:
+        if link.is_symlink():
+            remember("resolv.link", os.readlink(link))
+        elif link.exists():
+            remember("resolv.conf", link.read_text())
+        new = link.with_name(".resolv.conf.muda")
+        new.unlink(missing_ok=True)
+        new.symlink_to("../run/systemd/resolve/stub-resolv.conf")
+        os.replace(new, link)
+        run("nmcli", "general", "reload", check=False)
+    if not service:
+        target, text = recall("resolv.link"), recall("resolv.conf")
+        if target:
+            link.unlink(missing_ok=True)
+            link.symlink_to(target)
+        elif text is not None:
+            link.unlink(missing_ok=True)
+            write(link, text + "\n")
+        if recall("resolved") == "off":
+            run("systemctl", "disable", "--now", "systemd-resolved", check=False)
+        run("nmcli", "general", "reload", check=False)
+
+
+def set_model(hidden):
+    for name in DMI:
+        try:
+            os.chmod(f"/sys/class/dmi/id/{name}", 0o400 if hidden else 0o444)
+        except OSError:
+            pass
+
+
+def set_clock(utc):
+    if utc:
+        zone = run("timedatectl", "show", "-p", "Timezone", "--value")
+        if zone != "UTC":
+            remember("timezone", zone)
+            run("timedatectl", "set-timezone", "UTC")
+    elif zone := recall("timezone"):
+        run("timedatectl", "set-timezone", zone)
+
+
+def set_everything(name):
+    """The tunnel of the whole computer is a connection of NetworkManager: it keeps routes, DNS and reconnecting."""
+    known = run("nmcli", "-g", "connection.id", "connection", "show", GLOBAL, check=False)
+    if not name:
+        if known:
+            run("nmcli", "connection", "delete", GLOBAL)
+        (VAR / "everything").unlink(missing_ok=True)
+        return
+    was = (VAR / "everything").read_text().strip() if (VAR / "everything").exists() else ""
+    if was != name or not known:
+        if is_up(name):
+            down(name)
+        if known:
+            run("nmcli", "connection", "delete", GLOBAL)
+        # nmcli takes the name of the connection from the file
+        file = RUN / f"{GLOBAL}.conf"
+        write(file, (TUNNELS / f"{name}.conf").read_text(), 0o600)
+        try:
+            run("nmcli", "connection", "import", "type", "wireguard", "file", str(file))
+        finally:
+            file.unlink()
+        run("nmcli", "connection", "modify", GLOBAL, "wireguard.fwmark", str(MARK), "connection.autoconnect", "yes", "ipv4.dns-priority", "-50", "ipv6.dns-priority", "-50")
+        write(VAR / "everything", name + "\n")
+    run("nmcli", "connection", "up", GLOBAL, wait=30)
+    for _ in range(10):
+        times = [int(x.split()[1]) for x in run("wg", "show", GLOBAL, "latest-handshakes", check=False).splitlines()]
+        if times and max(times):
+            return
+        run("ping", "-c1", "-W1", "-I", GLOBAL, "9.9.9.9", check=False)
+    raise Silent("The tunnel gives no answer, so the internet would be gone. Nothing was closed")
+
+
+def other_vpn():
+    return any(l.get("linkinfo", {}).get("info_kind") in ("wireguard", "tun") and "UP" in l.get("flags", []) and l.get("linkinfo", {}).get("info_data", {}).get("type") != "tap"
+               for l in ask_json("ip", "-d", "-j", "link", "show"))
+
+
+# ---- The one function ----
+
+def apply(new, old):
+    """From old to new. The rules are first when new is stricter and last when it is not, so an error leaves the stricter ones."""
+    if new["killswitch"] and not new["everything"] and not old["killswitch"] and not other_vpn():
+        raise Refused("No VPN is connected, so the internet would be gone. Nothing was closed")
+    if new["everything"]:
+        set_everything(new["everything"])
+    tight = as_strict(new, old)
+    if tight:
+        load_table(new)
+    place("/etc/systemd/system/NetworkManager.service.d/90-muda.conf", NM_WAITS if new["killswitch"] else None)
+    if new["dns"] != old["dns"]:
+        set_dns(new["dns"])
+    if place("/etc/NetworkManager/conf.d/90-muda.conf", NM_IDENTITY if new["identity"] else None):
+        run("nmcli", "general", "reload", "conf", check=False)
+    if new["identity"] != old["identity"]:
+        bluetooth_unit(new["identity"])
+    place("/etc/environment.d/90-muda.conf", TELEMETRY if new["telemetry"] else None)
+    if new["model"] != old["model"]:
+        set_model(new["model"])
+    if new["clock"] != old["clock"]:
+        set_clock(new["clock"])
+    if new["bluetooth"] != old["bluetooth"]:
+        run("rfkill", "unblock" if new["bluetooth"] else "block", "bluetooth", check=False)
+    if new["outer"] != old["outer"]:
+        # No tunnel goes on with the old way out; the next app builds it again
+        for p in list(SEEN.glob("*")):
+            down(p.name)
+    if not tight:
+        load_table(new)
+    if old["everything"] and not new["everything"]:
+        set_everything("")
+    run("systemctl", "daemon-reload", check=False)
+    write(STATE, json.dumps(new, indent=1) + "\n")
+
+
+def risky(new, old):
+    return any(new[k] and new[k] != old[k] for k in ("killswitch", "everything", "dns"))
+
+
+def change(new, only_stricter):
+    old = load()
+    if new == old:
+        return
+    if only_stricter and not as_strict(new, old):
+        raise Lowers("This lowers the protection")
+    waits = risky(new, old)
+    if waits:
+        if not BEFORE.exists():
+            write(BEFORE, json.dumps(old))
+        write(RUN / "until", str(int(time.time()) + WAIT + 15))
+        # Set before the change: it comes back even if this program or the desktop dies
+        timer(WAIT + 15, "back", "muda-net-back")
+    try:
+        apply(new, old)
+    except Refused:
+        if waits:
+            settle()
+        try:
+            apply(old, new)
+        except Refused:
+            # Neither way works: at least the stricter rules
+            load_table(new if as_strict(new, old) else old)
+        raise
+    if waits:
+        timer(WAIT, "back", "muda-net-back")
+        write(RUN / "until", str(int(time.time()) + WAIT))
+
+
+def timer(seconds, verb, unit):
+    run("systemctl", "stop", f"{unit}.timer", check=False)
+    run("systemctl", "reset-failed", f"{unit}.timer", f"{unit}.service", check=False)
+    run("systemd-run", "--quiet", "--collect", f"--unit={unit}", f"--on-active={seconds}", "--timer-property=AccuracySec=1", SELF, verb)
+
+
+def settle():
+    run("systemctl", "stop", "muda-net-back.timer", check=False)
+    BEFORE.unlink(missing_ok=True)
+    (RUN / "until").unlink(missing_ok=True)
+
+
+# ---- Verbs ----
+
+class locked:
+    def __enter__(self):
+        RUN.mkdir(parents=True, exist_ok=True)
+        self.file = open(RUN / "lock", "w")
+        end = time.time() + 60
+        while True:
+            try:
+                return fcntl.flock(self.file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                if time.time() > end:
+                    raise Refused("Another change is still running")
+                time.sleep(0.2)
+
+    def __exit__(self, *_):
+        self.file.close()
+
+
+def provider(conf):
+    dns = split(own_part(conf).get("dns"))
+    known = {"10.64.0.1": "Mullvad", "10.2.0.1": "Proton VPN", "1.1.1.1": "Cloudflare WARP"}
+    return next((known[d] for d in dns if d in known), "")
+
+
+def tell(error=""):
+    """What everybody may read, without keys or addresses of servers."""
+    state = load()
+    rules = run("nft", "list", "table", "inet", "muda", check=False)
+    wanted = [c for c, on in (("incoming", state["firewall"]), ("outgoing", state["killswitch"])) if on]
+    tunnels = []
+    for file in sorted(TUNNELS.glob("*.conf")):
+        name = file.stem
+        try:
+            who = provider(tunnel_file(name))
+        except Refused:
+            who = ""
+        whole = state["everything"] == name
+        inner = OUTER if state["outer"] == name else name
+        up = whole or is_up(inner)
+        old = age(inner) if up and not whole else None
+        tunnels.append({"name": name, "provider": who, "up": up, "answers": whole or old is not None and old < 195, "users": users(name) if up and not whole and inner == name else 0})
+    until = RUN / "until"
+    said = {
+        "version": VERSION, "state": state, "error": error, "tunnels": tunnels,
+        # The rules are there when they should be
+        "holds": all(f"chain {c} " in rules for c in wanted),
+        "until": int(until.read_text()) if until.exists() and BEFORE.exists() else 0,
+        "portal": portal().get("until", 0),
+        "zone": (VAR / "timezone").read_text().strip() if (VAR / "timezone").exists() else "",
+        "services": list(DNS),
+    }
+    write(STATUS, json.dumps(said))
+    return said
+
+
+def read_state():
+    try:
+        return checked(json.loads(sys.stdin.read(65536)))
+    except ValueError:
+        raise Refused("Not a state")
+
+
+def verb_import(name):
+    text = sys.stdin.read(65536)
+    parse(text)
+    named(name)
+    if name in (load()["everything"], load()["outer"]):
+        raise Refused(f"{name} is in use for the whole computer or as outer tunnel")
+    TUNNELS.mkdir(parents=True, exist_ok=True, mode=0o700)
+    os.chmod(TUNNELS, 0o700)
+    if is_up(name):
+        down(name)
+    write(TUNNELS / f"{name}.conf", text, 0o600)
+
+
+def verb_remove(name):
+    if named(name) in (load()["everything"], load()["outer"]):
+        raise Refused(f"{name} is in use for the whole computer or as outer tunnel")
+    down(name)
+    (TUNNELS / f"{name}.conf").unlink(missing_ok=True)
+
+
+def wired():
+    return [dev for _, kind, dev in nm_active() if kind in ("802-3-ethernet", "802-11-wireless")]
+
+
+def verb_portal(minutes, cgroup):
+    uid = caller()
+    start = f"/user.slice/user-{uid}.slice/user@{uid}.service/"
+    if not re.fullmatch(r"[1-9]|1\d|20", minutes):
+        raise Refused("1 to 20 minutes")
+    if not (TRYING or cgroup.startswith(start)) or not re.fullmatch(r"/[A-Za-z0-9_@.\\/-]+/muda-portal-\d+\.scope", cgroup) or ".." in cgroup or not Path("/sys/fs/cgroup" + cgroup).is_dir():
+        raise Refused("Not a window of the sign-in browser")
+    state, seconds = load(), int(minutes) * 60
+    servers = []
+    for dev in wired():
+        for line in run("nmcli", "-g", "IP4.DNS,IP6.DNS", "device", "show", dev, check=False).replace("\\", "").replace("|", "\n").splitlines():
+            try:
+                servers.append(str(ipaddress.ip_address(line.strip())))
+            except ValueError:
+                pass
+    timer(seconds, "portal-close", "muda-net-portal")
+    try:
+        resolver = pwd.getpwnam("systemd-resolve").pw_uid
+    except KeyError:
+        resolver = 0
+    write(PORTAL, json.dumps({"until": int(time.time()) + seconds, "cgroup": cgroup, "dns": servers if resolver else [], "resolver": resolver}))
+    if state["everything"]:
+        run("nmcli", "connection", "down", GLOBAL, check=False)
+    if state["dns"] or state["everything"]:
+        # Only for now: `reapply` brings the settings of the connection back
+        for dev in wired():
+            run("nmcli", "device", "modify", dev, "connection.dns-over-tls", "no", "ipv4.dns-priority", "-10", "ipv6.dns-priority", "-10", check=False)
+    load_table(state)
+
+
+def verb_portal_close():
+    try:
+        cgroup = json.loads(PORTAL.read_text()).get("cgroup", "")
+    except (OSError, ValueError):
+        return
+    PORTAL.unlink(missing_ok=True)
+    state = load()
+    load_table(state)
+    kill = Path("/sys/fs/cgroup" + cgroup, "cgroup.kill")
+    if cgroup and kill.exists():
+        kill.write_text("1")
+    for dev in wired():
+        run("nmcli", "device", "reapply", dev, check=False)
+    if state["everything"]:
+        run("nmcli", "connection", "up", GLOBAL, check=False, wait=30)
+
+
+def verb_boot():
+    """Before the network. What is only in memory is set again; the rest are files."""
+    state = load()
+    if BEFORE.exists() and not (RUN / "until").exists():
+        # The computer went off while a change waited for "keep": nobody said yes
+        state = checked(json.loads(BEFORE.read_text()))
+        timer(20, "back", "muda-net-back")
+    load_table(state)
+    set_model(state["model"])
+    if not state["bluetooth"]:
+        run("rfkill", "block", "bluetooth", check=False)
+
+
+def verb_off():
+    settle()
+    PORTAL.unlink(missing_ok=True)
+    try:
+        old = load()
+    except (Refused, ValueError):
+        # A damaged file must not keep the computer closed
+        old = {**DEFAULT, **{k: True for k in STRICTER_ON}, "bluetooth": False, "dns": "quad9", "everything": "?"}
+    apply(dict(DEFAULT), old)
+    for p in list(SEEN.glob("*")):
+        down(p.name)
+    run("nft", "-f", "-", feed="table inet muda\ndelete table inet muda\n", check=False)
+
+
+def verb_back():
+    if not BEFORE.exists():
+        return
+    before = checked(json.loads(BEFORE.read_text()))
+    settle()
+    apply(before, load())
+
+
+def main(args):
+    verb, rest = (args[0], args[1:]) if args else ("", [])
+    if os.geteuid() != 0:
+        raise Refused("muda-net needs the administrator")
+    if verb == "run":
+        return verb_run(rest)
+    verbs = {
+        "status": (0, lambda: None), "keep": (0, settle), "back": (0, verb_back), "boot": (0, verb_boot), "off": (0, verb_off),
+        "network": (0, lambda: load_table(load())), "portal-close": (0, verb_portal_close),
+        "tighten": (0, lambda: change(read_state(), True)), "apply": (0, lambda: change(read_state(), False)),
+        "import": (1, verb_import), "remove": (1, verb_remove), "release": (1, lambda n: release(named(n))), "portal": (2, verb_portal),
+    }
+    if verb not in verbs or verbs[verb][0] != len(rest):
+        raise Refused(__doc__.split("\n\n")[1])
+    with locked():
+        try:
+            verbs[verb][1](*rest)
+        except Refused as e:
+            tell("" if isinstance(e, Lowers) else str(e))
+            raise
+        said = tell()
+    if verb == "status":
+        print(json.dumps(said))
+
+
+if __name__ == "__main__":
+    # os.environ was emptied above; who asked is in the original one
+    sys_env = dict(e.split("=", 1) for e in Path("/proc/self/environ").read_text().split("\0") if "=" in e)
+    try:
+        main(sys.argv[1:])
+    except Refused as e:
+        print(e, file=sys.stderr)
+        sys.exit(e.code)

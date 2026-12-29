@@ -1,0 +1,20 @@
+# Widgets
+
+One folder per widget (`widget.json`, `Widget.qml`, icon). How to make one: `docs/WIDGETS.md`.
+
+- `engine/`: catalog, file, alarms, board, gallery, desktop. `Engine.qml` is loaded by the service `widgets`
+- `kit/`: building blocks that look right in the three styles
+- `widgets.py`: folders, feeds, .ics, zones, matches; http and https only, 5 MB at most, nothing goes out before a widget needs it
+- `~/.local/state/muda/widgets.json`: what is on the board and desktop, and its data. A damaged file is set aside, not overwritten
+
+Used from: `prototype/profiles/slots/widgets/{windows,nothing}` and `shell/modules/dashboard/Widgets.qml` (default).
+
+## Pictures
+
+|Where|From|Licence|
+|-|-|-|
+|`kit/fluent`, `icon.svg`|microsoft/fluentui-system-icons|MIT, `kit/fluent/LICENSE-MIT.txt`|
+|`icon.png`, `kit/weather/fluent`|microsoft/fluentui-emoji (3D)|MIT, same text|
+|`kit/dots`, `kit/weather/dots`|dotware nothing-dots|GPL-3.0-only|
+
+Matches: openligadb.de (ODbL). Weather: the service of the shell. Shares: no free source without a key was found, so there is none.

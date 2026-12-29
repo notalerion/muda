@@ -8,6 +8,7 @@ import Caelestia.Config
 import Caelestia.I18n
 import qs.components
 import qs.components.filedialog
+import qs.modules.nexus
 
 Item {
     id: root
@@ -40,6 +41,12 @@ Item {
                 iconName: "cloud",
                 text: Tr.tr("Weather"),
                 enabled: Config.dashboard.showWeather
+            },
+            {
+                component: widgetsComponent,
+                iconName: "widgets",
+                text: Tr.tr("Widgets"),
+                enabled: Boolean(SettingsKit.services?.widgets?.board)
             }
         ];
         return allTabs.filter(tab => tab.enabled);
@@ -184,6 +191,14 @@ Item {
                 id: weatherComponent
 
                 WeatherTab {}
+            }
+
+            Component {
+                id: widgetsComponent
+
+                Widgets {
+                    screenState: root.screenState
+                }
             }
 
             Behavior on contentX {

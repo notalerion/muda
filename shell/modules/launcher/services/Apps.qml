@@ -3,12 +3,15 @@ pragma Singleton
 import Quickshell
 import Caelestia.Config
 import Caelestia.Models
+import qs.services
 import qs.utils
 
 Searcher {
     id: root
 
     function launch(entry: DesktopEntry): void {
+        if (!Limits.allowed(entry.id))
+            return;
         appDb.incrementFrequency(entry.id);
 
         if (entry.runInTerminal)
@@ -68,6 +71,6 @@ Searcher {
 
         path: `${Paths.state}/apps.sqlite`
         favouriteApps: GlobalConfig.launcher.favouriteApps
-        entries: DesktopEntries.applications.values.filter(a => !Strings.testRegexList(GlobalConfig.launcher.hiddenApps, a.id))
+        entries: DesktopEntries.applications.values.filter(a => !Strings.testRegexList(GlobalConfig.launcher.hiddenApps, a.id) && Limits.allowed(a.id))
     }
 }

@@ -54,7 +54,10 @@ PanelWindow {
     readonly property int reportedExclusiveZone: 0
 
     readonly property string screenNameKey: root.screen ? root.screen.name : ""
-    readonly property var modeNames: ["apps", "style", "tray", "calc"]
+    readonly property var modeNames: root.finder ? ["apps", "style", "tray", "calc", "files"] : ["apps", "style", "tray", "calc"]
+    readonly property var colours: pal
+    readonly property var finder: root.services?.search?.available ? root.services.search : null
+    readonly property bool finding: root.finder !== null && root.visible && root.trimmedQuery !== "" && (root.modeIndex === 0 || root.modeIndex === 4)
     readonly property string trimmedQuery: root.queryText.trim().toLowerCase()
 
     // Responsive card sizing: respects profile tokens while clamping cleanly on portrait/small monitors.
@@ -227,7 +230,11 @@ PanelWindow {
         } else if (root.modeIndex === 0) {
             if (q !== "") {
                 const hits = root.filterItems(root.normalizedApps, q);
-                blocks = [{ head: root.tr("results"), sub: String(hits.length), isAll: false, items: hits }];
+                const files = (root.finder?.names ?? []).slice(0, cols).map(f => root.fileEntry(f));
+                if (hits.length > 0 || files.length === 0)
+                    blocks.push({ head: root.tr("results"), sub: String(hits.length), isAll: false, items: hits });
+                if (files.length > 0)
+                    blocks.push({ head: root.tr("files"), sub: "", isAll: false, items: files });
             } else {
                 const pinned = [];
                 for (let i = 0; i < root.normalizedApps.length && pinned.length < cols; i++) {
@@ -340,7 +347,7 @@ PanelWindow {
         ? root.evaluateArithmetic(root.queryText)
         : ({ valid: false, text: "" })
 
-    readonly property int desiredBodyHeight: root.modeIndex === 3
+    readonly property int desiredBodyHeight: root.modeIndex === 4 ? 460 : root.modeIndex === 3
         ? (root.compact ? 116 : 168)
         : Math.max(root.compact ? 150 : 220, root.layoutData.totalH)
 
@@ -352,6 +359,24 @@ PanelWindow {
     function tr(text: string): string {
         return root.services?.i18n ? root.services.i18n.tr(text) : text;
     }
+
+    function fileEntry(file: var): var {
+        return {
+            kind: "file",
+            file: file,
+            name: String(file.name),
+            iconSrc: String(root.services?.apps?.iconForAny(root.finder?.icons(file) ?? []) ?? ""),
+            keepOpen: false
+        };
+    }
+
+    onFindingChanged: {
+        if (root.finding)
+            root.services.search.begin();
+        else
+            root.services?.search?.end();
+    }
+    onTrimmedQueryChanged: root.services?.search?.ask(root.queryText)
 
     function closePanel(): void {
         root.bus.close("launcher", root.screenNameKey);
@@ -595,6 +620,10 @@ PanelWindow {
     }
 
     function moveSelection(dRow: int, dCol: int): void {
+        if (root.modeIndex === 4) {
+            hitsLoader.item?.move(dRow);
+            return;
+        }
         const flat = root.layoutData.flat;
         if (!flat || flat.length === 0)
             return;
@@ -711,6 +740,9 @@ PanelWindow {
             root.closePanel();
             if (root.services?.apps && typeof root.services.apps.launch === "function")
                 root.services.apps.launch(entry.appId);
+        } else if (entry.kind === "file") {
+            root.closePanel();
+            root.finder?.open(entry.file);
         } else if (entry.kind === "styleMode") {
             if (root.services?.profile && typeof root.services.profile.setMode === "function")
                 root.services.profile.setMode(entry.targetMode);
@@ -727,6 +759,10 @@ PanelWindow {
             return;
         if (root.modeIndex === 3) {
             root.closePanel();
+            return;
+        }
+        if (root.modeIndex === 4) {
+            hitsLoader.item?.start(hitsLoader.item.current, false);
             return;
         }
         const flat = root.layoutData.flat;
@@ -995,7 +1031,8 @@ PanelWindow {
                             root.tr("Search apps"),
                             root.tr("Switch dark or light style"),
                             root.tr("Apps in the background tray"),
-                            root.tr("2 + 2, (18 * 4) / 3…")
+                            root.tr("2 + 2, (18 * 4) / 3…"),
+                            root.tr("Names and words inside files")
                         ][root.modeIndex] ?? ""
                         font: searchInput.font
                         color: pal.mute
@@ -1116,7 +1153,7 @@ PanelWindow {
 
             // Empty state when search or tray returns 0 items
             Column {
-                visible: root.modeIndex !== 3 && root.layoutData.flat.length === 0
+                visible: root.modeIndex < 3 && root.layoutData.flat.length === 0
                 anchors.centerIn: gridList
                 spacing: 8
 
@@ -1137,11 +1174,28 @@ PanelWindow {
                 }
             }
 
+            Loader {
+                id: hitsLoader
+
+                active: root.modeIndex === 4 && root.finder !== null
+                x: root.padX
+                y: gridList.y
+                width: panelCard.width - root.padX * 2
+                height: gridList.height
+                sourceComponent: FileHits {
+                    services: root.services
+                    pal: root.colours
+                    finder: root.finder
+                    family: fonts.ui
+                    onOpened: root.closePanel()
+                }
+            }
+
             // Virtualized multi-column ListView for APPS, STYLE, and TRAY
             ListView {
                 id: gridList
 
-                visible: root.modeIndex !== 3
+                visible: root.modeIndex < 3
                 x: root.padX
                 y: searchPill.y + searchPill.height + (root.compact ? 10 : 16)
                 width: root.gridAvailWidth

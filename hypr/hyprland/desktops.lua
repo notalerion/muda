@@ -270,6 +270,14 @@ local function numbered(mon, n)
     return fresh_id(mon)
 end
 
+--- Ids of the desktops 1 to count of a screen, also of those that are not there yet (reopen.lua)
+function M.reserve(mon, count)
+    local ids = M.list(mon)
+    for i = #ids + 1, count do ids[i] = linked and base_of(mon) + i or fresh_id(mon) end
+    save()
+    return ids
+end
+
 -- ── What keys and the shell ask for. `name`: a screen, or the one with the pointer ──
 
 function M.focus(n, name)

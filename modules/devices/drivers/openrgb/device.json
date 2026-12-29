@@ -1,0 +1,58 @@
+{
+  "format": 1,
+  "id": "openrgb",
+  "name": "OpenRGB",
+  "level": "maker",
+  "tried": false,
+  "note": "Everything the running server of OpenRGB shows. Muda never starts it and never lets it search.",
+  "match": [
+    {
+      "openrgb": "127.0.0.1:6742"
+    }
+  ],
+  "light": [
+    {
+      "id": "openrgb",
+      "each": {
+        "openrgb": "127.0.0.1:6742"
+      },
+      "describe": {
+        "openrgb": "127.0.0.1:6742",
+        "device": "{path}"
+      },
+      "level": {
+        "scale": true
+      },
+      "frames": {
+        "openrgb": "127.0.0.1:6742",
+        "device": "{path}",
+        "fps": 20
+      },
+      "effects": {
+        "static": {
+          "name": "One colour",
+          "colors": 1,
+          "set": {
+            "openrgb": "127.0.0.1:6742",
+            "device": "{path}",
+            "colors": "{hex}"
+          },
+          "zone_set": {
+            "openrgb": "127.0.0.1:6742",
+            "device": "{path}",
+            "colors": "{hex}",
+            "zone": "{zone}"
+          }
+        }
+      },
+      "described_effect": {
+        "set": {
+          "openrgb": "127.0.0.1:6742",
+          "device": "{path}",
+          "effect": "{effect}",
+          "colors": "{hex} {hex2}"
+        }
+      }
+    }
+  ]
+}

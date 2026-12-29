@@ -24,6 +24,7 @@ Page {
     Component.onCompleted: {
         root.st?.measure();
         root.st?.look();
+        root.services?.care?.loadClean();
     }
 
     onSysChanged: {
@@ -125,6 +126,13 @@ Page {
     }
     LinkRow {
         page: root
+        icon: "storage"
+        title: root.tr("Storage Sense")
+        sub: root.services?.care?.rules.on ? root.services.care.cleanText : root.tr("Free up space by itself, by your rules")
+        onOpened: root.go(1102, -1)
+    }
+    LinkRow {
+        page: root
         icon: "broom"
         title: root.tr("Temporary files")
         sub: root.tr("Choose what to remove")
@@ -141,9 +149,20 @@ Page {
         onOpened: root.st.cleanPackages()
     }
 
+    LinkRow {
+        page: root
+        arrow: false
+        visible: (root.services?.care?.logs ?? 0) > 200 * 1048576
+        enabled: !root.services?.care?.cleaning
+        icon: "draft"
+        title: root.tr("Old logs of the system")
+        sub: root.tr("%1. Press to keep only the last four weeks").arg(root.st?.size(root.services?.care?.logs ?? 0) ?? "")
+        onOpened: root.services.care.cleanLogs()
+    }
+
     ErrorLabel {
         page: root
-        text: root.st?.error ?? ""
+        text: root.st?.error || (root.services?.care?.cleanError ?? "")
     }
 
     Heading {

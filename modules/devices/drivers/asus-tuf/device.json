@@ -1,0 +1,225 @@
+{
+  "format": 1,
+  "id": "asus-tuf",
+  "name": "ASUS TUF Gaming",
+  "level": "family",
+  "tried": false,
+  "note": "The colour works without asusctl too, when the file of the light may be written.",
+  "match": [
+    {
+      "dmi": {
+        "sys_vendor": "ASUS*",
+        "product_family": "*TUF*"
+      }
+    }
+  ],
+  "light": [
+    {
+      "id": "keyboard",
+      "name": "Keyboard",
+      "kind": "keyboard",
+      "level": {
+        "max": {
+          "file": "/sys/class/leds/asus::kbd_backlight/max_brightness"
+        },
+        "names": [
+          "off",
+          "low",
+          "med",
+          "high"
+        ],
+        "get": {
+          "file": "/sys/class/leds/asus::kbd_backlight/brightness"
+        },
+        "set": [
+          {
+            "command": [
+              "asusctl",
+              "leds",
+              "set",
+              "{level_name}"
+            ]
+          },
+          {
+            "command": [
+              "asusctl",
+              "-k",
+              "{level_name}"
+            ]
+          },
+          {
+            "file": "/sys/class/leds/asus::kbd_backlight/brightness",
+            "text": "{level}"
+          }
+        ]
+      },
+      "effects_from": {
+        "dbus": "system",
+        "service": "xyz.ljones.Asusd",
+        "path": "/xyz/ljones/aura/*",
+        "interface": "xyz.ljones.Aura",
+        "property": "SupportedBasicModes"
+      },
+      "effects": {
+        "static": {
+          "name": "One colour",
+          "colors": 1,
+          "value": 0,
+          "set": [
+            {
+              "command": [
+                "asusctl",
+                "aura",
+                "effect",
+                "static",
+                "-c",
+                "{hex}"
+              ]
+            },
+            {
+              "command": [
+                "asusctl",
+                "aura",
+                "static",
+                "-c",
+                "{hex}"
+              ]
+            },
+            {
+              "command": [
+                "asusctl",
+                "led-mode",
+                "static",
+                "-c",
+                "{hex}"
+              ]
+            },
+            {
+              "file": "/sys/class/leds/asus::kbd_backlight/multi_intensity",
+              "text": "{rgb}",
+              "order": "/sys/class/leds/asus::kbd_backlight/multi_index"
+            }
+          ]
+        },
+        "breathe": {
+          "name": "Breathing",
+          "colors": 2,
+          "speed": true,
+          "value": 1,
+          "set": [
+            {
+              "command": [
+                "asusctl",
+                "aura",
+                "effect",
+                "breathe",
+                "--colour",
+                "{hex}",
+                "--colour2",
+                "{hex2}",
+                "--speed",
+                "{speed}"
+              ]
+            },
+            {
+              "command": [
+                "asusctl",
+                "aura",
+                "breathe",
+                "--colour",
+                "{hex}",
+                "--colour2",
+                "{hex2}",
+                "--speed",
+                "{speed}"
+              ]
+            },
+            {
+              "command": [
+                "asusctl",
+                "led-mode",
+                "breathe",
+                "-c",
+                "{hex}",
+                "-C",
+                "{hex2}",
+                "--speed",
+                "{speed}"
+              ]
+            }
+          ]
+        },
+        "rainbow": {
+          "name": "Rainbow",
+          "speed": true,
+          "value": 2,
+          "set": [
+            {
+              "command": [
+                "asusctl",
+                "aura",
+                "effect",
+                "rainbow-cycle",
+                "--speed",
+                "{speed}"
+              ]
+            },
+            {
+              "command": [
+                "asusctl",
+                "aura",
+                "rainbow-cycle",
+                "--speed",
+                "{speed}"
+              ]
+            },
+            {
+              "command": [
+                "asusctl",
+                "led-mode",
+                "rainbow-cycle",
+                "--speed",
+                "{speed}"
+              ]
+            }
+          ]
+        },
+        "pulse": {
+          "name": "Pulse",
+          "colors": 1,
+          "value": 10,
+          "set": [
+            {
+              "command": [
+                "asusctl",
+                "aura",
+                "effect",
+                "pulse",
+                "-c",
+                "{hex}"
+              ]
+            },
+            {
+              "command": [
+                "asusctl",
+                "aura",
+                "pulse",
+                "-c",
+                "{hex}"
+              ]
+            },
+            {
+              "command": [
+                "asusctl",
+                "led-mode",
+                "pulse",
+                "-c",
+                "{hex}"
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

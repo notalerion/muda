@@ -411,17 +411,62 @@ PanelWindow {
             }
         }
 
+        // Widgets: four small cards. Only where the slot has them
+        Item {
+            id: widgetsMark
+
+            readonly property int side: Math.max(4, Math.round(barBody.markBox * 0.24))
+            readonly property int space: Math.max(10, Math.round(barBody.span * 0.4))
+
+            visible: Boolean(root.services.widgets?.engine)
+            x: root.vertical ? Math.round((barBody.width - width) / 2) : launcherMark.x + launcherMark.width + space
+            y: root.vertical ? launcherMark.y + launcherMark.height + space : Math.round((barBody.height - height) / 2)
+            width: side * 2 + 2
+            height: width
+
+            Grid {
+                columns: 2
+                spacing: 2
+
+                Repeater {
+                    model: 4
+
+                    delegate: Rectangle {
+                        required property int index
+
+                        width: widgetsMark.side
+                        height: width
+                        radius: 1
+                        color: index === 1 && widgetsMouse.containsMouse ? pal.accent : widgetsMouse.containsMouse ? pal.fg : pal.fade(pal.fg, 0.7)
+                    }
+                }
+            }
+
+            MouseArea {
+                id: widgetsMouse
+
+                anchors {
+                    fill: parent
+                    margins: -5
+                }
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: root.bus.toggle("widgets", root.screenNameKey)
+            }
+        }
+
         // 2. Workspace track: active stretches into a white pill, occupied grey, empty s3.
         Item {
             id: workspaceTrack
 
+            readonly property Item before: widgetsMark.visible ? widgetsMark : launcherMark
             readonly property int gap: Math.max(6, Math.round(barBody.span * 0.22))
 
             x: root.vertical
                 ? Math.round((barBody.width - width) / 2)
-                : (launcherMark.x + launcherMark.width + Math.max(14, Math.round(barBody.span * 0.55)))
+                : (before.x + before.width + Math.max(14, Math.round(barBody.span * 0.55)))
             y: root.vertical
-                ? (launcherMark.y + launcherMark.height + Math.max(14, Math.round(barBody.span * 0.55)))
+                ? (before.y + before.height + Math.max(14, Math.round(barBody.span * 0.55)))
                 : Math.round((barBody.height - height) / 2)
             width: root.vertical ? wsColumn.implicitWidth : wsRow.implicitWidth
             height: root.vertical ? wsColumn.implicitHeight : wsRow.implicitHeight
@@ -895,6 +940,10 @@ PanelWindow {
                     anchors.verticalCenter: parent.verticalCenter
                 }
 
+                AwakeMark {
+                    anchors.verticalCenter: parent.verticalCenter
+                }
+
                 EjectMark {
                     anchors.verticalCenter: parent.verticalCenter
                 }
@@ -1076,6 +1125,10 @@ PanelWindow {
                     anchors.horizontalCenter: parent.horizontalCenter
                 }
 
+                AwakeMark {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                }
+
                 EjectMark {
                     anchors.horizontalCenter: parent.horizontalCenter
                 }
@@ -1169,6 +1222,75 @@ PanelWindow {
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
             onClicked: root.services.capture.stopMark()
+        }
+    }
+
+    // While the machine is kept awake: the time left. Click: ends it, right click: its settings
+    component AwakeMark: Item {
+        objectName: "awakeMark"
+        visible: Boolean(root.services?.power?.awake)
+        width: root.vertical ? 14 : awakeRow.implicitWidth
+        height: root.vertical ? awakeColumn.implicitHeight : 14
+
+        Row {
+            id: awakeRow
+
+            visible: !root.vertical
+            anchors.centerIn: parent
+            spacing: 5
+
+            DotIcon {
+                anchors.verticalCenter: parent.verticalCenter
+                name: "awake"
+                size: 14
+                color: awakeArea.containsMouse ? pal.fg : pal.grey
+            }
+
+            GlyphLabel {
+                visible: text !== ""
+                anchors.verticalCenter: parent.verticalCenter
+                text: root.services?.power?.awakeLeft ?? ""
+                px: 11
+                color: pal.fg
+            }
+        }
+
+        Column {
+            id: awakeColumn
+
+            visible: root.vertical
+            anchors.centerIn: parent
+            spacing: 3
+
+            DotIcon {
+                anchors.horizontalCenter: parent.horizontalCenter
+                name: "awake"
+                size: 14
+                color: awakeArea.containsMouse ? pal.fg : pal.grey
+            }
+
+            GlyphLabel {
+                visible: text !== ""
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: root.services?.power?.awakeLeft ?? ""
+                px: 8
+                color: pal.fg
+            }
+        }
+
+        MouseArea {
+            id: awakeArea
+
+            anchors { fill: parent; margins: -3 }
+            hoverEnabled: true
+            acceptedButtons: Qt.LeftButton | Qt.RightButton
+            cursorShape: Qt.PointingHandCursor
+            onClicked: mouse => {
+                if (mouse.button === Qt.RightButton)
+                    root.services.session.openSettings("power");
+                else
+                    root.services.power.keepAwake(-1);
+            }
         }
     }
 

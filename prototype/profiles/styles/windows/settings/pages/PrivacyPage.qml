@@ -27,6 +27,14 @@ Page {
     }
     LinkRow {
         page: root
+        visible: Boolean(root.services?.security)
+        icon: "shield"
+        title: root.tr("Windows Security")
+        sub: root.services?.security?.sentence ?? ""
+        onOpened: root.go(1095, -1)
+    }
+    LinkRow {
+        page: root
         icon: "key"
         title: root.tr("Credential Manager")
         sub: root.tr("The passwords that your apps keep")

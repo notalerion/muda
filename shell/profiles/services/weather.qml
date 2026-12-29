@@ -33,6 +33,13 @@ QtObject {
     readonly property real windSpeed: root.active ? Weather.windSpeed : 0
     readonly property string sunrise: root.active ? Weather.sunrise : ""
     readonly property string sunset: root.active ? Weather.sunset : ""
+    // The next hours
+    readonly property var hours: root.active ? (Weather.hourlyForecast ?? []).slice(0, 8).map(h => ({
+        hour: Number(h.hour),
+        temp: Weather.formatTemp(h.tempC),
+        rain: Number(h.precipChance ?? 0),
+        icon: String(h.icon ?? "")
+    })) : []
     readonly property var forecast: root.active ? (Weather.forecast ?? []).map(f => ({
         date: String(f.date ?? ""),
         maxTemp: Weather.formatTemp(f.maxTempC),

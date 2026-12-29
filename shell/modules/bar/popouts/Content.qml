@@ -112,8 +112,27 @@ Item {
         }
 
         Popout {
+            name: "phone"
+            sourceComponent: Phone {
+                popouts: root.popouts
+            }
+        }
+
+        Popout {
+            name: "security"
+            sourceComponent: Security {
+                popouts: root.popouts
+            }
+        }
+
+        Popout {
             name: "battery"
             sourceComponent: Battery {}
+        }
+
+        Popout {
+            name: "awake"
+            sourceComponent: Awake {}
         }
 
         Popout {

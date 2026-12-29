@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "name": "games",
+  "description": "All games of this computer in one place",
+  "provides": "games",
+  "needs": ["python3"],
+  "settings": [],
+  "hooks": {}
+}

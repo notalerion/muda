@@ -1,0 +1,126 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN" "http://www.freedesktop.org/software/polkit/policyconfig-1.dtd">
+<!-- Only what cannot lower the protection goes without a question, and only for who sits at the computer. -->
+<policyconfig>
+  <vendor>Muda</vendor>
+  <action id="org.muda.net.status">
+    <description>Look at the state of the protection</description>
+    <message>Look at the state of the protection</message>
+    <icon_name>security-high</icon_name>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/local/lib/muda/muda-net</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">status</annotate>
+  </action>
+  <action id="org.muda.net.tighten">
+    <description>Raise the protection</description>
+    <message>Raise the protection</message>
+    <icon_name>security-high</icon_name>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/local/lib/muda/muda-net</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">tighten</annotate>
+  </action>
+  <action id="org.muda.net.keep">
+    <description>Keep the change of the protection</description>
+    <message>Keep the change of the protection</message>
+    <icon_name>security-high</icon_name>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/local/lib/muda/muda-net</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">keep</annotate>
+  </action>
+  <action id="org.muda.net.back">
+    <description>Undo the last change of the protection</description>
+    <message>Undo the last change of the protection</message>
+    <icon_name>security-high</icon_name>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/local/lib/muda/muda-net</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">back</annotate>
+  </action>
+  <action id="org.muda.net.run">
+    <description>Open an app inside a tunnel</description>
+    <message>Open an app inside a tunnel</message>
+    <icon_name>security-high</icon_name>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/local/lib/muda/muda-net</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">run</annotate>
+  </action>
+  <action id="org.muda.net.release">
+    <description>Close a tunnel that nobody uses</description>
+    <message>Close a tunnel that nobody uses</message>
+    <icon_name>security-high</icon_name>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/local/lib/muda/muda-net</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">release</annotate>
+  </action>
+  <action id="org.muda.net.apply">
+    <description>Lowering the protection of this computer needs an administrator</description>
+    <message>Lowering the protection of this computer needs an administrator</message>
+    <icon_name>security-high</icon_name>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/local/lib/muda/muda-net</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">apply</annotate>
+  </action>
+  <action id="org.muda.net.import">
+    <description>Adding a tunnel needs an administrator</description>
+    <message>Adding a tunnel needs an administrator</message>
+    <icon_name>security-high</icon_name>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/local/lib/muda/muda-net</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">import</annotate>
+  </action>
+  <action id="org.muda.net.remove">
+    <description>Removing a tunnel needs an administrator</description>
+    <message>Removing a tunnel needs an administrator</message>
+    <icon_name>security-high</icon_name>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/local/lib/muda/muda-net</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">remove</annotate>
+  </action>
+  <action id="org.muda.net.portal">
+    <description>Letting one browser out directly needs an administrator</description>
+    <message>Letting one browser out directly needs an administrator</message>
+    <icon_name>security-high</icon_name>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/local/lib/muda/muda-net</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">portal</annotate>
+  </action>
+</policyconfig>

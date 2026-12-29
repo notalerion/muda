@@ -13,7 +13,12 @@ Scope {
     // [{ uid, name, fullName, email, picture, admin, locked, here }], me among them
     property var users: []
     property var me: null
-    readonly property var others: root.users.filter(u => u.uid !== root.me?.uid)
+    readonly property var others: root.users.filter(u => u.uid !== root.me?.uid && !(root.special.guest && u.name === "guest"))
+    // Guest and limits: { can, why, guest: is there one, limits: { name: { week, weekend, programs } } }
+    property var special: ({ can: false, why: "", guest: false, limits: ({}) })
+    // The limits being edited; one password at the end, not one for each row. null = nobody's
+    property var draft: null
+    readonly property var draftRows: [0, 1, 2, 3, 4, 5].map(i => ({ part: i < 3 ? "week" : "weekend", key: ["from", "to", "minutes"][i % 3] }))
     // Automatic sign-in: { can, on, why }
     property var login: ({ can: false, on: false, why: "" })
     // The camera program, "" without a camera
@@ -46,6 +51,7 @@ Scope {
             root.login = said.login;
             root.camera = said.camera;
             root.fingers = said.fingers;
+            root.special = said.special;
             root.state = said.state;
         }, null);
     }
@@ -97,6 +103,71 @@ Scope {
         root.change(["login", on ? "on" : "off"], null);
     }
 
+    function setGuest(on: bool): void {
+        root.change(["guest", on ? "on" : "off"], null);
+    }
+
+    function limited(user: var): bool {
+        return Boolean(root.special.limits[user?.name]);
+    }
+
+    // week, weekend: { from, to, minutes }, minutes of the day; programs: ids that may be used, null = all
+    function editLimits(user: var): void {
+        const day = { from: 480, to: 1260, minutes: null };
+        const now = root.special.limits[user.name];
+        root.draft = JSON.parse(JSON.stringify(Object.assign({ week: day, weekend: day, programs: null }, now, { name: user.name })));
+    }
+
+    // key: from, to or minutes. The end stays after the beginning
+    function setDraft(part: string, key: string, value: var): void {
+        const day = Object.assign({}, root.draft[part], { [key]: value });
+        if (day.from >= day.to)
+            key === "from" ? day.to = Math.min(1440, day.from + 60) : day.from = Math.max(0, day.to - 60);
+        root.draft = Object.assign({}, root.draft, { [part]: day });
+    }
+
+    function draftPrograms(ids: var): void {
+        root.draft = Object.assign({}, root.draft, { programs: ids });
+    }
+
+    // Everything, or a choice that begins with all but terminals and tools of the system. apps: entries of services.apps
+    function chooseDraft(on: bool, apps: var): void {
+        const kept = apps.filter(a => !["TerminalEmulator", "System", "PackageManager"].some(c => a.categories.includes(c)));
+        root.draftPrograms(on ? kept.map(a => root.programId(a)) : null);
+    }
+
+    function programId(app: var): string {
+        return String(app.id).replace(/\.desktop$/, "");
+    }
+
+    // The programs to choose from, by name
+    function programChoices(apps: var): var {
+        return apps.filter(a => root.programId(a) !== "muda-settings").sort((a, b) => a.name.localeCompare(b.name));
+    }
+
+    function draftProgram(id: string, on: bool): void {
+        root.draftPrograms(root.draft.programs.filter(p => p !== id).concat(on ? [id] : []));
+    }
+
+    // The values of one of draftRows
+    function draftValues(key: string): var {
+        const hours = Array.from({ length: 25 }, (_, h) => h * 60);
+        return key === "from" ? hours.slice(0, -1) : key === "to" ? hours.slice(1) : [null, 30, 60, 90, 120, 180, 240, 300, 360];
+    }
+
+    function saveDraft(done: var): void {
+        const d = root.draft;
+        root.tell(["limits", d.name], { week: d.week, weekend: d.weekend, programs: d.programs }, done);
+    }
+
+    function noLimits(name: string, done: var): void {
+        root.tell(["limits", name], null, done);
+    }
+
+    function hourText(minute: int): string {
+        return minute === 1440 ? "24:00" : new Date(2000, 0, 1, Math.floor(minute / 60), minute % 60).toLocaleTimeString(Qt.locale(), Locale.ShortFormat);
+    }
+
     function addFinger(name: string): void {
         root.touches = 0;
         root.error = "";
@@ -112,19 +183,19 @@ Scope {
 
     // done({ ok, error }). The passwords go to stdin of the helper and are not kept
     function changePassword(old: string, next: string, done: var): void {
-        root.tell("password", { old: old, new: next }, done);
+        root.tell(["password"], { old: old, new: next }, done);
     }
 
     function add(name: string, fullName: string, password: string, admin: bool, done: var): void {
-        root.tell("add", { name: name, fullName: fullName, password: password, admin: admin }, done);
+        root.tell(["add"], { name: name, fullName: fullName, password: password, admin: admin }, done);
     }
 
-    function tell(what: string, data: var, done: var): void {
+    function tell(what: var, data: var, done: var): void {
         if (secretProc.running)
             return;
         secretProc.done = done;
         secretProc.words = JSON.stringify(data) + "\n";
-        secretProc.command = ["python3", Qt.resolvedUrl("accounts.py").toString().replace(/^file:\/\//, ""), what];
+        secretProc.command = ["python3", Qt.resolvedUrl("accounts.py").toString().replace(/^file:\/\//, ""), ...what];
         secretProc.running = true;
     }
 

@@ -2,10 +2,17 @@
 # Install, update and repair the desktop. How it works and why: docs/LTS.md.
 #
 #   muda install [--channel stable|dev] [--from REPO] [--yes]
-#   muda update [--channel stable|dev] [--yes]
+#   muda update [--channel stable|dev] [--yes] [--look]   --look: only what is new, as JSON
 #   muda rollback           use the release before this one
 #   muda doctor             what is installed, what is missing, what does not fit
 #   muda uninstall [--yes]
+#   muda security [status|mode NAME|open APP|check]
+#   muda device new|check|share|list|use|job   add a device, see docs/DEVICES.md
+#   muda near [FILES]       send them to a phone or computer nearby
+#   muda care [status|repair AREA|clean|backup|versions PATH]   repair, cleaning, backup
+#   muda updates [look|run|check|status]   system, programs and firmware, see modules/updates
+#   muda first-start        the questions of the first start again
+#   muda awake [on|off|status|90m|2h|until 18:30|while PROGRAM|screen on/off|lid on/off]
 #
 # Without --yes nothing outside ~/.local/share/muda changes; it only shows what would.
 #
@@ -14,6 +21,7 @@
 #   muda shell start|stop|restart
 #   muda shell safe|retry   start it with less (Super+Shift+Escape), or with everything again
 #   muda start-file         print what install writes to ~/.config/hypr/hyprland.lua
+#   muda facts              what is installed and whether it fits, as JSON
 #   muda rebuild            build the current release again for the updated system
 #   muda twindesk build|remove   the program behind Settings > Shared desk (118 MB of downloads)
 set -euo pipefail
@@ -238,11 +246,12 @@ outside() {
 
 # --- Commands ---
 
-yes='' channel='' from=''
+yes='' channel='' from='' look=''
 options() {
     while (($#)); do
         case $1 in
             --yes) yes=1; shift ;;
+            --look) look=1; shift ;;
             --channel) channel=${2:-}; [[ $channel == stable || $channel == dev ]] || die "--channel is stable or dev"; shift 2 ;;
             --from) from=${2:?--from needs a repository}; shift 2 ;;
             *) die "unknown option: $1" ;;
@@ -256,6 +265,7 @@ fetch() { # sets `wanted` to the newest commit of the channel
         from=${from:-$(git -C "$tree" remote get-url origin 2>/dev/null || echo "$tree")}
         rm -rf "$share/repo"
         git init -q --bare "$share/repo"
+        git -C "$share/repo" config fetch.fsckObjects true # what arrives must match its checksums
         git -C "$share/repo" remote add origin "$from"
     fi
     [[ $channel ]] || channel=$(cat "$share/channel" 2>/dev/null || echo stable)
@@ -264,11 +274,55 @@ fetch() { # sets `wanted` to the newest commit of the channel
     wanted=$(git -C "$share/repo" rev-parse -q --verify "refs/heads/$branch") || die "the source has no '$branch' branch (channel $channel)"
 }
 
+# Who may sign releases is said by the release that is installed, never by the new one.
+# Without that file there is nothing to compare with: https and git's checksums are all there is
+signed() { # commit; prints yes, no or none
+    local signers tag
+    signers=$(current)/tools/allowed_signers || true
+    [[ -r $signers ]] || { echo none; return; }
+    tag=$(git -C "$share/repo" describe --exact-match --tags "$1" 2>/dev/null) || tag=''
+    if git -C "$share/repo" -c gpg.ssh.allowedSignersFile="$signers" -c gpg.format=ssh verify-commit "$1" 2>/dev/null ||
+        { [[ $tag ]] && git -C "$share/repo" -c gpg.ssh.allowedSignersFile="$signers" -c gpg.format=ssh verify-tag "$tag" 2>/dev/null; }; then
+        echo yes
+    else
+        echo no
+    fi
+}
+
+version_of() { git -C "$share/repo" describe --tags --always "$1" 2>/dev/null || echo "${1:0:10}"; }
+
+# What `muda update` would bring, without building anything
+look() {
+    local old wanted='' notes
+    old=$(current) || { echo '{"installed": false, "new": false}'; return; }
+    lock
+    fetch
+    old=$(commit_of "$old")
+    notes=$(git -C "$share/repo" log --no-decorate --no-merges --format=%s -n 60 "$old..$wanted" 2>/dev/null) || notes=''
+    jq -cn --arg from "$(version_of "$old")" --arg to "$(version_of "$wanted")" --arg notes "$notes" --arg channel "$channel" --arg signed "$(signed "$wanted")" \
+        --argjson at "$(git -C "$share/repo" log -1 --format=%ct "$wanted")" --argjson new "$([[ $old == "$wanted" ]] && echo false || echo true)" \
+        '{installed: true, new: $new, from: $from, to: $to, at: $at, channel: $channel, signed: $signed, notes: ($notes | split("\n") | map(select(. != "")))}'
+}
+
+# What Muda is made of now, for the updates page: no network, nothing changes
+facts() {
+    local release previous='' stale=false
+    release=$(current) || { echo '{"release": ""}'; return; }
+    [[ $(built_for "$release") == "$(versions)" ]] || stale=true
+    previous=$(tac "$share/history" 2>/dev/null | tail -n +2 | while read -r id; do ! is_ok "$releases/$id" || echo "$id"; done)
+    jq -cn --arg release "${release##*/}" --arg version "$(version_of "$(commit_of "$release")")" --arg channel "$(cat "$share/channel" 2>/dev/null)" \
+        --arg previous "$previous" --arg libs "$(missing_libs "$release")" --argjson stale "$stale" --argjson safe "$(safe_level "$release")" \
+        --arg reason "$(tail -n 1 "$state/safe" 2>/dev/null)" \
+        'def list: split("\n") | map(select(. != ""));
+        {release: $release, version: $version, channel: $channel, stale: $stale, safe: $safe, reason: $reason, previous: ($previous | list), libs: ($libs | list)}'
+}
+
 update() { # both install and update
     local old='' built wanted
     old=$(current) || true
     lock
     fetch
+    [[ $(signed "$wanted") != no ]] || die "the new release is not signed by who made this one, nothing changed"
     if [[ $old && $(commit_of "$old") != "$wanted" ]]; then
         say "changes:"
         git -C "$share/repo" log --oneline --no-decorate -n 20 "$(commit_of "$old")..$wanted" 2>/dev/null | sed 's/^/  /' || true
@@ -280,6 +334,8 @@ update() { # both install and update
     else
         activate "$built"
         prune
+        # Only a new computer is asked the questions of the first start
+        [[ $old || -e $state/first-start.json ]] || { mkdir -p "$state"; echo '{"version": 1, "wanted": true}' >"$state/first-start.json"; }
         say "ready: ${built##*/} ($channel). It is used from the next login."
     fi
     # Only who has it gets the version of this release
@@ -353,6 +409,13 @@ modules_off() {
     done <<<"$modules"
 }
 
+near() { # FILES: the window of the running shell
+    local files
+    files=$(python3 -c 'import json, os, sys; print(json.dumps([os.path.abspath(f) for f in sys.argv[1:]]))' "$@")
+    # "files:" because qs takes an argument that starts with [ apart
+    qs ipc --pid "$(cat "$runtime/muda-shell.pid" 2>/dev/null)" call near send "files:$files"
+}
+
 uninstall() {
     local name
     [[ ! $yes || ! -d $share ]] || lock
@@ -375,6 +438,10 @@ uninstall() {
     if [[ $(readlink "$command_link" 2>/dev/null) == "$share/current/bin/muda" ]]; then
         echo "  remove $command_link"
         [[ ! $yes ]] || rm "$command_link"
+    fi
+    if [[ $("$tree/modules/near/menu" status) == on ]]; then
+        echo "  remove \"Send nearby\" from the menu of the file manager"
+        [[ ! $yes ]] || "$tree/modules/near/menu" off >/dev/null
     fi
     # By name: other things may live there too, such as private icons
     for name in current releases repo src twindesk history channel lock; do
@@ -474,7 +541,10 @@ shell_dir() { echo "$1/build/prefix/etc/xdg/quickshell/caelestia"; }
 
 # The parent of the shell for as long as it runs. When the shell ends by itself, it starts again
 run_shell() { # folder release
-    local pid up=$runtime/muda-shell.up ends=$runtime/muda-shell.ends now
+    local pid up=$runtime/muda-shell.up ends=$runtime/muda-shell.ends now zone
+    # With the system clock in UTC (security), the shell alone shows the local time
+    zone=$(jq -r '.zone // ""' /run/muda-net/status.json 2>/dev/null) || zone=''
+    [[ ! $zone =~ ^[A-Za-z0-9_+/-]+$ ]] || export TZ=$zone MUDA_ZONE=$zone
     # Memory of closed panels goes back to the system also while nothing happens
     MALLOC_CONF=${MALLOC_CONF:-background_thread:true,narenas:2,dirty_decay_ms:2000,muzzy_decay_ms:0} qs -p "$1" &
     pid=$!
@@ -703,19 +773,73 @@ LIST
     return "$bad"
 }
 
-usage() { sed -n '4,8s/^# *//p' "${BASH_SOURCE[0]}"; }
+first_start() {
+    local r
+    for r in "$tree" "$releases"/*; do
+        shell_runs "$r" || continue
+        timeout 5 qs -p "$(shell_dir "$r")" ipc call firstStart open >/dev/null 2>&1 || die "the shell does not answer"
+        return
+    done
+    die "the shell is not running"
+}
+
+# Keep awake. The state lives in the shell; this asks it, in whichever release it runs
+awake() {
+    local dir='' r what=${1:-status} answer
+    for r in "$tree" "$releases"/*; do
+        ! shell_runs "$r" || { dir=$(shell_dir "$r"); break; }
+    done
+    [[ $dir ]] || die "the shell is not running"
+    ask() { timeout 5 qs -p "$dir" ipc call idleInhibitor "$@" 2>/dev/null || die "the shell does not answer"; }
+    local bad="awake on, off, status, 90m, 2h, until 18:30, while PROGRAM, screen on|off, lid on|off"
+    case $what in
+        on) ask enable ;;
+        off) ask disable ;;
+        status) ;;
+        until) [[ $(ask until "${2:-}") == true ]] || die "a time looks like 18:30" ;;
+        while) [[ $(ask program "${2:-}") == true ]] || die "one name of a program, as ps shows it" ;;
+        screen | lid)
+            [[ ${2:-} == on || ${2:-} == off ]] || die "$bad"
+            ask set "$what" "$([[ $2 == on ]] && echo true || echo false)" >/dev/null
+            ;;
+        *)
+            [[ $what =~ ^([1-9][0-9]{0,3})([mh])$ ]] || die "$bad"
+            r=${BASH_REMATCH[1]}
+            [[ ${BASH_REMATCH[2]} == m ]] || r=$((r * 60))
+            ask minutes "$r"
+            ;;
+    esac
+    # The list of programs is looked through in the background
+    [[ $what != while ]] || sleep 0.5
+    answer=$(ask status)
+    jq -r 'if .awake then "awake" + (if .program != "" and .minutes < 0 then ", while \(.program) runs" elif .minutes >= 0 then ", \(.minutes) min left" else ", until switched off" end)
+        + (if .screen then ", screen on" else ", the screen may go dark" end)
+        + (if .lid then ", lid closed too" else "" end)
+        elif .low then "off: the battery is at the level where it ends (\(.floor)%)" else "off" end' <<<"$answer"
+    [[ $what =~ ^(off|status|while|screen|lid)$ ]] || jq -e .awake <<<"$answer" >/dev/null
+}
+
+usage() { sed -n '4,13s/^# *//p' "${BASH_SOURCE[0]}"; }
 
 action=${1:-help}
 (($# == 0)) || shift
 case $action in
     install | update)
         options "$@"
+        [[ ! $look ]] || { look; exit; }
         [[ $action == install || -e $share/current ]] || die "nothing is installed; use 'muda install'"
         update
         ;;
     uninstall) options "$@"; uninstall ;;
-    rollback | rebuild | doctor | session) "$action" ;;
+    rollback | rebuild | doctor | session | facts) "$action" ;;
     shell) shell "$@" ;;
+    awake) awake "$@" ;;
+    first-start) first_start ;;
+    device) exec python3 "$tree/modules/devices/devices.py" "${1:-help}" "${@:2}" ;;
+    updates) exec python3 "$tree/modules/updates/updates.py" "${@:-status}" ;;
+    security) exec python3 "$tree/modules/security/security.py" "$@" ;;
+    near) near "$@" ;;
+    care) exec python3 -B "$tree/modules/care/care.py" "$@" ;;
     twindesk) twindesk "$@" ;;
     start-file) start_file "${1:-$share}" ;;
     help | -h | --help) usage ;;

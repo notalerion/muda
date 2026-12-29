@@ -66,6 +66,7 @@ tagged_rule(opaque_tag, {
     "org.quickshell",                -- Quickshell
     "muda-task-manager",             -- modules/task-manager
     "muda-(calculator|notepad|properties)", -- modules/twins
+    "muda-filetools",                -- modules/filetools
     "feh|imv|swappy",                -- Image viewers
     "krita|gimp|inkscape|darktable", -- Image editors
     "resolve|kdenlive|shotcut",      -- Video editors
@@ -85,6 +86,7 @@ tagged_rule(float_tag, {
     "org.quickshell",                     -- Quickshell
     "muda-task-manager",                  -- modules/task-manager
     "muda-(calculator|notepad|properties)", -- modules/twins
+    "muda-filetools",                -- modules/filetools
 }, "class")
 tagged_rule(float_tag, {
     "File (Operation|Upload)( Progress)?", -- File manager operation progress (upload, move, copy, etc)

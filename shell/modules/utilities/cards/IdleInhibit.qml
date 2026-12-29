@@ -3,7 +3,6 @@ import QtQuick.Layouts
 import Caelestia.Config
 import Caelestia.I18n
 import Caelestia.Scheme
-import Caelestia.State
 import qs.components
 import qs.components.controls
 import qs.services
@@ -11,7 +10,7 @@ import qs.services
 StyledRect {
     id: root
 
-    readonly property real nonAnimHeight: layout.implicitHeight + (RuntimeState.inhibitIdle ? activeChip.implicitHeight + activeChip.anchors.topMargin : 0) + Tokens.padding.extraLargeIncreased
+    readonly property real nonAnimHeight: layout.implicitHeight + (Power.awake ? activeChip.implicitHeight + activeChip.anchors.topMargin : 0) + Tokens.padding.extraLargeIncreased
 
     implicitHeight: nonAnimHeight
 
@@ -33,14 +32,14 @@ StyledRect {
             implicitHeight: icon.implicitHeight + Tokens.padding.large
 
             radius: Tokens.rounding.full
-            color: RuntimeState.inhibitIdle ? Colours.palette.secondary : Colours.palette.secondaryContainer
+            color: Power.awake ? Colours.palette.secondary : Colours.palette.secondaryContainer
 
             MaterialIcon {
                 id: icon
 
                 anchors.centerIn: parent
                 text: "coffee"
-                color: RuntimeState.inhibitIdle ? Colours.palette.onSecondary : Colours.palette.onSecondaryContainer
+                color: Power.awake ? Colours.palette.onSecondary : Colours.palette.onSecondaryContainer
                 fontStyle: Tokens.font.icon.large
             }
         }
@@ -58,7 +57,7 @@ StyledRect {
 
             StyledText {
                 Layout.fillWidth: true
-                text: RuntimeState.inhibitIdle ? Tr.trCtx("Preventing sleep mode", "idle inhibitor") : Tr.trCtx("Normal power management", "idle inhibitor")
+                text: AwakeText.status
                 color: Colours.palette.onSurfaceVariant
                 font: Tokens.font.body.small
                 elide: Text.ElideRight
@@ -66,7 +65,7 @@ StyledRect {
         }
 
         StyledSwitch {
-            checked: RuntimeState.inhibitIdle
+            checked: Power.awake
             onToggled: Power.keepAwake(checked ? 0 : -1)
         }
     }
@@ -78,29 +77,31 @@ StyledRect {
         anchors.bottom: parent.bottom
         anchors.left: parent.left
         anchors.topMargin: Tokens.spacing.large
-        anchors.bottomMargin: RuntimeState.inhibitIdle ? Tokens.padding.large : -implicitHeight
+        anchors.bottomMargin: Power.awake ? Tokens.padding.large : -implicitHeight
         anchors.leftMargin: Tokens.padding.large
 
-        opacity: RuntimeState.inhibitIdle ? 1 : 0
-        scale: RuntimeState.inhibitIdle ? 1 : 0.5
+        opacity: Power.awake ? 1 : 0
+        scale: Power.awake ? 1 : 0.5
 
         Component.onCompleted: active = Qt.binding(() => opacity > 0)
 
-        sourceComponent: StyledRect {
-            implicitWidth: activeText.implicitWidth + Tokens.padding.medium * 2
-            implicitHeight: activeText.implicitHeight + Tokens.padding.small
+        // For how long
+        sourceComponent: Row {
+            spacing: Tokens.spacing.extraSmall
 
-            radius: Tokens.rounding.full
-            color: Colours.palette.primary
+            Repeater {
+                model: AwakeText.times
 
-            StyledText {
-                id: activeText
+                TextButton {
+                    required property var modelData
 
-                anchors.centerIn: parent
-                // TRANSLATORS: %1 = a clock time, e.g. 14:30
-                text: Tr.tr("Active since %1").arg(Tr.formatDateTime(new Date(RuntimeState.inhibitingIdleSince), Units.twelveHourClock ? "hh:mm a" : "hh:mm"))
-                color: Colours.palette.onPrimary
-                font: Tokens.font.body.builders.small.size(Math.round(Tokens.font.body.small.pointSize * 0.9)).build()
+                    type: TextButton.Tonal
+                    verticalPadding: Tokens.padding.extraSmall
+                    horizontalPadding: Tokens.padding.small
+                    checked: modelData.value === 0 && Power.byHand && Power.awakeUntil === 0
+                    text: modelData.text
+                    onClicked: Power.keepAwake(modelData.value)
+                }
             }
         }
 

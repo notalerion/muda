@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# "Send nearby" in the right-click menu of file managers of KDE: menu on|off|status.
+# One file of our own; anything else of that name is left alone.
+set -euo pipefail
+here=$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)
+file=${XDG_DATA_HOME:-$HOME/.local/share}/kio/servicemenus/muda-near.desktop
+ours() { grep -q '^\[Desktop Action mudaNear\]$' "$file" 2>/dev/null; }
+case ${1:-status} in
+    on) if [[ ! -e $file ]] || ours; then install -Dm755 "$here/muda-near.desktop" "$file"; fi ;; # KDE wants it executable
+    off) ! ours || rm -- "$file" ;;
+    status) ;;
+    *) echo "usage: menu on|off|status" >&2; exit 2 ;;
+esac
+if ours; then echo on; else echo off; fi

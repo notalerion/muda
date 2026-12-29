@@ -1,0 +1,18 @@
+[Unit]
+Description=Muda: firewall and kill switch, before the network
+DefaultDependencies=no
+# nftables.service empties all rules when it starts, stops or reloads: ours come back after it
+After=local-fs.target nftables.service
+PartOf=nftables.service
+ReloadPropagatedFrom=nftables.service
+Before=network-pre.target NetworkManager.service
+Wants=network-pre.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/lib/muda/muda-net boot
+ExecReload=/usr/local/lib/muda/muda-net boot
+
+[Install]
+WantedBy=multi-user.target nftables.service

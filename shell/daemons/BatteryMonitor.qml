@@ -5,6 +5,7 @@ import Caelestia
 import Caelestia.Config
 import Caelestia.I18n
 import Caelestia.Services
+import qs.services
 
 Scope {
     id: root
@@ -80,6 +81,6 @@ Scope {
         id: hibernateTimer
 
         interval: 5000
-        onTriggered: SessionManager.hibernate()
+        onTriggered: Power.letGo(() => SessionManager.hibernate())
     }
 }

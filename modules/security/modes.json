@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "modes": {
+    "unprotected": { "apps": "direct", "links": "daily", "system": { "killswitch": false } },
+    "normal": { "apps": "own", "links": "daily", "system": { "firewall": true, "home": true, "killswitch": false, "bluetooth": true } },
+    "private": { "apps": "tunnel", "direct": ["daily", "strict"], "links": "medium", "system": { "firewall": true, "home": true, "killswitch": false, "bluetooth": true } },
+    "strict": { "apps": "tunnel", "links": "strict", "only": ["strict"], "sharing": false, "system": { "firewall": true, "home": false, "killswitch": true, "bluetooth": false } }
+  }
+}

@@ -1,0 +1,1 @@
+{ "name": "Timer", "description": "Counts down and rings", "symbol": "hourglass_empty", "sizes": ["small", "medium"] }

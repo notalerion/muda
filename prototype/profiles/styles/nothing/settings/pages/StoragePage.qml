@@ -14,6 +14,7 @@ Column {
 
     readonly property var st: root.services?.storage ?? null
     readonly property var disks: root.services?.disks ?? null
+    readonly property var care: root.services?.care ?? null
     readonly property var temp: root.st?.temporary ?? null
     readonly property var kinds: ({
             apps: [root.tr("Apps"), "apps"],
@@ -55,6 +56,7 @@ Column {
     Component.onCompleted: {
         root.st?.measure();
         root.st?.look();
+        root.care?.loadClean();
         root.heldDisks = root.disks;
         root.heldDisks?.hold(true);
     }
@@ -199,6 +201,67 @@ Column {
             sub: root.temp?.canClean ? root.tr("The last three versions stay") : root.tr("Cleaning them needs the package pacman-contrib")
             value: root.st?.size(root.temp?.packages ?? 0) ?? ""
             actions: [{ text: root.tr("Clean"), off: !root.temp?.canClean || Boolean(root.st?.cleaning), run: () => root.st.cleanPackages() }]
+        }
+    }
+
+    Group {
+        kit: root.kit
+        visible: root.care?.available ?? false
+        title: root.tr("Clean by itself")
+
+        Toggle {
+            kit: root.kit
+            title: root.tr("Clean by itself")
+            sub: root.care?.cleanText ?? ""
+            on: Boolean(root.care?.rules.on)
+            onMoved: v => root.care.setRule("on", v)
+        }
+        Choice {
+            kit: root.kit
+            title: root.tr("When")
+            choices: root.care?.cleanTimes ?? []
+            value: root.care?.rules.every ?? null
+            onPicked: v => root.care.setRule("every", v)
+        }
+        Repeater {
+            model: root.care?.cleanRules ?? []
+
+            Choice {
+                id: rule
+
+                required property var modelData
+
+                kit: root.kit
+                title: rule.modelData.title
+                sub: rule.modelData.sub
+                choices: root.care.ages
+                value: root.care.rules[rule.modelData.key] ?? null
+                onPicked: v => root.care.setRule(rule.modelData.key, v)
+            }
+        }
+        Toggle {
+            visible: root.care?.packagesAlone !== null
+            kit: root.kit
+            title: root.tr("Old packages, once a week")
+            sub: root.tr("The last three versions stay. Asks for your password")
+            on: Boolean(root.care?.packagesAlone)
+            onMoved: v => root.care.setPackagesAlone(v)
+        }
+        Line {
+            kit: root.kit
+            icon: "delete"
+            title: root.tr("What would go now")
+            sub: root.care?.cleanError || (!root.care?.toClean ? root.tr("One moment...") : root.care.toClean.length === 0 ? root.tr("Nothing is old enough") : root.care.toClean.map(i => `${i.title}: ${root.st.size(i.size)}`).join(" · "))
+            actions: [{ text: root.care?.cleaning ? root.tr("Removing...") : root.tr("Clean now"), off: !root.care?.toClean?.length || Boolean(root.care?.cleaning), run: () => root.care.cleanNow() }]
+        }
+        Line {
+            visible: (root.care?.logs ?? 0) > 200 * 1048576
+            kit: root.kit
+            icon: "draft"
+            title: root.tr("Old logs of the system")
+            sub: root.tr("The last four weeks stay")
+            value: root.st?.size(root.care?.logs ?? 0) ?? ""
+            actions: [{ text: root.tr("Clean"), off: Boolean(root.care?.cleaning), run: () => root.care.cleanLogs() }]
         }
     }
 

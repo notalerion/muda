@@ -150,6 +150,12 @@ Page {
                 onPicked: v => root.sound.setBalance(root.shown, v / 100 - 1)
             }
         }
+        EqualiserCard {
+            page: root
+            visible: root.output !== null
+            eq: root.services?.equaliser ?? null
+            sink: root.shown
+        }
         AppRow {
             page: root
             bare: true

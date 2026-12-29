@@ -30,6 +30,7 @@ ENV = {**os.environ, "LC_ALL": "C"}
 KEPT = pathlib.Path(os.environ.get("XDG_STATE_HOME") or pathlib.Path.home() / ".local/state") / "muda/sound.json"
 EVENTS = "restore.stream.Output/Audio.media.role:Notification"
 SOUNDS = pathlib.Path("/usr/share/sounds/freedesktop/stereo")
+OURS = "muda-eq"  # The filters of the equaliser: between a program and its device, no device themselves
 KINDS = {"out": ("sink", "sinks", "sink-input"), "in": ("source", "sources", "source-output")}
 
 
@@ -57,8 +58,12 @@ def sides(channel_map):
     return names, any("left" in n for n in names) and any("right" in n for n in names)
 
 
+def programs(what):
+    return [s for s in listed(what + "s") if not s["properties"].get("node.name", "").startswith(OURS)]
+
+
 def devices(kind):
-    found = [d for d in listed(KINDS[kind][1]) if not (kind == "in" and d.get("monitor_source"))]
+    found = [d for d in listed(KINDS[kind][1]) if not d["name"].startswith(OURS) and not (kind == "in" and d.get("monitor_source"))]
     return [d for d in found if d["properties"].get("device.class") != "monitor"]
 
 
@@ -96,6 +101,7 @@ def state():
     by_number = {c["properties"].get("object.id"): c for c in cards}
     out, names = [], {}
     for kind in KINDS:
+        names.update({(kind, d["index"]): d["name"].removeprefix(OURS + ".") for d in listed(KINDS[kind][1])})
         for d in devices(kind):
             names[kind, d["index"]] = d["name"]
             bits, channels, rate = re.fullmatch(r"\D*(\d+)?\S* (\d+)ch (\d+)Hz", d["sample_specification"]).groups()
@@ -109,7 +115,7 @@ def state():
         targets = {}
     streams = []
     for kind, (one, _, what) in KINDS.items():
-        for s in listed(what + "s"):
+        for s in programs(what):
             number = s["properties"].get("object.id", "")
             wanted = targets.get((number, "target.object")) or targets.get((number, "target.node")) or "-1"
             streams.append({"id": number, "kind": kind, "device": names.get((kind, s[one]), ""), "pinned": wanted != "-1"})
@@ -213,7 +219,7 @@ def events(volume, muted):
 
 def reset():
     for _, _, what in KINDS.values():
-        for s in listed(what + "s"):
+        for s in programs(what):
             run("pactl", f"set-{what}-volume", str(s["index"]), "100%")
             run("pactl", f"set-{what}-mute", str(s["index"]), "0")
             follow(s["properties"]["object.id"])

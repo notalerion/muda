@@ -1,15 +1,14 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Battery charge limit, by the first way that is there: UPower, then asusd (package asusctl).
+"""Battery charge limit, by the first way that is there: UPower, then the devices of modules/devices.
 
   battery.py status      JSON: { ok, way, limit, choices, error }
   battery.py set LIMIT   100 is no limit; then the same JSON
   battery.py full        no limit for now; then the same JSON
 
-way: "upower", "asusd", "missing" (the battery can, but nothing here may set it) or "" (it cannot).
+way: "upower", the name of a device, "missing" (the battery can, but nothing here may set it) or "" (it cannot).
 limit is what the battery has now, read back: 100 none, 0 one that the system chooses by itself.
-Never asks for a password and never writes to /sys. Interfaces: org.freedesktop.UPower.Device.xml,
-asusctl rog-dbus/src/zbus_platform.rs.
+Never asks for a password. Interface: org.freedesktop.UPower.Device.xml.
 Same file in shell/profiles/services and prototype/profiles/services.
 """
 
@@ -23,7 +22,13 @@ import time
 SUPPLIES = pathlib.Path(os.environ.get("MUDA_POWER_SUPPLY") or "/sys/class/power_supply")
 UPOWER = "org.freedesktop.UPower"
 DEVICE = "org.freedesktop.UPower.Device"
-ASUSD = ("xyz.ljones.Asusd", "/xyz/ljones", "xyz.ljones.Platform")
+MODULES = pathlib.Path(os.environ.get("MUDA_MODULES_ROOT") or pathlib.Path(__file__).resolve().parents[3] / "modules")
+sys.path.insert(0, str(MODULES / "devices"))
+sys.dont_write_bytecode = True
+try:
+    import devices
+except ImportError:
+    devices = None  # the module was taken out: UPower alone
 
 
 def bus(*args):
@@ -69,11 +74,9 @@ def look():
         # The system may choose by itself; then the file says nothing useful
         real = in_battery() if end else None
         return "upower", real or limit, [end, 100], batteries
-    try:
-        limit = int(bus("get-property", *ASUSD, "ChargeControlEndThreshold"))
-        return "asusd", in_battery() or limit, [60, 80, 100], []
-    except (RuntimeError, OSError, ValueError, subprocess.TimeoutExpired):
-        pass
+    own = devices.charge() if devices else {"way": ""}
+    if own["way"]:
+        return own["way"], own["limit"], own["choices"], []
     limit = in_battery()
     return ("", 100, [], []) if limit is None else ("missing", limit, [], [])
 
@@ -85,11 +88,11 @@ def change(limit, once):
     if way == "upower":
         for path, _ in batteries:
             bus("call", UPOWER, path, DEVICE, "EnableChargeThreshold", "b", "false" if limit == 100 else "true")
-    elif once:
-        # asusd too goes back by itself, should we not be there any more
-        bus("call", *ASUSD, "OneShotFullCharge")
     else:
-        bus("set-property", *ASUSD, "ChargeControlEndThreshold", "y", str(limit))
+        try:
+            devices.set_charge("full" if once else str(limit))
+        except devices.Failed as problem:
+            raise RuntimeError(str(problem)) from None
     time.sleep(0.5)  # the battery needs a moment before it tells the new one
 
 

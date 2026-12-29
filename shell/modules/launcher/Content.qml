@@ -72,6 +72,8 @@ Item {
                         currentItem.onClicked();
                     else
                         currentItem.modelData.onClicked(list.currentList);
+                } else if (currentItem.modelData?.path !== undefined) {
+                    currentItem.item?.launch();
                 } else {
                     Apps.launch(currentItem.modelData);
                     root.screenState.launcher = false;

@@ -143,7 +143,7 @@ Item {
         Status {
             icon: "update"
             title: root.page.tr("Windows Update")
-            sub: root.page.sys?.lastUpdateText ?? ""
+            sub: root.page.services?.updates?.lookedText || (root.page.services?.updates?.headline ?? "")
             onOpened: root.page.go(1011, -1)
         }
     }

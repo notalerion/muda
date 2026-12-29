@@ -1,0 +1,71 @@
+{
+  "format": 1,
+  "id": "system76",
+  "name": "System76",
+  "level": "maker",
+  "tried": false,
+  "note": "Fan modes through system76-power.",
+  "match": [
+    {
+      "dmi": {
+        "sys_vendor": "System76*"
+      }
+    }
+  ],
+  "light": [
+    {
+      "id": "keyboard",
+      "name": "Keyboard",
+      "kind": "keyboard",
+      "each": {
+        "file": "/sys/class/leds/system76_acpi::kbd_backlight"
+      },
+      "level": {
+        "max": {
+          "file": "{path}/max_brightness"
+        },
+        "get": {
+          "file": "{path}/brightness"
+        },
+        "set": {
+          "file": "{path}/brightness",
+          "text": "{level}"
+        }
+      },
+      "effects": {
+        "static": {
+          "name": "One colour",
+          "colors": 1,
+          "set": {
+            "file": "{path}/color",
+            "text": "{hex}"
+          }
+        }
+      }
+    }
+  ],
+  "fans": {
+    "modes": {
+      "values": {
+        "quiet": "Battery",
+        "balanced": "Balanced",
+        "performance": "Performance"
+      },
+      "get": {
+        "dbus": "system",
+        "service": "com.system76.PowerDaemon",
+        "path": "/com/system76/PowerDaemon",
+        "interface": "com.system76.PowerDaemon",
+        "method": "GetProfile"
+      },
+      "set": {
+        "dbus": "system",
+        "service": "com.system76.PowerDaemon",
+        "path": "/com/system76/PowerDaemon",
+        "interface": "com.system76.PowerDaemon",
+        "method": "{mode}"
+      }
+    }
+  },
+  "keys": []
+}

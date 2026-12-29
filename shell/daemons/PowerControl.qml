@@ -51,7 +51,7 @@ Scope {
 
     // Lid
 
-    readonly property bool lidAlone: PowerManager.lidClosed && !Quickshell.screens.some(s => !/^(eDP|LVDS|DSI)/.test(s.name))
+    readonly property bool lidAlone: Power.lidAlone
 
     onLidAloneChanged: {
         if (lidAlone)
@@ -67,7 +67,7 @@ Scope {
         interval: justWoke.running ? 30000 : 1500
         onTriggered: {
             if (root.lidAlone)
-                Power.act(Power.plan.lidClosed, false);
+                Power.lidShut();
         }
     }
 

@@ -1,0 +1,16 @@
+#!/bin/sh
+# muda: search inside files for Dolphin, by plugins/muda-find: Office and PDF with limits on memory and helpers.
+# Without it plain text only, by ripgrep. 127 tells Dolphin to search by itself.
+find=
+share=${MUDA_SHARE:-${XDG_DATA_HOME:-$HOME/.local/share}/muda}
+for dir in "$MUDA_MODULES_ROOT/.." "$MUDA_RELEASE" "$share/current"; do
+    [ -x "$dir/build/plugins/muda-find" ] && find=$dir/build/plugins/muda-find && break
+done
+case $1 in
+    --check) [ -n "$find" ] || command -v rg >/dev/null || exit 127 ;;
+    --run)
+        case $(pwd) in /dev* | /proc* | /sys*) echo "This folder is not searched" >&2; exit 1 ;; esac
+        [ -n "$find" ] && exec "$find" grep --null "$2" .
+        exec rg -j4 --line-buffered -i --hidden --no-ignore --max-filesize 20M --files-with-matches --null --no-messages -e "$2" . ;;
+    *) exit 1 ;;
+esac

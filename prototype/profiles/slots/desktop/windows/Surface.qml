@@ -302,7 +302,7 @@ Scope {
         if (!entry || !root.services?.files)
             return;
         if (entry.isPc) {
-            root.services.files.openItem("/");
+            root.services.files.openComputer();
         } else if (entry.isDrive) {
             root.services.devices.open(entry.device);
         } else if (entry.isRecycleBin) {
@@ -474,7 +474,10 @@ Scope {
         } else if (actionId === "cut") {
             root.cutSelected();
         } else if (actionId === "share") {
-            fs?.shareItems(root.selectedFilePaths());
+            if (root.services?.near && !root.services.near.shut)
+                root.services.near.openSend(root.selectedFilePaths());
+            else
+                fs?.shareItems(root.selectedFilePaths());
         } else if (actionId === "copyPath") {
             fs?.copyAsPath(root.selectedFilePaths());
         } else if (actionId === "link") {
@@ -588,7 +591,7 @@ Scope {
         const taker = root.takerAt(event.x, event.y, own);
         root.dropId = "";
         root.use();
-        const verb = event.proposedAction === Qt.LinkAction ? "link" : event.proposedAction === Qt.MoveAction ? "move" : own ? "copy" : "auto";
+        const verb = event.proposedAction === Qt.LinkAction ? "link" : event.proposedAction === Qt.MoveAction ? "move" : own || !(event.supportedActions & Qt.MoveAction) ? "copy" : "auto"; // a program that only lends its files keeps them
         const folder = taker && !taker.entry.isRecycleBin ? String(taker.entry.path) : "";
         const at = Object.assign({
             col: Math.max(0, Math.floor((event.x - root.marginLeft) / root.cellW)),

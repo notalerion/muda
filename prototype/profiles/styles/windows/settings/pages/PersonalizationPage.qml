@@ -31,6 +31,13 @@ Page {
     }
     LinkRow {
         page: root
+        icon: "lightbulb"
+        title: root.tr("Dynamic Lighting")
+        sub: root.tr("Connected devices, effects, brightness")
+        onOpened: root.go(1081, -1)
+    }
+    LinkRow {
+        page: root
         icon: "lock"
         title: root.tr("Lock screen")
         sub: root.tr("When it locks")

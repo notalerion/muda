@@ -1,11 +1,15 @@
 # Explorer look for Dolphin (windows style)
-A Qt style on top of Breeze, loaded only by the `launch` of `modules/files`. Dolphin itself is not patched; classes are found by name, and a part that is not found is left as Dolphin has it. Without this file the module falls back to Breeze and `dolphin.qss`.
+A Qt style on top of Breeze, loaded only by the `launch` and `open` of `modules/files`. Three keys: `muda-explorer` (windows, all below),
+`muda-files` (nothing: This PC, names, menu and toolbars) and `muda-plain` (default: only This PC and names, in the user's own Dolphin). Dolphin itself is not patched; classes are found by name, and a part that is not found is left as Dolphin has it. Without this file the module falls back to Breeze and `dolphin.qss`.
 
 - Tabs on top (a second bar that mirrors Dolphin's, which is hidden), "+" opens Home
 - Search box in the address row; Enter hands the words to Dolphin's own search
 - Left pane: Home, Dolphin's Places, below them This PC with a tree that marks the open folder
 - Home (`recentlyused:/files`): Quick access tiles above Dolphin's list of recent files
-- Right click: row of pictures on top, Open first, Windows names
+- This PC (`recentlyused:/locations`, whose list the page covers): folders, drives with free space, network places; from Dolphin's own model of places (Solid), so sticks and phones come and go by themselves. Eject and Properties on the right click
+- Right click: short as in Windows 11, with a row of pictures; service menus (modules/filetools) under "File tools", all the rest under "Show more options". Sizes and colours as `WMenuFlyout.qml`
+- The root disk is "Local Disk (C:)" or "System", never its label; the label on the disk stays
+- Toolbars are loaded by the plugin (`MUDA_FILES_UI`); views and window size have folders of their own, so the user's own Dolphin keeps its settings
 - Properties: the window of `modules/twins`, for files of this computer
 - Rows, column header and menus: quiet grey instead of accent blue
 

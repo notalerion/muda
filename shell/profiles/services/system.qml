@@ -46,6 +46,7 @@ Scope {
         if (!active) {
             uptimeHolders = 0;
             statsHolders = 0;
+            graphHolders = 0;
         }
     }
 
@@ -61,6 +62,28 @@ Scope {
     ServiceRef {
         service: (root.active && root.statsHolders > 0) ? Storage : null
     }
+
+    // Graphics and network cost more to ask, so only who draws them holds them
+    property int graphHolders: 0
+    readonly property bool graphs: root.active && root.graphHolders > 0
+
+    ServiceRef {
+        service: root.graphs ? Gpu : null
+    }
+
+    ServiceRef {
+        service: root.graphs ? NetworkUsage : null
+    }
+
+    function setGraphsActive(on) {
+        graphHolders = Math.max(0, graphHolders + (on ? 1 : -1));
+    }
+
+    readonly property bool hasGpu: root.graphs && Gpu.type !== GpuType.None
+    readonly property real gpuPercent: root.graphs ? Gpu.percentage : 0
+    readonly property real gpuTemp: root.graphs ? Gpu.temperature : 0
+    readonly property real netDown: root.graphs ? NetworkUsage.downloadSpeed : 0
+    readonly property real netUp: root.graphs ? NetworkUsage.uploadSpeed : 0
 
     function setUptimeActive(on) {
         uptimeHolders = Math.max(0, uptimeHolders + (on ? 1 : -1));
@@ -80,14 +103,14 @@ Scope {
     readonly property real memUsed: (root.active && statsHolders > 0) ? Memory.used * 1024 : 0
     readonly property real memTotal: (root.active && statsHolders > 0) ? Memory.total * 1024 : 0
     readonly property real storagePercent: (root.active && statsHolders > 0) ? Storage.percentage : 0
-    readonly property bool idleInhibit: root.active ? RuntimeState.inhibitIdle : false
+    readonly property bool idleInhibit: root.active ? Power.awake : false
     readonly property bool gameMode: root.active ? RuntimeState.gameMode : false
 
     readonly property bool transparencyEffects: GlobalConfig.appearance.transparency.blurEnabled
     readonly property real motionScale: GlobalConfig.appearance.anim.durations.scale
 
     function toggleIdleInhibit() {
-        Power.keepAwake(RuntimeState.inhibitIdle ? -1 : 0);
+        Power.keepAwake(Power.awake ? -1 : 0);
     }
 
     function toggleGameMode() {

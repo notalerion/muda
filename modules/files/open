@@ -1,0 +1,168 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""The one way Muda opens folders: a new window of Dolphin with the look of the style in use.
+
+  open                    a new window, as Win+E
+  open computer|trash     This PC, the wastebasket
+  open PATH|ADDRESS       a folder here; a file or a web address in the program the user has for it
+  open --select FILE      its folder, with the file marked
+
+The user's own Dolphin and its settings stay as they are. Without the module, or without Dolphin, the
+desktop's usual opener does it, and who chose another file manager in Settings gets that one.
+"""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import urllib.parse
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+PLUGIN = HERE / "muda-explorer.so"  # in a copy of the modules alone
+if not PLUGIN.is_file():
+    PLUGIN = HERE.parents[1] / "build" / "plugins" / "muda-explorer.so"
+PC = "recentlyused:/locations"  # the page This PC of plugins/explorer
+
+
+def folder_of(name, usual):
+    return Path(os.environ.get(name) or Path.home() / usual)
+
+
+def read(path, otherwise=""):
+    try:
+        return path.read_text().strip()
+    except OSError:
+        return otherwise
+
+
+# A copy on trial has no module engine and keeps all it writes beside its MUDA_USER_DIR
+TRIAL = os.environ.get("MUDA_MODULES_ENGINE") == "/usr/bin/true" and os.environ.get("MUDA_USER_DIR")
+RUN = Path(TRIAL).parent if TRIAL else None
+CONFIG = RUN / "config" if RUN else folder_of("XDG_CONFIG_HOME", ".config")
+STATE = RUN / "state" if RUN else folder_of("XDG_STATE_HOME", ".local/state")
+
+
+def style():
+    user = Path(os.environ.get("MUDA_USER_DIR") or CONFIG / "muda")
+    return read(user / "profile") or os.environ.get("MUDA_PROFILE") or "default"
+
+
+def mode():
+    try:
+        said = json.loads(read(STATE / "caelestia" / "scheme.json", "{}")).get("mode")
+    except (ValueError, AttributeError):
+        said = ""
+    return said if said in ("dark", "light") else "dark"
+
+
+def refresh(now):
+    """A copy that runs without the module engine makes the look here, when it is missing or old."""
+    if not RUN or now not in ("windows", "nothing"):
+        return
+    note = STATE / "muda" / "files-state.json"
+    try:
+        have = json.loads(note.read_text())
+        newest = max(f.stat().st_mtime for f in [*HERE.rglob("*"), PLUGIN] if f.is_file() and "__pycache__" not in f.parts)
+        if (have.get("active"), have.get("mode")) == (now, mode()) and note.stat().st_mtime > newest and (CONFIG / "muda/files/launch").is_file():
+            return
+    except (OSError, ValueError):
+        pass
+    subprocess.run([sys.executable, "-B", str(HERE / "apply.py"), "apply", now, "--mode", mode(),
+                    "--config-dir", str(CONFIG), "--data-dir", str(RUN / "data"), "--state-dir", str(STATE)], stdout=subprocess.DEVNULL)
+
+
+def chosen():
+    """Another file manager, from Settings, Default apps."""
+    try:
+        said = json.loads(read(CONFIG / "caelestia" / "config.json", "{}"))["general"]["apps"]["explorer"]
+        return [str(w) for w in said] if said and os.path.basename(said[0]) != "dolphin" and shutil.which(said[0]) else []
+    except (ValueError, KeyError, TypeError, IndexError):
+        return []
+
+
+def is_folder(target):
+    if target.startswith("/"):
+        return os.path.isdir(target)
+    kind = urllib.parse.urlsplit(target)
+    if kind.scheme == "file":
+        return os.path.isdir(urllib.parse.unquote(kind.path))
+    return kind.scheme in ("trash", "recentlyused", "remote", "smb", "sftp", "ftp", "mtp", "kdeconnect")
+
+
+def start(command, env):
+    given = env.pop("MUDA_APP_ENV", "") or "{}"
+    try:
+        for key, value in json.loads(given).items():
+            env.pop(key, None)
+            if value is not None:
+                env[key] = str(value)
+    except (ValueError, AttributeError):
+        pass
+    # A group of its own: it lives on when the shell ends
+    if shutil.which("systemd-run") and subprocess.run(["systemctl", "--user", "show", "-P", "Version"], capture_output=True).returncode == 0:
+        command = ["systemd-run", "--user", "--scope", "--quiet", "--collect", "--slice=app.slice", "--", *command]
+    subprocess.Popen(command, env=env, cwd=Path.home(), start_new_session=True,
+                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def main():
+    args = sys.argv[1:]
+    if args and args[0] in ("-h", "--help"):
+        print(__doc__)
+        return 0
+    select = args[:1] == ["--select"]
+    target = args[1] if select and len(args) > 1 else "" if select or not args else args[0]
+    if select and not target or len(args) > (2 if select else 1):
+        print("usage: open [--select FILE | computer | trash | PATH | ADDRESS]", file=sys.stderr)
+        return 2
+    env = dict(os.environ)
+    usual = shutil.which("xdg-open") or "xdg-open"
+    if target and not select and target not in ("computer", "trash") and not is_folder(target):
+        start([usual, os.path.abspath(target) if os.path.exists(target) else target], env)
+        return 0
+    if select:
+        target = os.path.abspath(target)
+        if not os.path.lexists(target):
+            select, target = False, os.path.dirname(target)
+    other = chosen()
+    if other:
+        start([*other, "trash:///" if target == "trash" else str(Path.home()) if target in ("", "computer") else os.path.dirname(target) if select else target], env)
+        return 0
+    refresh(style())
+    launch = CONFIG / "muda" / "files" / "launch"
+    ours = style() != "default" and launch.is_file() and (CONFIG / "muda" / "files" / "current" / "config").is_dir()
+    dolphin = shutil.which("dolphin")
+    if not dolphin:
+        start([usual, "trash:///" if target == "trash" else str(Path.home()) if target in ("", "computer") else os.path.dirname(target) if select else target], env)
+        return 0
+    command, page = [dolphin], False
+    if ours:
+        command = [str(launch)]
+        page = (launch.parent / "current/qt/styles/muda-explorer.so").is_file()
+    elif PLUGIN.is_file():  # the user's own Dolphin, with the page This PC
+        page = True
+        command += ["-style", "muda-plain"]
+        env["QT_PLUGIN_PATH"] = ":".join(filter(None, [str(plugin_folder()), env.get("QT_PLUGIN_PATH")]))
+    if target == "computer":
+        target = PC if page else str(Path.home())
+    elif target == "trash":
+        target = "trash:/"
+    start([*command, "--new-window", *(["--select"] if select else []), *([target] if target else [PC.replace("locations", "files")] if ours and style() == "windows" else [])], env)
+    return 0
+
+
+def plugin_folder():
+    """Qt looks for styles in a folder of that name."""
+    home = folder_of("XDG_CACHE_HOME", ".cache") / "muda" / "qt"
+    link = home / "styles" / "muda-explorer.so"
+    link.parent.mkdir(parents=True, exist_ok=True)
+    if not link.is_symlink() or os.readlink(link) != str(PLUGIN):
+        fresh = link.with_name(f".{os.getpid()}")
+        fresh.symlink_to(PLUGIN)
+        fresh.replace(link)
+    return home
+
+
+sys.exit(main())

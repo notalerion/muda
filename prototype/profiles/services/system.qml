@@ -21,7 +21,37 @@ Scope {
     property real motionScale: 1
 
     function setUptimeActive(on) {}
-    function setStatsActive(on) {}
+    // Made up, for pictures
+    property int statsHolders: 0
+    property bool hasGpu: true
+    property real gpuPercent: 0
+    property real gpuTemp: 52
+    property real netDown: 0
+    property real netUp: 0
+
+    function setStatsActive(on) {
+        statsHolders = Math.max(0, statsHolders + (on ? 1 : -1));
+    }
+
+    function setGraphsActive(on) {}
+
+    Timer {
+        running: root.statsHolders > 0
+        interval: 1000
+        repeat: true
+        triggeredOnStart: true
+        onTriggered: {
+            const near = (v, middle) => Math.max(0.02, Math.min(0.98, v + (middle - v) * 0.2 + (Math.random() - 0.5) * 0.15));
+            root.cpuPercent = near(root.cpuPercent, 0.3);
+            root.gpuPercent = near(root.gpuPercent, 0.2);
+            root.memPercent = 0.48;
+            root.memTotal = 34359738368;
+            root.memUsed = root.memTotal * root.memPercent;
+            root.storagePercent = 0.61;
+            root.netDown = near(root.netDown / 4e6, 0.4) * 4e6;
+            root.netUp = near(root.netUp / 1e6, 0.2) * 1e6;
+        }
+    }
     function toggleIdleInhibit() {
         idleInhibit = !idleInhibit;
     }

@@ -1187,7 +1187,7 @@ PanelWindow {
                         QuickCircleTile {
                             width: Math.floor(parent.width / 4)
                             activeOn: root.idleInhibit
-                            labelText: root.tr("caffeine")
+                            labelText: root.idleInhibit && root.services?.power?.awakeLeft ? root.services.power.awakeLeft : root.tr("caffeine")
                             glyphKind: "caffeine"
                             onTriggered: {
                                 if (root.services?.system && typeof root.services.system.toggleIdleInhibit === "function")
@@ -1214,6 +1214,152 @@ PanelWindow {
                             onTriggered: {
                                 if (root.services?.profile && typeof root.services.profile.setMode === "function")
                                     root.services.profile.setMode(pal.light ? "dark" : "light");
+                            }
+                        }
+                    }
+
+                    // The phone that is here, and sending to near devices
+                    Row {
+                        visible: Boolean(root.services?.near) && !root.services.near.shut
+                        width: parent.width
+                        spacing: 6
+
+                        Repeater {
+                            model: [
+                                { what: "phone", text: root.services?.near?.phone ? `${root.services.near.phone.name}${root.services.near.phone.battery ? ` ${root.services.near.phone.battery.level}%` : ""}` : root.tr("phone"), lit: Boolean(root.services?.near?.phone) },
+                                { what: "visible", text: (root.services?.near?.visible ?? "nobody") === "nobody" ? root.tr("hidden") : root.tr("visible"), lit: (root.services?.near?.visible ?? "nobody") !== "nobody" },
+                                { what: "send", text: root.tr("send nearby"), lit: false }
+                            ]
+
+                            Rectangle {
+                                id: nearChip
+
+                                required property var modelData
+
+                                width: (parent.width - 12) / 3
+                                height: 36
+                                radius: 18
+                                color: nearChip.modelData.lit ? pal.fg : nearArea.containsMouse ? pal.s1 : pal.s2
+
+                                GlyphLabel {
+                                    anchors.centerIn: parent
+                                    width: parent.width - 14
+                                    horizontalAlignment: Text.AlignHCenter
+                                    elide: Text.ElideRight
+                                    text: nearChip.modelData.text.toLowerCase()
+                                    px: 10
+                                    color: nearChip.modelData.lit ? pal.ink : pal.fg
+                                }
+
+                                MouseArea {
+                                    id: nearArea
+
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: {
+                                        const near = root.services.near;
+                                        if (nearChip.modelData.what === "visible")
+                                            return near.setVisible(nearChip.modelData.lit ? "nobody" : "all");
+                                        root.bus?.close("quickSettings", root.screenName);
+                                        if (nearChip.modelData.what === "send")
+                                            near.openSend([]);
+                                        else
+                                            near.open("phone");
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // The mode of the security, once one was chosen; a program that records now ends with a click
+                    Row {
+                        visible: Boolean(root.services?.security?.mode)
+                        width: parent.width
+                        spacing: 6
+
+                        Repeater {
+                            model: root.services?.security?.modes ?? []
+
+                            Rectangle {
+                                id: guardChip
+
+                                required property var modelData
+                                readonly property bool lit: guardChip.modelData.name === root.services.security.mode
+
+                                width: (parent.width - 6 * (root.services.security.modes.length - 1)) / root.services.security.modes.length
+                                height: 30
+                                radius: 15
+                                color: guardChip.lit ? (root.services.security.level === "amber" ? pal.danger : pal.fg) : guardArea.containsMouse ? pal.s1 : pal.s2
+                                opacity: root.services.security.busy ? 0.6 : 1
+
+                                GlyphLabel {
+                                    anchors.centerIn: parent
+                                    width: parent.width - 8
+                                    horizontalAlignment: Text.AlignHCenter
+                                    elide: Text.ElideRight
+                                    text: guardChip.modelData.title.toLowerCase()
+                                    px: 10
+                                    color: guardChip.lit ? pal.ink : pal.fg
+                                }
+
+                                MouseArea {
+                                    id: guardArea
+
+                                    anchors.fill: parent
+                                    enabled: !root.services.security.busy
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: root.services.security.setMode(guardChip.modelData.name)
+                                }
+                            }
+                        }
+                    }
+
+                    GlyphLabel {
+                        visible: text !== ""
+                        width: parent.width
+                        wrapMode: Text.Wrap
+                        text: root.services?.security?.error || root.services?.security?.trouble || ""
+                        px: 9
+                        color: pal.danger
+                    }
+
+                    // While awake: for how long
+                    Row {
+                        visible: root.idleInhibit && Boolean(root.services?.power?.keepAwake)
+                        width: parent.width
+                        spacing: 6
+
+                        Repeater {
+                            model: [30, 60, 120, 240, 0]
+
+                            Rectangle {
+                                id: span
+
+                                required property int modelData
+                                readonly property bool lit: span.modelData === 0 && Boolean(root.services?.power?.awakeByHand) && !root.services.power.awakeUntil
+
+                                width: (parent.width - 24) / 5
+                                height: 30
+                                radius: 15
+                                color: span.lit ? pal.fg : spanArea.containsMouse ? pal.s1 : pal.s2
+
+                                GlyphLabel {
+                                    anchors.centerIn: parent
+                                    text: span.modelData === 0 ? root.tr("always") : span.modelData === 30 ? "30m" : `${span.modelData / 60}h`
+                                    px: 11
+                                    color: span.lit ? pal.ink : pal.fg
+                                }
+
+                                MouseArea {
+                                    id: spanArea
+
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: root.services.power.keepAwake(span.modelData)
+                                }
                             }
                         }
                     }
@@ -1246,6 +1392,84 @@ PanelWindow {
                         onIconClicked: {
                             if (root.services?.audio && typeof root.services.audio.toggleMute === "function")
                                 root.services.audio.toggleMute();
+                        }
+                    }
+
+                    // The equaliser of the output in use. Click: on or off, at the right the next preset
+                    Rectangle {
+                        id: eqPill
+
+                        readonly property var eq: root.services?.equaliser ?? null
+
+                        function step(by: int): void {
+                            const all = eqPill.eq.presets;
+                            const now = all.findIndex(p => p.id === eqPill.eq.preset(eqPill.eq.current));
+                            eqPill.eq.pick(eqPill.eq.current, all[((now < 0 ? 0 : now + by) + all.length) % all.length].id);
+                        }
+
+                        Component.onCompleted: eqPill.eq?.hold(true)
+                        Component.onDestruction: eqPill.eq?.hold(false)
+                        visible: Boolean(eqPill.eq?.available)
+                        width: parent.width
+                        height: 48
+                        radius: 24
+                        color: pal.s2
+
+                        MouseArea {
+                            anchors.fill: parent
+                            acceptedButtons: Qt.LeftButton | Qt.RightButton
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: mouse => {
+                                if (mouse.button === Qt.RightButton)
+                                    root.services.session.openSettings("audio");
+                                else
+                                    eqPill.eq.setOn(eqPill.eq.current, !eqPill.eq.on);
+                            }
+                            onWheel: wheel => eqPill.step(wheel.angleDelta.y > 0 ? -1 : 1)
+                        }
+
+                        GlyphLabel {
+                            x: 20
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 110
+                            elide: Text.ElideRight
+                            text: eqPill.eq?.on ? eqPill.eq.presetName.toLowerCase() : root.tr("equaliser off")
+                            px: 12
+                            color: eqPill.eq?.on ? pal.fg : pal.mute
+                        }
+
+                        Loader {
+                            x: 138
+                            y: 4
+                            width: parent.width - x - 52
+                            height: parent.height - 8
+                            active: Boolean(eqPill.eq?.available)
+                            sourceComponent: eqPill.eq?.graph ?? null
+                            onLoaded: {
+                                const g = item as Item;
+                                g.still = true;
+                                g.dotted = true;
+                                g.thickness = 2.5;
+                                g.gains = Qt.binding(() => eqPill.eq?.gains(eqPill.eq.current) ?? []);
+                                g.lit = Qt.binding(() => Boolean(eqPill.eq?.on));
+                                g.accent = Qt.binding(() => pal.fg);
+                            }
+                        }
+
+                        GlyphLabel {
+                            anchors { right: parent.right; rightMargin: 20; verticalCenter: parent.verticalCenter }
+                            text: ">"
+                            px: 14
+                            color: nextArea.containsMouse ? pal.fg : pal.grey
+
+                            MouseArea {
+                                id: nextArea
+
+                                anchors { fill: parent; margins: -12 }
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: eqPill.step(1)
+                            }
                         }
                     }
 

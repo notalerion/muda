@@ -1,0 +1,5 @@
+<svg width="16" height="16" viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg">
+<style type="text/css" id="current-color-scheme">.ColorScheme-Text{color:#f0f0f0}.ColorScheme-Accent{color:#4cc2ff}.ColorScheme-Background{color:#202020}</style>
+<path class="ColorScheme-Text" fill="currentColor" d="m11,12.29l-3.15-3.15c-.2-.2-.51-.2-.71,0-.2.2-.2.51,0,.71l4,4c.2.2.51.2.71,0l4-4c.2-.2.2-.51,0-.71-.2-.2-.51-.2-.71,0l-3.15,3.15V2.5c0-.28-.22-.5-.5-.5s-.5.22-.5.5v9.79Z"/>
+<path class="ColorScheme-Accent" fill="currentColor" d="m4.85,2.15c-.2-.2-.51-.2-.71,0L.15,6.15c-.2.2-.2.51,0,.71.2.2.51.2.71,0l3.15-3.15v9.79c0,.28.22.5.5.5s.5-.22.5-.5V3.71l3.15,3.15c.2.2.51.2.71,0,.2-.2.2-.51,0-.71L4.85,2.15Z"/>
+</svg>

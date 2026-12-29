@@ -17,7 +17,7 @@ Scope {
     }
 
     IdleInhibitor {
-        enabled: RuntimeState.inhibitIdle
+        enabled: Power.awake && Power.awakeScreen
         window: PanelWindow {
             implicitWidth: 0
             implicitHeight: 0
@@ -28,11 +28,11 @@ Scope {
 
     InternalIpc.Handler {
         function isEnabled(): bool {
-            return RuntimeState.inhibitIdle;
+            return Power.awake;
         }
 
         function toggle(): void {
-            Power.keepAwake(RuntimeState.inhibitIdle ? -1 : 0);
+            Power.keepAwake(Power.awake ? -1 : 0);
         }
 
         function enable(): void {
@@ -45,6 +45,41 @@ Scope {
 
         function minutes(count: int): void {
             Power.keepAwake(Math.max(1, count));
+        }
+
+        function until(time: string): bool {
+            return Power.keepAwakeUntil(time);
+        }
+
+        // One program more that keeps it awake while it runs
+        function program(name: string): bool {
+            const names = Power.programNames(name);
+            if (names.length !== 1)
+                return false;
+            Power.setAwake("programs", [...Power.awakePrograms, names[0]].join(","));
+            return true;
+        }
+
+        // key: screen or lid
+        function set(key: string, on: bool): bool {
+            if (!["screen", "lid"].includes(key))
+                return false;
+            Power.setAwake(key, on);
+            return true;
+        }
+
+        // { awake, minutes (-1: no end), program, screen, lid, held, low, floor }
+        function status(): string {
+            return JSON.stringify({
+                awake: Power.awake,
+                minutes: Power.awakeMinutes,
+                program: Power.awakeProgram,
+                screen: Power.awakeScreen,
+                lid: Power.awakeLid,
+                held: Power.held,
+                low: Power.tooLow,
+                floor: Power.awakeFloor
+            });
         }
 
         target: "idleInhibitor"

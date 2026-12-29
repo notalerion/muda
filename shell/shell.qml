@@ -13,7 +13,10 @@ import qs.services
 import qs.utils
 import qs.modules.background
 import qs.modules.drawers
+import qs.modules.extras
+import qs.modules.firststart
 import qs.modules.lock
+import qs.modules.near
 import qs.modules.signin
 import qs.profiles
 import qs.daemons
@@ -85,6 +88,9 @@ ShellRoot {
     }
 
     SignInHost {}
+    FirstStartHost {}
+    Extras {}
+    NearHost {}
 
     // Daemons
     Shortcuts {}

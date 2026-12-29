@@ -1,0 +1,1 @@
+{ "name": "Volume", "description": "Loudness of the PC and of each program", "symbol": "volume_up", "sizes": ["small", "medium", "large"] }

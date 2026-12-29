@@ -1,0 +1,6 @@
+#!/bin/sh
+# NetworkManager calls this when the network changes: home networks are open, others are not
+case "$2" in
+    up | down | dhcp4-change | dhcp6-change | reapply) /usr/local/lib/muda/muda-net network ;;
+esac
+exit 0

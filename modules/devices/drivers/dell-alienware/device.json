@@ -1,0 +1,102 @@
+{
+  "format": 1,
+  "id": "dell-alienware",
+  "name": "Dell and Alienware",
+  "level": "maker",
+  "tried": false,
+  "note": "Zones through the kernel driver alienware-wmi, 16 steps for each colour. Fan modes through power-profiles-daemon.",
+  "match": [
+    {
+      "dmi": {
+        "sys_vendor": "Alienware*"
+      }
+    },
+    {
+      "dmi": {
+        "sys_vendor": "Dell*"
+      }
+    }
+  ],
+  "light": [
+    {
+      "id": "alienfx-0",
+      "name": "Zone 1",
+      "kind": "light",
+      "level": {
+        "scale": true
+      },
+      "effects": {
+        "static": {
+          "name": "One colour",
+          "colors": 1,
+          "set": {
+            "file": "/sys/devices/platform/alienware-wmi/rgb_zones/zone00",
+            "text": "{short}"
+          }
+        }
+      }
+    },
+    {
+      "id": "alienfx-1",
+      "name": "Zone 2",
+      "kind": "light",
+      "level": {
+        "scale": true
+      },
+      "effects": {
+        "static": {
+          "name": "One colour",
+          "colors": 1,
+          "set": {
+            "file": "/sys/devices/platform/alienware-wmi/rgb_zones/zone01",
+            "text": "{short}"
+          }
+        }
+      }
+    },
+    {
+      "id": "alienfx-2",
+      "name": "Zone 3",
+      "kind": "light",
+      "level": {
+        "scale": true
+      },
+      "effects": {
+        "static": {
+          "name": "One colour",
+          "colors": 1,
+          "set": {
+            "file": "/sys/devices/platform/alienware-wmi/rgb_zones/zone02",
+            "text": "{short}"
+          }
+        }
+      }
+    },
+    {
+      "id": "alienfx-3",
+      "name": "Zone 4",
+      "kind": "light",
+      "level": {
+        "scale": true
+      },
+      "effects": {
+        "static": {
+          "name": "One colour",
+          "colors": 1,
+          "set": {
+            "file": "/sys/devices/platform/alienware-wmi/rgb_zones/zone03",
+            "text": "{short}"
+          }
+        }
+      }
+    }
+  ],
+  "keys": [
+    { "name": "Fn+F1, G key", "code": "XF86PerformanceMode", "action": "fans.next" },
+    { "name": "Fn+F2 (macro 1)", "code": "XF86Macro1" },
+    { "name": "Fn+F3 (macro 2)", "code": "XF86Macro2" },
+    { "name": "Fn+F4 (macro 3)", "code": "XF86Macro3" },
+    { "name": "Fn+F5 (macro 4)", "code": "XF86Macro4" },
+    { "name": "Fn+F6 (macro 5)", "code": "XF86Macro5" }
+  ]
+}

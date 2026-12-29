@@ -120,6 +120,7 @@ Scope {
             windSpeed: 14,
             sunrise: "07:42",
             sunset: "16:55",
+            hours: [["partly_cloudy_day", 12, 0], ["cloud", 11, 10], ["rainy", 11, 60], ["rainy", 10, 70], ["cloud", 9, 20]].map((h, i) => ({ hour: (new Date().getHours() + i + 1) % 24, icon: h[0], temp: `${h[1]}°C`, rain: h[2] })),
             forecast: [day(0, 13, 6, 0, "clear_day"), day(1, 12, 5, 2, "partly_cloudy_day"), day(2, 10, 4, 3, "cloud"), day(3, 9, 3, 61, "rainy"), day(4, 2, -3, 71, "cloudy_snowing")]
         };
         // The stub may not have all of them

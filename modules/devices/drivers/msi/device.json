@@ -1,0 +1,87 @@
+{
+  "format": 1,
+  "id": "msi",
+  "name": "MSI laptop",
+  "level": "maker",
+  "tried": false,
+  "note": "Needs the kernel module msi-ec, and a udev rule to set the mode. Its fan mode silent stops the fan, so it is not offered.",
+  "match": [
+    {
+      "path": "/sys/devices/platform/msi-ec/shift_mode"
+    },
+    {
+      "dmi": {
+        "sys_vendor": "Micro-Star*",
+        "chassis_type": "10"
+      }
+    }
+  ],
+  "light": [
+    {
+      "id": "keyboard",
+      "name": "Keyboard",
+      "kind": "keyboard",
+      "each": {
+        "file": "/sys/class/leds/msiacpi::kbd_backlight"
+      },
+      "level": {
+        "max": {
+          "file": "{path}/max_brightness"
+        },
+        "get": {
+          "file": "{path}/brightness"
+        },
+        "set": {
+          "file": "{path}/brightness",
+          "text": "{level}"
+        }
+      },
+      "effects": {
+        "static": {
+          "name": "One colour",
+          "colors": 1,
+          "set": {
+            "file": "{path}/multi_intensity",
+            "text": "{rgb}",
+            "order": "{path}/multi_index"
+          }
+        }
+      }
+    }
+  ],
+  "fans": {
+    "modes": {
+      "values": {
+        "quiet": "eco",
+        "balanced": "comfort",
+        "performance": [
+          "sport",
+          "turbo"
+        ]
+      },
+      "choices": {
+        "file": "/sys/devices/platform/msi-ec/available_shift_modes"
+      },
+      "get": {
+        "file": "/sys/devices/platform/msi-ec/shift_mode"
+      },
+      "read": {
+        "quiet": "eco",
+        "balanced": "comfort",
+        "performance": [
+          "sport",
+          "turbo"
+        ]
+      },
+      "set": {
+        "file": "/sys/devices/platform/msi-ec/shift_mode",
+        "text": "{mode}"
+      }
+    }
+  },
+  "keys": [
+    { "name": "MSI Center", "code": "XF86Tools", "action": "open.devices" },
+    { "name": "Second special key", "code": "XF86Launch2" },
+    { "name": "Third special key", "code": "XF86Launch3" }
+  ]
+}

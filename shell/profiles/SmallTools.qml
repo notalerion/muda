@@ -118,6 +118,8 @@ Scope {
             } else if (parts[1] === "event" && (parts[2] === "layouts.next" || parts[2] === "layouts.prev")) {
                 root.services.layouts.step(parts[2] === "layouts.next" ? 1 : -1);
                 root.show("layouts", "open");
+            } else if (parts[1] === "files") {
+                root.services.session.execApp("explorer");
             } else if (parts[1] === "settings") {
                 root.services.session.openSettings(parts[2]);
             } else if (parts[1] === "magnifier") {

@@ -72,6 +72,10 @@ Column {
     }
 
     Component.onCompleted: root.accounts?.refresh()
+    Component.onDestruction: {
+        if (root.accounts)
+            root.accounts.draft = null;
+    }
 
     Connections {
         target: root.accounts
@@ -382,6 +386,22 @@ Column {
                         on: person.modelData.admin
                         onMoved: v => root.accounts.setAdmin(person.modelData.uid, v)
                     }
+                    Line {
+                        kit: root.kit
+                        visible: !person.modelData.admin && root.accounts.draft?.name !== person.modelData.name
+                        title: root.tr("Time limits and programs")
+                        value: root.accounts.limited(person.modelData) ? root.tr("On") : ""
+                        actions: [{ text: root.tr("Choose"), run: () => root.accounts.editLimits(person.modelData) }]
+                    }
+                    Loader {
+                        width: parent.width
+                        active: root.opened === person.key && root.accounts?.draft?.name === person.modelData.name
+                        visible: active
+                        sourceComponent: LimitsRows {
+                            kit: root.kit
+                            services: root.services
+                        }
+                    }
                     Toggle {
                         kit: root.kit
                         enabled: root.can && !person.modelData.here
@@ -398,6 +418,14 @@ Column {
                     }
                 }
             }
+        }
+        Toggle {
+            kit: root.kit
+            enabled: root.can && root.accounts.special.can
+            title: root.tr("Guest account")
+            sub: root.accounts?.special.why ? root.tr(root.accounts.special.why) : root.tr("Signs in without a password. Files and settings are forgotten at sign-out")
+            on: Boolean(root.accounts?.special.guest)
+            onMoved: v => root.accounts.setGuest(v)
         }
         Line {
             kit: root.kit

@@ -388,6 +388,12 @@ Item {
             openSlot: root.openSlot
         }
 
+        AwakeButton {
+            visible: root.mainBar && Boolean(root.services.power?.awake)
+            services: root.services
+            barAtBottom: root.barAtBottom
+        }
+
         LayoutButton {
             visible: root.mainBar && root.services.layouts.list.length > 1
             services: root.services

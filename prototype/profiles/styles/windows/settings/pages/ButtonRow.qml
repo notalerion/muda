@@ -23,6 +23,7 @@ LinkRow {
         anchors.rightMargin: 16
         anchors.verticalCenter: parent.verticalCenter
         page: root.page
+        visible: root.button !== ""
         enabled: root.ready
         text: root.button
         onClicked: {

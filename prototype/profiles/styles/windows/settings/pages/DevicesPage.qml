@@ -126,6 +126,13 @@ Page {
     }
     LinkRow {
         page: root
+        icon: "smartphone"
+        title: root.tr("Mobile devices & sharing")
+        sub: root.tr("Phone Link, nearby sharing")
+        onOpened: root.go(1120, -1)
+    }
+    LinkRow {
+        page: root
         icon: "printer"
         title: root.tr("Printers & scanners")
         sub: root.tr("Add, queue, test page")
@@ -158,6 +165,13 @@ Page {
         title: root.tr("Pen")
         sub: root.tr("Which hand, screen for the pen")
         onOpened: root.go(1074, -1)
+    }
+    LinkRow {
+        page: root
+        icon: "speed"
+        title: root.tr("Fans and device support")
+        sub: root.services?.hardware?.knownText || root.tr("Fan mode, recognised devices, add yours")
+        onOpened: root.go(1082, -1)
     }
     LinkRow {
         page: root

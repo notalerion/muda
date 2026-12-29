@@ -51,7 +51,8 @@ SECTION_RE = re.compile(r"^\s*\[(.+)\]\s*$")
 KV_RE = re.compile(r"^(\s*)([^#;=\s][^=]*?)(\s*=\s*)(.*)$")
 
 MODULE_ROOT = Path(__file__).resolve().parent
-EXPLORER_PLUGIN = MODULE_ROOT.parents[1] / "build" / "plugins" / "muda-explorer.so"
+# Beside this file in a copy of the modules alone, else where plugins/explorer/build.sh puts it
+EXPLORER_PLUGIN = next((p for p in (MODULE_ROOT / "muda-explorer.so",) if p.is_file()), MODULE_ROOT.parents[1] / "build" / "plugins" / "muda-explorer.so")
 REPO_ROOT = MODULE_ROOT.parent.parent
 TWIN = MODULE_ROOT.parent / "twins" / "open"
 THEMES_PROFILES_DIR = REPO_ROOT / "themes" / "profiles"
@@ -759,6 +760,7 @@ def write_nothing_monochrome_fallback_icons(
 
     badges = {
         "folder-downloads": f'<path d="M24 22v10m-4-4 4 4 4-4" fill="none" stroke="{stroke}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
+        "folder-download": f'<path d="M24 22v10m-4-4 4 4 4-4" fill="none" stroke="{stroke}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
         "folder-documents": f'<path d="M20 22h8m-8 4h8m-8 4h5" fill="none" stroke="{stroke}" stroke-width="2" stroke-linecap="round"/>',
         "folder-pictures": f'<rect x="18" y="22" width="12" height="9" rx="1" fill="none" stroke="{stroke}" stroke-width="1.8"/><circle cx="21.5" cy="25" r="1" fill="{stroke}"/>',
         "folder-music": f'<path d="M22 31v-7l6-1.5V29" fill="none" stroke="{stroke}" stroke-width="2" stroke-linecap="round"/><circle cx="20.5" cy="31" r="1.6" fill="{stroke}"/><circle cx="26.5" cy="29.5" r="1.6" fill="{stroke}"/>',
@@ -815,6 +817,7 @@ def write_nothing_monochrome_fallback_icons(
         "folder-blue",
         "folder-documents",
         "folder-downloads",
+        "folder-download",
         "folder-pictures",
         "folder-music",
         "folder-videos",
@@ -941,9 +944,12 @@ def write_overlay_kdeglobals_and_qtengine(
     for sec, kvs in cs_sections.items():
         if sec.startswith("Colors:") or sec.startswith("ColorEffects:") or sec == "WM":
             changes[sec] = dict(kvs)
+    if style == "windows" and "Colors:Selection" in changes:  # Explorer marks in grey, so the text keeps its colour
+        changes["Colors:Selection"].update({k: v for k, v in cs_sections.get("Colors:View", {}).items() if k.startswith("Foreground")})
 
     kde_path = cfg_out / "kdeglobals"
-    atomic_write_text(kde_path, patch_ini_text("", changes))
+    # [$i]: these colours, font and icons win over the user's kdeglobals, for this program only
+    atomic_write_text(kde_path, re.sub(r"(?m)^([^\[#=\n][^=\n]*)=", r"\1[$i]=", patch_ini_text("", changes)))
     written_files.add(kde_path)
 
     qt_out_dir = cfg_out / "qtengine"
@@ -1003,8 +1009,9 @@ fi
 # A window opened from a window of ours has the folders already
 if [[ ":${XDG_CONFIG_DIRS:-}:" != *":$cur/config:"* ]]; then
     extra="$cur/data"
-    # Given a newer layout, KDE rewrites the toolbars the user made: then ours stays away
-    [[ -e $real_data/kxmlgui5/dolphin/dolphinui.rc ]] || extra="$cur/ui:$extra"
+    # The style plugin loads our toolbars itself. Without it: given a newer layout, KDE rewrites the
+    # toolbars the user made, so ours stays away
+    [[ -r $cur/qt/styles/muda-explorer.so || -e $real_data/kxmlgui5/dolphin/dolphinui.rc ]] || extra="$cur/ui:$extra"
     private="$real_data/muda/private/windows-icons"
     [[ ! -d $private/icons ]] || extra+=":$private"
     [[ ! -d $real_data/muda/apps/current ]] || extra+=":$real_data/muda/apps/current"
@@ -1016,12 +1023,26 @@ export PATH="$cur/bin:$path"
 
 look=()
 [[ ! -e /usr/lib/qt6/plugins/styles/breeze6.so && ! -e /usr/lib64/qt6/plugins/styles/breeze6.so ]] || look=(-style breeze)
+style="$(basename -- "$(readlink -f -- "$cur")")"
 if [[ $look && -r $cur/qt/styles/muda-explorer.so ]]; then
     look=(-style muda-explorer)
+    [[ $style == windows ]] || look=(-style muda-files)
     export QT_PLUGIN_PATH="$cur/qt${QT_PLUGIN_PATH:+:$QT_PLUGIN_PATH}"
-    # KDE has gaps in European Portuguese: better Brazilian words there than English ones
-    [[ ${LC_ALL:-${LC_MESSAGES:-${LANG:-}}} != pt_PT* || ${LANGUAGE:-} ]] || export LANGUAGE=pt_PT:pt:pt_BR
-    (($#)) || set -- recentlyused:/files # Explorer opens on Home
+    export MUDA_FILES_UI="$cur/ui/kxmlgui5/dolphin/dolphinui.rc"
+    # Views of folders and the size of the window: apart from those of the user's own Dolphin
+    view="$real_data/muda/files-$style/dolphin/view_properties/global"
+    if [[ -r $cur/view.directory ]] && ! cmp -s "$cur/view.directory" "$view/shipped"; then
+        mkdir -p "$view" && cp "$cur/view.directory" "$view/.directory" && cp "$cur/view.directory" "$view/shipped"
+    fi
+    state="${XDG_STATE_HOME:-$HOME/.local/state}/muda/files-$style"
+    if mkdir -p "$state"; then
+        export MUDA_FILES_STATE="${XDG_STATE_HOME:-}" XDG_STATE_HOME="$state" # the plugin gives the user's back
+    fi
+    if [[ $style == windows ]]; then
+        # KDE has gaps in European Portuguese: better Brazilian words there than English ones
+        [[ ${LC_ALL:-${LC_MESSAGES:-${LANG:-}}} != pt_PT* || ${LANGUAGE:-} ]] || export LANGUAGE=pt_PT:pt:pt_BR
+        (($#)) || set -- recentlyused:/files # Explorer opens on Home
+    fi
 fi
 [[ ! -r $cur/dolphin.qss ]] || look+=(-stylesheet "$cur/dolphin.qss")
 exec "$dolphin" "${look[@]}" "$@"
@@ -1432,7 +1453,8 @@ def apply_style(
         icon_theme = choose_icon_theme(eff_style, mode, ddir, data_out, written_files, written_links)
         # 1. Overlay dolphinrc (XDG_CONFIG_DIRS)
         drc_path = cfg_out / "dolphinrc"
-        atomic_write_text(drc_path, build_dolphinrc(eff_style, eff_settings, icon_theme))
+        # [$i]: Dolphin of this style neither reads nor writes the dolphinrc of the user's own Dolphin
+        atomic_write_text(drc_path, "[$i]\n" + build_dolphinrc(eff_style, eff_settings, icon_theme))
         written_files.add(drc_path)
 
         # 2. Toolbars. Apart from data/, because `launch` offers them only to users without their own
@@ -1447,8 +1469,12 @@ def apply_style(
             dst = data_out / "icons" / "hicolor" / "scalable" / "actions" / src.name
             atomic_write_text(dst, src.read_text(encoding="utf-8"))
             written_files.add(dst)
+        # First view of folders; `launch` puts it where Dolphin of this style keeps its views
+        dst = cfg_profile / "view.directory"
+        atomic_write_text(dst, build_view_properties(eff_style, eff_settings))
+        written_files.add(dst)
         # The Explorer look, when it is built (plugins/explorer); without it Breeze and the qss stay
-        if eff_style == "windows" and EXPLORER_PLUGIN.is_file():
+        if EXPLORER_PLUGIN.is_file():
             dst = cfg_profile / "qt" / "styles" / "muda-explorer.so"
             dst.parent.mkdir(parents=True, exist_ok=True)
             tmp = dst.with_name(f".{dst.name}.{os.getpid()}")

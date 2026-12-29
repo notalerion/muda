@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "name": "first-start",
+  "description": "Questions of the first start: language, keyboard, network, style, programs",
+  "provides": "first-start",
+  "needs": ["python3"],
+  "settings": [],
+  "hooks": {}
+}

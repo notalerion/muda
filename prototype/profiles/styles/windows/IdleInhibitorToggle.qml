@@ -11,7 +11,8 @@ QuickToggleModel {
     toggled: Boolean(root.services?.system?.idleInhibit ?? false)
     statusText: {
         const end = root.services?.power?.awakeUntil ?? 0;
-        return root.toggled && end > 0 ? root.tr("Awake until %1").arg(new Date(end).toLocaleTimeString(Qt.locale(), Locale.ShortFormat)) : "";
+        const left = root.services?.power?.awakeLeft ?? "";
+        return root.toggled && end > 0 ? root.tr("Awake until %1").arg(new Date(end).toLocaleTimeString(Qt.locale(), Locale.ShortFormat)) + ` (${left})` : "";
     }
     hasMenu: typeof root.services?.power?.keepAwake === "function"
     icon: "drink-coffee"

@@ -17,6 +17,13 @@ Page {
     }
     LinkRow {
         page: root
+        icon: "history"
+        title: root.tr("Open again & sets")
+        sub: root.tr("Windows after signing in, programs by one click, first start")
+        onOpened: root.go(1130, -1)
+    }
+    LinkRow {
+        page: root
         icon: "home"
         title: root.tr("Known screens and places")
         sub: root.tr("What is remembered of each display, place and device")
@@ -56,6 +63,13 @@ Page {
         title: root.tr("Storage")
         sub: root.tr("Storage space, drives")
         onOpened: root.go(1023, -1)
+    }
+    LinkRow {
+        page: root
+        icon: "build"
+        title: root.tr("Troubleshoot")
+        sub: root.tr("Find and repair problems with sound, network, printer and more")
+        onOpened: root.go(1100, -1)
     }
     LinkRow {
         page: root

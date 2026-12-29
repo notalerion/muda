@@ -25,6 +25,13 @@ Page {
     LinkRow {
         page: root
         icon: "gaming"
+        title: root.tr("Games")
+        sub: root.tr("All games in one place, quiet and speed while one runs")
+        onOpened: root.go(1131, -1)
+    }
+    LinkRow {
+        page: root
+        icon: "gaming"
         title: root.tr("Game controllers")
         sub: root.tr("Battery, test sticks and buttons")
         onOpened: root.go(1048, -1)

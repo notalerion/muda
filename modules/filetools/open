@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Opens a tool for files: open rename|picture|pdf|media|archive|pack|using FILES...
+#                         open now VERB FILES...     without a window, see filetools.py
+#                         open versions FILE         the page of `muda care`
+set -euo pipefail
+here=$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)
+tool=${1:?usage: open TOOL FILES...}
+shift
+case $tool in
+    now) exec python3 -B "$here/filetools.py" now "$@" ;;
+    versions) exec "$here/../../bin/muda" care versions "$1" ;;
+    rename | picture | pdf | media | archive | pack | using) ;;
+    *) echo "open: no tool $tool" >&2; exit 2 ;;
+esac
+MUDA_TOOL=$tool
+MUDA_TOOL_FILES=$(python3 -c 'import json, os, sys; print(json.dumps([os.path.abspath(f) for f in sys.argv[1:]]))' "$@")
+export MUDA_TOOL MUDA_TOOL_FILES QT_QUICK_CONTROLS_STYLE=Basic
+exec setsid -f qs -p "$here/tools.qml" >/dev/null 2>&1

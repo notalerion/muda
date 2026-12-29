@@ -1,0 +1,3 @@
+{ "name": "News", "description": "The feed (RSS) you choose", "symbol": "newspaper", "sizes": ["medium", "large"],
+  "settings": [{ "key": "feed", "type": "text", "default": "", "label": "Address of the feed (RSS or Atom)", "hint": "https://" },
+    { "key": "pictures", "type": "bool", "default": true, "label": "Pictures" }] }

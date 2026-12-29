@@ -22,7 +22,7 @@ WContextMenu {
     readonly property string path: String(root.target?.path ?? "")
     readonly property var apps: root.files?.openWith?.path === root.path ? (root.files.openWith.apps ?? []) : []
     readonly property bool canPaste: Boolean(root.files?.hasClipboardFiles)
-    readonly property bool canShare: Boolean(root.files?.canShare) && !root.isDir
+    readonly property bool canShare: Boolean(root.services?.near) && !root.services.near.shut || Boolean(root.files?.canShare) && !root.isDir
 
     readonly property var line: ({ sep: true })
     readonly property var more: ({ id: "more", label: root.tr("Show more options"), icon: "more-options" })

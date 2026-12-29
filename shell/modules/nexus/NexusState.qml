@@ -23,6 +23,7 @@ QtObject {
     property string newPicture
     property string selectedSecret
     property string selectedVolume
+    property string nearDevice
 
     signal close
     signal subPageOpened(idx: int)

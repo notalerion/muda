@@ -1,0 +1,611 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Backups with restic (BSD licence, package restic): where, when, what, and getting files back.
+
+  backup.py status             { ok, tool, share, wishes, where, last, test, disks, folders, late }
+  backup.py setup              JSON on stdin { target, password, secret }: looks, connects, creates if there is nothing: { ok, existing }
+  backup.py set KEY VALUE      on | every (hour, day, week) | keep (month, year, years, all)
+  backup.py skip KIND on|off   games, machines, code, downloads
+  backup.py folder add|remove PATH
+  backup.py whole on|off       the whole home folder, or Documents, Pictures and so on one by one
+  backup.py pattern add|remove TEXT
+  backup.py run | stop         a line of progress goes to RUNTIME/backup.json, the result to STATE/backup.json
+  backup.py list               { ok, copies: [{ id, time, files, size, added }] }, newest first
+  backup.py versions PATH      { ok, path, folder, now, versions: [{ copy, time, size }] }
+  backup.py browse COPY PATH   { ok, path, entries: [{ name, folder, size, time }] }
+  backup.py restore COPY PATH here|beside|look    { ok, path }: nothing that is there is overwritten
+  backup.py test               reads back a part of the data and one whole file
+  backup.py forget             forgets place and password; the copies stay where they are
+
+target: { kind: "disk", uuid, name } | { kind: "folder", path } | { kind: "server", user, host, port, path } | { kind: "share", user, host, share, path }
+Passwords come on stdin and go to restic in its environment, never as an argument. They lie in the keyring, or, where none answers,
+in a file that only the user can read. A run never creates a backup: a disk that is not there is "away", and an empty
+mount folder is not filled by mistake.
+"""
+
+import contextlib
+import hashlib
+import json
+import os
+import random
+import re
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+from datetime import datetime
+from pathlib import Path
+
+from clean import storage
+from common import HOME, RUNTIME, STATE, XDG, Problem, lock, read, tell, wish, wishes, write
+
+TAG = "muda"
+LAST, TEST, PROGRESS = STATE / "backup.json", STATE / "test.json", RUNTIME / "backup.json"
+SECRETS = XDG["STATE"] / "muda" / "care" / "secrets"
+HOST = re.sub(r"[^\w.-]", "-", socket.gethostname()) or "computer"
+WAIT = {"hour": 3600, "day": 86400, "week": 7 * 86400}
+KEEP = {"month": ("--keep-hourly", "24", "--keep-daily", "30"),
+        "year": ("--keep-hourly", "24", "--keep-daily", "30", "--keep-monthly", "12"),
+        "years": ("--keep-hourly", "24", "--keep-daily", "30", "--keep-monthly", "12", "--keep-yearly", "3"),
+        "all": ()}
+# Made again by programs, or never of use on another computer
+ALWAYS = [f"{HOME}/.cache", f"{XDG['DATA']}/Trash", f"{HOME}/.var/app/*/cache", f"{XDG['DATA']}/baloo", f"{XDG['STATE']}/muda/care", f"{XDG['DATA']}/muda/releases",
+          f"{XDG['DATA']}/muda/src", "*.part", "*.crdownload", ".~lock.*#"]
+SKIP = {"games": [f"{XDG['DATA']}/Steam", f"{HOME}/.steam", f"{HOME}/Games", f"{XDG['DATA']}/lutris", f"{HOME}/.var/app/com.valvesoftware.Steam"],
+        "machines": ["*.qcow2", "*.vdi", "*.vmdk", "*.iso", f"{XDG['DATA']}/libvirt/images", f"{XDG['DATA']}/containers", f"{HOME}/VirtualBox VMs"],
+        "code": ["node_modules", "__pycache__", ".venv", ".gradle", ".cargo/registry", ".rustup/toolchains", ".npm/_cacache"],
+        "downloads": []}
+
+
+# --- Passwords ---
+
+def keep_secret(name, word):
+    if shutil.which("secret-tool"):
+        with contextlib.suppress(OSError, subprocess.TimeoutExpired):
+            done = subprocess.run(["secret-tool", "store", "--label", f"Muda backup ({name})", "service", "muda-care", "name", name], input=word, text=True, capture_output=True, timeout=60)
+            if done.returncode == 0 and secret(name) == word:
+                write(SECRETS, {k: v for k, v in read(SECRETS, {}).items() if k != name})
+                return
+    write(SECRETS, {**read(SECRETS, {}), name: word})
+
+
+def secret(name):
+    # The file first: it only has what the keyring did not take
+    if word := read(SECRETS, {}).get(name):
+        return word
+    if shutil.which("secret-tool"):
+        with contextlib.suppress(OSError, subprocess.TimeoutExpired):
+            return subprocess.run(["secret-tool", "lookup", "service", "muda-care", "name", name], capture_output=True, text=True, timeout=60).stdout.rstrip("\n")
+    return ""
+
+
+def drop_secrets():
+    SECRETS.unlink(missing_ok=True)
+    if shutil.which("secret-tool"):
+        with contextlib.suppress(OSError, subprocess.TimeoutExpired):
+            subprocess.run(["secret-tool", "clear", "service", "muda-care"], capture_output=True, timeout=30)
+
+
+# --- Where ---
+
+def partitions():
+    done = subprocess.run(["lsblk", "-JbpO"], capture_output=True, text=True)
+    todo = [(d, d) for d in json.loads(done.stdout or "{}").get("blockdevices", [])]
+    while todo:
+        part, disk = todo.pop(0)
+        todo += [(c, disk) for c in part.get("children", [])]
+        yield part, disk
+
+
+def disks():
+    """Volumes a backup can go to: not those of the running system."""
+    found = []
+    for p, disk in partitions():
+        mounts = [m for m in p.get("mountpoints") or [] if m]
+        if not p.get("uuid") or p.get("ro") or p.get("fstype") not in ("ext4", "btrfs", "xfs", "f2fs", "exfat", "vfat", "ntfs", "ext3", "bcachefs"):
+            continue
+        if any(m in ("/", "/home", "/boot", "/efi", "/boot/efi", "/var", "/usr") for m in mounts) or int(p["size"]) < 4 << 30:
+            continue
+        found.append({"uuid": p["uuid"], "name": p.get("label") or (disk.get("model") or "").strip() or p["name"], "size": int(p["size"]), "free": int(p.get("fsavail") or 0),
+                      "mount": mounts[0] if mounts else "", "removable": bool(disk.get("hotplug") or disk.get("rm") or disk.get("tran") == "usb"), "device": p["name"]})
+    return sorted(found, key=lambda d: (not d["removable"], -d["size"]))
+
+
+def mounted(uuid):
+    disk = next((d for d in disks() if d["uuid"] == uuid), None)
+    if not disk:
+        raise Problem("away")
+    if not disk["mount"]:
+        done = subprocess.run(["udisksctl", "mount", "--no-user-interaction", "-b", disk["device"]], capture_output=True, text=True, timeout=60)
+        disk = next((d for d in disks() if d["uuid"] == uuid), disk)
+        if not disk["mount"]:
+            raise Problem(done.stderr.strip() or "away")
+    return Path(disk["mount"])
+
+
+def address(target, new=False):
+    """What restic calls the place, and what it needs for it."""
+    kind = target.get("kind")
+    if kind in ("disk", "folder"):
+        place = mounted(target["uuid"]) / "Muda Backup" / target.get("host", HOST) if kind == "disk" else Path(target["path"])
+        if new:
+            try:
+                place.mkdir(parents=True, exist_ok=True)
+                with tempfile.TemporaryFile(dir=place):
+                    pass
+            except OSError as error:
+                raise Problem("write") from error
+        elif not (place / "config").exists():
+            raise Problem("away")
+        return str(place), [], {}
+    if kind == "server":
+        who = f"{target['user']}@" if target.get("user") else ""
+        port = f":{int(target['port'])}" if target.get("port") else ""
+        path = target.get("path") or f"muda-backup/{HOST}"
+        # A path that starts with / is from the root of the server, else from the user's folder
+        return f"sftp://{who}{target['host']}{port}/{path}", ["-o", "sftp.args=-o BatchMode=yes -o ConnectTimeout=15 -o StrictHostKeyChecking=accept-new"], {}
+    if kind == "share":
+        if not shutil.which("rclone"):
+            raise Problem("rclone")
+        hidden = subprocess.run(["rclone", "obscure", "-"], input=secret("share"), capture_output=True, text=True).stdout.strip() if secret("share") else ""
+        path = "/".join(p.strip("/") for p in (target["share"], target.get("path") or f"Muda Backup/{HOST}"))
+        return f"rclone::smb:{path}", [], {"RCLONE_SMB_HOST": target["host"], "RCLONE_SMB_USER": target.get("user") or "guest", "RCLONE_SMB_PASS": hidden}
+    raise Problem("none")
+
+
+def checked(target):
+    """Only what we know, and nothing that could be an option of another program."""
+    kind = target.get("kind")
+    word = {"host": r"[A-Za-z0-9][A-Za-z0-9.:-]*", "user": r"[A-Za-z0-9_][A-Za-z0-9_.@ -]*", "uuid": r"[A-Za-z0-9-]+", "port": r"\d{1,5}"}
+    fields = {"disk": ("uuid", "name", "host"), "folder": ("path",), "server": ("user", "host", "port", "path"), "share": ("user", "host", "share", "path")}.get(kind)
+    if not fields:
+        raise Problem("none")
+    got = {"kind": kind, **{f: str(target.get(f) or "").strip() for f in fields}}
+    for name, rule in word.items():
+        if got.get(name) and not re.fullmatch(rule, got[name]):
+            raise Problem("address")
+    if any(re.search(r"[\x00-\x1f]", v) for v in got.values()) or not got.get({"disk": "uuid", "folder": "path"}.get(kind, "host")) or kind == "share" and not got["share"]:
+        raise Problem("address")
+    if kind == "folder" and not os.path.isabs(got["path"]):
+        raise Problem("address")
+    if kind == "disk":
+        got["host"] = HOST
+    return got
+
+
+# --- restic ---
+
+class Restic:
+    def __init__(self, target=None, new=False, word=None):
+        if not shutil.which("restic"):
+            raise Problem("restic")
+        target = target or wishes()["backup"]["target"]
+        if not target:
+            raise Problem("none")
+        place, self.options, more = address(target, new)
+        word = word if word is not None else secret("backup")
+        if not word:
+            raise Problem("secret")
+        self.env = {**os.environ, **more, "RESTIC_REPOSITORY": place, "RESTIC_PASSWORD": word, "RESTIC_PROGRESS_FPS": "1", "LC_ALL": "C.UTF-8"}
+
+    def start(self, *args, **more):
+        return subprocess.Popen(["nice", "-n", "15", "restic", "--retry-lock", "5m", *self.options, *args], env=self.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                stdin=subprocess.DEVNULL, **more)
+
+    def run(self, *args, fine=(0,), **more):
+        proc = self.start(*args, **more)
+        text, bad = proc.communicate()
+        if proc.returncode not in fine:
+            raise Problem(reason(proc.returncode, bad.decode(errors="replace")))
+        return text.decode(errors="surrogateescape")
+
+    def lines(self, *args):
+        """Answers as they come, for lists that can be long."""
+        with tempfile.TemporaryFile() as bad:
+            proc = subprocess.Popen(["restic", "--retry-lock", "5m", *self.options, *args], env=self.env, stdout=subprocess.PIPE, stderr=bad, stdin=subprocess.DEVNULL)
+            for line in proc.stdout:
+                with contextlib.suppress(ValueError):
+                    yield json.loads(line)
+            if proc.wait():
+                bad.seek(0)
+                raise Problem(reason(proc.returncode, bad.read().decode(errors="replace")))
+
+
+def reason(status, text):
+    """restic 0.17 and newer say what it is by number."""
+    if status in (10, 11, 12):
+        return {10: "gone", 11: "locked", 12: "password"}[status]
+    last = text.strip().split("\n")
+    with contextlib.suppress(ValueError, AttributeError):
+        last = [json.loads(last[-1]).get("message", "")]
+    text = " ".join(last)
+    for words, word in (("Permission denied (", "ssh"), ("Host key verification failed", "hostkey"), ("Connection refused", "reach"), ("Could not resolve", "reach"),
+                        ("timed out", "reach"), ("No route to host", "reach"), ("no such host", "reach"), ("no space left", "full"), ("wrong password", "password")):
+        if words.lower() in text.lower():
+            return word
+    return text.removeprefix("Fatal: ")[:300] or "failed"
+
+
+def setup():
+    ask = json.loads(sys.stdin.read())
+    target, word = checked(ask["target"]), str(ask.get("password") or "")
+    if len(word) < 8 or "\n" in word:
+        raise Problem("short")
+    if target["kind"] == "share":
+        keep_secret("share", str(ask.get("secret") or ""))
+    tool = Restic(target, True, word)
+    existing = True
+    try:
+        tool.run("cat", "config", "--json")
+    except Problem as error:
+        if str(error) != "gone":
+            raise
+        existing = False
+        # Something that is no backup lies there: a folder of its own inside
+        if target["kind"] == "folder" and any(Path(target["path"]).iterdir()):
+            target["path"] = str(Path(target["path"]) / "Muda Backup" / HOST)
+            tool = Restic(target, True, word)
+            try:
+                tool.run("cat", "config", "--json")
+                existing = True
+            except Problem as again:
+                if str(again) != "gone":
+                    raise
+        if not existing:
+            tool.run("init", "--json")
+    keep_secret("backup", word)
+    TEST.unlink(missing_ok=True)
+    LAST.unlink(missing_ok=True)
+    wish("backup", target=target, on=True)
+    return {"ok": True, "existing": existing}
+
+
+# --- A run ---
+
+def outs():
+    plan = wishes()["backup"]
+    found = [*ALWAYS, *plan["patterns"]]
+    for kind in plan["skip"]:
+        found += SKIP.get(kind, [])
+    if "downloads" in plan["skip"]:
+        done = subprocess.run(["xdg-user-dir", "DOWNLOAD"], capture_output=True, text=True).stdout.strip() if shutil.which("xdg-user-dir") else ""
+        if done and Path(done) != HOME:
+            found.append(done)
+    target = plan["target"] or {}
+    if target.get("kind") == "folder":
+        found.append(target["path"])
+    return found
+
+
+def run():
+    plan = wishes()["backup"]
+    with lock("backup") as mine:
+        if not mine:
+            raise Problem("busy")
+        began = time.time()
+        proc = None
+
+        def end(*_):
+            if proc:
+                proc.send_signal(signal.SIGINT)
+            raise Problem("stopped")
+
+        signal.signal(signal.SIGTERM, end)
+        write(PROGRESS, {"running": True, "pid": os.getpid(), "started": began, "part": 0})
+        before = read(LAST, {})
+        try:
+            folders = [f for f in plan["folders"] if os.path.isdir(f)]
+            if not folders:
+                raise Problem("folders")
+            tool = Restic()
+            # Only locks that nobody holds any more
+            tool.run("unlock")
+            with tempfile.NamedTemporaryFile("w", suffix=".txt") as leave, tempfile.TemporaryFile() as bad:
+                leave.write("\n".join(outs()))
+                leave.flush()
+                proc = subprocess.Popen(["nice", "-n", "15", "restic", "--retry-lock", "5m", *tool.options, "backup", "--json", "--tag", TAG, "--host", HOST, "--exclude-caches",
+                                         "--exclude-file", leave.name, "--", *folders], env=tool.env, stdout=subprocess.PIPE, stderr=bad, stdin=subprocess.DEVNULL)
+                total = {}
+                for line in proc.stdout:
+                    said = json.loads(line) if line.startswith(b"{") else {}
+                    if said.get("message_type") == "status":
+                        write(PROGRESS, {"running": True, "pid": os.getpid(), "started": began, "part": said.get("percent_done", 0), "left": said.get("seconds_remaining", 0),
+                                         "files": said.get("files_done", 0), "size": said.get("bytes_done", 0)})
+                    elif said.get("message_type") == "summary":
+                        total = said
+                status = proc.wait()
+                proc = None
+                bad.seek(0)
+                errors = bad.read().decode(errors="replace")
+            # 3: a copy was made, some files could not be read
+            if status not in (0, 3):
+                raise Problem(reason(status, errors))
+            skipped = len(re.findall(r'"message_type":"error"', errors)) if status == 3 else 0
+            write(LAST, {"time": time.time(), "tried": time.time(), "error": "", "files": total.get("total_files_processed", 0), "size": total.get("total_bytes_processed", 0),
+                         "added": total.get("data_added_packed", 0), "skipped": skipped, "pruned": before.get("pruned", began)})
+            tidy(tool, plan)
+        except Problem as error:
+            stopped = str(error) == "stopped"
+            write(LAST, {**before, "tried": time.time(), "error": before.get("error", "") if stopped else str(error)})
+            raise
+        finally:
+            PROGRESS.unlink(missing_ok=True)
+    return {"ok": True}
+
+
+def tidy(tool, plan):
+    """Old copies go after each run, their data once a week: that part is slow."""
+    keep = KEEP.get(plan["keep"], ())
+    if not keep:
+        return
+    last = read(LAST, {})
+    heavy = time.time() - last.get("pruned", 0) > 7 * 86400
+    try:
+        tool.run("forget", "--tag", TAG, "--host", HOST, "--group-by", "host,tags", *keep, *(["--prune"] if heavy else []))
+        if heavy:
+            write(LAST, {**last, "pruned": time.time()})
+    except Problem as error:
+        # The copy itself is there; the next run tries again
+        write(LAST, {**last, "tidy": str(error)})
+
+
+def stop():
+    pid = read(PROGRESS, {}).get("pid", 0)
+    with contextlib.suppress(OSError):
+        if pid and b"backup.py" in Path(f"/proc/{pid}/cmdline").read_bytes() or pid and b"care.py" in Path(f"/proc/{pid}/cmdline").read_bytes():
+            os.kill(pid, signal.SIGTERM)
+    return {"ok": True}
+
+
+def on_battery():
+    supplies = []
+    for folder in Path("/sys/class/power_supply").glob("*"):
+        with contextlib.suppress(OSError):
+            if (folder / "type").read_text().strip() == "Battery" and not ((folder / "scope").exists() and (folder / "scope").read_text().strip() == "Device"):
+                supplies.append((folder / "status").read_text().strip())
+    return "Discharging" in supplies
+
+
+def due():
+    plan = wishes()["backup"]
+    if not plan["on"] or not plan["target"]:
+        return
+    last = read(LAST, {})
+    # A few minutes early is right: the clock itself is not exact
+    if time.time() - last.get("time", 0) > WAIT.get(plan["every"], 86400) - 900 and not on_battery():
+        try:
+            run()
+        except Problem as error:
+            if str(error) in ("busy", "stopped"):
+                return
+            complain(str(error))
+            return
+    if time.time() - read(TEST, {}).get("time", last.get("first", 0)) > 30 * 86400 and read(LAST, {}).get("time") and not on_battery():
+        with contextlib.suppress(Problem):
+            if not test()["good"]:
+                tell("The backup could not be read back", "Open Settings, Backup, to see what is wrong.", "dialog-warning")
+
+
+def complain(word):
+    """Once for each week without a copy; a place that is away for a day is nothing to tell."""
+    last = read(LAST, {})
+    if time.time() - max(last.get("time", 0), last.get("told", 0)) > 7 * 86400 and (last.get("time") or word not in ("away", "reach")):
+        write(LAST, {**last, "told": time.time()})
+        tell("No backup for a while", "The backup place is not there." if word in ("away", "reach") else "The last backup did not work. Settings, Backup, says why.", "dialog-warning")
+
+
+# --- Getting files back ---
+
+def stamp(text):
+    return datetime.fromisoformat(re.sub(r"(\.\d{6})\d*", r"\1", text).replace("Z", "+00:00")).timestamp()
+
+
+def copies(tool):
+    found = json.loads(tool.run("snapshots", "--json", "--tag", TAG) or "[]") or []
+    return sorted(({"id": s["short_id"], "time": stamp(s["time"]), "host": s.get("hostname", ""), "folders": s["paths"], "files": s.get("summary", {}).get("total_files_processed", 0),
+                    "size": s.get("summary", {}).get("total_bytes_processed", 0), "added": s.get("summary", {}).get("data_added_packed", 0)} for s in found), key=lambda s: -s["time"])
+
+
+def plain(path):
+    """A name with * or [ is a name, not a pattern."""
+    return re.sub(r"([\\*?\[\]])", r"\\\1", path)
+
+
+def versions(path):
+    path = os.path.abspath(os.path.expanduser(path))
+    here = os.lstat(path) if os.path.lexists(path) else None
+    tool = Restic()
+    known = {s["id"]: s for s in copies(tool)}
+    folder = bool(here and os.path.isdir(path) and not os.path.islink(path))
+    found = []
+    if folder:
+        inside = [s for s in known.values() if any(path == f or path.startswith(f.rstrip("/") + "/") for f in s["folders"])]
+        found = [{"copy": s["id"], "time": s["time"], "size": -1} for s in inside]
+    else:
+        for hit in json.loads(tool.run("find", "--json", "--tag", TAG, plain(path)) or "[]") or []:
+            for m in hit["matches"]:
+                if m["path"] == path and hit["snapshot"][:8] in known:
+                    folder |= m["type"] == "dir"
+                    found.append({"copy": hit["snapshot"][:8], "time": stamp(m["mtime"]) if m["type"] != "dir" else known[hit["snapshot"][:8]]["time"], "size": m.get("size", -1)})
+        # The same version in many copies is one version, from the newest of them
+        single = {}
+        for v in sorted(found, key=lambda v: -known[v["copy"]]["time"]):
+            single.setdefault((v["time"], v["size"]), v)
+        found = sorted(single.values(), key=lambda v: -v["time"])
+    now = {"time": here.st_mtime, "size": -1 if folder else here.st_size} if here else None
+    for v in found:
+        v["same"] = bool(now and not folder and abs(v["time"] - now["time"]) < 1 and v["size"] == now["size"])
+    return {"ok": True, "path": path, "folder": folder, "now": now, "versions": found}
+
+
+def browse(copy, path):
+    path = os.path.abspath(path)
+    entries = []
+    for node in Restic().lines("ls", "--json", copy_id(copy), path):
+        if node.get("struct_type") == "node" and node["path"] != path and os.path.dirname(node["path"]) == path:
+            entries.append({"name": node["name"], "path": node["path"], "folder": node["type"] == "dir", "size": node.get("size", -1), "time": stamp(node["mtime"])})
+    return {"ok": True, "copy": copy, "path": path, "entries": sorted(entries, key=lambda e: (not e["folder"], e["name"].lower()))}
+
+
+def copy_id(text):
+    if not re.fullmatch(r"[0-9a-f]{8,64}|latest", text):
+        raise Problem("value")
+    return text
+
+
+def beside(path, words):
+    """A name that is free: "Letter (from 2026-12-29 18.40).odt"."""
+    path = Path(path)
+    stem, end = (path.name, "") if path.is_dir() else (path.name[:-len(path.suffix)] if path.suffix else path.name, path.suffix)
+    for n in range(1, 1000):
+        other = path.with_name(f"{stem} ({words}{f' {n}' if n > 1 else ''}){end}")
+        if not os.path.lexists(other):
+            return other
+    raise Problem("name")
+
+
+def restore(copy, path, how):
+    path = os.path.abspath(path)
+    name, parent = os.path.basename(path), os.path.dirname(path)
+    if not name or how not in ("here", "beside", "look"):
+        raise Problem("value")
+    tool = Restic()
+    when = next((c["time"] for c in copies(tool) if c["id"] == copy_id(copy)[:8]), time.time())
+    if how == "look":
+        base = RUNTIME / "look"
+        base.mkdir(parents=True, exist_ok=True)
+    else:
+        base = Path(parent)
+        base.mkdir(parents=True, exist_ok=True)
+    # On the same disk, so that the last step is only a new name
+    folder = Path(tempfile.mkdtemp(prefix=".muda-restore-", dir=base))
+    try:
+        tool.run("restore", f"{copy}:{parent}", "--include", f"/{plain(name)}", "--target", str(folder))
+        got = folder / name
+        if not os.path.lexists(got):
+            raise Problem("notthere")
+        day = datetime.fromtimestamp(when).strftime("%Y-%m-%d %H.%M")
+        if how == "look":
+            if got.is_file() and not got.is_symlink():
+                got.chmod(0o400)
+            return {"ok": True, "path": str(got)}
+        goal = Path(path) if how == "here" else beside(path, f"from {day}")
+        if how == "here" and os.path.lexists(path):
+            os.rename(path, beside(path, f"before {datetime.now().strftime('%Y-%m-%d %H.%M')}"))
+        os.rename(got, goal)
+        return {"ok": True, "path": str(goal)}
+    except OSError as error:
+        raise Problem("write") from error
+    finally:
+        if how != "look":
+            shutil.rmtree(folder, ignore_errors=True)
+
+
+def test():
+    tool = Restic()
+    with lock("backup") as mine:
+        if not mine:
+            raise Problem("busy")
+        said = {"time": time.time(), "good": False, "file": "", "error": ""}
+        try:
+            tool.run("check", "--read-data-subset=2%")
+            # One of many, each with the same chance, without a list of all of them
+            pick, seen = None, 0
+            for node in tool.lines("ls", "--json", "--recursive", "latest", "--tag", TAG, "--host", HOST):
+                if node.get("type") == "file" and 0 < node.get("size", 0) < 50 << 20:
+                    seen += 1
+                    if random.randrange(seen) == 0:
+                        pick = node
+            if pick:
+                said["file"] = pick["path"]
+                proc = tool.start("dump", "latest", "--tag", TAG, "--host", HOST, "--", pick["path"])
+                body = proc.communicate()[0]
+                if proc.returncode or len(body) != pick["size"]:
+                    raise Problem("unreadable")
+                with contextlib.suppress(OSError):
+                    info = os.stat(pick["path"])
+                    if info.st_size == pick["size"] and abs(info.st_mtime - stamp(pick["mtime"])) < 0.001:
+                        if hashlib.sha256(Path(pick["path"]).read_bytes()).digest() != hashlib.sha256(body).digest():
+                            raise Problem("different")
+            said["good"] = True
+        except Problem as error:
+            said["error"] = str(error)
+            if said["error"] in ("reach", "away", "locked"):
+                raise
+        write(TEST, said)
+    return {"ok": True, **said}
+
+
+# --- Wishes ---
+
+def change(key, value):
+    allowed = {"on": ("on", "off"), "every": tuple(WAIT), "keep": tuple(KEEP)}
+    if value not in allowed.get(key, ()):
+        raise Problem("value")
+    wish("backup", **{key: value == "on" if key == "on" else value})
+    return {"ok": True}
+
+
+def skip(kind, how):
+    if kind not in SKIP:
+        raise Problem("value")
+    now = [k for k in wishes()["backup"]["skip"] if k != kind]
+    wish("backup", skip=[*now, kind] if how == "on" else now)
+    return {"ok": True}
+
+
+def entry(key, how, text):
+    if key == "folders":
+        text = os.path.abspath(os.path.expanduser(text))
+        if how == "add" and not os.path.isdir(text):
+            raise Problem("value")
+    text = text.strip()
+    if not text or "\n" in text:
+        raise Problem("value")
+    now = [t for t in wishes()["backup"][key] if t != text]
+    if key == "folders" and how == "add":
+        # The home folder holds the others already
+        now = [t for t in now if not t.startswith(text.rstrip("/") + "/")]
+        if any(text.startswith(t.rstrip("/") + "/") for t in now):
+            return {"ok": True}
+    wish("backup", **{key: [*now, text] if how == "add" else now})
+    return {"ok": True}
+
+
+def whole(how):
+    now = [f for f in wishes()["backup"]["folders"] if not f.startswith(f"{HOME}/") and f != str(HOME)]
+    wish("backup", folders=[str(HOME), *now] if how == "on" else [*storage.user_folders().values(), *now])
+    return {"ok": True}
+
+
+def forget():
+    drop_secrets()
+    for file in (LAST, TEST):
+        file.unlink(missing_ok=True)
+    wish("backup", target=None, on=False)
+    return {"ok": True}
+
+
+def status():
+    plan, last = wishes()["backup"], read(LAST, {})
+    now = read(PROGRESS, {})
+    if now and not os.path.exists(f"/proc/{now.get('pid', 0)}"):  # it was killed
+        PROGRESS.unlink(missing_ok=True)
+    late = bool(plan["on"] and plan["target"] and last.get("tried") and time.time() - last.get("time", 0) > max(7 * 86400, 2 * WAIT.get(plan["every"], 86400)))
+    return {"ok": True, "tool": shutil.which("restic") is not None, "share": shutil.which("rclone") is not None, "wishes": plan, "last": last, "test": read(TEST, {}), "late": late,
+            "home": str(HOME), "folders": storage.user_folders(), "keyring": not read(SECRETS, {}), "disks": disks() if shutil.which("lsblk") else []}
+
+
+COMMANDS = {"status": status, "setup": setup, "set": change, "skip": skip, "folder": lambda how, path: entry("folders", how, path), "whole": whole, "pattern": lambda how, text: entry("patterns", how, text),
+            "run": run, "stop": stop, "list": lambda: {"ok": True, "copies": copies(Restic())}, "versions": versions, "browse": browse, "restore": restore, "test": test, "forget": forget}
+
+if __name__ == "__main__":
+    os.umask(0o077)
+    try:
+        answer = COMMANDS[sys.argv[1]](*sys.argv[2:])
+    except (Problem, OSError, ValueError, KeyError, TypeError, IndexError, subprocess.SubprocessError) as problem:
+        answer = {"ok": False, "error": str(problem)}
+    print(json.dumps(answer))

@@ -16,8 +16,8 @@ Item {
     property string screenName: ""
 
     // The tiles of Windows that have something behind them here, in its order. Without: Live captions,
-    // Cast, Nearby sharing
-    readonly property var defaultToggles: ["network", "bluetooth", "airplane", "accessibility", "energySaver", "nightLight", "project", "hotspot"]
+    // Cast
+    readonly property var defaultToggles: ["network", "bluetooth", "airplane", "accessibility", "energySaver", "nightLight", "project", "hotspot", "near", "security"]
     property var toggles: root.defaultToggles
     // As Windows does: no tile for what this computer does not have
     readonly property var shownToggles: (root.toggles ?? []).filter(name => {
@@ -36,6 +36,10 @@ Item {
             return nightLight.available;
         case "hotspot":
             return hotspot.available;
+        case "near":
+            return near.available;
+        case "security":
+            return Boolean(root.services?.security?.mode);
         case "project":
             return (root.services?.system?.displays?.length ?? 0) > 1;
         default:
@@ -58,6 +62,9 @@ Item {
         services: root.services
         bus: root.bus
         screenName: root.screenName
+    }
+    readonly property NearToggle near: NearToggle {
+        services: root.services
     }
     readonly property NightLightToggle nightLight: NightLightToggle {
         services: root.services
@@ -119,6 +126,10 @@ Item {
             return projectToggleComp;
         case "hotspot":
             return hotspotToggleComp;
+        case "near":
+            return nearToggleComp;
+        case "security":
+            return securityToggleComp;
         case "powerProfile":
             return powerProfileToggleComp;
         case "darkMode":
@@ -322,6 +333,33 @@ Item {
     }
 
     Component {
+        id: securityControlComp
+
+        SecurityControl {
+            services: root.services
+            bus: root.bus
+            screenName: root.screenName
+        }
+    }
+
+    Component {
+        id: securityToggleComp
+
+        ActionCenterToggleButton {
+            toggleModel: QuickToggleModel {
+                name: root.services?.security?.current?.title ?? root.tr("Security")
+                toggled: !["none", "open"].includes(root.services?.security?.level ?? "none")
+                hasMenu: true
+                mainAction: null
+            }
+            icon: "shield"
+            menuOnly: true
+            menu: securityControlComp
+            onOpenMenuRequested: pageComp => root.openMenuRequested(pageComp)
+        }
+    }
+
+    Component {
         id: projectControlComp
 
         ProjectControl {
@@ -388,6 +426,16 @@ Item {
 
         ActionCenterToggleButton {
             toggleModel: root.hotspot
+            icon: toggleModel.icon
+        }
+    }
+
+    Component {
+        id: nearToggleComp
+
+        ActionCenterToggleButton {
+            toggleModel: root.near
+            name: toggleModel.statusText || toggleModel.name
             icon: toggleModel.icon
         }
     }

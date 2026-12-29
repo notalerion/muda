@@ -36,11 +36,11 @@ Scope {
             timeout.stop();
     }
 
-    // A key pressed while waiting, from Keys.onPressed. True once it was enough for a shortcut
-    function pressed(event: var): bool {
+    // The keys of an event as they are written here, "CTRL + C"; "" while only Shift and the like are down
+    function combine(event: var): string {
         const alone = [Qt.Key_Shift, Qt.Key_Control, Qt.Key_Alt, Qt.Key_Meta, Qt.Key_Super_L, Qt.Key_Super_R, Qt.Key_AltGr, Qt.Key_CapsLock];
-        if (root.waiting === "" || alone.includes(event.key))
-            return false;
+        if (alone.includes(event.key))
+            return "";
         const mods = [];
         if (event.modifiers & Qt.ControlModifier)
             mods.push("CTRL");
@@ -50,19 +50,27 @@ Scope {
             mods.push("ALT");
         if (event.modifiers & Qt.ShiftModifier)
             mods.push("SHIFT");
-        const id = root.waiting;
-        if (event.key === Qt.Key_Escape && mods.length === 0) {
-            root.wait("");
-            return true;
-        }
         const letter = event.key >= Qt.Key_A && event.key <= Qt.Key_Z ? String.fromCharCode(event.key) : "";
         const f = event.key >= Qt.Key_F1 && event.key <= Qt.Key_F24 ? `F${event.key - Qt.Key_F1 + 1}` : "";
         const name = letter || f || root.special[event.key] || (event.nativeScanCode > 0 ? `code:${event.nativeScanCode}` : "");
+        return name === "" ? "" : [...mods, name].join(" + ");
+    }
+
+    // A key pressed while waiting, from Keys.onPressed. True once it was enough for a shortcut
+    function pressed(event: var): bool {
+        const key = root.waiting === "" ? "" : root.combine(event);
+        if (key === "")
+            return false;
+        const id = root.waiting;
+        if (key === "Escape") {
+            root.wait("");
+            return true;
+        }
         // A letter alone would be gone from every text
-        if (name === "" || (mods.filter(m => m !== "SHIFT").length === 0 && f === "" && event.key !== Qt.Key_Print && event.key !== Qt.Key_Pause))
+        if (!/(CTRL|SUPER|ALT) \+ /.test(key) && !/(^| )(F\d+|Print|Pause)$/.test(key))
             return false;
         root.wait("");
-        root.set(id, [...mods, name].join(" + "));
+        root.set(id, key);
         return true;
     }
 

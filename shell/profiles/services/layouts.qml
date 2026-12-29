@@ -21,6 +21,10 @@ Scope {
     property string error: ""
 
     property var chosen: []
+    // Keyboards with a layout of their own (deviceKeys): theirs is not the one of the system
+    property var apart: []
+
+    onApartChanged: devices.running = true
 
     function step(by: int): void {
         if (root.list.length > 1)
@@ -93,7 +97,9 @@ Scope {
         stdout: StdioCollector {
             onStreamFinished: {
                 try {
-                    const boards = JSON.parse(text).keyboards;
+                    const every = JSON.parse(text).keyboards;
+                    const usual = every.filter(k => !root.apart.includes(k.name));
+                    const boards = usual.length > 0 ? usual : every;
                     const board = boards.find(k => k.main) ?? boards[0];
                     if (!board)
                         return;

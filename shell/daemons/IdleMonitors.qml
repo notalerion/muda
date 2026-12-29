@@ -14,7 +14,7 @@ Scope {
 
     property bool restarting: false
     readonly property bool enabled: {
-        if (restarting || Power.awake || Power.mediaPlaying || Power.idleBlocked)
+        if (restarting || (Power.awake && Power.awakeScreen) || Power.mediaPlaying || Power.idleBlocked)
             return false;
         if (GlobalConfig.general.idle.inhibitWhenCharging && !Power.onBattery)
             return false;
@@ -70,7 +70,7 @@ Scope {
 
     Step {
         step: "sleep"
-        able: Power.canSuspend && !Power.sleepBlocked
+        able: Power.canSuspend && !Power.awake && !Power.sleepBlocked
         onIsIdleChanged: {
             if (isIdle)
                 Power.act("sleep", false);
@@ -80,7 +80,7 @@ Scope {
     Step {
         // Later than sleep: the machine does it out of sleep, see Power.act
         step: "hibernate"
-        able: Power.canHibernate && !Power.sleepBlocked && !(Power.canSuspend && Power.plan.sleep > 0 && Power.plan.sleep < Power.plan.hibernate)
+        able: Power.canHibernate && !Power.awake && !Power.sleepBlocked && !(Power.canSuspend && Power.plan.sleep > 0 && Power.plan.sleep < Power.plan.hibernate)
         onIsIdleChanged: {
             if (isIdle)
                 Power.act("hibernate", false);
@@ -102,7 +102,7 @@ Scope {
         IdleMonitor {
             required property var modelData
 
-            enabled: root.enabled && (modelData.enabled ?? true) && !(modelData.inhibitWhenAudio && Players.list.some(p => p.isPlaying)) && !(modelData.inhibitWhenCharging && !Power.onBattery)
+            enabled: root.enabled && !Power.awake && (modelData.enabled ?? true) && !(modelData.inhibitWhenAudio && Players.list.some(p => p.isPlaying)) && !(modelData.inhibitWhenCharging && !Power.onBattery)
             timeout: modelData.timeout
             respectInhibitors: modelData.respectInhibitors ?? true
             onIsIdleChanged: root.handleIdleAction(isIdle ? modelData.idleAction : modelData.returnAction)

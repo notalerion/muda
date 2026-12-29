@@ -1,0 +1,130 @@
+{
+  "format": 1,
+  "id": "openrazer",
+  "name": "Razer",
+  "level": "maker",
+  "tried": false,
+  "note": "Through the service of OpenRazer (package openrazer-daemon).",
+  "match": [
+    {
+      "dbus": "session:org.razer"
+    }
+  ],
+  "light": [
+    {
+      "id": "razer",
+      "name": "Razer",
+      "each": {
+        "dbus": "session",
+        "service": "org.razer",
+        "path": "/org/razer/device/*"
+      },
+      "name_from": {
+        "dbus": "session",
+        "service": "org.razer",
+        "path": "{path}",
+        "interface": "razer.device.misc",
+        "method": "getDeviceName"
+      },
+      "level": {
+        "max": 100,
+        "get": {
+          "dbus": "session",
+          "service": "org.razer",
+          "path": "{path}",
+          "interface": "razer.device.lighting.brightness",
+          "method": "getBrightness"
+        },
+        "set": {
+          "dbus": "session",
+          "service": "org.razer",
+          "path": "{path}",
+          "interface": "razer.device.lighting.brightness",
+          "method": "setBrightness",
+          "args": [
+            "d",
+            "{level}"
+          ]
+        }
+      },
+      "effects": {
+        "static": {
+          "name": "One colour",
+          "colors": 1,
+          "set": {
+            "dbus": "session",
+            "service": "org.razer",
+            "path": "{path}",
+            "interface": "razer.device.lighting.chroma",
+            "method": "setStatic",
+            "args": [
+              "yyy",
+              "{r}",
+              "{g}",
+              "{b}"
+            ]
+          }
+        },
+        "breathe": {
+          "name": "Breathing",
+          "colors": 2,
+          "set": [
+            {
+              "dbus": "session",
+              "service": "org.razer",
+              "path": "{path}",
+              "interface": "razer.device.lighting.chroma",
+              "method": "setBreathDual",
+              "args": [
+                "yyyyyy",
+                "{r}",
+                "{g}",
+                "{b}",
+                "{r2}",
+                "{g2}",
+                "{b2}"
+              ]
+            },
+            {
+              "dbus": "session",
+              "service": "org.razer",
+              "path": "{path}",
+              "interface": "razer.device.lighting.chroma",
+              "method": "setBreathSingle",
+              "args": [
+                "yyy",
+                "{r}",
+                "{g}",
+                "{b}"
+              ]
+            }
+          ]
+        },
+        "rainbow": {
+          "name": "Rainbow",
+          "set": {
+            "dbus": "session",
+            "service": "org.razer",
+            "path": "{path}",
+            "interface": "razer.device.lighting.chroma",
+            "method": "setSpectrum"
+          }
+        },
+        "wave": {
+          "name": "Wave",
+          "set": {
+            "dbus": "session",
+            "service": "org.razer",
+            "path": "{path}",
+            "interface": "razer.device.lighting.chroma",
+            "method": "setWave",
+            "args": [
+              "i",
+              "1"
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

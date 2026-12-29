@@ -29,3 +29,4 @@ hl.gesture({
 
 -- What the user chose in Settings, over input.lua and the gestures above
 require("hyprland.input_kept").load()
+require("hyprland.touch").apply()
