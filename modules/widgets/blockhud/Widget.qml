@@ -24,7 +24,9 @@ Item {
         const used = {};
         for (const a of root.apps?.entries ?? [])
             used[a.id] = a.frequency || 0;
-        const all = DesktopEntries.applications.values.slice().sort((a, b) => defaults.includes(b.id) - defaults.includes(a.id) || (used[b.id] ?? 0) - (used[a.id] ?? 0) || (a.id < b.id ? -1 : 1));
+        // A browser may be the default for mail too: the first in the list counts
+        const rank = a => defaults.includes(a.id) ? defaults.indexOf(a.id) : 99;
+        const all = DesktopEntries.applications.values.slice().sort((a, b) => rank(a) - rank(b) || (used[b.id] ?? 0) - (used[a.id] ?? 0) || (a.id < b.id ? -1 : 1));
         const kinds = ["WebBrowser", "FileManager", "TerminalEmulator", "TextEditor", "Calculator", "Player", "Viewer", "Email", "Game"];
         return kinds.map(k => all.find(a => a.categories.includes(k))?.id ?? "").filter((id, i, l) => id !== "" && l.indexOf(id) === i);
     }
