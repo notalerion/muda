@@ -6,6 +6,7 @@
   open computer|trash     This PC, the wastebasket
   open PATH|ADDRESS       a folder here; a file or a web address in the program the user has for it
   open --select FILE      its folder, with the file marked
+  open --instead-of PID PATH   a window that takes the place of that one, on its desktop
 
 The user's own Dolphin and its settings stay as they are. Without the module, or without Dolphin, the
 desktop's usual opener does it, and who chose another file manager in Settings gets that one.
@@ -16,6 +17,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 import urllib.parse
 from pathlib import Path
 
@@ -107,8 +109,36 @@ def start(command, env):
                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
+def windows():
+    try:
+        said = subprocess.run(["hyprctl", "clients", "-j"], capture_output=True, text=True, timeout=5).stdout
+        return [w for w in json.loads(said) if w["class"] == "org.kde.dolphin"]
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+        return []
+
+
+def bring(before, desktop):
+    """The new window to the desktop of the one it stands for."""
+    for _ in range(40):
+        for w in windows():
+            if w["address"] not in before:
+                if w["workspace"]["id"] != desktop:
+                    subprocess.run(["hyprctl", "dispatch", f'hl.dsp.window.move({{ window = "address:{w["address"]}", workspace = "{desktop}", follow = false }})'],
+                                   stdout=subprocess.DEVNULL)
+                return
+        time.sleep(0.1)
+
+
 def main():
     args = sys.argv[1:]
+    if args[:1] == ["--instead-of"] and len(args) == 3:
+        there = windows()
+        old = next((w for w in there if str(w["pid"]) == args[1]), None)
+        sys.argv[1:] = args[2:]
+        done = main()
+        if old and old["workspace"]["id"] > 0:
+            bring({w["address"] for w in there}, old["workspace"]["id"])
+        return done
     if args and args[0] in ("-h", "--help"):
         print(__doc__)
         return 0
@@ -137,6 +167,7 @@ def main():
     if not dolphin:
         start([usual, "trash:///" if target == "trash" else str(Path.home()) if target in ("", "computer") else os.path.dirname(target) if select else target], env)
         return 0
+    env["MUDA_FILES_OPEN"] = str(HERE / "open")  # the plugin opens it again when the style changes
     command, page = [dolphin], False
     if ours:
         command = [str(launch)]

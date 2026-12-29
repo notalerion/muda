@@ -601,6 +601,31 @@ private:
     QAbstractItemView *m_view;
 };
 
+// --- Another style ---
+
+// A program cannot change its style while it runs. A window with one tab opens again in the look of the new
+// style, same folder, same desktop, and this one goes; what it still copies is finished first (KIO holds the
+// program). Windows with several tabs stay: their other folders would be lost.
+void openAgain(QMainWindow *window, const QUrl &url)
+{
+    auto env = QProcessEnvironment::systemEnvironment();
+    for (const char *list : {"PATH", "XDG_CONFIG_DIRS", "XDG_DATA_DIRS", "QT_PLUGIN_PATH"}) { // without the old look
+        QStringList parts = env.value(list).split(':', Qt::SkipEmptyParts);
+        parts.removeIf([](const QString &part) { return part.contains("/muda/files/") || part.endsWith("/muda/qt"); });
+        if (parts.isEmpty()) env.remove(list);
+        else env.insert(list, parts.join(':'));
+    }
+    env.remove("MUDA_FILES_UI");
+    env.remove("MUDA_FILES_STATE");
+    env.remove("LANGUAGE");
+    QProcess open;
+    open.setProcessEnvironment(env);
+    open.setProgram("python3");
+    const QString page = isPc(url) || isHome(url) ? "computer" : url.scheme() == "trash" ? "trash" : url.isLocalFile() ? url.toLocalFile() : url.toString();
+    open.setArguments({env.value("MUDA_FILES_OPEN"), "--instead-of", QString::number(QCoreApplication::applicationPid()), page});
+    if (open.startDetached()) QTimer::singleShot(1500, window, &QWidget::close);
+}
+
 // --- One window ---
 
 class Window : public QObject
@@ -629,6 +654,13 @@ public:
         if (m_pages)
             if (KUrlNavigator *address = navigator()) m_url = address->locationUrl();
         m_later.start();
+        // The file is replaced as a whole, so its folder is watched
+        if (!qEnvironmentVariableIsSet("MUDA_FILES_OPEN")) return; // not opened by modules/files/open
+        m_style.addPath(QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + "/muda");
+        connect(&m_style, &QFileSystemWatcher::directoryChanged, &m_restyle, qOverload<>(&QTimer::start));
+        m_restyle.setSingleShot(true);
+        m_restyle.setInterval(3000); // the look for the file manager is made in that time
+        connect(&m_restyle, &QTimer::timeout, this, &Window::follow);
     }
 
     void dress() // also after KDE has made the toolbars again
@@ -730,6 +762,17 @@ private:
         for (QWidget *w : page->findChildren<QWidget *>())
             if (w->inherits("DolphinViewContainer") && !w->isHidden()) return w;
         return nullptr;
+    }
+
+    void follow()
+    {
+        QFile file(QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + "/muda/profile");
+        if (!file.open(QIODevice::ReadOnly)) return;
+        const QString style = QString::fromUtf8(file.readAll()).trimmed();
+        const bool plain = style.isEmpty() || style == "default" || style == "none";
+        if (!plain && style != "windows" && style != "nothing") return; // a style of the user: it may have any look
+        if (look == (plain ? Look::Plain : style == "windows" ? Look::Windows : Look::Nothing)) return;
+        if (m_pages && m_pages->count() == 1 && m_url.isValid()) openAgain(m_window, m_url);
     }
 
     KUrlNavigator *navigator() const
@@ -1026,6 +1069,8 @@ private:
     QPushButton *m_home = nullptr;
     FolderTree *m_tree = nullptr;
     QTimer m_later;
+    QTimer m_restyle;
+    QFileSystemWatcher m_style;
     QString m_theirs; // the title Dolphin gave
     bool m_naming = false;
     QUrl m_url;

@@ -14,7 +14,10 @@ Searcher {
             return;
         appDb.incrementFrequency(entry.id);
 
-        if (entry.runInTerminal)
+        // Dolphin opens one way everywhere: so it has the look of the style, and follows it
+        if (entry.id === "org.kde.dolphin")
+            Quickshell.execDetached([`${Quickshell.env("MUDA_MODULES_ROOT") || Quickshell.shellPath("../modules")}/files/open`]);
+        else if (entry.runInTerminal)
             AppRun.role("terminal", ["-e", `${Quickshell.shellDir}/assets/wrap_term_launch.sh`, ...entry.command]);
         else
             AppRun.start(entry.command, entry.workingDirectory);

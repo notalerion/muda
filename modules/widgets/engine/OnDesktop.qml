@@ -22,6 +22,7 @@ Variants {
         readonly property var own: Quickshell.screens.find(s => s.name === win.spot.screen) ?? Quickshell.screens[0]
         property real x: 0
         property real y: 0
+        property point to
         // A window that hides all of it: then it rests
         readonly property bool hidden: {
             const wm = root.engine.services?.wm;
@@ -58,8 +59,50 @@ Variants {
         WlrLayershell.layer: WlrLayer.Bottom
         WlrLayershell.keyboardFocus: WlrKeyboardFocus.OnDemand
 
+        // The copy goes when the window has arrived
+        Timer {
+            id: landing
+
+            interval: 150
+        }
+
+        LazyLoader {
+            id: copy
+
+            active: card.held || landing.running
+
+            PanelWindow {
+                screen: win.own
+                color: "transparent"
+                anchors {
+                    left: true
+                    right: true
+                    top: true
+                    bottom: true
+                }
+                exclusionMode: ExclusionMode.Ignore
+                mask: Region {}
+                WlrLayershell.namespace: "muda-widget-copy"
+                WlrLayershell.layer: WlrLayer.Bottom
+
+                Card {
+                    x: win.to.x
+                    y: win.to.y
+                    engine: root.engine
+                    key: win.modelData
+                    screen: win.own?.name ?? ""
+                    onDesktop: true
+                    live: true
+                    dress: card.dress
+                    zoom: card.zoom
+                }
+            }
+        }
+
         Card {
             id: card
+
+            opacity: copy.item?.backingWindowVisible ? 0 : 1
 
             property point from
             property bool held: false
@@ -79,7 +122,8 @@ Variants {
                     card.from = Qt.point(event.x, event.y);
                 }
 
-                // The window goes with the pointer, so each step is measured from the place where it was taken
+                // The window stays where it was taken until it is let go: moved while held, it would measure the pointer
+                // against a place it has already left, and jump. What moves is a copy, on a window that keeps still
                 function onPositionChanged(event: var): void {
                     if (!card.grip.pressed || !(event.buttons & Qt.LeftButton))
                         return;
@@ -87,14 +131,15 @@ Variants {
                     if (!card.held && Math.hypot(dx, dy) < 8)
                         return;
                     card.held = true;
-                    win.x = Math.max(0, Math.min(win.x + dx, win.own.width - card.shownWidth));
-                    win.y = Math.max(0, Math.min(win.y + dy, win.own.height - card.shownHeight));
+                    win.to = Qt.point(Math.max(0, Math.min(win.x + dx, win.own.width - card.shownWidth)), Math.max(0, Math.min(win.y + dy, win.own.height - card.shownHeight)));
                 }
 
                 function onReleased(): void {
-                    if (card.held)
-                        root.engine.place(win.modelData, win.x, win.y);
+                    if (!card.held)
+                        return;
                     card.held = false;
+                    landing.restart();
+                    root.engine.place(win.modelData, win.to.x, win.to.y);
                 }
             }
         }

@@ -57,7 +57,7 @@ Variants {
         WlrLayershell.layer: WlrLayer.Overlay
         WlrLayershell.keyboardFocus: WlrKeyboardFocus.OnDemand
 
-        // Edges and middles of the others and of the screen, else a grid of 12
+        // Edges and middles of the others and of the screen
         function near(at: real, length: real, marks: var): var {
             if (!root.snap)
                 return { at, mark: -1 };
@@ -65,7 +65,7 @@ Variants {
                 for (const part of [0, 0.5, 1])
                     if (Math.abs(at + length * part - m) < 8)
                         return { at: m - length * part, mark: m };
-            return { at: Math.round(at / 12) * 12, mark: -1 };
+            return { at: Math.round(at), mark: -1 };
         }
 
         function marks(key: string, across: bool): var {

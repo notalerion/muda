@@ -9,7 +9,8 @@ for r in "$HOME"/.local/share/muda/releases/*/; do
         [[ -x $f ]] || chmod 644 "$r$f"
         [[ $f != shell/* ]] || { mkdir -p "$r$q/$(dirname "${f#shell/}")"; cp "$f" "$r$q/${f#shell/}"; [[ ! -x $f ]] || chmod +x "$r$q/${f#shell/}"; }
     done
-    cp build/plugins/muda-explorer.so "$r/build/plugins/" 2>/dev/null
+    e=$r/build/plugins/muda-explorer.so
+    cmp -s build/plugins/muda-explorer.so "$e" || { cp build/plugins/muda-explorer.so "$e.new" && mv "$e.new" "$e"; } # an open Dolphin has it in use
 done
 # The parts of the plugin that were built since (ninja -C build/obj/tree/shell)
 t=build/obj/tree/shell
