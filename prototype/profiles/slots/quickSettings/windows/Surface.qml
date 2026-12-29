@@ -114,6 +114,20 @@ Scope {
         color: "transparent"
         exclusiveZone: 0
 
+        // Not where the panel is: which of the two windows lies on top is up to the compositor
+        mask: Region {
+            width: backdropWin.width
+            height: backdropWin.height
+
+            Region {
+                x: backdropWin.width - cardWin.width
+                y: root.barAtBottom ? backdropWin.height - cardWin.height : 0
+                width: cardWin.width
+                height: cardWin.height
+                intersection: Intersection.Subtract
+            }
+        }
+
         WlrLayershell.namespace: "muda-proto-quickSettings-backdrop-windows"
         WlrLayershell.layer: WlrLayer.Overlay
         WlrLayershell.exclusionMode: ExclusionMode.Normal

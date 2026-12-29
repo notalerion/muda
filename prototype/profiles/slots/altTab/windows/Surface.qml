@@ -258,6 +258,20 @@ Scope {
         color: "transparent"
         exclusiveZone: 0
 
+        // Not where the panel is: which of the two windows lies on top is up to the compositor
+        mask: Region {
+            width: backdropWin.width
+            height: backdropWin.height
+
+            Region {
+                x: Math.round((backdropWin.width - cardWin.width) / 2)
+                y: Math.round((backdropWin.height - cardWin.height) / 2)
+                width: cardWin.width
+                height: cardWin.height
+                intersection: Intersection.Subtract
+            }
+        }
+
         anchors {
             top: true
             bottom: true

@@ -150,6 +150,20 @@ Scope {
         color: "transparent"
         exclusiveZone: 0
 
+        // Not where the panel is: which of the two windows lies on top is up to the compositor
+        mask: Region {
+            width: backdropWin.width
+            height: backdropWin.height
+
+            Region {
+                x: backdropWin.width - width
+                y: 0
+                width: (centerLoader.item as CenterWindow)?.width ?? 0
+                height: backdropWin.height
+                intersection: Intersection.Subtract
+            }
+        }
+
         WlrLayershell.namespace: "muda-proto-notifications-backdrop-windows"
         WlrLayershell.layer: WlrLayer.Overlay
         WlrLayershell.exclusionMode: ExclusionMode.Normal

@@ -87,7 +87,8 @@ BarButton {
         WAppIcon {
             id: iconWidget
 
-            anchors.left: parent.left
+            // The button gives its content more room than the icon needs
+            x: root.label !== "" ? 0 : Math.round((parent.width - width) / 2)
             anchors.verticalCenter: parent.verticalCenter
             iconName: root.iconName
             implicitSize: root.iconSize
