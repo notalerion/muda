@@ -9,6 +9,7 @@ import Quickshell
 import Quickshell.Hyprland
 import Caelestia.Config
 import Caelestia.Scheme
+import qs.modules.launcher.services as LauncherServices
 import qs.services
 
 Scope {
@@ -115,6 +116,13 @@ Scope {
                 return;
             if (parts[1] === "toggle" && root.slots.includes(parts[2]) && !root.provides(parts[2])) {
                 root.show(parts[2], "toggle"); // those of a style are opened by ProfileHost
+            } else if (parts[1] === "toggle" && parts[2] === "wallpaper" && !root.provides("wallpaper")) {
+                // Caelestia itself chooses wallpapers in its launcher
+                const screenState = ShellState.forActive();
+                if (screenState) {
+                    LauncherServices.Actions.startWith = screenState.launcher ? "" : `${GlobalConfig.launcher.actionPrefix}wallpaper `;
+                    screenState.launcher = !screenState.launcher;
+                }
             } else if (parts[1] === "event" && (parts[2] === "layouts.next" || parts[2] === "layouts.prev")) {
                 root.services.layouts.step(parts[2] === "layouts.next" ? 1 : -1);
                 root.show("layouts", "open");

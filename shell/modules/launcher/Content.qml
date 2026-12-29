@@ -107,12 +107,21 @@ Item {
             }
         }
 
-        Component.onCompleted: forceActiveFocus()
+        function takeStart(): void {
+            text = Actions.startWith;
+            Actions.startWith = "";
+        }
+
+        Component.onCompleted: {
+            forceActiveFocus();
+            Qt.callLater(takeStart); // after the lists are there, as if it was typed
+        }
 
         Connections {
             function onLauncherChanged(): void {
-                if (!root.screenState.launcher)
-                    search.text = "";
+                // Opened again while it closes. Not emptied on closing: the lists would change places meanwhile
+                if (root.screenState.launcher)
+                    search.takeStart();
             }
 
             function onSessionChanged(): void {

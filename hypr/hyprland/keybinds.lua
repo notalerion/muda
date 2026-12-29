@@ -62,7 +62,7 @@ local ABOUT = {
     kbColorPicker = "System|Pick a colour", kbVolumeMute = "Media|Mute", kbMediaToggle = "Media|Play or pause", kbMediaNext = "Media|Next track", kbMediaPrev = "Media|Previous track",
     kbClipboard = "Text|Clipboard history", kbEmoji = "Text|Emoji, symbols and kaomoji",
     kbLayoutNext = "Text|Next keyboard layout", kbLayoutPrev = "Text|Previous keyboard layout",
-    kbShortcuts = "System|All shortcuts",
+    kbWallpaper = "System|Choose the wallpaper", kbShortcuts = "System|All shortcuts",
     kbMagnifyMore = "Accessibility|Magnifier: larger", kbMagnifyLess = "Accessibility|Magnifier: smaller", kbMagnifyOff = "Accessibility|Magnifier: off",
 }
 local function about(keybinds)
@@ -298,6 +298,7 @@ create_bind(vars.kbClipboardDel, hl.dsp.event("muda-shell>>toggle>>clipboard"))
 create_bind(vars.kbEmoji, hl.dsp.event("muda-shell>>toggle>>emoji"))
 create_bind(vars.kbLayoutNext, hl.dsp.event("muda-shell>>event>>layouts.next"))
 create_bind(vars.kbLayoutPrev, hl.dsp.event("muda-shell>>event>>layouts.prev"))
+create_bind(vars.kbWallpaper, hl.dsp.event("muda-shell>>toggle>>wallpaper"))
 create_bind(vars.kbShortcuts, hl.dsp.event("muda-shell>>toggle>>shortcuts"))
 create_bind(vars.kbMagnifyMore, function() tools.magnify(1) end, repeating)
 create_bind(vars.kbMagnifyLess, function() tools.magnify(-1) end, repeating)

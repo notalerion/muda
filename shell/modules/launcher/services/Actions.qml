@@ -13,6 +13,9 @@ import qs.modules.launcher
 Searcher {
     id: root
 
+    // What the launcher has typed in when it opens next
+    property string startWith
+
     function transformSearch(search: string): string {
         return search.slice(GlobalConfig.launcher.actionPrefix.length);
     }

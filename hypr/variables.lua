@@ -180,5 +180,6 @@ return {
     kbMagnifyMore              = "SUPER + KP_Add",
     kbMagnifyLess              = "SUPER + KP_Subtract",
     kbMagnifyOff               = "SUPER + Escape",
+    kbWallpaper                = "SUPER + SHIFT + W",
     kbShortcuts                = "SUPER + SHIFT + Slash",
 }

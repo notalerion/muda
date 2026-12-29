@@ -201,7 +201,31 @@ Scope {
             return PersistentState.wallpaperPlaying;
         }
 
+        function set(path: string): void {
+            Wallpapers.setWallpaper(path);
+        }
+
+        function get(): string {
+            return Wallpapers.current;
+        }
+
         target: "wallpaper"
+    }
+
+    InternalIpc.Handler {
+        function set(name: string, flavour: string): void {
+            Colours.setScheme(name, flavour);
+        }
+
+        function setMode(mode: string): void {
+            Colours.setMode(mode === "light" ? ColoursImpl.Light : ColoursImpl.Dark);
+        }
+
+        function get(): string {
+            return `${Colours.scheme} ${Colours.flavour} ${Colours.mode === ColoursImpl.Light ? "light" : "dark"}`;
+        }
+
+        target: "scheme"
     }
 
     LoggingCategory {
