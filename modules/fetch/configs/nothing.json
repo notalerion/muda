@@ -3,17 +3,48 @@
     "type": "file",
     "source": "__LOGO_DIR__/nothing.txt",
     "color": {
-      "1": "white",
-      "2": "red"
+      "1": "#ffffff",
+      "2": "#d71921",
+      "3": "#8c8c8c",
+      "4": "#4a4a4a"
     },
     "padding": {
-      "top": 1,
+      "top": 0,
       "left": 2,
-      "right": 3
+      "right": 5
     }
   },
   "display": {
-    "separator": " · "
+    "separator": "  ",
+    "key": {
+      "width": 10
+    },
+    "color": {
+      "keys": "#8c8c8c"
+    },
+    "percent": {
+      "type": [
+        "bar",
+        "num"
+      ],
+      "color": {
+        "green": "#ffffff",
+        "yellow": "#ffffff",
+        "red": "#d71921"
+      }
+    },
+    "bar": {
+      "char": {
+        "elapsed": "●",
+        "total": "·"
+      },
+      "border": null,
+      "width": 12,
+      "color": {
+        "elapsed": "#ffffff",
+        "total": "#4a4a4a"
+      }
+    }
   },
   "modules": [
     {
@@ -22,25 +53,43 @@
       "key": "SYSTEM",
       "format": "Nothing"
     },
+    "break",
     {
       "id": "cpu",
       "type": "cpu",
-      "key": "CPU"
+      "key": "CPU",
+      "format": "{name}"
+    },
+    {
+      "id": "gpu",
+      "type": "gpu",
+      "key": "GPU",
+      "format": "{name}"
     },
     {
       "id": "memory",
       "type": "memory",
-      "key": "MEM"
+      "key": "MEMORY",
+      "format": "{percentage-bar} {percentage}"
+    },
+    {
+      "id": "disk",
+      "type": "disk",
+      "key": "STORAGE",
+      "folders": "/",
+      "format": "{size-percentage-bar} {size-percentage}"
     },
     {
       "id": "resolution",
       "type": "display",
-      "key": "DISPLAY"
+      "key": "DISPLAY",
+      "format": "{width} × {height}  {refresh-rate} Hz"
     },
+    "break",
     {
       "id": "uptime",
       "type": "uptime",
-      "key": "UPTIME"
+      "key": "UP"
     }
   ]
 }

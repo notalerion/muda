@@ -3,26 +3,23 @@
     "type": "file",
     "source": "__LOGO_DIR__/muda.txt",
     "color": {
-      "1": "blue",
-      "2": "cyan"
+      "1": "#8ff0e0",
+      "2": "#6fd3e6",
+      "3": "#6cb0f5",
+      "4": "#8c93f7",
+      "5": "#b583f0",
+      "6": "#e08be0"
     },
     "padding": {
-      "top": 1,
+      "top": 0,
       "left": 2,
-      "right": 3
+      "right": 4
     }
   },
   "display": {
     "separator": ": "
   },
   "modules": [
-    {
-      "id": "os",
-      "type": "custom",
-      "key": "System",
-      "format": "Muda"
-    },
-    "break",
     {
       "id": "cpu",
       "type": "cpu",

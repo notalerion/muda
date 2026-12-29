@@ -21,6 +21,12 @@ Splits & layout
   Alt+Arrows          Focus neighboring pane
   Alt+Shift+Arrows    Resize active pane
   Alt+Z               Toggle pane zoom (stack layout)
+  Ctrl+Shift+S        Split pane (auto)
+  Ctrl+Shift+O / Y    Split right / down
+  Ctrl+Shift+H J K    Focus left, down, up (right: Ctrl+Shift+Right)
+  Ctrl+Shift+E        Turn the split around
+  Ctrl+Shift+Z        Toggle pane zoom
+  Ctrl+Shift+R        Resize with the arrows
 
 View & help
   Ctrl+Plus / Minus   Increase / decrease font size

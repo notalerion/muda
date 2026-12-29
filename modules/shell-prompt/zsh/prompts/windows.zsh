@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# muda native zsh prompt: windows (oh-my-posh "atomic"-style segments + PowerShell display;
+# muda native zsh prompt: windows (oh-my-posh "atomic"-style segments with a Windows path, one line;
 # real paths stay untouched for copy/paste and tab completion).
 
 _muda_prompt_render() {
@@ -26,10 +26,9 @@ _muda_prompt_render() {
     psvar=()
     psvar[1]="$win_path"
 
-    # Atomic-style powerline segments: shell badge -> path -> optional git -> optional duration/status
+    # Atomic-style powerline segments: path -> optional git -> optional duration/status
     local seg=""
-    seg+="%F{33}${lcap}%f%K{33}%F{15} PS %f"
-    seg+="%K{99}%F{33}${sep}%f%F{15} %1v %f"
+    seg+="%F{99}${lcap}%f%K{99}%F{15}%1v %f"
     local last_bg="99"
 
     if [[ -n "$_MUDA_GIT_BRANCH" ]]; then
@@ -50,6 +49,6 @@ _muda_prompt_render() {
 
     seg+="%k%F{${last_bg}}${sep}%f"
 
-    PROMPT="${seg}"$'\n'"PS %1v> "
+    PROMPT="${seg} "
     RPROMPT=""
 }

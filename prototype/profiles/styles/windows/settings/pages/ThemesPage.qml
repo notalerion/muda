@@ -219,9 +219,9 @@ Page {
                 required property string modelData
 
                 page: root
-                title: root.tr(root.bridge.formatSlotName(part.modelData))
+                title: root.tr(root.bridge?.formatSlotName(part.modelData) ?? "")
                 value: root.parts[part.modelData] ?? root.baseTheme?.slots[part.modelData] ?? ""
-                choices: (root.bridge.slotsCatalog[part.modelData] ?? []).map(n => ({
+                choices: (root.bridge?.slotsCatalog[part.modelData] ?? []).map(n => ({
                             text: n,
                             value: n
                         }))

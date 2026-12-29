@@ -51,7 +51,7 @@ def main(args):
     kernel = said.get("kernel", "")
     build = re.fullmatch(r"10\.0\.((\d+)(?:\.\d+)?)", kernel)
     print(json.dumps({
-        "edition": said.get("os", ""), "kernel": kernel,
+        "edition": said.get("os", "Muda"), "kernel": kernel,
         "build": build[1] if build else "", "version": VERSIONS.get(build[2], "") if build else "",
         "graphics": graphics()}))
 

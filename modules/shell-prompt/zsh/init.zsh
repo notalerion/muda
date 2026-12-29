@@ -126,6 +126,9 @@ if [[ -t 0 && -o zle ]]; then
     if (( $+commands[fzf] )); then
         _muda_source_first /usr/share/fzf/key-bindings.zsh /usr/share/doc/fzf/examples/key-bindings.zsh
         _muda_source_first /usr/share/fzf/completion.zsh /usr/share/doc/fzf/examples/completion.zsh
+        # Ctrl+T shows the file, Alt+C the folder. Whoever has their own options keeps them
+        (( $+commands[bat] )) && : ${FZF_CTRL_T_OPTS:="--preview 'bat --color=always --style=numbers --line-range=:200 {}'"} && export FZF_CTRL_T_OPTS
+        (( $+commands[eza] )) && : ${FZF_ALT_C_OPTS:="--preview 'eza --tree --icons --level=2 --color=always {}'"} && export FZF_ALT_C_OPTS
     fi
 fi
 
@@ -143,9 +146,13 @@ fi
 # Few safe interactive aliases (never alter standard command semantics)
 # ---------------------------------------------------------------------------
 if (( $+commands[eza] )); then
-    alias ll='eza -la --icons=auto --group-directories-first'
-    alias la='eza -a --icons=auto --group-directories-first'
-    alias lt='eza --tree --level=2 --icons=auto'
+    () {
+        local list='eza --icons=auto --group-directories-first --color=auto'
+        alias ls="$list" l="$list -1" tree="$list --tree"
+        alias ll="$list -l --git --time-style=relative --no-user"
+        alias la="$list -la --git --time-style=relative"
+        alias lt="$list --tree --level=2 --git-ignore"
+    }
 else
     alias ll='ls -la --color=auto'
     alias la='ls -A --color=auto'

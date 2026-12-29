@@ -17,7 +17,10 @@ Singleton {
             return Tr.tr("Until you turn it off");
         if (Power.awakeProgram !== "")
             return Tr.tr("While %1 runs").arg(Power.awakeProgram);
-        return Power.tooLow ? Tr.tr("Not at this battery level") : Tr.tr("This computer may sleep");
+        if (Power.tooLow)
+            return Tr.tr("Not at this battery level");
+        // What happens without it: with no time set anywhere, turning it on would change nothing
+        return Power.times.some(t => Power.plan[t] > 0) ? Tr.tr("Off: rests when unused") : Tr.tr("Already always on");
     }
     // "42m", "1:05", "" without an end
     readonly property string left: {
