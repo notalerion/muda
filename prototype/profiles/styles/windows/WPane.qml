@@ -4,6 +4,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
+import Quickshell.Widgets
 
 Item {
     id: root
@@ -46,7 +47,8 @@ Item {
         acceptedButtons: Qt.AllButtons
     }
 
-    Rectangle {
+    // Round for the content too: `clip` of a Rectangle cuts square, and the pages show in the corners
+    ClippingRectangle {
         id: contentRect
 
         anchors.centerIn: parent
@@ -55,7 +57,6 @@ Item {
         implicitWidth: root.contentItem?.implicitWidth ?? 0
         implicitHeight: root.contentItem?.implicitHeight ?? 0
         radius: Math.max(0, root.radius - borderRect.border.width)
-        clip: true
         children: root.contentItem ? [root.contentItem] : []
     }
 }
