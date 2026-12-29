@@ -36,6 +36,13 @@ Variants {
         anchors.left: true
         anchors.right: true
 
+        IdleMonitor {
+            id: nobody
+
+            timeout: 180
+            respectInhibitors: false // the screen stays on, the wallpaper needs not move
+        }
+
         ShellState.ComponentRef {
             screen: win.screen
             slot: "background"
@@ -72,7 +79,8 @@ Variants {
                         return Wallpapers.wallpaperForScreen(win.modelData.name);
                     }
                     playing: {
-                        if (SessionManager.locked)
+                        // A film takes far more than all the rest together
+                        if (SessionManager.locked || nobody.isIdle || Power.onBattery)
                             return false;
 
                         return !Hypr.isCovered(Hypr.monitorFor(win.screen));

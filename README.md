@@ -10,7 +10,7 @@ One Hyprland desktop, several looks. Change the whole desktop live, from a menu:
 
 You can also mix parts of them into a style of your own.
 
-> **In development.** It runs in a test session and on one real PC, on top of another desktop. Installing it as a session of its own has not been tried on a real login yet. Do not put it on a machine you depend on.
+> **In development.** It runs as the daily session of one PC with two screens. Laptops and other graphics cards have not been tried yet, so keep another session to log in to.
 
 ## What is in it
 - Minimise, snap, Alt+Tab, Task View, a taskbar with previews, a desktop with icons and a bin.
