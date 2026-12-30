@@ -158,7 +158,7 @@ expected_delta_json() {
             ;;
         nothing|mixed)
             t="$(jq -r '.slots.bar.tokens.thickness // 28' "$SCRIPT_DIR/profiles/nothing.json")"
-            echo "[0, $t, 0, 0]"
+            echo "[$t, 0, 0, 0]" # the rail on the left
             ;;
         windows|windows-red)
             t="$(jq -r '.slots.bar.tokens.thickness // 48' "$SCRIPT_DIR/profiles/windows.json")"
@@ -260,6 +260,9 @@ PRE_START_RESERVED="$(snapshot_reserved)"
 # Auto-open launcher on nothing/windows and power on windows-red (inherited profile) so switches
 # exercise live teardown of both mapped launchers and the third slot (power).
 echo "Starting Quickshell profile prototype on $MONITOR_COUNT monitor(s): $MONITOR_NAMES"
+# The services use Muda's own module, as they do in the real shell (bin/muda)
+QML="$(realpath -m "$SCRIPT_DIR/../../build/prefix/lib/qt6/qml")"
+QML_IMPORT_PATH="$QML" QML2_IMPORT_PATH="$QML" \
 MUDA_PROFILE=default \
 MUDA_PROFILES_DIR="$TEST_PROFILES_DIR" \
 MUDA_TEST_LOCK_FILE="$LOCK_FLAG_FILE" \

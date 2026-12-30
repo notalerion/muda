@@ -46,6 +46,7 @@ for k in $kernels; do
   entry "Muda, $name" muda "$k" "initramfs-$name.img" "$args"
   entry "Muda, $name, all drivers and messages" recovery "$k" "initramfs-$name-fallback.img" "$GRUB_CMDLINE_LINUX"
 done
+entry 'Muda with simple graphics' recovery "$first" "initramfs-${first#vmlinuz-}.img" "$args nomodeset"
 cat <<'END'
 }
 if [ "$grub_platform" = "efi" ]; then

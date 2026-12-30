@@ -193,6 +193,10 @@ def kind(part):
     return {"ntfs": "Windows files", "crypto_LUKS": "Locked Linux", "": "Unknown"}.get(fs, "Memory of Linux" if fs == "swap" else f"Files ({fs})")
 
 
+def outside(node):
+    return node["tran"] == "usb" or pluggable(node["name"])
+
+
 def bare(whole):
     """What lies on a disk without partitions, in words"""
     return kind({"type": "", "fs": whole["TYPE"]}) if "TYPE" in whole else "no files that are known" if "PTTYPE" in whole else "something that Muda does not know"
@@ -259,7 +263,7 @@ def read_disk(node):
     whole = probe(path)
     disk["gpt"] = whole.get("PTTYPE") == "gpt"
     disk["empty"] = not whole and blank(path, size)
-    disk["bare"] = bare(whole)
+    disk["bare"], disk["outside"] = bare(whole), outside(node)
     disk["_uuids"], disk["_efi"] = {whole["UUID"]} if "UUID" in whole else set(), {}
     kinds = {whole.get("TYPE", "")}
     listed = {}
@@ -293,12 +297,12 @@ def read_disk(node):
         why = "It has no serial number, so it cannot be told apart from others"
     elif node["ro"]:
         why = "It can only be read"
-    elif node["tran"] == "usb" or pluggable(name):
+    elif disk["outside"]:
         why = "It is plugged in from outside"
     elif busy(node) or any(pathlib.Path("/sys/class/block", name).glob("holders/*")):
         why = "It is in use right now"
     elif any(k.endswith("_member") or k.startswith("LVM") or k in ("bcache", "ceph_bluestore") for k in kinds):
-        why = "It belongs together with other disks (RAID or LVM)"
+        why = "It is part of a RAID or LVM. To use it for Muda, copy your files first and then delete its partitions: Advanced, GParted"
     elif disk["odd"]:
         why = "Its partitions changed a moment ago. Restart the PC"
     disk["why"] = why
@@ -309,7 +313,7 @@ def read_disk(node):
 
 def unreadable(node):
     return {"path": node["path"], "name": (node["model"] or "Disk without a name").strip(), "serial": (node["serial"] or node["wwn"] or "").strip(), "size": int(node["size"]),
-            "sector": int(node["log-sec"]), "table": "", "partitions": [], "gaps": [], "windows": False, "gpt": False, "empty": False, "bare": bare({}), "odd": False, "free": 0,
+            "sector": int(node["log-sec"]), "table": "", "partitions": [], "gaps": [], "windows": False, "gpt": False, "empty": False, "bare": bare({}), "outside": outside(node), "odd": False, "free": 0,
             "_uuids": set(), "_efi": {}, "_windows": False, "_range": (0, 0), "text": "Nothing that is known",
             "why": "It cannot be read. It is damaged, or its partition table is of a kind that Muda does not know"}
 
@@ -331,12 +335,21 @@ def disks():
             disk["why"] = "Another disk has the same serial number and size"
         if not disk["why"] and any(d["_uuids"] & disk["_uuids"] for d in others):
             disk["why"] = "It shares its files with another disk"
-        disk["whole"] = disk["why"] or ("It is too small" if disk["size"] < SMALLEST else "")
-        disk["second"] = disk["why"] or ("It is too small" if disk["size"] < 32 * GIB else "")
+        disk["whole"] = disk["why"] or ("It is too small: Muda needs 60 GB" if disk["size"] < SMALLEST else "")
+        disk["second"] = disk["why"] or ("It is too small: a second disk needs 34 GB" if disk["size"] < 32 * GIB else "")
         if any(e["windows"] for e in disk["_efi"].values()) and not disk["_windows"] and any(d["_windows"] for d in others):
             disk["whole"] = disk["second"] = disk["why"] or "Windows on another disk starts from it"
         disk["beside"] = disk["why"] or ("It is empty" if disk["empty"] else "Its partition table is of an old kind or damaged" if not disk["gpt"] or not sound(table_bytes(disk["path"], disk["size"], disk["sector"]), disk["size"], disk["sector"])
                                          else "" if any(g["size"] >= SMALLEST for g in disk["gaps"]) else "It has no free space of 60 GB or more. Make room for Muda here, or make Windows smaller in its Disk Management")
+    return found
+
+
+def reachable(found):
+    """The disks, or in words why the PC shows none of its own"""
+    if all(d["outside"] for d in found):
+        hidden = [p for p in pathlib.Path("/sys/bus/pci/drivers/ahci").glob("*/remapped_nvme") if p.read_text().strip() != "0"]
+        raise Refused("The PC hides its disk (Intel RST). In the settings of the PC set the storage from RAID or RST to AHCI. If Windows has to stay, read the page about the USB first: it must be prepared" if hidden else
+                      "The PC shows no disk of its own. Look in the settings of the PC whether it sees the disk, and whether the storage is set to RAID or VMD")
     return found
 
 
@@ -1270,7 +1283,7 @@ def main(args):
         elif args == ["disks"]:
             can_start()
             private()
-            print(json.dumps(shown(advanced().enrich(disks())), indent=1, ensure_ascii=False))
+            print(json.dumps(shown(advanced().enrich(reachable(disks()))), indent=1, ensure_ascii=False))
         elif len(args) == 2 and args[0] == "steps":
             private()
             try:
