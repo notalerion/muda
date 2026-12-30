@@ -1,0 +1,9 @@
+{
+  "name": "Chompers",
+  "description": "A bomb for each Claude session; the fuse burns when one waits for you",
+  "symbol": "bomb",
+  "free": true,
+  "width": 600,
+  "height": 200,
+  "settings": []
+}

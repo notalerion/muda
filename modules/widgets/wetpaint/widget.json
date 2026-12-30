@@ -1,0 +1,23 @@
+{
+  "name": "Wet paint",
+  "description": "Projects with changes not committed or not pushed",
+  "symbol": "format_paint",
+  "free": true,
+  "width": 540,
+  "height": 330,
+  "settings": [
+    {
+      "key": "folder",
+      "type": "folder",
+      "default": "",
+      "label": "Folder with your projects",
+      "hint": "Empty: the folders of your home"
+    },
+    {
+      "key": "hide",
+      "type": "bool",
+      "default": false,
+      "label": "Hide names"
+    }
+  ]
+}

@@ -1,0 +1,28 @@
+{
+  "name": "Herald",
+  "description": "Sleeps until something needs you, then says one thing",
+  "symbol": "notifications_active",
+  "free": true,
+  "width": 300,
+  "height": 400,
+  "settings": [
+    {
+      "key": "agents",
+      "type": "bool",
+      "default": true,
+      "label": "Claude sessions that wait"
+    },
+    {
+      "key": "reviews",
+      "type": "bool",
+      "default": true,
+      "label": "Reviews asked of you on GitHub"
+    },
+    {
+      "key": "system",
+      "type": "bool",
+      "default": true,
+      "label": "Broken services and updates"
+    }
+  ]
+}

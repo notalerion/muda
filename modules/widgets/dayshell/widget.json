@@ -1,0 +1,17 @@
+{
+  "name": "Day shell",
+  "description": "Each rib is an hour of today, dyed by what you did",
+  "symbol": "flare",
+  "free": true,
+  "width": 300,
+  "height": 310,
+  "settings": [
+    {
+      "key": "folder",
+      "type": "folder",
+      "default": "",
+      "label": "Folder with your projects",
+      "hint": "Empty: the folders of your home"
+    }
+  ]
+}
