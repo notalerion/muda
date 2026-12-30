@@ -10,6 +10,25 @@ ShellRoot {
 
     readonly property string muda: `${Quickshell.env("MUDA_RELEASE")}/bin/muda`
     property string said: "Safe mode: only this bar"
+    property string mending: ""
+
+    FileView {
+        id: finish
+
+        path: "/run/muda/finish.json"
+        watchChanges: true
+        printErrors: false
+        onFileChanged: finish.reload()
+        onLoaded: {
+            let now = {};
+            try {
+                now = JSON.parse(finish.text());
+            } catch (e) {
+                return;
+            }
+            root.mending = now.state === "working" ? "Muda is finishing an installation. Please leave the computer on" : now.state === "done" && now.restart ? "The installation is complete. Please restart the computer" : "";
+        }
+    }
 
     Process {
         id: rollback
@@ -46,7 +65,7 @@ ShellRoot {
                 x: 16
                 width: buttons.x - 32
                 anchors.verticalCenter: parent.verticalCenter
-                text: root.said
+                text: root.mending || root.said
                 color: "white"
                 elide: Text.ElideRight
                 font.pixelSize: 14
@@ -65,6 +84,7 @@ ShellRoot {
                         { text: "Terminal", act: () => Quickshell.execDetached(["sh", "-c", "for t in foot kitty alacritty konsole xterm; do command -v $t >/dev/null && exec $t; done"]) },
                         { text: "Try again", act: () => Quickshell.execDetached([root.muda, "shell", "retry"]) },
                         { text: "Previous version", act: () => rollback.running = true },
+                        { text: "Restart", act: () => Quickshell.execDetached(["systemctl", "reboot"]) },
                         { text: "Log out", act: () => Quickshell.execDetached(["hyprctl", "dispatch", "hl.dsp.exit()"]) }
                     ]
 
