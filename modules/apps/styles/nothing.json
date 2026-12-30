@@ -75,6 +75,12 @@
       "desktopIds": ["muda-task-manager", "org.kde.plasma-systemmonitor", "io.missioncenter.MissionCenter", "rproc"],
       "wmClasses": ["muda-task-manager", "plasma-systemmonitor", "org.kde.plasma-systemmonitor", "missioncenter", "io.missioncenter.MissionCenter", "rproc"]
     },
+    "services": {
+      "name": "Services",
+      "icon": "preferences-system-services",
+      "desktopIds": ["muda-services"],
+      "wmClasses": ["muda-services"]
+    },
     "mail": {
       "name": "Mail",
       "icon": "internet-mail",

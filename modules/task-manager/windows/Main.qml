@@ -369,6 +369,14 @@ FocusScope {
                     onClicked: moreMenu.open()
                 }
 
+                Command {
+                    ui: main
+                    visible: main.monitor?.page === "services"
+                    iconName: "services"
+                    text: main.monitor?.tr("Open Services") ?? ""
+                    onClicked: main.monitor.openServices()
+                }
+
                 Repeater {
                     model: main.monitor?.page === "services" ? [["start", "play", main.monitor.tr("Start")], ["stop", "stop", main.monitor.tr("Stop")], ["restart", "restart", main.monitor.tr("Restart")]] : []
 

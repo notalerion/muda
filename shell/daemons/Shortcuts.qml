@@ -209,6 +209,11 @@ Scope {
             return Wallpapers.current;
         }
 
+        // Another one for this screen alone
+        function setOn(screen: string, path: string): void {
+            Wallpapers.setWallpaperForScreen(screen, path);
+        }
+
         target: "wallpaper"
     }
 

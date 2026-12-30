@@ -65,6 +65,7 @@ tagged_rule(opaque_tag, {
     "equibop",                       -- Discord client
     "org.quickshell",                -- Quickshell
     "muda-task-manager",             -- modules/task-manager
+    "muda-services",                 -- modules/services
     "muda-(calculator|notepad|properties)", -- modules/twins
     "muda-filetools",                -- modules/filetools
     "feh|imv|swappy",                -- Image viewers
@@ -85,6 +86,7 @@ tagged_rule(float_tag, {
     "feh|imv|swappy",                     -- Image viewers
     "org.quickshell",                     -- Quickshell
     "muda-task-manager",                  -- modules/task-manager
+    "muda-services",                      -- modules/services
     "muda-(calculator|notepad|properties)", -- modules/twins
     "muda-filetools",                -- modules/filetools
 }, "class")

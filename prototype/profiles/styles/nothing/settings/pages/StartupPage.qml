@@ -55,6 +55,18 @@ Column {
         }
     }
 
+    Group {
+        kit: root.kit
+        title: root.tr("In the background")
+
+        Line {
+            kit: root.kit
+            title: root.tr("Services and open ports")
+            sub: root.tr("What runs on this computer, and who can reach it")
+            actions: [{ text: root.tr("Open"), run: () => root.services.session.execApp("services") }]
+        }
+    }
+
     Timer {
         running: true
         interval: 2000

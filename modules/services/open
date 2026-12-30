@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Opens the window with services and open ports, or brings the open one to the front.
+#   open [WHAT]    services, ports, a service (sshd.service, user:foo.service) or a port (8080)
+set -euo pipefail
+here=$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)
+what=${1:-}
+class=muda-services
+address=$(hyprctl -j clients 2>/dev/null | python3 -c 'import json, sys
+print(next((w["address"] for w in json.load(sys.stdin) if w["class"] == sys.argv[1]), ""))' "$class" 2>/dev/null || true)
+if [[ $address ]]; then
+    # It may be minimized; then it is on the hidden workspace of hyprland.minimize
+    hyprctl eval "local ok, m = pcall(require, 'hyprland.minimize')
+        if ok and type(m.restore) == 'function' then pcall(m.restore, '$address') end
+        hl.dispatch(hl.dsp.focus({ window = 'address:$address' }))" >/dev/null
+    [[ ! $what ]] || qs -p "$here" ipc call services visit "$what" >/dev/null
+    exit 0
+fi
+# The owner's own Windows font for the icons of that style, if it was imported (modules/windows-icons)
+if [[ ! ${MUDA_ICON_FONT:-} ]]; then
+    MUDA_ICON_FONT=$(find -L "${XDG_DATA_HOME:-$HOME/.local/share}/muda/private" -name SegoeIcons.ttf -print -quit 2>/dev/null || true)
+    export MUDA_ICON_FONT
+fi
+export MUDA_SERVICES_SHOW=$what QT_QUICK_CONTROLS_STYLE=Basic
+exec setsid -f qs --no-duplicate -p "$here" >/dev/null 2>&1

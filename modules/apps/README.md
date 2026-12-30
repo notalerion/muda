@@ -3,7 +3,7 @@
 Per-style names, icons, generated XDG desktop entries, and clean KDE/Qt app
 config overlays for everyday desktop roles (`files`, `terminal`, `settings`,
 `text-editor`, `calculator`, `photos`, `video`, `music`, `pdf`, `archives`,
-`screenshots`, `task-manager`, `mail`, `calendar`, `clock`, `weather`, `camera`,
+`screenshots`, `task-manager`, `services`, `mail`, `calendar`, `clock`, `weather`, `camera`,
 `paint`, `disks`, `software`, `web-browser`).
 
 Brand applications (browsers, Discord, Steam, VS Code, GIMP, Blender) keep their

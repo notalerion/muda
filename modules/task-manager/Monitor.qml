@@ -492,6 +492,12 @@ Scope {
             Quickshell.execDetached([Qt.resolvedUrl("../files/open").toString().replace("file://", ""), folder]);
     }
 
+    // The program that also has open ports, logs and who starts by itself
+    function openServices(): void {
+        const id = root.selectedService.split("|");
+        Quickshell.execDetached([Qt.resolvedUrl("../services/open").toString().replace("file://", ""), id.length > 1 ? `${id[0]}:${id[1]}` : ""]);
+    }
+
     function runNew(command: string): void {
         if (command.trim() !== "")
             Quickshell.execDetached(["sh", "-c", command]);

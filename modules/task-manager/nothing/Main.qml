@@ -220,6 +220,13 @@ FocusScope {
                 onClicked: main.monitor.setStartup(entry.id, !entry.on)
             }
 
+            Pill {
+                ui: main
+                visible: main.monitor?.page === "services"
+                text: main.width > 760 ? main.monitor?.tr("Open Services") ?? "" : main.monitor?.tr("Services") ?? ""
+                onClicked: main.monitor.openServices()
+            }
+
             Repeater {
                 model: main.monitor?.page === "services" ? [["start", main.monitor.tr("Start")], ["stop", main.monitor.tr("Stop")], ["restart", main.monitor.tr("Restart")]] : []
 

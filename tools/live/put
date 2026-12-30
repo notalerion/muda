@@ -4,7 +4,8 @@ cd "$(dirname "$(readlink -f "$0")")/../.." || exit
 q=build/prefix/etc/xdg/quickshell/caelestia
 for r in "$HOME"/.local/share/muda/releases/*/; do
     { git diff --name-only "${1:-HEAD}"; git ls-files -o --exclude-standard shell modules prototype hypr bin tools; } | while read -r f; do
-        case $f in bin/* | shell/* | modules/* | prototype/* | hypr/* | tools/*) [[ -f $f ]] || continue ;; *) continue ;; esac
+        case $f in bin/* | shell/* | modules/* | prototype/* | hypr/* | tools/*) [[ -f $f || -L $f ]] || continue ;; *) continue ;; esac
+        [[ ! -L $f ]] || { mkdir -p "$r$(dirname "$f")"; cp -Pfn "$f" "$r$f"; continue; } # a link stays a link
         install -D "$f" "$r$f" # keeps nothing but the mode bits below
         [[ -x $f ]] || chmod 644 "$r$f"
         [[ $f != shell/* ]] || { mkdir -p "$r$q/$(dirname "${f#shell/}")"; cp "$f" "$r$q/${f#shell/}"; [[ ! -x $f ]] || chmod +x "$r$q/${f#shell/}"; }

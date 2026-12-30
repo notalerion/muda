@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "name": "services",
+  "description": "What runs on this computer and which ports are open, in the look of the style",
+  "provides": "services",
+  "needs": ["qs", "python3", "systemctl", "journalctl", "ss"],
+  "settings": [],
+  "hooks": {}
+}

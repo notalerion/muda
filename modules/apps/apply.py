@@ -38,11 +38,14 @@ DEFAULT_STYLES_DIR = MODULE_ROOT / "styles"
 DEFAULT_CONFIGS_DIR = MODULE_ROOT / "configs"
 # The optional module beside this one; without it the role goes to the next program in the list
 TASK_MANAGER = MODULE_ROOT.parent / "task-manager" / "open"
+SERVICES = MODULE_ROOT.parent / "services" / "open"
 TWIN = MODULE_ROOT.parent / "twins" / "open"
 # Our own programs: id -> (command, comment, more lines of the desktop entry)
 OWN_APPS = {
     "muda-task-manager": ((TASK_MANAGER,), "Processes, performance, startup apps and services",
                           "Categories=System;Monitor;\nKeywords=task;process;monitor;cpu;memory;performance;taskmgr;\n"),
+    "muda-services": ((SERVICES,), "What runs on this computer and which ports are open",
+                      "Categories=System;Monitor;\nKeywords=services;ports;systemd;daemon;server;log;network;services.msc;\n"),
     "muda-calculator": ((TWIN, "calculator"), "Standard, scientific and programmer calculator, dates and units",
                         "Categories=Utility;Calculator;\nKeywords=calc;math;converter;\n"),
     "muda-notepad": ((TWIN, "notepad"), "Write and change plain text",

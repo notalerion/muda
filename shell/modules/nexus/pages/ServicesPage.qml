@@ -86,10 +86,19 @@ PageBase {
             }
         }
 
+        NavRow {
+            first: true
+            last: batteryHeader.visible || displaysHeader.visible
+            icon: "settings_ethernet"
+            text: Tr.tr("Services and open ports")
+            subtext: Tr.tr("What runs on this computer, and who can reach it")
+            trailingIcon: "open_in_new"
+            onClicked: SettingsKit.services?.session?.execApp("services")
+        }
+
         SectionHeader {
             id: batteryHeader
 
-            first: true
             visible: Boolean(root.charge?.hasBattery) && root.charge?.way !== ""
             text: Tr.tr("Battery")
         }
@@ -140,7 +149,6 @@ PageBase {
         SectionHeader {
             id: displaysHeader
 
-            first: !batteryHeader.visible
             visible: displayVariants.instances.length > 1
             text: Tr.tr("Displays")
         }
@@ -179,7 +187,7 @@ PageBase {
         }
 
         NavRow {
-            first: !displaysHeader.visible
+            first: batteryHeader.visible && !displaysHeader.visible
             last: true
             icon: "home_work"
             text: Tr.tr("Known screens and places")
@@ -189,7 +197,6 @@ PageBase {
 
         // Notifications
         SectionHeader {
-            first: !batteryHeader.visible && !displaysHeader.visible
             text: Tr.tr("Notifications")
         }
 

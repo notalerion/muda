@@ -24,9 +24,10 @@ Page {
     LinkRow {
         page: root
         icon: "build"
+        external: true
         title: root.tr("Services")
-        sub: root.tr("What runs in the background")
-        onOpened: root.go(1027, -1)
+        sub: root.tr("What runs in the background, open ports")
+        onOpened: root.services.session.execApp("services")
     }
     LinkRow {
         page: root
