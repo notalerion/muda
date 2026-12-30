@@ -76,7 +76,7 @@ Variants {
                         Wallpapers.current;
                         Wallpapers.screenWallpapers;
                         win.modelData.height; // turning the screen can change the picture
-                        return Wallpapers.wallpaperForScreen(win.modelData.name);
+                        return DayNight.pick(Wallpapers.wallpaperForScreen(win.modelData.name), win.modelData.height > win.modelData.width);
                     }
                     playing: {
                         // A film takes far more than all the rest together

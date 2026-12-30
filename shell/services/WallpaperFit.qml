@@ -20,16 +20,21 @@ Singleton {
         }
     }
 
+    // The day and the night of one wallpaper (DayNight) share their place
+    function key(screen: string, path: string): string {
+        return `${screen}|${path.replace(/-(day|night)((-tall)?\.\w+)$/, "-sun$2")}`;
+    }
+
     function read(screen: string, path: string): var {
-        return root.all[`${screen}|${path}`] ?? null;
+        return root.all[root.key(screen, path)] ?? null;
     }
 
     // null: back to the middle
     function put(screen: string, path: string, fit: var): void {
         const next = Object.assign({}, root.all);
-        delete next[`${screen}|${path}`];
+        delete next[root.key(screen, path)];
         if (fit)
-            next[`${screen}|${path}`] = fit;
+            next[root.key(screen, path)] = fit;
         root.all = next;
         store.setText(JSON.stringify(next, null, 2));
     }

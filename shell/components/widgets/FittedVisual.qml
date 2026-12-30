@@ -13,7 +13,7 @@ Item {
         Wallpapers.current;
         Wallpapers.screenWallpapers;
         root.height; // turning the screen can change the picture
-        return Wallpapers.wallpaperForScreen(root.screenName);
+        return DayNight.pick(Wallpapers.wallpaperForScreen(root.screenName), root.height > root.width);
     }
     property var fit: WallpaperFit.read(root.screenName, root.source)
     property alias playing: visual.playing
