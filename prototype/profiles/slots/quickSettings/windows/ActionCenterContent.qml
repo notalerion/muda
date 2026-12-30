@@ -109,12 +109,15 @@ Item {
             }
             spacing: 12
 
-            WPane {
-                visible: root.hasActiveMedia && stackView.depth === 1
+            Loader {
                 Layout.fillWidth: true
+                active: root.hasActiveMedia
+                visible: active && stackView.depth === 1
 
-                contentItem: MediaPaneContent {
-                    services: root.services
+                sourceComponent: WPane {
+                    contentItem: MediaPaneContent {
+                        services: root.services
+                    }
                 }
             }
 

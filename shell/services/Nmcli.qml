@@ -349,12 +349,17 @@ Singleton {
 
         for (const [iface, data] of newMap) {
             const match = existingMap.get(iface);
-            if (match)
-                match.lastIpcObject = data;
-            else
+            if (match) {
+                const prev = match.lastIpcObject;
+                if (prev.state !== data.state || prev.connection !== data.connection
+                    || prev.connected !== data.connected || prev.cable !== data.cable) {
+                    match.lastIpcObject = data;
+                }
+            } else {
                 rDevices.push(ethComp.createObject(root, {
                     lastIpcObject: data
                 }));
+            }
         }
     }
 
@@ -876,31 +881,87 @@ Singleton {
             }
             executeCommand(["-t", "-f", "GENERAL,CAPABILITIES,WIFI-PROPERTIES,WIRED-PROPERTIES,IP4,IP6", root.nmcliCommandDevice, "show"], result => {
                 const info = {};
+                const nextWifi = [];
+                const nextEth = [];
+                let wifiDetails = null;
+                let ethDetails = null;
+                const cleanField = v => (!v || v === "--") ? "" : v;
+
                 for (const b of terseBlocks(result.output)) {
+                    const devName = b["GENERAL.DEVICE"] ?? "";
+                    if (!devName)
+                        continue;
                     const list = start => Object.keys(b).filter(k => k.startsWith(start)).map(k => b[k]);
                     const [ip, prefix] = (list("IP4.ADDRESS")[0] ?? "").split("/");
-                    info[b["GENERAL.DEVICE"]] = {
-                        type: b["GENERAL.TYPE"] ?? "",
-                        state: parseInt(b["GENERAL.STATE"] ?? "0", 10) || 0,
-                        connection: b["GENERAL.CONNECTION"] ?? "",
-                        uuid: b["GENERAL.CON-UUID"] ?? "",
-                        mac: b["GENERAL.HWADDR"] ?? "",
+                    const rawState = b["GENERAL.STATE"] ?? "";
+                    const stateNum = parseInt(rawState || "0", 10) || 0;
+                    const devType = b["GENERAL.TYPE"] ?? "";
+                    const conn = cleanField(b["GENERAL.CONNECTION"]);
+                    const uuid = cleanField(b["GENERAL.CON-UUID"]);
+                    const mac = cleanField(b["GENERAL.HWADDR"]);
+                    const gateway = cleanField(b["IP4.GATEWAY"]);
+                    const dns = list("IP4.DNS").filter(d => d && d !== "--");
+                    const subnet = prefix ? cidrToSubnetMask(prefix) : "";
+                    const software = b["GENERAL.IS-SOFTWARE"] === "yes";
+                    const cable = b["WIRED-PROPERTIES.CARRIER"] === "on";
+
+                    info[devName] = {
+                        type: devType,
+                        state: stateNum,
+                        connection: conn,
+                        uuid: uuid,
+                        mac: mac,
                         metered: (b["GENERAL.METERED"] ?? "").startsWith("yes"),
-                        software: b["GENERAL.IS-SOFTWARE"] === "yes",
+                        software: software,
                         ap: b["WIFI-PROPERTIES.AP"] === "yes",
-                        cable: b["WIRED-PROPERTIES.CARRIER"] === "on",
+                        cable: cable,
                         speed: parseInt(b["CAPABILITIES.SPEED"] ?? "0", 10) || 0,
                         // The lowest number carries the traffic; -1: no way out
                         metric: Math.min(...[...list("IP4.ROUTE"), ...list("IP6.ROUTE")].filter(r => /dst = (0\.0\.0\.0|::)\/0/.test(r)).map(r => parseInt(/mt = (\d+)/.exec(r)?.[1] ?? "9999", 10)), 100000),
                         ipAddress: ip ?? "",
                         prefix: prefix ?? "",
-                        subnet: prefix ? cidrToSubnetMask(prefix) : "",
-                        gateway: b["IP4.GATEWAY"] ?? "",
-                        dns: list("IP4.DNS"),
+                        subnet: subnet,
+                        gateway: gateway,
+                        dns: dns,
                         ipv6: (list("IP6.ADDRESS")[0] ?? "").split("/")[0]
                     };
+
+                    const stateWord = rawState.replace(/^\d+\s*\((.*)\)$/, "$1") || rawState;
+                    if (devType === root.deviceTypeWifi) {
+                        nextWifi.push({ device: devName, type: devType, state: stateWord, connection: conn });
+                        if (!wifiDetails && stateNum === 100)
+                            wifiDetails = { ipAddress: ip ?? "", gateway: gateway, dns: dns, subnet: subnet, macAddress: mac, speed: "" };
+                    } else if (devType === root.deviceTypeEthernet && !software) {
+                        nextEth.push({ device: devName, type: devType, state: stateWord, connection: conn });
+                        if (!ethDetails && stateNum === 100)
+                            ethDetails = { ipAddress: ip ?? "", gateway: gateway, dns: dns, subnet: subnet, macAddress: mac, speed: "" };
+                    }
                 }
-                root.deviceInfo = info;
+                if (JSON.stringify(info) !== JSON.stringify(root.deviceInfo))
+                    root.deviceInfo = info;
+                if (JSON.stringify(nextWifi) !== JSON.stringify(root.wirelessInterfaces))
+                    root.wirelessInterfaces = nextWifi;
+                if (JSON.stringify(wifiDetails) !== JSON.stringify(root.wirelessDeviceDetails))
+                    root.wirelessDeviceDetails = wifiDetails;
+                if (JSON.stringify(nextEth) !== JSON.stringify(root.ethernetInterfaces))
+                    root.ethernetInterfaces = nextEth;
+                if (JSON.stringify(ethDetails) !== JSON.stringify(root.ethernetDeviceDetails))
+                    root.ethernetDeviceDetails = ethDetails;
+                syncEthernetDevices(nextEth.map(iface => ({
+                    interface: iface.device,
+                    type: iface.type,
+                    state: iface.state,
+                    connection: iface.connection,
+                    connected: isConnectedState(iface.state),
+                    ipAddress: "",
+                    gateway: "",
+                    dns: [],
+                    subnet: "",
+                    macAddress: "",
+                    speed: "",
+                    cable: info[iface.device]?.cable ?? iface.state !== "unavailable"
+                })));
+
                 // What carries the traffic: the one with the first way out; if none says so the cable, then Wi-Fi, then a phone or modem
                 const cards = Object.keys(info).filter(k => info[k].state === 100 && !info[k].software && info[k].connection !== root.hotspotName);
                 cards.sort((a, b) => info[a].metric - info[b].metric);
@@ -1042,7 +1103,12 @@ Singleton {
             for (const [key, network] of newMap) {
                 const match = existingMap.get(key);
                 if (match) {
-                    match.lastIpcObject = network;
+                    const prev = match.lastIpcObject;
+                    if (prev.active !== network.active || prev.strength !== network.strength
+                        || prev.frequency !== network.frequency || prev.ssid !== network.ssid
+                        || prev.bssid !== network.bssid || prev.security !== network.security) {
+                        match.lastIpcObject = network;
+                    }
                 } else {
                     rNetworks.push(apComp.createObject(root, {
                         lastIpcObject: network
@@ -1446,29 +1512,17 @@ Singleton {
             }
         };
 
-        readDevices(() => getNetworks(() => {
-            const newActive = root.active;
-            const wifiConnected = !!(newActive && newActive.active);
-            if (!wifiConnected) {
-                root.wirelessDeviceDetails = null;
-                root.ethernetDeviceDetails = null;
-            }
-
-            getDeviceStatus(output => {
-                root.wirelessInterfaces = parseDeviceStatusOutput(output, root.deviceTypeWifi);
-                if (wifiConnected && root.wirelessInterfaces.length > 0) {
-                    const activeWireless = root.wirelessInterfaces.find(iface => isConnectedState(iface.state));
-                    if (activeWireless && activeWireless.device)
-                        getWirelessDeviceDetails(activeWireless.device, () => {});
+        readDevices(() => {
+            if (root.serviceRunning && root.wifiEnabled && root.wifiHardwareEnabled) {
+                getNetworks(() => finishRefresh());
+            } else {
+                if (root.networks.length > 0) {
+                    for (const ap of root.networks.splice(0))
+                        ap.destroy();
                 }
-
-                applyEthernetStatusOutput(output, () => {
-                    if (root.activeEthernet && root.activeEthernet.connected)
-                        getEthernetDeviceDetails(root.activeEthernet.iface, () => {});
-                    finishRefresh();
-                });
-            });
-        }));
+                finishRefresh();
+            }
+        });
     }
 
     Component.onCompleted: {
@@ -1700,7 +1754,10 @@ Singleton {
             })
         stdout: SplitParser {
             onRead: line => {
-                if (line.includes("connection profile") || line.includes("is running") || root.dialProfiles.length > 0)
+                if (line === "NetworkManager is running")
+                    return;
+                if (line.includes("connection profile") || line.includes("NetworkManager is stopped")
+                    || (root.dialProfiles.length > 0 && /(activat|deactivat|VPN|vpn|wireguard)/i.test(line)))
                     savedDebounceTimer.start();
                 monitorDebounceTimer.start();
             }

@@ -195,13 +195,19 @@ Scope {
         script: "devices.py"
     }
 
-    // Says something only when a drive changes. Without UDisks2 it ends, and there are no drives
+    // Only ObjectManager, mount/unlock property changes, and UDisks2 restarts; ignores SMART/housekeeping signals.
     Process {
         running: true
-        command: ["gdbus", "monitor", "--system", "--dest", "org.freedesktop.UDisks2"]
+        command: [
+            "dbus-monitor", "--system",
+            "type='signal',sender='org.freedesktop.UDisks2',interface='org.freedesktop.DBus.ObjectManager'",
+            "type='signal',sender='org.freedesktop.UDisks2',interface='org.freedesktop.DBus.Properties',arg0='org.freedesktop.UDisks2.Filesystem'",
+            "type='signal',sender='org.freedesktop.UDisks2',interface='org.freedesktop.DBus.Properties',arg0='org.freedesktop.UDisks2.Encrypted'",
+            "type='signal',sender='org.freedesktop.DBus',interface='org.freedesktop.DBus',member='NameOwnerChanged',arg0='org.freedesktop.UDisks2'"
+        ]
         stdout: SplitParser {
             onRead: line => {
-                if (/InterfacesAdded|InterfacesRemoved|MountPoints|CleartextDevice|is owned by/.test(line))
+                if (/InterfacesAdded|InterfacesRemoved|MountPoints|CleartextDevice|NameOwnerChanged/.test(line))
                     soon.restart();
             }
         }

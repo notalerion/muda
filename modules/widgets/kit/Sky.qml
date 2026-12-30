@@ -34,7 +34,7 @@ Item {
     MultiEffect {
         anchors.fill: picture
         visible: Kit.look.iconSet === "dots" && picture.status === Image.Ready
-        source: picture
+        source: visible ? picture : null
         brightness: 1
         colorization: 1
         colorizationColor: root.color

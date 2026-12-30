@@ -42,7 +42,18 @@ void CavaProcessor::process() {
         return;
     }
 
-    const int count = static_cast<int>(AudioCollector::instance().readChunk(m_in));
+    const bool silent = AudioCollector::instance().isSilent();
+    if (silent && m_settled) {
+        return;
+    }
+
+    int count = static_cast<int>(ac::k_chunkSize);
+    if (silent) {
+        std::fill_n(m_in, ac::k_chunkSize, 0.0);
+    } else {
+        m_settled = false;
+        count = static_cast<int>(AudioCollector::instance().readChunk(m_in));
+    }
 
     // Process in data via cava
     cava_execute(m_in, count, m_out, m_plan);
@@ -65,6 +76,11 @@ void CavaProcessor::process() {
         values[i] = std::max(values[i], carry);
     }
 
+    if (silent && std::ranges::all_of(values, [](double v) { return v < 0.0005; })) {
+        values.fill(0.0);
+        m_settled = true;
+    }
+
     // Update values
     if (values != m_values) {
         m_values = std::move(values);
@@ -85,6 +101,7 @@ void CavaProcessor::setBars(int bars) {
 }
 
 void CavaProcessor::reload() {
+    m_settled = false;
     cleanup();
     initCava();
 }

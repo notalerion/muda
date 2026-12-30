@@ -1,11 +1,16 @@
 #include "visualsource.hpp"
 
 #include <qcoreevent.h>
+#include <qhash.h>
 #include <qmimedatabase.h>
 #include <qquickwindow.h>
 #include <qscopeguard.h>
+#include <qset.h>
 #include <qvideoframe.h>
 #include <qvideosink.h>
+
+#include <algorithm>
+#include <cmath>
 
 #include "imagecache.hpp"
 #include "ktxencoder.hpp"
@@ -18,29 +23,217 @@ namespace {
 constexpr int k_easeDuration = 200;
 constexpr qreal k_minRate = 0.1;
 
+QVideoSink* resolveVideoSink(QObject* output) {
+    if (!output)
+        return nullptr;
+    if (auto* sink = qobject_cast<QVideoSink*>(output))
+        return sink;
+    return output->property("videoSink").value<QVideoSink*>();
+}
+
 } // namespace
+
+// One decoder and frame clock per local video file, shared across all screens showing it.
+class SharedVideoStream : public QObject {
+public:
+    static SharedVideoStream* acquire(const QString& path, VisualSource* watcher) {
+        auto& map = streams();
+        auto* stream = map.value(path, nullptr);
+        if (!stream) {
+            stream = new SharedVideoStream(path);
+            map.insert(path, stream);
+        }
+        stream->m_watchers.insert(watcher);
+        return stream;
+    }
+
+    void release(VisualSource* watcher) {
+        m_active.remove(watcher);
+        m_watchers.remove(watcher);
+        if (m_watchers.isEmpty()) {
+            streams().remove(m_path);
+            unload();
+            delete this;
+        } else {
+            sync();
+        }
+    }
+
+    void setActive(VisualSource* watcher, bool active) {
+        if (active) {
+            m_active.insert(watcher);
+            if (m_lastFrame.isValid()) {
+                if (auto* sink = watcher->targetSink())
+                    sink->setVideoFrame(m_lastFrame);
+                watcher->onFirstVideoFrame();
+            }
+        } else {
+            m_active.remove(watcher);
+        }
+
+        sync();
+    }
+
+    void refreshSink(VisualSource* watcher) {
+        if (!m_active.contains(watcher) || !m_lastFrame.isValid())
+            return;
+        if (auto* sink = watcher->targetSink())
+            sink->setVideoFrame(m_lastFrame);
+        watcher->onFirstVideoFrame();
+    }
+
+    void sync() {
+        const bool wantPlay = !m_active.isEmpty();
+
+        int maxUnloadDelay = 0;
+        for (const auto* w : std::as_const(m_watchers))
+            maxUnloadDelay = std::max(maxUnloadDelay, w->unloadDelay());
+        m_unloadTimer.setInterval(maxUnloadDelay);
+
+        const auto url = QUrl::fromLocalFile(m_path);
+        if (m_player.source() == url) {
+            if (m_loading)
+                return;
+
+            if (wantPlay) {
+                m_unloadTimer.stop();
+                if (m_player.playbackState() != QMediaPlayer::PlayingState)
+                    m_player.play();
+                easeTo(1.0);
+            } else if (m_lastFrame.isValid()) {
+                easeTo(k_minRate);
+            } else {
+                unload();
+            }
+            return;
+        }
+
+        if (wantPlay) {
+            m_unloadTimer.stop();
+            m_loading = true;
+            m_player.setSource(url);
+        }
+    }
+
+private:
+    static QHash<QString, SharedVideoStream*>& streams() {
+        static QHash<QString, SharedVideoStream*> s_streams;
+        return s_streams;
+    }
+
+    explicit SharedVideoStream(QString path)
+        : m_path(std::move(path)) {
+        m_player.setLoops(QMediaPlayer::Infinite);
+        m_player.setAudioOutput(nullptr);
+        m_player.setVideoSink(&m_sink);
+
+        QObject::connect(&m_player, &QMediaPlayer::mediaStatusChanged, this, [this](QMediaPlayer::MediaStatus status) {
+            if (status != QMediaPlayer::LoadedMedia || !m_loading)
+                return;
+
+            m_loading = false;
+            if (m_position > 0)
+                m_player.setPosition(m_position);
+
+            if (!m_active.isEmpty()) {
+                m_player.setPlaybackRate(k_minRate);
+                m_player.play();
+                easeTo(1.0);
+            } else {
+                m_player.pause();
+                m_unloadTimer.start();
+            }
+        });
+
+        QObject::connect(&m_sink, &QVideoSink::videoFrameChanged, this, [this](const QVideoFrame& frame) {
+            if (!frame.isValid())
+                return;
+
+            m_lastFrame = frame;
+            const auto targets = m_active;
+            for (auto* vs : targets) {
+                if (!m_active.contains(vs))
+                    continue;
+                if (auto* s = vs->targetSink())
+                    s->setVideoFrame(frame);
+                vs->onFirstVideoFrame();
+            }
+        });
+
+        m_rateAnim.setDuration(k_easeDuration);
+        QObject::connect(&m_rateAnim, &QVariantAnimation::valueChanged, this, [this](const QVariant& rate) {
+            const qreal r = rate.toReal();
+            if (std::abs(m_player.playbackRate() - r) >= 0.05)
+                m_player.setPlaybackRate(r);
+        });
+        QObject::connect(&m_rateAnim, &QVariantAnimation::finished, this, [this] {
+            if (!m_active.isEmpty()) {
+                m_player.setPlaybackRate(1.0);
+                return;
+            }
+            m_player.pause();
+            if (m_unloadTimer.interval() > 0)
+                m_unloadTimer.start();
+            else
+                unload();
+        });
+
+        m_unloadTimer.setSingleShot(true);
+        QObject::connect(&m_unloadTimer, &QTimer::timeout, this, [this] {
+            m_position = m_player.position();
+            unload();
+        });
+    }
+
+    void easeTo(qreal rate) {
+        if (qFuzzyCompare(m_rateAnim.endValue().toReal() + 1.0, rate + 1.0))
+            return;
+
+        m_rateAnim.stop();
+        m_rateAnim.setStartValue(m_player.playbackRate());
+        m_rateAnim.setEndValue(rate);
+        m_rateAnim.start();
+    }
+
+    void unload() {
+        m_rateAnim.stop();
+        m_rateAnim.setEndValue({});
+        m_unloadTimer.stop();
+        m_loading = false;
+        m_lastFrame = {};
+
+        if (!m_player.source().isEmpty())
+            m_player.setSource({});
+
+        const auto watchers = m_watchers;
+        for (auto* vs : watchers) {
+            if (m_watchers.contains(vs))
+                vs->onStreamUnloaded();
+        }
+    }
+
+    QString m_path;
+    QSet<VisualSource*> m_watchers;
+    QSet<VisualSource*> m_active;
+    QVideoFrame m_lastFrame;
+    bool m_loading = false;
+    qint64 m_position = 0;
+    QMediaPlayer m_player;
+    QVideoSink m_sink;
+    QVariantAnimation m_rateAnim;
+    QTimer m_unloadTimer;
+};
 
 VisualSource::VisualSource(QObject* parent)
     : QObject(parent) {
-    m_player.setLoops(QMediaPlayer::Infinite);
-    QObject::connect(&m_player, &QMediaPlayer::mediaStatusChanged, this, &VisualSource::onMediaStatusChanged);
-
-    m_rateAnim.setDuration(k_easeDuration);
-    QObject::connect(&m_rateAnim, &QVariantAnimation::valueChanged, this, [this](const QVariant& rate) {
-        m_player.setPlaybackRate(rate.toReal());
-    });
-    QObject::connect(&m_rateAnim, &QVariantAnimation::finished, this, &VisualSource::onEaseFinished);
-
-    m_unloadTimer.setSingleShot(true);
-    QObject::connect(&m_unloadTimer, &QTimer::timeout, this, [this] {
-        m_position = m_player.position();
-        unload();
-    });
-
     QObject::connect(RemoteCache::instance(), &RemoteCache::updated, this, [this](const QUrl& url, const QUrl& file) {
         if (QUrl(m_source) == url)
             setLocalPath(file.toLocalFile());
     });
+}
+
+VisualSource::~VisualSource() {
+    detachStream();
 }
 
 VisualSource::Type VisualSource::type() const {
@@ -113,12 +306,11 @@ void VisualSource::load() {
     else
         setType(Type::Unknown);
 
-    ++m_generation;
+    detachStream();
     setVideoReady(false);
     m_key.clear();
     m_textureSize = {};
     m_preview.clear();
-    m_position = 0;
     refresh();
     syncPlayer();
 }
@@ -137,15 +329,17 @@ void VisualSource::setPlaying(bool playing) {
 }
 
 int VisualSource::unloadDelay() const {
-    return m_unloadTimer.interval();
+    return m_unloadDelay;
 }
 
 void VisualSource::setUnloadDelay(int unloadDelay) {
-    if (m_unloadTimer.interval() == unloadDelay)
+    if (m_unloadDelay == unloadDelay)
         return;
 
-    m_unloadTimer.setInterval(unloadDelay);
+    m_unloadDelay = unloadDelay;
     emit unloadDelayChanged();
+    if (m_stream)
+        m_stream->sync();
 }
 
 VisualSource::FillMode VisualSource::fillMode() const {
@@ -169,27 +363,12 @@ void VisualSource::setVideoOutput(QObject* videoOutput) {
     if (m_videoOutput == videoOutput)
         return;
 
-    QObject::disconnect(m_sinkConn);
     m_videoOutput = videoOutput;
+    m_targetSink = resolveVideoSink(m_videoOutput);
     emit videoOutputChanged();
 
-    m_player.setVideoOutput(m_videoOutput);
-    if (const auto* sink = m_player.videoSink())
-        m_sinkConn = QObject::connect(
-            sink, &QVideoSink::videoFrameChanged, this,
-            [this](const QVideoFrame& frame) {
-                if (!frame.isValid())
-                    return;
-
-                QMetaObject::invokeMethod(
-                    this,
-                    [this, generation = m_generation.load()] {
-                        if (generation == m_generation && m_type == Type::Live)
-                            onVideoFrame();
-                    },
-                    Qt::QueuedConnection);
-            },
-            Qt::DirectConnection);
+    if (m_stream)
+        m_stream->refreshSink(this);
 }
 
 QQuickItem* VisualSource::sizeSource() const {
@@ -387,92 +566,46 @@ void VisualSource::onPreviewStored() {
         setImagePath(m_preview);
 }
 
-void VisualSource::onVideoFrame() {
-    const auto held = m_rateAnim.state() == QAbstractAnimation::Running || m_unloadTimer.isActive();
-    if (m_videoReady && (m_playing || held))
+void VisualSource::onFirstVideoFrame() {
+    if (m_videoReady)
         return;
 
     setVideoReady(true);
     setImagePath({});
-
-    if (!m_playing)
-        unload();
 }
 
-void VisualSource::onMediaStatusChanged(QMediaPlayer::MediaStatus status) {
-    // Stopping also reports LoadedMedia, so only react to loads started here
-    if (status != QMediaPlayer::LoadedMedia || !m_loading)
-        return;
-
-    m_loading = false;
-    if (m_position > 0)
-        m_player.setPosition(m_position);
-
-    if (m_playing) {
-        m_player.setPlaybackRate(k_minRate);
-        m_player.play();
-        easeTo(1);
-    } else {
-        m_player.pause();
+void VisualSource::onStreamUnloaded() {
+    if (!m_preview.isEmpty()) {
+        setImagePath(m_preview);
+        setVideoReady(false);
+        if (m_targetSink)
+            m_targetSink->setVideoFrame({});
     }
 }
 
 void VisualSource::syncPlayer() {
-    const auto url = m_type == Type::Live ? QUrl::fromLocalFile(m_localPath) : QUrl();
-    if (!m_player.source().isEmpty() && m_player.source() != url)
-        unload();
-
-    if (url.isEmpty())
-        return;
-
-    if (m_player.source() == url) {
-        if (m_loading)
-            return;
-
-        if (m_playing) {
-            m_unloadTimer.stop();
-            m_player.play();
-            easeTo(1);
-        } else if (m_videoReady) {
-            easeTo(k_minRate);
-        }
-
+    if (m_type != Type::Live || m_localPath.isEmpty()) {
+        detachStream();
         return;
     }
 
-    if (m_playing) {
-        m_loading = true;
-        m_player.setSource(url);
-    }
+    if (!m_stream)
+        m_stream = SharedVideoStream::acquire(m_localPath, this);
+
+    m_stream->setActive(this, m_playing);
 }
 
-void VisualSource::easeTo(qreal rate) {
-    if (qFuzzyCompare(m_rateAnim.endValue().toReal() + 1.0, rate + 1.0))
+void VisualSource::detachStream() {
+    if (!m_stream)
         return;
 
-    m_rateAnim.stop();
-    m_rateAnim.setStartValue(m_player.playbackRate());
-    m_rateAnim.setEndValue(rate);
-    m_rateAnim.start();
+    auto* stream = m_stream;
+    m_stream = nullptr;
+    stream->release(this);
 }
 
-void VisualSource::onEaseFinished() {
-    if (m_playing)
-        return;
-
-    m_player.pause();
-    m_unloadTimer.start();
-}
-
-void VisualSource::unload() {
-    if (m_player.source().isEmpty())
-        return;
-
-    m_rateAnim.stop();
-    m_rateAnim.setEndValue({});
-    m_unloadTimer.stop();
-    ++m_generation;
-    m_player.setSource({});
+QVideoSink* VisualSource::targetSink() const {
+    return m_targetSink.data();
 }
 
 QUrl VisualSource::rawUrl() const {

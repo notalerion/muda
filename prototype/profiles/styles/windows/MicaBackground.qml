@@ -10,6 +10,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import Quickshell
 
 Rectangle {
     id: root
@@ -32,9 +33,11 @@ Rectangle {
         return String(svc.micaFor(root.screenName, Looks.dark ? "dark" : "light", root.kind) ?? "");
     }
 
-    readonly property bool activeMica: root.focused && Looks.windowClear === 0
+    readonly property bool wantsMica: Looks.windowClear === 0
         && Looks.effectiveTransparency
         && root.resolvedSource !== ""
+
+    readonly property bool activeMica: root.focused && root.wantsMica
         && micaImg.status === Image.Ready
 
     readonly property color fallbackColor: root.kind === "alt"
@@ -48,16 +51,21 @@ Rectangle {
     Image {
         id: micaImg
 
+        // qmllint disable missing-property
+        readonly property real dpr: root.QsWindow.window?.devicePixelRatio ?? 1
+        // qmllint enable missing-property
+
         visible: root.activeMica
         x: -root.windowX
         y: -root.windowY
         width: Math.max(root.width, root.screenWidth)
         height: Math.max(root.height, root.screenHeight)
-        source: root.resolvedSource
+        source: root.wantsMica ? root.resolvedSource : ""
+        sourceSize: Qt.size(Math.max(1, Math.round(width * dpr)), Math.max(1, Math.round(height * dpr)))
         fillMode: Image.Stretch
         smooth: true
         asynchronous: true
-        cache: true
+        cache: false
     }
     // "Tint of windows and panels": the baked picture is grey, so the tint goes over it
     Rectangle {

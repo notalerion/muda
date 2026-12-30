@@ -100,6 +100,9 @@ Item {
         width: 300
         height: 260
         fragmentShader: Qt.resolvedUrl("shaders/alerion-shell.frag.qsb")
+        layer.enabled: visible && width > 0 && height > 0
+        layer.smooth: true
+        layer.textureSize: Qt.size(Math.max(1, Math.ceil(width * (root.w.pixelScale || 1))), Math.max(1, Math.ceil(height * (root.w.pixelScale || 1))))
     }
 
     Shell {

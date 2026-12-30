@@ -31,7 +31,8 @@ WMouseAreaButton {
     signal renamed(name: string)
 
     function openMenu(): void {
-        desktopMenu.popup();
+        desktopMenuLoader.active = true;
+        (desktopMenuLoader.item as WMenu)?.popup();
     }
 
     function edit(): void {
@@ -176,7 +177,7 @@ WMouseAreaButton {
                         anchors.fill: parent
                         visible: wsCard.panelVisible && wsCard.wallpaperSource.length > 0
                         asynchronous: true
-                        cache: true
+                        cache: false
                         source: wsCard.panelVisible ? wsCard.wallpaperSource : ""
                         sourceSize: Qt.size(Math.max(1, Math.round(wsBg.width)), Math.max(1, Math.round(wsBg.height)))
                         fillMode: Image.PreserveAspectCrop
@@ -287,20 +288,26 @@ WMouseAreaButton {
         }
     }
 
-    WMenu {
-        id: desktopMenu
+    Loader {
+        id: desktopMenuLoader
 
-        Action {
-            icon.name: ""
-            text: wsCard.services.i18n.tr("Rename")
-            onTriggered: wsCard.edit()
-        }
+        active: false
 
-        Action {
-            enabled: wsCard.canClose
-            icon.name: "dismiss"
-            text: wsCard.services.i18n.tr("Close")
-            onTriggered: wsCard.closeRequested()
+        sourceComponent: WMenu {
+            onClosed: desktopMenuLoader.active = false
+
+            Action {
+                icon.name: ""
+                text: wsCard.services.i18n.tr("Rename")
+                onTriggered: wsCard.edit()
+            }
+
+            Action {
+                enabled: wsCard.canClose
+                icon.name: "dismiss"
+                text: wsCard.services.i18n.tr("Close")
+                onTriggered: wsCard.closeRequested()
+            }
         }
     }
 }

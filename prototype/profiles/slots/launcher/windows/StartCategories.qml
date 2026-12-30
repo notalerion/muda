@@ -61,13 +61,17 @@ ColumnLayout {
 
     function openFolder(category: var): void {
         root.folder = category;
-        folderGrid.contentY = 0;
-        folderPopup.open();
+        const p = folderPopupLoader.item as Popup;
+        if (p)
+            p.open();
     }
 
     function closeFolder(): void {
-        if (folderPopup.visible)
-            folderPopup.close();
+        const p = folderPopupLoader.item as Popup;
+        if (p && p.visible)
+            p.close();
+        else
+            root.folder = null;
     }
 
     spacing: 13
@@ -188,68 +192,76 @@ ColumnLayout {
         }
     }
 
-    Popup {
-        id: folderPopup
+    Loader {
+        id: folderPopupLoader
 
-        parent: root.popupParent
-        anchors.centerIn: parent
-        width: 448
-        height: 376
-        padding: 1
-        focus: true
+        active: root.folder !== null
 
-        enter: Transition {
-            NumberAnimation { property: "scale"; from: 0.5; to: 1; duration: 250; easing.type: Easing.OutCubic }
-            NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 150 }
-        }
-        exit: Transition {
-            NumberAnimation { property: "scale"; to: 0.5; duration: 167; easing.type: Easing.InCubic }
-            NumberAnimation { property: "opacity"; to: 0; duration: 167 }
-        }
+        sourceComponent: Popup {
+            id: folderPopup
 
-        background: Rectangle {
-            radius: Looks.radius.large
-            color: Looks.colors.bg1Base
-            border.width: 1
-            border.color: Looks.colors.bg2Border
-        }
+            parent: root.popupParent
+            anchors.centerIn: parent
+            width: 448
+            height: 376
+            padding: 1
+            focus: true
+            Component.onCompleted: open()
+            onClosed: root.folder = null
 
-        contentItem: ColumnLayout {
-            spacing: 20
-
-            WText {
-                Layout.fillWidth: true
-                Layout.topMargin: 32
-                text: String(root.folder?.name ?? "")
-                font.pixelSize: Looks.font.pixelSize.xlarger
-                font.weight: Looks.font.weight.strong
-                horizontalAlignment: Text.AlignHCenter
+            enter: Transition {
+                NumberAnimation { property: "scale"; from: 0.5; to: 1; duration: 250; easing.type: Easing.OutCubic }
+                NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 150 }
+            }
+            exit: Transition {
+                NumberAnimation { property: "scale"; to: 0.5; duration: 167; easing.type: Easing.InCubic }
+                NumberAnimation { property: "opacity"; to: 0; duration: 167 }
             }
 
-            GridView {
-                id: folderGrid
+            background: Rectangle {
+                radius: Looks.radius.large
+                color: Looks.colors.bg1Base
+                border.width: 1
+                border.color: Looks.colors.bg2Border
+            }
 
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                Layout.leftMargin: 31
-                Layout.rightMargin: 31
-                Layout.bottomMargin: 20
-                cellWidth: 96
-                cellHeight: 84
-                clip: true
-                reuseItems: true
-                boundsBehavior: Flickable.DragOverBounds
-                ScrollBar.vertical: WScrollBar {}
-                model: folderPopup.visible ? (root.folder?.entries ?? []) : []
+            contentItem: ColumnLayout {
+                spacing: 20
 
-                delegate: StartAppButton {
-                    required property var modelData
+                WText {
+                    Layout.fillWidth: true
+                    Layout.topMargin: 32
+                    text: String(root.folder?.name ?? "")
+                    font.pixelSize: Looks.font.pixelSize.xlarger
+                    font.weight: Looks.font.weight.strong
+                    horizontalAlignment: Text.AlignHCenter
+                }
 
-                    appEntry: modelData
-                    services: root.services
-                    bus: root.bus
-                    screenName: root.screenName
-                    pins: root.pins
+                GridView {
+                    id: folderGrid
+
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    Layout.leftMargin: 31
+                    Layout.rightMargin: 31
+                    Layout.bottomMargin: 20
+                    cellWidth: 96
+                    cellHeight: 84
+                    clip: true
+                    reuseItems: true
+                    boundsBehavior: Flickable.DragOverBounds
+                    ScrollBar.vertical: WScrollBar {}
+                    model: folderPopup.visible ? (root.folder?.entries ?? []) : []
+
+                    delegate: StartAppButton {
+                        required property var modelData
+
+                        appEntry: modelData
+                        services: root.services
+                        bus: root.bus
+                        screenName: root.screenName
+                        pins: root.pins
+                    }
                 }
             }
         }

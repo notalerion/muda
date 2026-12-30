@@ -21,12 +21,18 @@ Singleton {
         return root.programs === null || root.programs.includes(id.replace(/\.desktop$/, "")) || id === "muda-settings";
     }
 
+    property bool hasPolicy: false
+
     function read(): void {
         let own = null;
+        let anyLimits = false;
         try {
-            own = JSON.parse(policy.text()).limits?.[root.user]?.programs ?? null;
+            const parsed = JSON.parse(policy.text());
+            anyLimits = Boolean(parsed?.limits && Object.keys(parsed.limits).length > 0);
+            own = parsed?.limits?.[root.user]?.programs ?? null;
         } catch (e) {}
         root.programs = own;
+        root.hasPolicy = anyLimits;
     }
 
     FileView {
@@ -37,14 +43,18 @@ Singleton {
         watchChanges: true
         onFileChanged: reload()
         onLoaded: root.read()
+        onLoadFailed: {
+            root.programs = null;
+            root.hasPolicy = false;
+        }
     }
 
     FileView {
         id: left
 
-        path: "/run/muda-accounts/left.json"
+        path: root.hasPolicy ? "/run/muda-accounts/left.json" : ""
         printErrors: false
-        watchChanges: true
+        watchChanges: root.hasPolicy
         onFileChanged: reload()
         onLoaded: {
             let rest = 0;

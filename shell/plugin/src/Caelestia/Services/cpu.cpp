@@ -3,7 +3,9 @@
 #include <qfile.h>
 #include <qregularexpression.h>
 
+#include <charconv>
 #include <cmath>
+#include <system_error>
 
 #include "sensorslib.hpp"
 
@@ -41,16 +43,25 @@ void Cpu::readNameOnce() {
     if (!f.open(QIODevice::ReadOnly | QIODevice::Text)) {
         return;
     }
-    const QByteArray data = f.readAll();
+    char buf[256];
+    QString rawName;
+    while (f.readLine(buf, sizeof(buf)) > 0) {
+        const QByteArrayView line(buf);
+        if (line.startsWith("model name")) {
+            const qsizetype colon = line.indexOf(':');
+            if (colon >= 0) {
+                rawName = QString::fromUtf8(line.sliced(colon + 1)).trimmed();
+                break;
+            }
+        }
+    }
     f.close();
 
-    static const QRegularExpression k_re(u"model name\\s*:\\s*(.+)"_s);
-    const auto match = k_re.match(QString::fromLatin1(data));
-    if (!match.hasMatch()) {
+    if (rawName.isEmpty()) {
         return;
     }
 
-    const QString cleaned = cleanName(match.captured(1));
+    const QString cleaned = cleanName(rawName);
     m_nameLoaded = true;
     if (cleaned == m_name) {
         return;
@@ -64,24 +75,28 @@ void Cpu::refreshPercentage() {
     if (!f.open(QIODevice::ReadOnly | QIODevice::Text)) {
         return;
     }
-    const QByteArray data = f.readAll();
+    char buf[256];
+    const qint64 len = f.readLine(buf, sizeof(buf));
     f.close();
-
-    static const QRegularExpression k_re(
-        u"^cpu\\s+(\\d+)\\s+(\\d+)\\s+(\\d+)\\s+(\\d+)\\s+(\\d+)\\s+(\\d+)\\s+(\\d+)"_s);
-    const auto match = k_re.match(QString::fromLatin1(data));
-    if (!match.hasMatch()) {
+    if (len <= 4 || buf[0] != 'c' || buf[1] != 'p' || buf[2] != 'u' || buf[3] != ' ') {
         return;
     }
 
+    const char* pos = buf + 4;
+    const char* const end = buf + len;
     quint64 total = 0;
     quint64 idle = 0;
     for (int i = 1; i <= 7; ++i) {
-        const quint64 v = match.captured(i).toULongLong();
-        total += v;
-        if (i == 4 || i == 5) {
-            idle += v;
-        }
+        while (pos < end && *pos == ' ')
+            ++pos;
+        unsigned long long v = 0;
+        const auto [next, ec] = std::from_chars(pos, end, v);
+        if (ec != std::errc{})
+            return;
+        pos = next;
+        total += static_cast<quint64>(v);
+        if (i == 4 || i == 5)
+            idle += static_cast<quint64>(v);
     }
 
     const quint64 totalDiff = total > m_lastTotal ? total - m_lastTotal : 0;
@@ -91,7 +106,7 @@ void Cpu::refreshPercentage() {
     m_lastTotal = total;
     m_lastIdle = idle;
 
-    if (std::abs(newPerc - m_percentage) > 0.0001) {
+    if (std::abs(newPerc - m_percentage) >= 0.002) {
         m_percentage = newPerc;
         emit percentageChanged();
     }
@@ -100,7 +115,7 @@ void Cpu::refreshPercentage() {
 void Cpu::refreshTemperature() {
     const auto t = sensorslib::cpuPackageTemp();
     const qreal newTemp = t.value_or(0.0);
-    if (std::abs(newTemp - m_temperature) > 0.05) {
+    if (std::abs(newTemp - m_temperature) >= 0.5) {
         m_temperature = newTemp;
         emit temperatureChanged();
     }

@@ -26,7 +26,8 @@ Rectangle {
         anchors.fill: parent
         anchors.margins: 4
         source: root.still !== "" ? "file://" + root.still : ""
-        sourceSize.width: 320
+        sourceSize: Qt.size(320, 200)
+        cache: false
         fillMode: Image.PreserveAspectCrop
         asynchronous: true
     }

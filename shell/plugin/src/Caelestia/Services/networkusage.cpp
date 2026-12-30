@@ -53,27 +53,31 @@ void NetworkUsage::tick() {
     if (!f.open(QIODevice::ReadOnly | QIODevice::Text)) {
         return;
     }
+    char buf[256];
     // Skip headers
-    f.readLine();
-    f.readLine();
+    f.readLine(buf, sizeof(buf));
+    f.readLine(buf, sizeof(buf));
 
     quint64 totalRx = 0;
     quint64 totalTx = 0;
 
-    while (!f.atEnd()) {
-        const QByteArray line = f.readLine();
+    while (true) {
+        const qint64 len = f.readLine(buf, sizeof(buf));
+        if (len <= 0)
+            break;
+        const QByteArrayView line(buf, static_cast<qsizetype>(len));
         const qsizetype splitIdx = line.indexOf(':');
         if (splitIdx == -1) {
             continue;
         }
-        const QByteArray iface = line.left(splitIdx).trimmed();
+        const QByteArrayView iface = line.first(splitIdx).trimmed();
         if (iface == QByteArrayView("lo")) {
             continue; // Skip loopback interface
         }
 
         // Parse every counter through tx bytes to validate the row
-        const char* pos = line.constData() + splitIdx + 1;
-        const char* const end = line.constData() + line.size();
+        const char* pos = line.data() + splitIdx + 1;
+        const char* const end = line.data() + line.size();
 
         std::array<unsigned long long, 9> fields{};
         bool valid = true;
@@ -109,20 +113,34 @@ void NetworkUsage::tick() {
     const quint64 rxDelta = totalRx >= m_prevRx ? totalRx - m_prevRx : 0;
     const quint64 txDelta = totalTx >= m_prevTx ? totalTx - m_prevTx : 0;
 
-    m_downloadTotal += static_cast<qreal>(rxDelta);
-    m_uploadTotal += static_cast<qreal>(txDelta);
-
-    if (elapsed > 0.0) {
-        // Calculate speeds
-        m_downloadSpeed = static_cast<qreal>(rxDelta) / elapsed;
-        m_uploadSpeed = static_cast<qreal>(txDelta) / elapsed;
-
-        m_downloadBuffer->push(m_downloadSpeed);
-        m_uploadBuffer->push(m_uploadSpeed);
-    }
-
     m_prevRx = totalRx;
     m_prevTx = totalTx;
+
+    const bool hadTraffic = rxDelta > 0 || txDelta > 0;
+    const qreal newDown = elapsed > 0.0 ? static_cast<qreal>(rxDelta) / elapsed : m_downloadSpeed;
+    const qreal newUp = elapsed > 0.0 ? static_cast<qreal>(txDelta) / elapsed : m_uploadSpeed;
+    const bool speedChanged = newDown != m_downloadSpeed || newUp != m_uploadSpeed;
+
+    if (elapsed > 0.0) {
+        if (hadTraffic) {
+            m_idleTicks = 0;
+        } else {
+            ++m_idleTicks;
+        }
+        // Stop pushing zeros once the entire rolling buffer is already filled with zeros.
+        if (m_idleTicks <= m_historyLength + 1) {
+            m_downloadBuffer->push(newDown);
+            m_uploadBuffer->push(newUp);
+        }
+    }
+
+    if (!hadTraffic && !speedChanged)
+        return;
+
+    m_downloadTotal += static_cast<qreal>(rxDelta);
+    m_uploadTotal += static_cast<qreal>(txDelta);
+    m_downloadSpeed = newDown;
+    m_uploadSpeed = newUp;
 
     emit changed();
 }

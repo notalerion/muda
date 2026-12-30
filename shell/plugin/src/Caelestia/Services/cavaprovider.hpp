@@ -33,6 +33,7 @@ private:
     double* m_out;
 
     int m_bars;
+    bool m_settled = false;
     QVector<double> m_values;
 
     void reload();

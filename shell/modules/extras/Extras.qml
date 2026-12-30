@@ -5,6 +5,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Wayland
+import Caelestia
 import Caelestia.I18n
 import qs.modules.look
 import qs.modules.nexus
@@ -121,6 +122,7 @@ Scope {
                 if (!visible)
                     root.games.open = false;
             }
+            Component.onDestruction: Qt.callLater(() => CUtils.trimHeap())
 
             GamesWindow {
                 anchors.fill: parent

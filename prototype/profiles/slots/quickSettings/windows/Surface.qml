@@ -29,7 +29,7 @@ Scope {
     property bool warmed: false
 
     readonly property bool visible: root.committed && root.panelActive
-    readonly property bool backingWindowVisible: cardWin.backingWindowVisible
+    readonly property bool backingWindowVisible: Boolean((cardLoader.item as CardWindow)?.backingWindowVisible)
 
     function syncTheme(): void {
         Looks.sync(root.tokens, root.services, root.bus);
@@ -84,18 +84,18 @@ Scope {
                 return;
             root.open = isOpen;
             if (isOpen) {
-                if (!root.warmed || contentLoader.status !== Loader.Ready) {
-                    contentLoader.asynchronous = false;
+                if (!root.warmed || cardLoader.status !== Loader.Ready) {
+                    cardLoader.asynchronous = false;
                     root.warmed = true;
                 }
                 root.panelActive = true;
-                const content = contentLoader.item as ActionCenterContent;
-                if (content)
-                    content.open();
-            } else if (contentLoader.item) {
-                const content = contentLoader.item as ActionCenterContent;
-                if (content)
-                    content.close();
+                const win = cardLoader.item as CardWindow;
+                if (win)
+                    win.requestOpen();
+            } else if (cardLoader.item) {
+                const win = cardLoader.item as CardWindow;
+                if (win)
+                    win.requestClose();
                 else
                     root.panelActive = false;
             } else {
@@ -104,10 +104,26 @@ Scope {
         }
     }
 
+    Loader {
+        active: root.committed && root.panelActive
+        sourceComponent: BackdropWindow {}
+    }
+
+    Loader {
+        id: cardLoader
+
+        asynchronous: !root.panelActive
+        active: root.committed && (root.warmed || root.panelActive)
+        sourceComponent: CardWindow {}
+    }
+
     // qmllint disable uncreatable-type
-    PanelWindow {
+    component BackdropWindow: PanelWindow {
         // qmllint enable uncreatable-type
         id: backdropWin
+
+        readonly property int cardW: (cardLoader.item as CardWindow)?.width ?? 0
+        readonly property int cardH: (cardLoader.item as CardWindow)?.height ?? 0
 
         screen: root.screen
         visible: root.committed && root.panelActive
@@ -120,10 +136,10 @@ Scope {
             height: backdropWin.height
 
             Region {
-                x: backdropWin.width - cardWin.width
-                y: root.barAtBottom ? backdropWin.height - cardWin.height : 0
-                width: cardWin.width
-                height: cardWin.height
+                x: backdropWin.width - backdropWin.cardW
+                y: root.barAtBottom ? backdropWin.height - backdropWin.cardH : 0
+                width: backdropWin.cardW
+                height: backdropWin.cardH
                 intersection: Intersection.Subtract
             }
         }
@@ -147,16 +163,24 @@ Scope {
     }
 
     // qmllint disable uncreatable-type
-    PanelWindow {
+    component CardWindow: PanelWindow {
         // qmllint enable uncreatable-type
         id: cardWin
+
+        function requestOpen(): void {
+            actionContent.open();
+        }
+
+        function requestClose(): void {
+            actionContent.close();
+        }
 
         screen: root.screen
         visible: root.committed && root.panelActive
         color: "transparent"
         exclusiveZone: 0
-        implicitWidth: Math.max(1, Math.ceil(contentLoader.implicitWidth) + 8)
-        implicitHeight: Math.max(1, Math.ceil(contentLoader.implicitHeight) + 8)
+        implicitWidth: Math.max(1, Math.ceil(actionContent.implicitWidth) + 8)
+        implicitHeight: Math.max(1, Math.ceil(actionContent.implicitHeight) + 8)
 
         WlrLayershell.namespace: "muda-proto-quickSettings-windows"
         WlrLayershell.layer: WlrLayer.Overlay
@@ -174,32 +198,27 @@ Scope {
             focus: cardWin.visible
             Keys.onEscapePressed: root.bus.close("quickSettings", root.myScreenName)
 
-            Loader {
-                id: contentLoader
+            ActionCenterContent {
+                id: actionContent
 
                 anchors {
                     right: parent.right
                     bottom: root.barAtBottom ? parent.bottom : undefined
                     top: root.barAtBottom ? undefined : parent.top
                 }
-                asynchronous: !root.panelActive
-                active: root.committed && (root.warmed || root.panelActive)
                 visible: root.panelActive
+                services: root.services
+                bus: root.bus
+                screenName: root.myScreenName
+                barAtBottom: root.barAtBottom
+                customToggles: root.configuredToggles
+                startOpen: root.panelActive
 
-                sourceComponent: ActionCenterContent {
-                    services: root.services
-                    bus: root.bus
-                    screenName: root.myScreenName
-                    barAtBottom: root.barAtBottom
-                    customToggles: root.configuredToggles
-                    startOpen: root.panelActive
-
-                    onClosed: {
-                        root.open = false;
-                        root.panelActive = false;
-                        if (root.bus && root.bus.isOpen("quickSettings", root.myScreenName))
-                            root.bus.close("quickSettings", root.myScreenName);
-                    }
+                onClosed: {
+                    root.open = false;
+                    root.panelActive = false;
+                    if (root.bus && root.bus.isOpen("quickSettings", root.myScreenName))
+                        root.bus.close("quickSettings", root.myScreenName);
                 }
             }
         }

@@ -26,8 +26,8 @@ Item {
 
     MultiEffect {
         anchors.fill: picture
-        visible: picture.status === Image.Ready
-        source: picture
+        visible: root.drawn && picture.status === Image.Ready
+        source: visible ? picture : null
         brightness: 1
         colorization: 1
         colorizationColor: root.color

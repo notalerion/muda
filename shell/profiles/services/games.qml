@@ -7,6 +7,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Quickshell.Hyprland
+import qs.services
 
 Scope {
     id: root
@@ -33,8 +34,8 @@ Scope {
     readonly property var during: Object.assign({ quiet: true, fast: true, awake: true, effects: false }, root.stored.during)
 
     // Steam's own numbers, gamescope, Minecraft, Wine through Lutris, and what the game itself says
-    readonly property bool playing: Hyprland.toplevels.values.some(t => {
-        const o = t.lastIpcObject;
+    readonly property bool playing: Object.values(Hypr.windowFacts).some(f => {
+        const o = f.ipc;
         const kind = String(o?.initialClass || o?.class || "");
         return o?.contentType === "game" || /^(steam_app_\w+|gamescope.*|Minecraft.*)$/.test(kind) || (kind !== "" && root.found.some(g => g.class === kind));
     })

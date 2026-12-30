@@ -218,7 +218,7 @@ Rectangle {
                 anchors.fill: parent
                 visible: false
                 asynchronous: true
-                cache: true
+                cache: false
                 source: contentRoot.panelVisible ? String(contentRoot.services?.wallpaper?.currentStill ?? contentRoot.services?.wallpaper?.current ?? "") : ""
                 sourceSize.height: 240
                 fillMode: Image.PreserveAspectCrop

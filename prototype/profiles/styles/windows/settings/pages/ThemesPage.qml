@@ -80,7 +80,8 @@ Page {
                             Image {
                                 anchors.fill: parent
                                 source: root.services?.wallpaper?.currentStill ? "file://" + root.services.wallpaper.currentStill : ""
-                                sourceSize.width: 320
+                                sourceSize: Qt.size(320, 200)
+                                cache: false
                                 fillMode: Image.PreserveAspectCrop
                                 asynchronous: true
                             }

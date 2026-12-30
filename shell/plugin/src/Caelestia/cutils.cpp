@@ -1,5 +1,9 @@
 #include "cutils.hpp"
 
+#ifdef __GLIBC__
+#include <malloc.h>
+#endif
+
 #include <qdir.h>
 #include <qfileinfo.h>
 #include <qloggingcategory.h>
@@ -23,6 +27,18 @@ namespace {
 
 Q_LOGGING_CATEGORY(lcCUtils, "caelestia.cutils", QtInfoMsg)
 
+#ifdef __GLIBC__
+__attribute__((constructor)) void configureMallocArenas() {
+    // Cap per-thread arenas across 100+ Qt/RHI/GStreamer/worker threads and lock
+    // the mmap/trim thresholds so large temporary image decodes unmap immediately
+    // instead of inflating glibc's dynamic threshold up to 32 MB per arena.
+    if (qEnvironmentVariableIsEmpty("MALLOC_ARENA_MAX"))
+        ::mallopt(M_ARENA_MAX, 2);
+    ::mallopt(M_MMAP_THRESHOLD, 128 * 1024);
+    ::mallopt(M_TRIM_THRESHOLD, 128 * 1024);
+}
+#endif
+
 } // namespace
 
 namespace caelestia::shell {
@@ -39,6 +55,13 @@ void CUtils::tidy() {
         engine->collectGarbage();
         engine->trimComponentCache();
     }
+    trimHeap();
+}
+
+void CUtils::trimHeap() {
+#ifdef __GLIBC__
+    ::malloc_trim(0);
+#endif
 }
 
 bool CUtils::matchesGlob(const QString& text, const QString& pattern, bool caseSensitive) {

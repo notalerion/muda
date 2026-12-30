@@ -184,13 +184,15 @@ PanelWindow {
         root.services.wallpaper.setWallpaper(it.path, root.targetScreenArg, false);
     }
 
+    signal scrollRowRequested(int rowIdx)
+
     function moveSelection(delta: int): void {
         const n = root.filteredEntries.length;
         if (n === 0 || delta === 0)
             return;
         root.selectedIndex = Math.max(0, Math.min(n - 1, root.selectedIndex + delta));
         const rowIdx = Math.floor(root.selectedIndex / root.cols);
-        photoRowsList.positionViewAtIndex(rowIdx, ListView.Contain);
+        root.scrollRowRequested(rowIdx);
         root.previewSelected();
     }
 
@@ -253,13 +255,11 @@ PanelWindow {
         if (root.visible) {
             root.syncTheme();
             root.previewDirty = false;
-            winSearchInput.text = "";
             root.queryText = "";
             root.selectedCategory = "";
             root.orientFilter = "all";
             root.perScreenMode = root.screenHasOverride || root.portraitScreen;
             root.syncInitialSelection();
-            winSearchInput.forceActiveFocus();
         }
     }
 
@@ -285,9 +285,21 @@ PanelWindow {
         }
     }
 
-    FocusScope {
+    Loader {
         anchors.fill: parent
-        focus: root.visible
+        active: root.visible
+
+        sourceComponent: FocusScope {
+            anchors.fill: parent
+            focus: root.visible
+
+            Connections {
+                target: root
+
+                function onScrollRowRequested(rowIdx: int): void {
+                    photoRowsList.positionViewAtIndex(rowIdx, ListView.Contain);
+                }
+            }
 
         // Click-outside dismiss plane
         MouseArea {
@@ -460,7 +472,7 @@ PanelWindow {
                             sourceSize: Qt.size(132, 80)
                             fillMode: Image.PreserveAspectCrop
                             asynchronous: true
-                            cache: true
+                            cache: false
                         }
                     }
 
@@ -574,6 +586,10 @@ PanelWindow {
                             font {
                                 family: Looks.font.family.ui
                                 pixelSize: 14
+                            }
+                            Component.onCompleted: {
+                                if (root.visible)
+                                    forceActiveFocus();
                             }
                             onTextChanged: {
                                 root.queryText = winSearchInput.text;
@@ -783,6 +799,7 @@ PanelWindow {
                                     sourceSize: Qt.size(winGridRow.cellW, 84)
                                     fillMode: Image.PreserveAspectCrop
                                     asynchronous: true
+                                    cache: false
 
                                     Loader {
                                         anchors.fill: parent
@@ -917,6 +934,7 @@ PanelWindow {
                 }
             }
         }
+    }
     }
 
     // Strict WinUI3 4 px rounded button (14/20 body text, 16 px FluentIcon when set)

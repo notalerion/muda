@@ -176,12 +176,14 @@ PanelWindow {
         root.services.wallpaper.setWallpaper(it.path, root.targetScreenArg, false);
     }
 
+    signal scrollFilmRequested(int idx)
+
     function stepSelection(delta: int): void {
         const n = root.filteredEntries.length;
         if (n === 0 || delta === 0)
             return;
         root.selectedIndex = Math.max(0, Math.min(n - 1, root.selectedIndex + delta));
-        filmList.positionViewAtIndex(root.selectedIndex, ListView.Center);
+        root.scrollFilmRequested(root.selectedIndex);
         root.previewSelected();
     }
 
@@ -193,7 +195,7 @@ PanelWindow {
         wp.setRandom(root.targetScreenArg, root.portraitScreen && root.perScreenMode, false);
         root.syncInitialSelection();
         if (root.filteredEntries.length > 0)
-            filmList.positionViewAtIndex(root.selectedIndex, ListView.Center);
+            root.scrollFilmRequested(root.selectedIndex);
     }
 
     function applyAndClose(): void {
@@ -264,15 +266,11 @@ PanelWindow {
     onVisibleChanged: {
         if (root.visible) {
             root.previewDirty = false;
-            searchField.text = "";
             root.queryText = "";
             root.selectedCategory = "";
             root.perScreenMode = root.screenHasOverride || root.portraitScreen;
             root.orientFilter = "all";
             root.syncInitialSelection();
-            if (root.filteredEntries.length > 0)
-                Qt.callLater(() => filmList.positionViewAtIndex(root.selectedIndex, ListView.Center));
-            keyRoot.forceActiveFocus();
         }
     }
 
@@ -288,16 +286,6 @@ PanelWindow {
             root.selectedIndex = root.filteredEntries.length - 1;
     }
 
-    GlyphPalette {
-        id: pal
-
-        tokens: root.tokens
-    }
-
-    GlyphFonts {
-        id: fonts
-    }
-
     Connections {
         target: root.bus
 
@@ -307,11 +295,41 @@ PanelWindow {
         }
     }
 
-    FocusScope {
-        id: keyRoot
-
+    Loader {
         anchors.fill: parent
-        focus: root.visible
+        active: root.visible
+
+        sourceComponent: FocusScope {
+            id: keyRoot
+
+            anchors.fill: parent
+            focus: root.visible
+
+            GlyphPalette {
+                id: pal
+
+                tokens: root.tokens
+            }
+
+            GlyphFonts {
+                id: fonts
+            }
+
+            Component.onCompleted: {
+                if (root.visible) {
+                    if (root.filteredEntries.length > 0)
+                        Qt.callLater(() => filmList.positionViewAtIndex(root.selectedIndex, ListView.Center));
+                    keyRoot.forceActiveFocus();
+                }
+            }
+
+            Connections {
+                target: root
+
+                function onScrollFilmRequested(idx: int): void {
+                    filmList.positionViewAtIndex(idx, ListView.Center);
+                }
+            }
 
         Keys.onPressed: event => {
             if (event.key === Qt.Key_Escape) {
@@ -351,7 +369,7 @@ PanelWindow {
                 sourceSize: Qt.size(Math.max(1, root.effWidth), Math.max(1, root.effHeight))
                 fillMode: Image.PreserveAspectCrop
                 asynchronous: true
-                cache: true
+                cache: false
             }
 
             Loader {
@@ -780,7 +798,7 @@ PanelWindow {
                                 sourceSize: Qt.size(stripArea.thumbD, stripArea.thumbD)
                                 fillMode: Image.PreserveAspectCrop
                                 asynchronous: true
-                                cache: true
+                                cache: false
                             }
 
                             MultiEffect {
@@ -881,6 +899,7 @@ PanelWindow {
                 onClicked: root.cancelAndClose()
             }
         }
+    }
     }
 
     component GlyphChip: Rectangle {

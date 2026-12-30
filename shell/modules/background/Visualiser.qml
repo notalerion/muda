@@ -27,7 +27,7 @@ Item {
 
         asynchronous: true
         anchors.fill: parent
-        active: root.opacity > 0 && Config.background.visualiser.blur
+        active: root.opacity > 0 && Config.background.visualiser.blur && root.width > 0 && root.height > 0
 
         sourceComponent: MultiEffect {
             source: root.wallpaper

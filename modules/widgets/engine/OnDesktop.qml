@@ -23,13 +23,17 @@ Variants {
         property real x: 0
         property real y: 0
         property point to
-        // A window that hides all of it: then it rests
+        // A window that hides all of it, or a full-screen one on its screen: then it rests
         readonly property bool hidden: {
             const wm = root.engine.services?.wm;
-            const at = wm?.activeWorkspaceFor?.(win.own?.name ?? "");
+            const monName = win.own?.name ?? "";
+            const at = wm?.activeWorkspaceFor?.(monName);
             const sx = win.own?.x ?? 0, sy = win.own?.y ?? 0;
-            return (wm?.toplevels ?? []).some(t => t.workspaceId === at && !t.isMinimized && t.x <= sx + win.x && t.y <= sy + win.y
-                && t.x + t.width >= sx + win.x + win.width && t.y + t.height >= sy + win.y + win.height);
+            return (wm?.toplevels ?? []).some(t => !t.isMinimized
+                && (t.workspaceId === at || (t.pinned && t.monitor === monName))
+                && ((t.wayland?.fullscreen && (t.monitor === "" || t.monitor === monName))
+                    || (t.x <= sx + win.x && t.y <= sy + win.y
+                        && t.x + t.width >= sx + win.x + win.width && t.y + t.height >= sy + win.y + win.height)));
         }
 
         function settle(): void {

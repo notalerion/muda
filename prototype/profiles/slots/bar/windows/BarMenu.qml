@@ -2,25 +2,28 @@
 // Adapted from end-4/dots-hyprland (modules/waffle/bar/BarMenu.qml), GPL-3.0.
 pragma ComponentBehavior: Bound
 
+import QtQuick
+
 BarPopup {
     id: root
 
-    property alias model: panel.model
-    property alias handle: panel.handle
-    property alias minimumWidth: panel.minimumWidth
+    property var model: []
+    property var handle: null
+    property int minimumWidth: 168
 
     padding: 1 // the border
 
-    onActiveChanged: panel.current = -1
-
-    contentItem: MenuPanel {
-        id: panel
-
-        active: root.active
-        x: 1
-        y: 1
-        width: implicitWidth
-        height: implicitHeight
-        onDone: root.close()
+    contentComponent: Component {
+        MenuPanel {
+            active: root.active
+            model: root.model
+            handle: root.handle
+            minimumWidth: root.minimumWidth
+            x: 1
+            y: 1
+            width: implicitWidth
+            height: implicitHeight
+            onDone: root.close()
+        }
     }
 }

@@ -40,6 +40,27 @@ Item {
 
         w: root.w
     }
+    // Shared clocks for all chattering/burning bombs so they step together instead of 12 unsynchronized timers
+    Timer {
+        id: teeth
+
+        property real open: 0.8
+
+        running: boil.moves && root.shown.some(a => a?.state === "works")
+        repeat: true
+        interval: 260
+        onTriggered: teeth.open = teeth.open > 0.5 ? 0.14 : 0.8
+    }
+    Timer {
+        id: fire
+
+        property int step: 0
+
+        running: boil.moves && root.shown.some(a => a?.state === "waits")
+        repeat: true
+        interval: 160
+        onTriggered: fire.step = (fire.step + 1) % 5
+    }
 
     Row {
         anchors.horizontalCenter: parent.horizontalCenter
@@ -76,27 +97,9 @@ Item {
                     x: (one.width - width) / 2
                     y: 160 - height
                     fragmentShader: Qt.resolvedUrl("shaders/paint-bomb.frag.qsb")
-                }
-                // Four drawings a second, each held
-                Timer {
-                    id: teeth
-
-                    property real open: 0.8
-
-                    running: one.state_ === "works" && boil.moves
-                    repeat: true
-                    interval: 260
-                    onTriggered: teeth.open = teeth.open > 0.5 ? 0.14 : 0.8
-                }
-                Timer {
-                    id: fire
-
-                    property int step: 0
-
-                    running: one.waits && boil.moves
-                    repeat: true
-                    interval: 160
-                    onTriggered: fire.step = (fire.step + 1) % 5
+                    layer.enabled: width > 0 && height > 0
+                    layer.smooth: true
+                    layer.textureSize: Qt.size(Math.max(1, Math.ceil(width * (root.w.pixelScale || 1))), Math.max(1, Math.ceil(height * (root.w.pixelScale || 1))))
                 }
 
                 Scrawl {

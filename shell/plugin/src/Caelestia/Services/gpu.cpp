@@ -181,6 +181,9 @@ void Gpu::setType(GpuType value) {
     if (value == m_type) {
         return;
     }
+    if (m_type == GpuType::Nvidia && value != GpuType::Nvidia) {
+        stopNvidiaStream();
+    }
     m_type = value;
     if (m_type == GpuType::None) {
         resetUsage();
@@ -204,12 +207,16 @@ void Gpu::setDetecting(bool value) {
     emit detectingChanged();
 }
 
+void Gpu::onStopped() {
+    stopNvidiaStream();
+}
+
 void Gpu::tick() {
     if (m_type == GpuType::Generic) {
         readGenericUsage();
         readGpuTemperature();
     } else if (m_type == GpuType::Nvidia) {
-        startNvidiaUsage();
+        ensureNvidiaStream();
     } else {
         resetUsage();
     }
@@ -323,51 +330,95 @@ void Gpu::readGenericUsage() {
         }
     }
     const qreal newPerc = count > 0 ? sum / count / 100.0 : 0.0;
-    if (std::abs(newPerc - m_percentage) > 0.0001) {
+    if (std::abs(newPerc - m_percentage) >= 0.002) {
         m_percentage = newPerc;
         emit percentageChanged();
     }
 }
 
-void Gpu::startNvidiaUsage() {
-    if (m_nvidiaQuerying) {
+void Gpu::stopNvidiaStream() {
+    if (!m_nvidiaStream)
         return;
+    auto* proc = m_nvidiaStream;
+    m_nvidiaStream = nullptr;
+    m_nvidiaBuf.clear();
+    m_nvidiaStreamInterval = 0;
+
+    proc->disconnect(this);
+    if (proc->state() == QProcess::NotRunning) {
+        proc->deleteLater();
+    } else {
+        QObject::connect(proc, &QProcess::finished, proc, &QObject::deleteLater);
+        proc->terminate();
     }
-    m_nvidiaQuerying = true;
-    const int generation = m_generation;
-    runProcess(u"nvidia-smi"_s,
-        { u"--query-gpu=utilization.gpu,temperature.gpu"_s, u"--format=csv,noheader,nounits"_s },
-        [this, generation](const QByteArray& out) {
-            m_nvidiaQuerying = false;
+}
 
-            // The type moved out from under the sample, so it no longer describes the GPU
-            if (generation != m_generation) {
-                return;
-            }
+void Gpu::parseNvidiaOutput(const QByteArray& chunk) {
+    m_nvidiaBuf.append(chunk);
+    qsizetype nl = -1;
+    QByteArray lastLine;
+    while ((nl = m_nvidiaBuf.indexOf('\n')) >= 0) {
+        const QByteArray line = m_nvidiaBuf.left(nl).trimmed();
+        m_nvidiaBuf.remove(0, nl + 1);
+        if (!line.isEmpty())
+            lastLine = line;
+    }
+    if (lastLine.isEmpty())
+        return;
 
-            const QList<QByteArray> parts = out.trimmed().split(',');
-            if (parts.size() < 2) {
-                return;
-            }
-            bool ok1 = false;
-            bool ok2 = false;
-            const qreal usage = parts.at(0).trimmed().toDouble(&ok1) / 100.0;
-            const qreal temp = parts.at(1).trimmed().toDouble(&ok2);
-            if (ok1 && std::abs(usage - m_percentage) > 0.0001) {
-                m_percentage = usage;
-                emit percentageChanged();
-            }
-            if (ok2 && std::abs(temp - m_temperature) > 0.05) {
-                m_temperature = temp;
-                emit temperatureChanged();
-            }
-        });
+    const QList<QByteArray> parts = lastLine.split(',');
+    if (parts.size() < 2)
+        return;
+
+    bool ok1 = false;
+    bool ok2 = false;
+    const qreal usage = parts.at(0).trimmed().toDouble(&ok1) / 100.0;
+    const qreal temp = parts.at(1).trimmed().toDouble(&ok2);
+    if (ok1 && std::abs(usage - m_percentage) >= 0.002) {
+        m_percentage = usage;
+        emit percentageChanged();
+    }
+    if (ok2 && std::abs(temp - m_temperature) >= 0.5) {
+        m_temperature = temp;
+        emit temperatureChanged();
+    }
+}
+
+void Gpu::ensureNvidiaStream() {
+    if (!isRunning())
+        return;
+
+    const int intervalMs = std::max(500, updateInterval());
+    if (m_nvidiaStream && m_nvidiaStream->state() != QProcess::NotRunning && m_nvidiaStreamInterval == intervalMs)
+        return;
+
+    stopNvidiaStream();
+    m_nvidiaStreamInterval = intervalMs;
+    auto* proc = new QProcess(this);
+    m_nvidiaStream = proc;
+    proc->setStandardErrorFile(QProcess::nullDevice());
+
+    QObject::connect(proc, &QProcess::readyReadStandardOutput, this, [this, proc] {
+        if (m_nvidiaStream == proc)
+            parseNvidiaOutput(proc->readAllStandardOutput());
+    });
+    QObject::connect(proc, &QProcess::finished, this, [this, proc](int, QProcess::ExitStatus) {
+        proc->deleteLater();
+        if (m_nvidiaStream == proc) {
+            m_nvidiaStream = nullptr;
+            m_nvidiaBuf.clear();
+        }
+    });
+
+    proc->start(u"nvidia-smi"_s,
+        { u"--query-gpu=utilization.gpu,temperature.gpu"_s, u"--format=csv,noheader,nounits"_s,
+            u"-lms"_s, QString::number(intervalMs) });
 }
 
 void Gpu::readGpuTemperature() {
     const auto t = sensorslib::gpuPciAverageTemp();
     const qreal newTemp = t.value_or(0.0);
-    if (std::abs(newTemp - m_temperature) > 0.05) {
+    if (std::abs(newTemp - m_temperature) >= 0.5) {
         m_temperature = newTemp;
         emit temperatureChanged();
     }

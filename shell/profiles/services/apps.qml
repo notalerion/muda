@@ -43,6 +43,17 @@ Scope {
         function onIndexChanged(): void {
             root.identityRevision += 1;
         }
+        function onReadyChanged(): void {
+            root.identityRevision += 1;
+        }
+    }
+
+    Connections {
+        target: DesktopEntries.applications
+
+        function onValuesChanged(): void {
+            root.identityRevision += 1;
+        }
     }
 
     function normalizeKey(id) {
@@ -236,6 +247,14 @@ Scope {
     function identity(appId) {
         const _rev = identityRevision;
         const raw = String(appId ?? "").trim();
+        const box = root._cache;
+        if (box.identRev !== _rev) {
+            box.identRev = _rev;
+            box.identById = ({});
+            box.identCount = 0;
+        } else if (box.identById[raw] !== undefined) {
+            return box.identById[raw];
+        }
         const entry = raw && normalizeKey(raw) !== "muda" /* else its phone window is found */ ? (DesktopEntries.byId(raw) ?? DesktopEntries.heuristicLookup(raw) ?? DesktopEntries.byId(icons.idOf(raw))) : null;
         const own = !entry && normalizeKey(raw) === "muda-settings" ? ownSettings : null;
         const origName = String(entry?.name ?? own?.name ?? raw);
@@ -249,6 +268,7 @@ Scope {
             || (norm && identityByRole[norm])
             || "";
 
+        let result = null;
         if (roleKey && identityRoles[roleKey]) {
             const spec = identityRoles[roleKey];
             if (!spec.preserveOriginal && isPrimaryMatch(roleKey, spec, norm, entryNorm)) {
@@ -257,7 +277,7 @@ Scope {
                 const nextName = hasNameOverride ? spec.name : origName;
                 const nextIcon = hasIconOverride ? spec.icon : origIcon;
                 const overridden = hasNameOverride || hasIconOverride;
-                return {
+                result = {
                     role: roleKey,
                     name: nextName,
                     origName: origName,
@@ -268,14 +288,23 @@ Scope {
             }
         }
 
-        return {
-            role: "",
-            name: origName,
-            origName: origName,
-            icon: origIcon,
-            iconPath: icons.classIcon(raw) || resolveIconPath(origIcon),
-            overridden: false
-        };
+        if (!result) {
+            result = {
+                role: "",
+                name: origName,
+                origName: origName,
+                icon: origIcon,
+                iconPath: icons.classIcon(raw) || resolveIconPath(origIcon),
+                overridden: false
+            };
+        }
+        if (box.identCount >= 512) {
+            box.identById = ({});
+            box.identCount = 0;
+        }
+        box.identById[raw] = result;
+        box.identCount += 1;
+        return result;
     }
 
     function formatTitle(appId, rawTitle) {
@@ -324,6 +353,9 @@ Scope {
 
     readonly property var _cache: ({
         rev: -1,
+        identRev: -1,
+        identById: ({}),
+        identCount: 0,
         byId: ({}),
         byIdPersistent: ({}),
         meta: ({}),

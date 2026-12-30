@@ -22,10 +22,15 @@ Scope {
     readonly property int reportedExclusiveZone: 0
     readonly property string screenName: root.screen ? root.screen.name : ""
     readonly property var capture: root.services.capture
-    readonly property bool visible: bar.visible || overlay.visible
-    readonly property bool backingWindowVisible: bar.backingWindowVisible
-
+    // The strip of a whole screen goes to another one: it must not be in the video
+    readonly property bool mine: root.screenName === root.capture.recordScreen
+    readonly property bool counts: root.capture.counting > 0 && root.mine
+    readonly property bool records: root.capture.recording && (root.capture.area ? root.mine : !root.mine && root.capture.recordScreen !== "" && root.screenName === root.services.wm?.focusedMonitor)
+    readonly property bool overlayActive: root.committed && (root.counts || root.records)
     property bool open: false
+    property bool barShown: false
+    readonly property bool visible: Boolean((barLoader.item as PanelWindow)?.visible || (overlayLoader.item as PanelWindow)?.visible)
+    readonly property bool backingWindowVisible: Boolean((barLoader.item as PanelWindow)?.backingWindowVisible)
 
     function dismiss(): void {
         root.bus.close("recorder", root.screenName);
@@ -49,8 +54,10 @@ Scope {
                 return;
             }
             root.open = isOpen;
-            if (!isOpen)
-                (content.item as GameBar)?.close();
+            if (isOpen)
+                root.barShown = true;
+            else
+                (barLoader.item as BarWindow)?.requestClose();
         }
     }
 
@@ -63,13 +70,31 @@ Scope {
         }
     }
 
+    Loader {
+        id: barLoader
+
+        active: root.committed && (root.open || root.barShown)
+        sourceComponent: BarWindow {}
+    }
+
+    Loader {
+        id: overlayLoader
+
+        active: root.overlayActive
+        sourceComponent: OverlayWindow {}
+    }
+
     // qmllint disable uncreatable-type
-    PanelWindow {
+    component BarWindow: PanelWindow {
         // qmllint enable uncreatable-type
         id: bar
 
+        function requestClose(): void {
+            gameBar.close();
+        }
+
         screen: root.screen
-        visible: root.committed && (root.open || content.item !== null)
+        visible: root.committed && (root.open || root.barShown)
         color: "transparent"
 
         WlrLayershell.namespace: "muda-proto-recorder-windows"
@@ -84,38 +109,23 @@ Scope {
             right: true
         }
 
-        Loader {
-            id: content
-
-            property bool shown: false
+        GameBar {
+            id: gameBar
 
             anchors.fill: parent
+            services: root.services
+            screen: root.screen
             focus: true
-            active: root.committed && (root.open || content.shown)
-            onLoaded: content.shown = true
-
-            sourceComponent: GameBar {
-                services: root.services
-                screen: root.screen
-                focus: true
-                onDismissed: root.dismiss()
-                onClosed: content.shown = false
-            }
+            onDismissed: root.dismiss()
+            onClosed: root.barShown = false
         }
     }
 
     // qmllint disable uncreatable-type
-    PanelWindow {
+    component OverlayWindow: PanelWindow {
         // qmllint enable uncreatable-type
-        id: overlay
-
-        // The strip of a whole screen goes to another one: it must not be in the video
-        readonly property bool mine: root.screenName === root.capture.recordScreen
-        readonly property bool counts: root.capture.counting > 0 && overlay.mine
-        readonly property bool records: root.capture.recording && (root.capture.area ? overlay.mine : !overlay.mine && root.capture.recordScreen !== "" && root.screenName === root.services.wm?.focusedMonitor)
-
         screen: root.screen
-        visible: root.committed && (overlay.counts || overlay.records)
+        visible: root.overlayActive
         color: "transparent"
 
         WlrLayershell.namespace: "muda-proto-recorder-strip-windows"
@@ -131,19 +141,15 @@ Scope {
         }
 
         mask: Region {
-            item: (strip.item as RecordOverlay)?.strip ?? null
+            item: recordStrip.strip
         }
 
-        Loader {
-            id: strip
+        RecordOverlay {
+            id: recordStrip
 
             anchors.fill: parent
-            active: overlay.visible
-
-            sourceComponent: RecordOverlay {
-                services: root.services
-                screen: root.screen
-            }
+            services: root.services
+            screen: root.screen
         }
     }
 }

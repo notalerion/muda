@@ -14,6 +14,8 @@ QtObject {
     property string screen: ""
     // Pixels of the screen for one of the drawing, in pixel art
     property real unit: 1
+    // Device pixels per logical pixel of the widget, including card zoom
+    property real pixelScale: 1
     property var trialSettings: ({})
 
     readonly property var item: root.trial ?? root.engine.item(root.key)

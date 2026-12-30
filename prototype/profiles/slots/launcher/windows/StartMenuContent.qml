@@ -33,7 +33,12 @@ WPane {
     function resetForOpen(): void {
         root.reset();
         startPage.reset();
-        searchPage.reset();
+        (searchLoader.item as SearchPageContent)?.reset();
+    }
+
+    function resetForClose(): void {
+        root.reset();
+        startPage.resetForClose();
     }
 
     function handleEscape(): void {
@@ -55,12 +60,12 @@ WPane {
         }
         if (root.searching) {
             if (event.key === Qt.Key_Down) {
-                searchPage.moveSelection(1);
+                (searchLoader.item as SearchPageContent)?.moveSelection(1);
                 event.accepted = true;
                 return;
             }
             if (event.key === Qt.Key_Up) {
-                searchPage.moveSelection(-1);
+                (searchLoader.item as SearchPageContent)?.moveSelection(-1);
                 event.accepted = true;
                 return;
             }
@@ -89,7 +94,7 @@ WPane {
                 onTextChanged: root.searchQuery = searchBar.text
                 onAccepted: {
                     if (root.searching)
-                        searchPage.launchCurrent();
+                        (searchLoader.item as SearchPageContent)?.launchCurrent();
                 }
             }
 
@@ -108,19 +113,23 @@ WPane {
                     pins: root.pins
                 }
 
-                SearchPageContent {
-                    id: searchPage
+                Loader {
+                    id: searchLoader
 
                     anchors.fill: parent
+                    active: root.searching
                     visible: root.searching
-                    services: root.services
-                    bus: root.bus
-                    screenName: root.screenName
-                    pins: root.pins
-                    searchQuery: root.searching ? root.searchQuery : ""
-                    onClearSearch: {
-                        root.reset();
-                        searchBar.forceFocus();
+
+                    sourceComponent: SearchPageContent {
+                        services: root.services
+                        bus: root.bus
+                        screenName: root.screenName
+                        pins: root.pins
+                        searchQuery: root.searching ? root.searchQuery : ""
+                        onClearSearch: {
+                            root.reset();
+                            searchBar.forceFocus();
+                        }
                     }
                 }
             }

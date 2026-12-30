@@ -60,16 +60,63 @@ Singleton {
     // of a window: Quickshell announces title, workspace and lastIpcObject as one group, and when the first one makes a
     // binding let go of a later one, Qt calls what is already gone and the shell crashes
     property var windowFacts: ({})
+    // Addresses of windows that are gone. An answer of Hyprland that was on its way while one closed brings it back
+    // in Quickshell's list, and there it stays
+    readonly property var closed: ({})
+    property bool _factsQueued: false
 
     function ipc(toplevel: HyprlandToplevel): var {
         return windowFacts[toplevel?.address ?? ""]?.ipc ?? null;
     }
 
+    function _sameIpc(a: var, b: var): bool {
+        if (a === b)
+            return true;
+        if (!a || !b)
+            return false;
+        if (a.class !== b.class || a.initialClass !== b.initialClass || a.title !== b.title
+            || a.mapped !== b.mapped || a.floating !== b.floating || a.pinned !== b.pinned
+            || a.fullscreen !== b.fullscreen || a.focusHistoryID !== b.focusHistoryID
+            || a.inhibitingIdle !== b.inhibitingIdle || a.contentType !== b.contentType || a.pid !== b.pid
+            || a.workspace?.id !== b.workspace?.id || a.workspace?.name !== b.workspace?.name)
+            return false;
+        if ((a.at?.[0] ?? 0) !== (b.at?.[0] ?? 0) || (a.at?.[1] ?? 0) !== (b.at?.[1] ?? 0)
+            || (a.size?.[0] ?? 0) !== (b.size?.[0] ?? 0) || (a.size?.[1] ?? 0) !== (b.size?.[1] ?? 0))
+            return false;
+        const ta = a.tags ?? [], tb = b.tags ?? [];
+        if (ta.length !== tb.length)
+            return false;
+        for (let i = 0; i < ta.length; i++)
+            if (ta[i] !== tb[i])
+                return false;
+        return true;
+    }
+
+    function scheduleWindowFacts(): void {
+        if (_factsQueued)
+            return;
+        _factsQueued = true;
+        Qt.callLater(root.takeWindowFacts);
+    }
+
     function takeWindowFacts(): void {
+        _factsQueued = false;
+        const prev = windowFacts;
+        const vals = toplevels.values.filter(t => !closed[t.address]);
+        let changed = Object.keys(prev).length !== vals.length;
         const out = {};
-        for (const t of toplevels.values)
-            out[t.address] = { ipc: t.lastIpcObject, workspace: t.workspace, monitor: t.monitor?.name ?? "" };
-        windowFacts = out;
+        for (const t of vals) {
+            const mon = t.monitor?.name ?? "";
+            const old = prev[t.address];
+            if (old && old.workspace === t.workspace && old.monitor === mon && _sameIpc(old.ipc, t.lastIpcObject)) {
+                out[t.address] = old;
+            } else {
+                changed = true;
+                out[t.address] = { ipc: t.lastIpcObject, workspace: t.workspace, monitor: mon };
+            }
+        }
+        if (changed)
+            windowFacts = out;
     }
 
     Instantiator {
@@ -80,17 +127,17 @@ Singleton {
             target: modelData
 
             function onLastIpcObjectChanged(): void {
-                Qt.callLater(root.takeWindowFacts);
+                root.scheduleWindowFacts();
             }
             function onWorkspaceChanged(): void {
-                Qt.callLater(root.takeWindowFacts);
+                root.scheduleWindowFacts();
             }
             function onMonitorChanged(): void {
-                Qt.callLater(root.takeWindowFacts);
+                root.scheduleWindowFacts();
             }
         }
-        onObjectAdded: Qt.callLater(root.takeWindowFacts)
-        onObjectRemoved: Qt.callLater(root.takeWindowFacts)
+        onObjectAdded: root.scheduleWindowFacts()
+        onObjectRemoved: root.scheduleWindowFacts()
     }
 
     function hasFullscreenWindowOnWs(ws: HyprlandWorkspace): bool {
@@ -277,6 +324,8 @@ Singleton {
     }
 
     function isToplevelIgnored(toplevel: HyprlandToplevel, ignoredTags = []): bool {
+        if (closed[toplevel?.address])
+            return true;
         const said = ipc(toplevel);
         if (!said?.class || !said.mapped)
             return true;
@@ -297,10 +346,59 @@ Singleton {
     }
     Component.onCompleted: reloadDynamicConfs()
 
+    property bool _refreshQueued: false
+    property var _wanted: ({ toplevels: false, workspaces: false, monitors: false })
+
+    function _refreshWanted(): void {
+        if (_wanted.toplevels)
+            Hyprland.refreshToplevels();
+        if (_wanted.workspaces)
+            Hyprland.refreshWorkspaces();
+        if (_wanted.monitors)
+            Hyprland.refreshMonitors();
+    }
+
+    // Once for all events of a moment, and again when it is quiet: Quickshell drops a request while the one before is
+    // on its way (up to 300 ms when the shell is busy), and a window that opened just then would be missing
+    function _queueRefresh(top: bool, ws: bool, mon: bool): void {
+        _wanted.toplevels = _wanted.toplevels || top;
+        _wanted.workspaces = _wanted.workspaces || ws;
+        _wanted.monitors = _wanted.monitors || mon;
+        settled.round = 0;
+        settled.restart();
+        if (_refreshQueued)
+            return;
+        _refreshQueued = true;
+        Qt.callLater(() => {
+            _refreshQueued = false;
+            root._refreshWanted();
+        });
+    }
+
+    Timer {
+        id: settled
+
+        property int round: 0
+
+        interval: round === 0 ? 150 : 1000
+        onTriggered: {
+            root._refreshWanted();
+            round += 1;
+            if (round < 2 || (round < 10 && root.toplevels.values.some(t => !root.closed[t.address] && !t.lastIpcObject.class)))
+                restart();
+            else
+                root._wanted = { toplevels: false, workspaces: false, monitors: false };
+        }
+    }
+
     Connections {
         function onRawEvent(event: HyprlandEvent): void {
             const n = event.name;
-            if (n.endsWith("v2"))
+            if (n === "closewindow")
+                root.closed[event.data] = true;
+            else if (n === "openwindow")
+                delete root.closed[event.data.split(",")[0]];
+            if (n.endsWith("v2") || n === "windowtitle")
                 return;
 
             if (n === "custom" && event.data === "muda-desktops") {
@@ -309,17 +407,15 @@ Singleton {
                 root.configReloaded();
                 root.reloadDynamicConfs();
             } else if (["workspace", "moveworkspace", "activespecial", "focusedmon"].includes(n)) {
-                Hyprland.refreshWorkspaces();
-                Hyprland.refreshMonitors();
+                root._queueRefresh(false, true, true);
             } else if (["openwindow", "closewindow", "movewindow"].includes(n)) {
-                Hyprland.refreshToplevels();
-                Hyprland.refreshWorkspaces();
+                root._queueRefresh(true, true, false);
             } else if (n.includes("mon")) {
-                Hyprland.refreshMonitors();
+                root._queueRefresh(false, false, true);
             } else if (n.includes("workspace")) {
-                Hyprland.refreshWorkspaces();
+                root._queueRefresh(false, true, false);
             } else if (n.includes("window") || n.includes("group") || ["pin", "fullscreen", "changefloatingmode", "minimize", "minimized"].includes(n)) {
-                Hyprland.refreshToplevels();
+                root._queueRefresh(true, false, false);
             }
         }
 

@@ -185,6 +185,7 @@ MouseArea {
 
                             anchors.fill: parent
                             visible: false
+                            cache: false
                             source: root.picture
                             fillMode: Image.PreserveAspectCrop
                         }

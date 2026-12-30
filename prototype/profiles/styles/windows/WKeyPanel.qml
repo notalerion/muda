@@ -33,6 +33,7 @@ PanelWindow {
     readonly property int reportedExclusiveZone: 0
     readonly property string screenName: root.screen ? root.screen.name : ""
     property bool open: false
+    property bool panelAlive: false
 
     function dismiss(): void {
         root.bus.close(root.slot, root.screenName);
@@ -44,9 +45,13 @@ PanelWindow {
 
     Component.onCompleted: Looks.sync(root.tokens, root.services, root.bus)
     onTokensChanged: Looks.sync(root.tokens, root.services, root.bus)
+    onOpenChanged: {
+        if (root.open)
+            root.panelAlive = true;
+    }
 
     // Until the panel has gone again
-    visible: root.committed && (root.open || frame.visibleYet)
+    visible: root.committed && (root.open || root.panelAlive)
     color: "transparent"
     mask: root.passive ? small : null
 
@@ -65,10 +70,12 @@ PanelWindow {
     Region {
         id: small
 
-        x: frame.x
-        y: frame.y
-        width: frame.width * frame.scale
-        height: frame.height * frame.scale
+        readonly property Item frameItem: frameLoader.item
+
+        x: frameItem ? frameItem.x : 0
+        y: frameItem ? frameItem.y : 0
+        width: frameItem ? frameItem.width * frameItem.scale : 0
+        height: frameItem ? frameItem.height * frameItem.scale : 0
     }
 
     Connections {
@@ -95,38 +102,62 @@ PanelWindow {
 
     MouseArea {
         anchors.fill: parent
-        enabled: !root.passive
+        enabled: root.visible && !root.passive
         onClicked: root.dismiss()
     }
 
-    WPane {
-        id: frame
+    Loader {
+        id: frameLoader
 
-        readonly property bool visibleYet: frame.opacity > 0
-        property real away: root.open ? 0 : 1
+        anchors.fill: parent
+        active: root.committed && (root.open || root.panelAlive)
 
-        x: root.side === "right" ? parent.width - width - 12 : root.width * root.seen.x * (1 - scale) + (root.width - width) / 2 * scale
-        scale: 1 / root.zoom
-        transformOrigin: Item.TopLeft
-        y: root.side === "top" ? (root.screen?.height ?? root.height) * root.seen.y * (1 - scale) + (12 - 24 * frame.away) * scale : root.side === "middle" ? (parent.height - height) / 2 + 12 * frame.away : parent.height - height - 12 + 32 * frame.away
-        opacity: 1 - frame.away
-        focus: true
-        contentItem: content
+        sourceComponent: WPane {
+            id: frame
 
-        Behavior on away {
-            NumberAnimation {
-                duration: root.open ? 200 : 120
-                easing.type: Easing.BezierSpline
-                easing.bezierCurve: root.open ? [0, 0, 0, 1, 1, 1] : [1, 0, 1, 1, 1, 1]
+            property real away: 1
+
+            Component.onCompleted: {
+                if (root.open)
+                    frame.away = 0;
             }
-        }
 
-        Loader {
-            id: content
+            Connections {
+                target: root
 
-            active: root.visible
+                function onOpenChanged(): void {
+                    frame.away = root.open ? 0 : 1;
+                }
+            }
+
+            onAwayChanged: {
+                if (!root.open && frame.away >= 0.999)
+                    root.panelAlive = false;
+            }
+
+            x: root.side === "right" ? frameLoader.width - width - 12 : root.width * root.seen.x * (1 - scale) + (root.width - width) / 2 * scale
+            scale: 1 / root.zoom
+            transformOrigin: Item.TopLeft
+            y: root.side === "top" ? (root.screen?.height ?? root.height) * root.seen.y * (1 - scale) + (12 - 24 * frame.away) * scale : root.side === "middle" ? (frameLoader.height - height) / 2 + 12 * frame.away : frameLoader.height - height - 12 + 32 * frame.away
+            opacity: 1 - frame.away
             focus: true
-            sourceComponent: root.card
+            contentItem: content
+
+            Behavior on away {
+                NumberAnimation {
+                    duration: root.open ? 200 : 120
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: root.open ? [0, 0, 0, 1, 1, 1] : [1, 0, 1, 1, 1, 1]
+                }
+            }
+
+            Loader {
+                id: content
+
+                active: true
+                focus: true
+                sourceComponent: root.card
+            }
         }
     }
 }

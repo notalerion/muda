@@ -88,7 +88,7 @@ Scope {
         root.act(["reset"]);
     }
 
-    readonly property string seen: [...(root.audio?.sinks ?? []), ...(root.audio?.sources ?? []), ...(root.audio?.streams ?? [])].map(n => `${n.id}${n.isDefault ?? ""}`).join(" ")
+    readonly property string seen: root.holders > 0 ? [...(root.audio?.sinks ?? []), ...(root.audio?.sources ?? []), ...(root.audio?.streams ?? [])].map(n => `${n.id}${n.isDefault ?? ""}`).join(" ") : ""
 
     onSeenChanged: {
         if (root.holders > 0)

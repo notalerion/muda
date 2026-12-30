@@ -19,19 +19,21 @@ WPanelPageColumn {
     property string page: "home"
     readonly property bool showAllApps: root.page === "all"
 
-    function reset(): void {
+    function resetForClose(): void {
         root.page = "home";
         scrollArea.contentY = 0;
-        allAppsList.contentY = 0;
         categoriesSection.closeFolder();
-        userMenu.close();
-        powerMenu.close();
+        (userMenuLoader.item as WMenu)?.close();
+        (powerMenuLoader.item as WMenu)?.close();
+    }
+
+    function reset(): void {
+        root.resetForClose();
         root.services.files?.loadRecent?.();
     }
 
     onPageChanged: {
         scrollArea.contentY = 0;
-        allAppsList.contentY = 0;
     }
     Component.onCompleted: root.services.files?.loadRecent?.()
 
@@ -195,8 +197,7 @@ WPanelPageColumn {
             }
         }
 
-        ColumnLayout {
-            visible: root.showAllApps
+        Loader {
             anchors {
                 fill: parent
                 leftMargin: 31
@@ -204,125 +205,130 @@ WPanelPageColumn {
                 topMargin: 28
                 bottomMargin: 14
             }
-            spacing: 10
+            active: root.showAllApps
+            visible: root.showAllApps
 
-            RowLayout {
-                Layout.fillWidth: true
-                Layout.leftMargin: 32
-                Layout.rightMargin: 32
+            sourceComponent: ColumnLayout {
+                spacing: 10
 
-                WText {
+                RowLayout {
                     Layout.fillWidth: true
-                    text: root.services.i18n.tr("All apps")
-                    font.pixelSize: Looks.font.pixelSize.large
-                    font.weight: Looks.font.weight.strong
-                }
-
-                WBorderedButton {
-                    implicitHeight: 24
-                    implicitWidth: backBtnRow.implicitWidth + 18
-                    onClicked: root.page = "home"
-
-                    contentItem: Row {
-                        id: backBtnRow
-
-                        anchors.centerIn: parent
-                        spacing: 4
-
-                        FluentIcon {
-                            anchors.verticalCenter: parent.verticalCenter
-                            icon: "chevron-left"
-                            implicitSize: 12
-                        }
-
-                        WText {
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: root.services.i18n.tr("Back")
-                        }
-                    }
-                }
-            }
-
-            WListView {
-                id: allAppsList
-
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                Layout.leftMargin: 22
-                Layout.rightMargin: 22
-                clip: true
-                spacing: 0
-                reuseItems: true
-                displaced: null
-                model: root.allAppsRows
-
-                delegate: Item {
-                    id: allRowItem
-
-                    required property var modelData
-
-                    readonly property bool isHeader: Boolean(allRowItem.modelData?.isHeader)
-                    readonly property string appId: String(allRowItem.modelData?.appId ?? "")
-                    readonly property string appName: String(allRowItem.modelData?.appName ?? "")
-                    readonly property string iconSource: String(allRowItem.modelData?.iconSource ?? "")
-
-                    width: allAppsList.width
-                    height: 40
+                    Layout.leftMargin: 32
+                    Layout.rightMargin: 32
 
                     WText {
-                        visible: allRowItem.isHeader
-                        width: 44
-                        height: 40
-                        text: String(allRowItem.modelData?.letter ?? "")
+                        Layout.fillWidth: true
+                        text: root.services.i18n.tr("All apps")
                         font.pixelSize: Looks.font.pixelSize.large
-                        horizontalAlignment: Text.AlignHCenter
-                        verticalAlignment: Text.AlignVCenter
+                        font.weight: Looks.font.weight.strong
                     }
 
-                    WButton {
-                        visible: !allRowItem.isHeader
-                        width: parent.width
-                        height: 40
-                        implicitHeight: 40
-                        horizontalPadding: 10
-                        onClicked: {
-                            root.services.apps.launch(allRowItem.appId);
-                            root.bus.close("launcher", root.screenName);
-                        }
+                    WBorderedButton {
+                        implicitHeight: 24
+                        implicitWidth: backBtnRow.implicitWidth + 18
+                        onClicked: root.page = "home"
 
-                        contentItem: RowLayout {
-                            spacing: 20
+                        contentItem: Row {
+                            id: backBtnRow
 
-                            Item {
-                                implicitWidth: 24
-                                implicitHeight: 24
+                            anchors.centerIn: parent
+                            spacing: 4
 
-                                WAppIcon {
-                                    id: rowIcon
-
-                                    anchors.centerIn: parent
-                                    iconName: allRowItem.isHeader ? "" : allRowItem.iconSource
-                                    implicitSize: 24
-                                    tryCustomIcon: false
-                                }
-
-                                Loader {
-                                    anchors.fill: parent
-                                    active: !allRowItem.isHeader && rowIcon.source.toString() === ""
-
-                                    sourceComponent: FluentIcon {
-                                        anchors.centerIn: parent
-                                        icon: WIcons.guessIconForName(allRowItem.appName)
-                                        implicitSize: 18
-                                        color: Looks.colors.accent
-                                    }
-                                }
+                            FluentIcon {
+                                anchors.verticalCenter: parent.verticalCenter
+                                icon: "chevron-left"
+                                implicitSize: 12
                             }
 
                             WText {
-                                Layout.fillWidth: true
-                                text: allRowItem.appName
-                                elide: Text.ElideRight
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: root.services.i18n.tr("Back")
+                            }
+                        }
+                    }
+                }
+
+                WListView {
+                    id: allAppsList
+
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    Layout.leftMargin: 22
+                    Layout.rightMargin: 22
+                    clip: true
+                    spacing: 0
+                    reuseItems: true
+                    displaced: null
+                    model: root.allAppsRows
+
+                    delegate: Item {
+                        id: allRowItem
+
+                        required property var modelData
+
+                        readonly property bool isHeader: Boolean(allRowItem.modelData?.isHeader)
+                        readonly property string appId: String(allRowItem.modelData?.appId ?? "")
+                        readonly property string appName: String(allRowItem.modelData?.appName ?? "")
+                        readonly property string iconSource: String(allRowItem.modelData?.iconSource ?? "")
+
+                        width: allAppsList.width
+                        height: 40
+
+                        WText {
+                            visible: allRowItem.isHeader
+                            width: 44
+                            height: 40
+                            text: String(allRowItem.modelData?.letter ?? "")
+                            font.pixelSize: Looks.font.pixelSize.large
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
+                        }
+
+                        WButton {
+                            visible: !allRowItem.isHeader
+                            width: parent.width
+                            height: 40
+                            implicitHeight: 40
+                            horizontalPadding: 10
+                            onClicked: {
+                                root.services.apps.launch(allRowItem.appId);
+                                root.bus.close("launcher", root.screenName);
+                            }
+
+                            contentItem: RowLayout {
+                                spacing: 20
+
+                                Item {
+                                    implicitWidth: 24
+                                    implicitHeight: 24
+
+                                    WAppIcon {
+                                        id: rowIcon
+
+                                        anchors.centerIn: parent
+                                        iconName: allRowItem.isHeader ? "" : allRowItem.iconSource
+                                        implicitSize: 24
+                                        tryCustomIcon: false
+                                    }
+
+                                    Loader {
+                                        anchors.fill: parent
+                                        active: !allRowItem.isHeader && rowIcon.source.toString() === ""
+
+                                        sourceComponent: FluentIcon {
+                                            anchors.centerIn: parent
+                                            icon: WIcons.guessIconForName(allRowItem.appName)
+                                            implicitSize: 18
+                                            color: Looks.colors.accent
+                                        }
+                                    }
+                                }
+
+                                WText {
+                                    Layout.fillWidth: true
+                                    text: allRowItem.appName
+                                    elide: Text.ElideRight
+                                }
                             }
                         }
                     }
@@ -348,7 +354,7 @@ WPanelPageColumn {
             }
             implicitWidth: userRow.implicitWidth + 20
             implicitHeight: 40
-            onClicked: userMenu.open()
+            onClicked: userMenuLoader.active = true
 
             contentItem: RowLayout {
                 id: userRow
@@ -387,36 +393,42 @@ WPanelPageColumn {
                 }
             }
 
-            WMenu {
-                id: userMenu
+            Loader {
+                id: userMenuLoader
 
-                y: -userMenu.implicitHeight - 4
-                hasIcons: true
+                active: false
 
-                WMenuItem {
-                    icon.name: "settings"
-                    text: root.services.i18n.tr("Settings")
-                    onTriggered: {
-                        root.bus.close("launcher", root.screenName);
-                        root.services.session.execApp("settings");
+                sourceComponent: WMenu {
+                    y: -implicitHeight - 4
+                    hasIcons: true
+                    Component.onCompleted: open()
+                    onClosed: userMenuLoader.active = false
+
+                    WMenuItem {
+                        icon.name: "settings"
+                        text: root.services.i18n.tr("Settings")
+                        onTriggered: {
+                            root.bus.close("launcher", root.screenName);
+                            root.services.session.execApp("settings");
+                        }
                     }
-                }
 
-                WMenuItem {
-                    icon.name: "lock-closed"
-                    text: root.services.i18n.tr("Lock")
-                    onTriggered: {
-                        root.bus.close("launcher", root.screenName);
-                        root.services.session.lock();
+                    WMenuItem {
+                        icon.name: "lock-closed"
+                        text: root.services.i18n.tr("Lock")
+                        onTriggered: {
+                            root.bus.close("launcher", root.screenName);
+                            root.services.session.lock();
+                        }
                     }
-                }
 
-                WMenuItem {
-                    icon.name: "arrow-exit"
-                    text: root.services.i18n.tr("Sign out")
-                    onTriggered: {
-                        root.bus.close("launcher", root.screenName);
-                        root.services.session.logout();
+                    WMenuItem {
+                        icon.name: "arrow-exit"
+                        text: root.services.i18n.tr("Sign out")
+                        onTriggered: {
+                            root.bus.close("launcher", root.screenName);
+                            root.services.session.logout();
+                        }
                     }
                 }
             }
@@ -433,7 +445,7 @@ WPanelPageColumn {
             }
             implicitWidth: 40
             implicitHeight: 40
-            onClicked: powerMenu.open()
+            onClicked: powerMenuLoader.active = true
 
             contentItem: Item {
                 FluentIcon {
@@ -445,61 +457,67 @@ WPanelPageColumn {
             }
 
             WToolTip {
-                extraVisibleCondition: powerButton.hovered && !powerMenu.visible
+                extraVisibleCondition: powerButton.hovered && !powerMenuLoader.active
                 text: root.services.i18n.tr("Power")
             }
 
-            WMenu {
-                id: powerMenu
+            Loader {
+                id: powerMenuLoader
 
-                x: -powerMenu.implicitWidth + powerButton.implicitWidth
-                y: -powerMenu.implicitHeight - 4
-                hasIcons: true
+                active: false
 
-                WMenuItem {
-                    icon.name: "lock-closed"
-                    text: root.services.i18n.tr("Lock")
-                    onTriggered: {
-                        root.bus.close("launcher", root.screenName);
-                        root.services.session.lock();
+                sourceComponent: WMenu {
+                    x: -implicitWidth + powerButton.implicitWidth
+                    y: -implicitHeight - 4
+                    hasIcons: true
+                    Component.onCompleted: open()
+                    onClosed: powerMenuLoader.active = false
+
+                    WMenuItem {
+                        icon.name: "lock-closed"
+                        text: root.services.i18n.tr("Lock")
+                        onTriggered: {
+                            root.bus.close("launcher", root.screenName);
+                            root.services.session.lock();
+                        }
                     }
-                }
 
-                WMenuItem {
-                    visible: root.services?.session?.canSuspend !== false
-                    height: visible ? implicitHeight : 0
-                    icon.name: "weather-moon"
-                    text: root.services.i18n.tr("Sleep")
-                    onTriggered: {
-                        root.bus.close("launcher", root.screenName);
-                        root.services.session.suspend();
+                    WMenuItem {
+                        visible: root.services?.session?.canSuspend !== false
+                        height: visible ? implicitHeight : 0
+                        icon.name: "weather-moon"
+                        text: root.services.i18n.tr("Sleep")
+                        onTriggered: {
+                            root.bus.close("launcher", root.screenName);
+                            root.services.session.suspend();
+                        }
                     }
-                }
 
-                WMenuItem {
-                    icon.name: "arrow-exit"
-                    text: root.services.i18n.tr("Sign out")
-                    onTriggered: {
-                        root.bus.close("launcher", root.screenName);
-                        root.services.session.logout();
+                    WMenuItem {
+                        icon.name: "arrow-exit"
+                        text: root.services.i18n.tr("Sign out")
+                        onTriggered: {
+                            root.bus.close("launcher", root.screenName);
+                            root.services.session.logout();
+                        }
                     }
-                }
 
-                WMenuItem {
-                    icon.name: "power"
-                    text: root.services.i18n.tr("Shut down")
-                    onTriggered: {
-                        root.bus.close("launcher", root.screenName);
-                        root.services.session.poweroff();
+                    WMenuItem {
+                        icon.name: "power"
+                        text: root.services.i18n.tr("Shut down")
+                        onTriggered: {
+                            root.bus.close("launcher", root.screenName);
+                            root.services.session.poweroff();
+                        }
                     }
-                }
 
-                WMenuItem {
-                    icon.name: "arrow-counterclockwise"
-                    text: root.services.i18n.tr("Restart")
-                    onTriggered: {
-                        root.bus.close("launcher", root.screenName);
-                        root.services.session.reboot();
+                    WMenuItem {
+                        icon.name: "arrow-counterclockwise"
+                        text: root.services.i18n.tr("Restart")
+                        onTriggered: {
+                            root.bus.close("launcher", root.screenName);
+                            root.services.session.reboot();
+                        }
                     }
                 }
             }

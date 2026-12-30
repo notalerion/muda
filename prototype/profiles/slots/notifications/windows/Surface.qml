@@ -140,45 +140,49 @@ Scope {
         }
     }
 
-    // qmllint disable uncreatable-type
-    PanelWindow {
-        // qmllint enable uncreatable-type
-        id: backdropWin
+    Loader {
+        active: root.committed && root.centerActive
 
-        screen: root.screen
-        visible: root.committed && root.centerActive
-        color: "transparent"
-        exclusiveZone: 0
+        // qmllint disable uncreatable-type
+        sourceComponent: PanelWindow {
+            // qmllint enable uncreatable-type
+            id: backdropWin
 
-        // Not where the panel is: which of the two windows lies on top is up to the compositor
-        mask: Region {
-            width: backdropWin.width
-            height: backdropWin.height
+            screen: root.screen
+            visible: root.committed && root.centerActive
+            color: "transparent"
+            exclusiveZone: 0
 
-            Region {
-                x: backdropWin.width - width
-                y: 0
-                width: (centerLoader.item as CenterWindow)?.width ?? 0
+            // Not where the panel is: which of the two windows lies on top is up to the compositor
+            mask: Region {
+                width: backdropWin.width
                 height: backdropWin.height
-                intersection: Intersection.Subtract
+
+                Region {
+                    x: backdropWin.width - width
+                    y: 0
+                    width: (centerLoader.item as CenterWindow)?.width ?? 0
+                    height: backdropWin.height
+                    intersection: Intersection.Subtract
+                }
             }
-        }
 
-        WlrLayershell.namespace: "muda-proto-notifications-backdrop-windows"
-        WlrLayershell.layer: WlrLayer.Overlay
-        WlrLayershell.exclusionMode: ExclusionMode.Normal
-        WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+            WlrLayershell.namespace: "muda-proto-notifications-backdrop-windows"
+            WlrLayershell.layer: WlrLayer.Overlay
+            WlrLayershell.exclusionMode: ExclusionMode.Normal
+            WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
 
-        anchors {
-            top: true
-            bottom: true
-            left: true
-            right: true
-        }
+            anchors {
+                top: true
+                bottom: true
+                left: true
+                right: true
+            }
 
-        MouseArea {
-            anchors.fill: parent
-            onClicked: root.bus.close("notifications", root.myScreenName)
+            MouseArea {
+                anchors.fill: parent
+                onClicked: root.bus.close("notifications", root.myScreenName)
+            }
         }
     }
 

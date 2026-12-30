@@ -315,7 +315,8 @@ PanelWindow {
                         height: 96
                         visible: row.image
                         source: row.modelData.picture ? "file://" + row.modelData.picture : ""
-                        sourceSize.width: 600
+                        sourceSize: Qt.size(600, 192)
+                        cache: false
                         fillMode: Image.PreserveAspectFit
                         horizontalAlignment: Image.AlignLeft
                         asynchronous: true

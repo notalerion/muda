@@ -25,7 +25,10 @@ QtObject {
     }
 
     onBarBlurChanged: root.sendBarBlur()
-    onActiveChanged: root.sendBarBlur()
+    onActiveChanged: {
+        root.sendBarBlur();
+        root._rebuildToplevels();
+    }
 
     // Hyprland Lua workspaces may report id == -1 while address holds the positive workspace number.
     function wsNumber(ws, fallbackIpcWs) {
@@ -47,6 +50,7 @@ QtObject {
         return 0;
     }
 
+    readonly property var _kept: ({ workspaces: [1] }) // no signal: written inside the binding that reads it
     readonly property var workspaces: {
         if (!root.active)
             return [];
@@ -59,7 +63,12 @@ QtObject {
                 ids.push(id);
         }
         ids.sort((a, b) => a - b);
-        return ids.length > 0 ? ids : [1];
+        const next = ids.length > 0 ? ids : [1];
+        const prev = root._kept.workspaces;
+        if (prev.length === next.length && prev.every((v, i) => v === next[i]))
+            return prev;
+        root._kept.workspaces = next;
+        return next;
     }
 
     // Desktops of one screen: { id, number, name }. Show number or name, never the id
@@ -116,9 +125,38 @@ QtObject {
     readonly property int activeWorkspaceId: root.active && Hypr.activeWsNumber > 0 ? Hypr.activeWsNumber : 1
     readonly property string focusedMonitor: root.active ? (Hypr.focusedMonitor?.name ?? "") : ""
 
-    readonly property var toplevels: {
-        if (!root.active)
-            return [];
+    property var toplevels: []
+    property bool _topQueued: false
+
+    function _scheduleToplevels(): void {
+        if (!root.active || root._topQueued)
+            return;
+        root._topQueued = true;
+        Qt.callLater(root._rebuildToplevels);
+    }
+
+    function _sameToplevel(a, b): bool {
+        return a.address === b.address && a.title === b.title && a.appId === b.appId
+            && a.displayName === b.displayName && a.workspaceId === b.workspaceId
+            && a.monitor === b.monitor && a.isMinimized === b.isMinimized
+            && a.activated === b.activated && a.focusHistoryId === b.focusHistoryId
+            && a.floating === b.floating && a.pinned === b.pinned && a.maximized === b.maximized
+            && a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height
+            && a.wayland === b.wayland;
+    }
+
+    function _rebuildToplevels(): void {
+        root._topQueued = false;
+        if (!root.active) {
+            if (root.toplevels.length > 0)
+                root.toplevels = [];
+            return;
+        }
+        const prev = root.toplevels;
+        const prevByAddr = {};
+        for (let i = 0; i < prev.length; i++)
+            prevByAddr[prev[i].address] = prev[i];
+
         const out = [];
         for (const t of Hypr.toplevels.values) {
             if (!t || Hypr.isToplevelIgnored(t))
@@ -131,8 +169,9 @@ QtObject {
             const ident = (root.appsHost && typeof root.appsHost.identity === "function")
                 ? root.appsHost.identity(appId)
                 : null;
-            out.push({
-                address: String(t.address ?? ""),
+            const addr = String(t.address ?? "");
+            const next = {
+                address: addr,
                 title: String(t.title ?? ipc.title ?? ""),
                 appId: appId,
                 displayName: ident ? ident.name : appId,
@@ -149,10 +188,72 @@ QtObject {
                 width: Number(sz[0]) || 0,
                 height: Number(sz[1]) || 0,
                 wayland: t.wayland ?? null
-            });
+            };
+            const old = prevByAddr[addr];
+            out.push(old && root._sameToplevel(old, next) ? old : next);
         }
-        return out;
+
+        if (prev.length === out.length && prev.every((v, i) => v === out[i]))
+            return;
+        root.toplevels = out;
     }
+
+    readonly property Connections _hyprWatch: Connections {
+        target: root.active ? Hypr : null
+
+        function onWindowFactsChanged(): void {
+            root._scheduleToplevels();
+        }
+        function onActiveToplevelChanged(): void {
+            root._scheduleToplevels();
+        }
+    }
+
+    readonly property Connections _appsWatch: Connections {
+        target: root.active ? root.appsHost : null
+        ignoreUnknownSignals: true
+
+        function onIdentityRevisionChanged(): void {
+            root._scheduleToplevels();
+        }
+    }
+
+    readonly property Instantiator _topWatch: Instantiator {
+        model: root.active ? Hypr.toplevels : []
+        onObjectAdded: root._scheduleToplevels()
+        onObjectRemoved: root._scheduleToplevels()
+
+        delegate: QtObject {
+            id: topDel
+
+            required property var modelData
+
+            readonly property Connections winConn: Connections {
+                target: topDel.modelData
+
+                function onTitleChanged(): void {
+                    root._scheduleToplevels();
+                }
+                function onActivatedChanged(): void {
+                    root._scheduleToplevels();
+                }
+                function onWaylandChanged(): void {
+                    root._scheduleToplevels();
+                }
+            }
+
+            readonly property Connections wlConn: Connections {
+                target: topDel.modelData?.wayland ?? null
+                ignoreUnknownSignals: true
+
+                function onActivatedChanged(): void {
+                    root._scheduleToplevels();
+                }
+            }
+        }
+    }
+
+    Component.onCompleted: root._rebuildToplevels()
 
     function activeWorkspaceFor(screenName) {
         if (screenName) {

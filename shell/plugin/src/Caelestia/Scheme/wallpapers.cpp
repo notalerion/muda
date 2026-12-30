@@ -500,6 +500,8 @@ QString Wallpapers::mediaOrientation(const QString& path) const {
     else if (sz.width() > sz.height())
         orient = u"landscape"_s;
 
+    if (m_orientationCache.size() >= 1024)
+        m_orientationCache.clear();
     m_orientationCache.insert(cleanPath, orient);
     return orient;
 }

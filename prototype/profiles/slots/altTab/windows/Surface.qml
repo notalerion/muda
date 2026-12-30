@@ -32,7 +32,7 @@ Scope {
     readonly property int reportedExclusiveZone: 0
     readonly property string screenName: root.screen ? root.screen.name : ""
     readonly property bool visible: root.committed && root.panelActive
-    readonly property bool backingWindowVisible: cardWin.backingWindowVisible
+    readonly property bool backingWindowVisible: Boolean((cardLoader.item as CardWindow)?.backingWindowVisible)
     readonly property bool isFocusedScreen: {
         const fm = String(root.services?.wm?.focusedMonitor ?? "");
         return fm === "" || fm === root.screenName;
@@ -52,6 +52,15 @@ Scope {
         if (root.open)
             return;
         const list = root.services?.wm?.toplevels ?? [];
+        if (Object.keys(root.mruStamps).length > list.length + 8) {
+            const live = ({});
+            for (let i = 0; i < list.length; i++) {
+                const a = String(list[i]?.address ?? "");
+                if (a !== "" && root.mruStamps[a] !== undefined)
+                    live[a] = root.mruStamps[a];
+            }
+            root.mruStamps = live;
+        }
         for (let i = 0; i < list.length; i++) {
             const item = list[i];
             if (item && Boolean(item.activated)) {
@@ -161,12 +170,12 @@ Scope {
                 root.pendingInitialStep = 1;
                 root.pendingHoldAlt = false;
                 root.open = true;
-                if (!root.warmed || panelLoader.status !== Loader.Ready) {
-                    panelLoader.asynchronous = false;
+                if (!root.warmed || cardLoader.status !== Loader.Ready) {
+                    cardLoader.asynchronous = false;
                     root.warmed = true;
                 }
                 root.panelActive = true;
-                const view = panelLoader.item as AltTabContent;
+                const view = (cardLoader.item as CardWindow)?.loadedView;
                 if (view)
                     view.open(step, holdAlt);
             } else {
@@ -174,15 +183,11 @@ Scope {
                     return;
                 root.open = false;
                 root.pendingHoldAlt = false;
-                if (panelLoader.item) {
-                    const view = panelLoader.item as AltTabContent;
-                    if (view)
-                        view.close();
-                    else
-                        root.panelActive = false;
-                } else {
+                const view = (cardLoader.item as CardWindow)?.loadedView;
+                if (view)
+                    view.close();
+                else
                     root.panelActive = false;
-                }
             }
         }
 
@@ -194,7 +199,7 @@ Scope {
                 const delta = topic === "altTab.prev" ? -1 : 1;
                 const holdAlt = Boolean(payload?.holdAlt);
                 if (root.open) {
-                    const view = panelLoader.item as AltTabContent;
+                    const view = (cardLoader.item as CardWindow)?.loadedView;
                     if (view)
                         view.stepSelection(delta, holdAlt);
                 } else if ((screenName !== "" || root.isFocusedScreen) && !root.anyScreenHasAltTabOpen()) {
@@ -205,7 +210,7 @@ Scope {
             } else if (topic === "altTab.commit") {
                 if (!root.open)
                     return;
-                const view = panelLoader.item as AltTabContent;
+                const view = (cardLoader.item as CardWindow)?.loadedView;
                 if (view)
                     view.commitSelection();
                 else
@@ -248,10 +253,26 @@ Scope {
         }
     }
 
+    Loader {
+        active: root.committed && root.panelActive
+        sourceComponent: BackdropWindow {}
+    }
+
+    Loader {
+        id: cardLoader
+
+        asynchronous: !root.panelActive
+        active: root.committed && (root.warmed || root.panelActive)
+        sourceComponent: CardWindow {}
+    }
+
     // qmllint disable uncreatable-type
-    PanelWindow {
+    component BackdropWindow: PanelWindow {
         // qmllint enable uncreatable-type
         id: backdropWin
+
+        readonly property int cardW: (cardLoader.item as CardWindow)?.width ?? 0
+        readonly property int cardH: (cardLoader.item as CardWindow)?.height ?? 0
 
         screen: root.screen
         visible: root.committed && root.panelActive
@@ -264,10 +285,10 @@ Scope {
             height: backdropWin.height
 
             Region {
-                x: Math.round((backdropWin.width - cardWin.width) / 2)
-                y: Math.round((backdropWin.height - cardWin.height) / 2)
-                width: cardWin.width
-                height: cardWin.height
+                x: Math.round((backdropWin.width - backdropWin.cardW) / 2)
+                y: Math.round((backdropWin.height - backdropWin.cardH) / 2)
+                width: backdropWin.cardW
+                height: backdropWin.cardH
                 intersection: Intersection.Subtract
             }
         }
@@ -291,48 +312,43 @@ Scope {
     }
 
     // qmllint disable uncreatable-type
-    PanelWindow {
+    component CardWindow: PanelWindow {
         // qmllint enable uncreatable-type
         id: cardWin
 
-        readonly property AltTabContent loadedView: panelLoader.item as AltTabContent
+        readonly property AltTabContent loadedView: panelContent
 
         screen: root.screen
         visible: root.committed && root.panelActive
         color: "transparent"
         exclusiveZone: 0
-        implicitWidth: Math.max(1, cardWin.loadedView ? cardWin.loadedView.cardWindowWidth : 332)
-        implicitHeight: Math.max(1, cardWin.loadedView ? cardWin.loadedView.cardWindowHeight : 140)
+        implicitWidth: Math.max(1, panelContent.cardWindowWidth)
+        implicitHeight: Math.max(1, panelContent.cardWindowHeight)
 
         WlrLayershell.namespace: "muda-proto-altTab-windows"
         WlrLayershell.layer: WlrLayer.Overlay
         WlrLayershell.exclusionMode: ExclusionMode.Normal
         WlrLayershell.keyboardFocus: (cardWin.visible && root.open) ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
 
-        Loader {
-            id: panelLoader
+        AltTabContent {
+            id: panelContent
 
             anchors.fill: parent
-            asynchronous: !root.panelActive
-            active: root.committed && (root.warmed || root.panelActive)
             visible: root.panelActive
+            services: root.services
+            screenName: root.screenName
+            panelVisible: root.panelActive
+            availableWidth: root.screen ? root.screen.width : 1920
+            availableHeight: root.screen ? root.screen.height : 1032
+            initialStep: root.pendingInitialStep
+            initialAltHeld: root.pendingHoldAlt
+            mruStamps: root.mruStamps
 
-            sourceComponent: AltTabContent {
-                services: root.services
-                screenName: root.screenName
-                panelVisible: root.panelActive
-                availableWidth: backdropWin.width > 0 ? backdropWin.width : (root.screen ? root.screen.width : 1920)
-                availableHeight: backdropWin.height > 0 ? backdropWin.height : (root.screen ? root.screen.height : 1032)
-                initialStep: root.pendingInitialStep
-                initialAltHeld: root.pendingHoldAlt
-                mruStamps: root.mruStamps
-
-                onCommitWindowRequested: (addr, isMin) => root.commitAndActivate(addr, isMin)
-                onCloseRequested: root.closeSlot()
-                onClosed: {
-                    if (!root.open)
-                        root.panelActive = false;
-                }
+            onCommitWindowRequested: (addr, isMin) => root.commitAndActivate(addr, isMin)
+            onCloseRequested: root.closeSlot()
+            onClosed: {
+                if (!root.open)
+                    root.panelActive = false;
             }
         }
     }

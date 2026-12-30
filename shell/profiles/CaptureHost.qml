@@ -130,6 +130,7 @@ Scope {
                 console.warn(`Recorder panel: ${part.errorString()}`);
             else if (own.wanted)
                 ownBus.open("recorder", screen.name);
+            part.destroy();
         }
 
         function drop(): void {

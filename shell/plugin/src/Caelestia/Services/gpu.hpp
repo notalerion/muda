@@ -40,6 +40,7 @@ signals:
 
 protected:
     void tick() override;
+    void onStopped() override;
 
 private:
     // Applies the user override, or probes for the type when it is Auto. Supersedes any
@@ -53,7 +54,9 @@ private:
     void finishNameSource(int index, int generation, QString name);
 
     void readGenericUsage();
-    void startNvidiaUsage();
+    void ensureNvidiaStream();
+    void stopNvidiaStream();
+    void parseNvidiaOutput(const QByteArray& chunk);
     void readGpuTemperature();
     void resetUsage();
 
@@ -81,7 +84,9 @@ private:
 
     // Bumped per resolution so callbacks from a superseded probe are dropped
     int m_generation = 0;
-    bool m_nvidiaQuerying = false;
+    QProcess* m_nvidiaStream = nullptr;
+    QByteArray m_nvidiaBuf;
+    int m_nvidiaStreamInterval = 0;
 };
 
 } // namespace caelestia::shell::services

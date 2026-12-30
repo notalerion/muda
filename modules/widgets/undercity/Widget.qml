@@ -58,6 +58,9 @@ Item {
 
         anchors.fill: parent
         fragmentShader: Qt.resolvedUrl("../kit/shaders/paint-wall.frag.qsb")
+        layer.enabled: width > 0 && height > 0
+        layer.smooth: true
+        layer.textureSize: Qt.size(Math.max(1, Math.ceil(width * (root.w.pixelScale || 1))), Math.max(1, Math.ceil(height * (root.w.pixelScale || 1))))
         onDigitsChanged: {
             const a = wall.old, b = wall.digits;
             wall.old = b;
@@ -67,8 +70,17 @@ Item {
             wall.grow = 0;
         }
 
+        Connections {
+            target: root
+
+            function onMovesChanged(): void {
+                if (!root.moves)
+                    wall.grow = 1;
+            }
+        }
+
         Timer {
-            running: wall.grow < 1
+            running: root.moves && wall.grow < 1
             repeat: true
             interval: 90
             onTriggered: wall.grow = Math.min(1, wall.grow + 0.091)

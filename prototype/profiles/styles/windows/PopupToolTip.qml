@@ -28,12 +28,15 @@ Item {
     property var anchorEdges: Edges.Top
     property var anchorGravity: root.anchorEdges
 
-    property Item contentItem: StyledToolTipContent {
-        anchors.centerIn: parent
-        text: root.text
-        shown: true
-        horizontalPadding: root.horizontalPadding
-        verticalPadding: root.verticalPadding
+    property Item contentItem: null
+    property Component contentComponent: Component {
+        StyledToolTipContent {
+            anchors.centerIn: parent
+            text: root.text
+            shown: true
+            horizontalPadding: root.horizontalPadding
+            verticalPadding: root.verticalPadding
+        }
     }
 
     Loader {
@@ -44,6 +47,10 @@ Item {
         // qmllint disable uncreatable-type
         sourceComponent: PopupWindow {
             // qmllint enable uncreatable-type
+            id: tipWin
+
+            readonly property Item shownContent: root.contentItem ?? innerLoader.item
+
             visible: true
             anchor {
                 window: root.QsWindow.window
@@ -55,9 +62,31 @@ Item {
                 item: null
             }
             color: "transparent"
-            implicitWidth: root.contentItem.implicitWidth + root.horizontalMargin * 2
-            implicitHeight: root.contentItem.implicitHeight + root.verticalMargin * 2
-            data: [root.contentItem]
+            implicitWidth: (tipWin.shownContent?.implicitWidth ?? 0) + root.horizontalMargin * 2
+            implicitHeight: (tipWin.shownContent?.implicitHeight ?? 0) + root.verticalMargin * 2
+
+            Component.onCompleted: {
+                if (root.contentItem)
+                    root.contentItem.parent = tipHolder;
+            }
+            Component.onDestruction: {
+                if (root.contentItem && root.contentItem.parent === tipHolder)
+                    root.contentItem.parent = root;
+            }
+
+            Item {
+                id: tipHolder
+
+                anchors.fill: parent
+
+                Loader {
+                    id: innerLoader
+
+                    anchors.centerIn: parent
+                    active: root.contentItem === null
+                    sourceComponent: root.contentComponent
+                }
+            }
         }
     }
 }

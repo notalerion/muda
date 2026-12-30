@@ -274,6 +274,9 @@ QString AppIdentity::encodeFileUrl(const QString& path) const {
         encoded.push_back(QString::fromUtf8(QUrl::toPercentEncoding(part)));
     }
     const QString url = u"file://"_s + encoded.join(u'/');
+    if (m_encodedUrlCache.size() >= 1024) {
+        m_encodedUrlCache.clear();
+    }
     m_encodedUrlCache.insert(path, url);
     return url;
 }
@@ -501,6 +504,9 @@ QVariantMap AppIdentity::identity(const QString& appId) const {
                 { u"iconPath"_s, iconPath },
                 { u"overridden"_s, hasName || hasIcon },
             };
+            if (m_identityCache.size() >= 512) {
+                m_identityCache.clear();
+            }
             m_identityCache.insert(raw, res);
             return res;
         }
@@ -518,6 +524,9 @@ QVariantMap AppIdentity::identity(const QString& appId) const {
         { u"iconPath"_s, iconPath },
         { u"overridden"_s, false },
     };
+    if (m_identityCache.size() >= 512) {
+        m_identityCache.clear();
+    }
     m_identityCache.insert(raw, res);
     return res;
 }
@@ -912,6 +921,7 @@ QString AppIdentity::iconFor(const QString& appId) const {
 
 void AppIdentity::bumpRevision() {
     m_identityCache.clear();
+    m_encodedUrlCache.clear();
     m_cachedEntriesRev = -1;
     ++m_revision;
     emit revisionChanged();

@@ -60,7 +60,8 @@ Rectangle {
             width: Math.min(parent.width, picture.implicitWidth, 140 / picture.ratio)
             height: picture.width * picture.ratio
             source: root.entry.picture ? "file://" + root.entry.picture : ""
-            sourceSize.width: 560
+            sourceSize: Qt.size(560, 560)
+            cache: false
             asynchronous: true
             smooth: true
         }

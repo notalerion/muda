@@ -18,6 +18,8 @@ PanelWindow {
     property string address: ""
     property bool maximized: false
 
+    signal dismissed()
+
     function show(request: string): void {
         const parts = request.split(",");
         const x = Number(parts[1]) - root.screen.x;
@@ -36,6 +38,7 @@ PanelWindow {
     function close(): void {
         menu.close();
         root.visible = false;
+        root.dismissed();
     }
 
     visible: false
@@ -80,7 +83,10 @@ PanelWindow {
 
             downDirection: true
             hasIcons: true
-            onClosed: root.visible = false
+            onClosed: {
+                root.visible = false;
+                root.dismissed();
+            }
 
             WMenuItem {
                 enabled: root.maximized

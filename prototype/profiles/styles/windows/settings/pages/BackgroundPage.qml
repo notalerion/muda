@@ -42,6 +42,7 @@ Page {
                     anchors.margins: 4
                     source: root.now !== "" ? "file://" + root.wall.stillOf(root.now) : ""
                     sourceSize.height: 340
+                    cache: false
                     fillMode: Image.PreserveAspectCrop
                     asynchronous: true
                 }

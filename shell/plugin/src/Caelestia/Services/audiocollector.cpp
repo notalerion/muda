@@ -25,6 +25,7 @@ PipeWireWorker::PipeWireWorker(std::stop_token token, AudioCollector* collector)
     : m_loop(nullptr)
     , m_stream(nullptr)
     , m_timer(nullptr)
+    , m_quitEvent(nullptr)
     , m_idle(true)
     , m_token(std::move(token))
     , m_collector(collector) {
@@ -37,15 +38,18 @@ PipeWireWorker::PipeWireWorker(std::stop_token token, AudioCollector* collector)
         return;
     }
 
+    auto* loop = pw_main_loop_get_loop(m_loop);
+    m_quitEvent = pw_loop_add_event(loop, handleQuit, this);
+
     timespec timeout = { .tv_sec = 0, .tv_nsec = 10 * SPA_NSEC_PER_MSEC };
-    m_timer = pw_loop_add_timer(pw_main_loop_get_loop(m_loop), handleTimeout, this);
+    m_timer = pw_loop_add_timer(loop, handleTimeout, this);
     if (!m_timer) {
         qCWarning(lcAcWorker) << "init: failed to create timer";
         pw_main_loop_destroy(m_loop);
         pw_deinit();
         return;
     }
-    pw_loop_update_timer(pw_main_loop_get_loop(m_loop), m_timer, &timeout, &timeout, false);
+    pw_loop_update_timer(loop, m_timer, &timeout, &timeout, false);
 
     auto* props = pw_properties_new(
         PW_KEY_MEDIA_TYPE, "Audio", PW_KEY_MEDIA_CATEGORY, "Capture", PW_KEY_MEDIA_ROLE, "Music", nullptr);
@@ -98,11 +102,23 @@ PipeWireWorker::PipeWireWorker(std::stop_token token, AudioCollector* collector)
         return;
     }
 
-    pw_main_loop_run(m_loop);
+    {
+        std::stop_callback onStop(m_token, [this, loop] {
+            if (m_quitEvent)
+                pw_loop_signal_event(loop, m_quitEvent);
+        });
+        if (!m_token.stop_requested())
+            pw_main_loop_run(m_loop);
+    }
 
     pw_stream_destroy(m_stream);
     pw_main_loop_destroy(m_loop);
     pw_deinit();
+}
+
+void PipeWireWorker::handleQuit(void* data, uint64_t) {
+    auto* self = static_cast<PipeWireWorker*>(data);
+    pw_main_loop_quit(self->m_loop);
 }
 
 void PipeWireWorker::handleTimeout(void* data, uint64_t expirations) {
@@ -118,8 +134,8 @@ void PipeWireWorker::handleTimeout(void* data, uint64_t expirations) {
             self->m_collector->clearBuffer();
         } else {
             self->m_idle = true;
-            timespec timeout = { .tv_sec = 0, .tv_nsec = 500 * SPA_NSEC_PER_MSEC };
-            pw_loop_update_timer(pw_main_loop_get_loop(self->m_loop), self->m_timer, &timeout, &timeout, false);
+            // Disarm repeating timer while idle; stop_callback wakes m_quitEvent directly.
+            pw_loop_update_timer(pw_main_loop_get_loop(self->m_loop), self->m_timer, nullptr, nullptr, false);
         }
     }
 }
@@ -173,11 +189,23 @@ void AudioCollector::clearBuffer() {
     const std::scoped_lock lock(m_samplesLock);
     m_samples.clear();
     m_discardPending.store(true, std::memory_order_release);
+    m_silentChunks.store(0, std::memory_order_relaxed);
+    m_silent.store(true, std::memory_order_release);
 }
 
 void AudioCollector::loadChunk(const qint16* samples, quint32 count) {
     if (m_discardPending.exchange(false, std::memory_order_acquire)) {
         m_pending.clear();
+    }
+
+    const bool hasSignal = std::ranges::any_of(std::span(samples, count), [](qint16 s) {
+        return s > 1 || s < -1;
+    });
+    if (hasSignal) {
+        m_silentChunks.store(0, std::memory_order_relaxed);
+        m_silent.store(false, std::memory_order_release);
+    } else if (m_silentChunks.fetch_add(1, std::memory_order_relaxed) >= 8) {
+        m_silent.store(true, std::memory_order_release);
     }
 
     const auto toFloat = [](qint16 sample) {

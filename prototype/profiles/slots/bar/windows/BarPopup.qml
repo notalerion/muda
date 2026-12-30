@@ -9,7 +9,8 @@ import "../../../styles/windows"
 Loader {
     id: root
 
-    required property Item contentItem
+    property Item contentItem: null
+    property Component contentComponent: null
     property Item anchorItem: parent
     property real padding: Looks.radius.large - Looks.radius.medium
     property bool noSmoothClosing: Looks.tokens?.smootherMenuAnimations === false
@@ -34,8 +35,9 @@ Loader {
 
     // The item is its own button or lies in it
     function holds(item: Item): bool {
+        const body = (root.item as PopupWindow)?.body ?? root.contentItem;
         for (let i = item; i; i = i.parent) {
-            if (i === root.contentItem || i === root.anchorItem)
+            if (i === body || i === root.anchorItem)
                 return true;
         }
         return false;
@@ -82,6 +84,7 @@ Loader {
         id: popupWindow
 
         readonly property real slideOffset: (1 - motion.progress) * (root.barAtBottom ? 16 : -16)
+        readonly property Item body: root.contentItem ?? compLoader.item
 
         Connections {
             target: root
@@ -122,8 +125,13 @@ Loader {
 
         Component.onCompleted: {
             motion.open();
-            root.contentItem.parent = realContent;
-            root.contentItem.forceActiveFocus();
+            if (root.contentItem)
+                root.contentItem.parent = realContent;
+            popupWindow.body?.forceActiveFocus();
+        }
+        Component.onDestruction: {
+            if (root.contentItem && root.contentItem.parent === realContent)
+                root.contentItem.parent = root;
         }
 
         PanelMotion {
@@ -171,8 +179,8 @@ Loader {
                         color: Looks.colors.bg0Border
                     }
 
-                    implicitWidth: root.contentItem.implicitWidth + (root.padding * 2)
-                    implicitHeight: root.contentItem.implicitHeight + (root.padding * 2)
+                    implicitWidth: (popupWindow.body?.implicitWidth ?? 0) + (root.padding * 2)
+                    implicitHeight: (popupWindow.body?.implicitHeight ?? 0) + (root.padding * 2)
 
                     // Clicks between the rows stay inside
                     MouseArea {
@@ -180,6 +188,13 @@ Loader {
 
                         anchors.fill: parent
                         acceptedButtons: Qt.AllButtons
+                    }
+
+                    Loader {
+                        id: compLoader
+
+                        active: root.contentItem === null && root.contentComponent !== null
+                        sourceComponent: root.contentComponent
                     }
                 }
             }

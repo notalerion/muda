@@ -20,7 +20,7 @@ Scope {
     readonly property bool mustMap: false
     readonly property string surfaceNamespace: "muda-proto-snap-windows"
     readonly property int reportedExclusiveZone: 0
-    readonly property bool backingWindowVisible: pickerWindow.visible || previewWindow.visible
+    readonly property bool backingWindowVisible: Boolean((pickerWinLoader.item as PanelWindow)?.visible || (previewWinLoader.item as PanelWindow)?.visible)
     readonly property string screenName: root.screen ? root.screen.name : ""
     readonly property bool isFocusedScreen: {
         const fm = String(root.services?.wm?.focusedMonitor ?? "");
@@ -207,6 +207,19 @@ Scope {
         }
 
         function onEvent(topic: string, screenName: string, payload: var): void {
+            if (topic.startsWith("window.menu ")) {
+                if (!root.committed || !root.screen)
+                    return;
+                const req = topic.slice("window.menu ".length);
+                const parts = req.split(",");
+                const lx = Number(parts[1]) - root.screen.x;
+                const ly = Number(parts[2]) - root.screen.y;
+                if (parts.length === 4 && lx >= 0 && ly >= 0 && lx < root.screen.width && ly < root.screen.height) {
+                    titleMenuLoader.active = true;
+                    (titleMenuLoader.item as TitleBarMenu)?.show(req);
+                }
+                return;
+            }
             if (topic !== "snap.preview")
                 return;
             if (payload?.clear || !payload?.zone) {
@@ -225,84 +238,92 @@ Scope {
         }
     }
 
-    // Click-through live drag snap preview overlay (hidden with 0 cost at idle).
-    // qmllint disable uncreatable-type
-    PanelWindow {
-        // qmllint enable uncreatable-type
-        id: previewWindow
+    // Click-through live drag snap preview overlay (unloaded at idle).
+    Loader {
+        id: previewWinLoader
 
-        screen: root.screen
-        visible: root.committed && root.previewActive
-        color: "transparent"
-        exclusiveZone: 0
+        active: root.committed && root.previewActive
 
-        anchors {
-            top: true
-            bottom: true
-            left: true
-            right: true
-        }
+        // qmllint disable uncreatable-type
+        sourceComponent: PanelWindow {
+            // qmllint enable uncreatable-type
+            screen: root.screen
+            visible: root.committed && root.previewActive
+            color: "transparent"
+            exclusiveZone: 0
 
-        WlrLayershell.namespace: "muda-proto-snap-preview-windows"
-        WlrLayershell.layer: WlrLayer.Overlay
-        WlrLayershell.exclusionMode: ExclusionMode.Ignore
-        WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+            anchors {
+                top: true
+                bottom: true
+                left: true
+                right: true
+            }
 
-        mask: Region {}
+            WlrLayershell.namespace: "muda-proto-snap-preview-windows"
+            WlrLayershell.layer: WlrLayer.Overlay
+            WlrLayershell.exclusionMode: ExclusionMode.Ignore
+            WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
 
-        SnapPreview {
-            anchors.fill: parent
-            active: root.previewActive
-            targetX: root.previewX
-            targetY: root.previewY
-            targetW: root.previewW
-            targetH: root.previewH
+            mask: Region {}
+
+            SnapPreview {
+                anchors.fill: parent
+                active: root.previewActive
+                targetX: root.previewX
+                targetY: root.previewY
+                targetW: root.previewW
+                targetH: root.previewH
+            }
         }
     }
 
-    LazyLoader {
-        active: root.committed
+    Loader {
+        id: titleMenuLoader
 
-        TitleBarMenu {
+        active: false
+
+        sourceComponent: TitleBarMenu {
             screen: root.screen
             services: root.services
             bus: root.bus
+            onDismissed: titleMenuLoader.active = false
         }
     }
 
     // Interactive Windows 11 Snap Layout Picker flyout (Super+Z / bus.toggle("snap")).
-    // qmllint disable uncreatable-type
-    PanelWindow {
-        // qmllint enable uncreatable-type
-        id: pickerWindow
+    Loader {
+        id: pickerWinLoader
 
-        screen: root.screen
-        visible: root.committed && root.pickerOpen
-        color: "transparent"
-        exclusiveZone: 0
+        asynchronous: !root.pickerOpen
+        active: root.committed && (root.warmed || root.pickerOpen)
 
-        anchors {
-            top: true
-            bottom: true
-            left: true
-            right: true
-        }
+        // qmllint disable uncreatable-type
+        sourceComponent: PanelWindow {
+            // qmllint enable uncreatable-type
+            id: pickerWindow
 
-        WlrLayershell.namespace: "muda-proto-snap-windows"
-        WlrLayershell.layer: WlrLayer.Overlay
-        WlrLayershell.exclusionMode: ExclusionMode.Normal
-        WlrLayershell.keyboardFocus: pickerWindow.visible ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+            screen: root.screen
+            visible: root.committed && root.pickerOpen
+            color: "transparent"
+            exclusiveZone: 0
 
-        Loader {
-            id: pickerLoader
+            anchors {
+                top: true
+                bottom: true
+                left: true
+                right: true
+            }
 
-            anchors.fill: parent
-            asynchronous: !root.pickerOpen
-            active: root.committed && (root.warmed || root.pickerOpen)
-            visible: root.pickerOpen
+            WlrLayershell.namespace: "muda-proto-snap-windows"
+            WlrLayershell.layer: WlrLayer.Overlay
+            WlrLayershell.exclusionMode: ExclusionMode.Normal
+            WlrLayershell.keyboardFocus: pickerWindow.visible ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
 
-            sourceComponent: Item {
+            Item {
                 id: overlayRoot
+
+                anchors.fill: parent
+                visible: root.pickerOpen
 
                 readonly property var hoverBox: pickerCard.hoveredZone !== ""
                     ? root.previewBoxForZone(pickerCard.hoveredZone, overlayRoot.width, overlayRoot.height)

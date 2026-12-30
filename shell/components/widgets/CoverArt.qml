@@ -19,7 +19,7 @@ Item {
     property color fallbackColour: Colours.layer(Colours.palette.surfaceContainerHighest, 2)
 
     // Slight glow to separate from bg
-    layer.enabled: true
+    layer.enabled: root.visible
     layer.effect: MultiEffect {
         shadowEnabled: true
         blurMax: 1
@@ -35,7 +35,7 @@ Item {
         id: shapeWrapper
 
         anchors.fill: parent
-        layer.enabled: true
+        layer.enabled: root.visible
         opacity: root.fallbackColour.a
 
         MaterialShape {
@@ -96,10 +96,11 @@ Item {
         id: image
 
         anchors.fill: parent
+        cache: false
 
         source: Players.getArtUrl(Players.active)
 
-        layer.enabled: true
+        layer.enabled: root.visible && image.status === Image.Ready
         layer.effect: Mask {
             maskSource: shapeWrapper
         }

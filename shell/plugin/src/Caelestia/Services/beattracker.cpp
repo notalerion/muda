@@ -28,7 +28,7 @@ BeatProcessor::~BeatProcessor() {
 }
 
 void BeatProcessor::process() {
-    if (!m_tempo || !m_in) {
+    if (!m_tempo || !m_in || AudioCollector::instance().isSilent()) {
         return;
     }
 

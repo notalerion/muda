@@ -9,13 +9,16 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Caelestia.Scheme
+import qs.services
 
 Singleton {
     id: root
 
     // Sun times of the place of the weather; from 7 to 19 without them
     readonly property string hour: {
-        const now = clock.date;
+        if (root.chosen.length === 0)
+            return "day";
+        const now = Time.date;
         const at = (text, hour) => {
             const time = new Date(text ?? "");
             return isNaN(time) ? hour * 60 : time.getHours() * 60 + time.getMinutes();
@@ -58,13 +61,6 @@ Singleton {
 
     onChosenChanged: look()
     Component.onCompleted: look()
-
-    SystemClock {
-        id: clock
-
-        enabled: root.chosen.length > 0
-        precision: SystemClock.Minutes
-    }
 
     Process {
         id: finder

@@ -1,11 +1,33 @@
 #include "memory.hpp"
 
+#include <qbytearrayview.h>
 #include <qfile.h>
-#include <qregularexpression.h>
+
+#include <charconv>
+#include <system_error>
 
 namespace caelestia::shell::services {
 
 using Qt::StringLiterals::operator""_s;
+
+namespace {
+
+bool parseMemLine(QByteArrayView line, QByteArrayView prefix, quint64& out) {
+    if (!line.startsWith(prefix))
+        return false;
+    const char* pos = line.data() + prefix.size();
+    const char* const end = line.data() + line.size();
+    while (pos < end && *pos == ' ')
+        ++pos;
+    unsigned long long val = 0;
+    const auto [_, ec] = std::from_chars(pos, end, val);
+    if (ec != std::errc{})
+        return false;
+    out = static_cast<quint64>(val);
+    return true;
+}
+
+} // namespace
 
 Memory::Memory(QObject* parent)
     : TickingService(parent) {}
@@ -27,27 +49,29 @@ void Memory::tick() {
     if (!f.open(QIODevice::ReadOnly | QIODevice::Text)) {
         return;
     }
-    const QByteArray data = f.readAll();
+
+    quint64 totalKib = 0;
+    quint64 availKib = 0;
+    bool gotTotal = false;
+    bool gotAvail = false;
+    char buf[128];
+    while ((!gotTotal || !gotAvail) && f.readLine(buf, sizeof(buf)) > 0) {
+        const QByteArrayView line(buf);
+        if (!gotTotal && parseMemLine(line, "MemTotal:", totalKib))
+            gotTotal = true;
+        else if (!gotAvail && parseMemLine(line, "MemAvailable:", availKib))
+            gotAvail = true;
+    }
     f.close();
 
-    static const QRegularExpression k_reTotal(u"MemTotal: *(\\d+)"_s);
-    static const QRegularExpression k_reAvail(u"MemAvailable: *(\\d+)"_s);
-    const QString text = QString::fromLatin1(data);
-
-    const auto totalMatch = k_reTotal.match(text);
-    const auto availMatch = k_reAvail.match(text);
-    if (!totalMatch.hasMatch() || !availMatch.hasMatch()) {
-        return;
-    }
-
-    const quint64 totalKib = totalMatch.captured(1).toULongLong();
-    const quint64 availKib = availMatch.captured(1).toULongLong();
-    if (totalKib == 0) {
+    if (!gotTotal || !gotAvail || totalKib == 0) {
         return;
     }
     const quint64 usedKib = totalKib > availKib ? totalKib - availKib : 0;
+    const quint64 diff = usedKib > m_lastUsed ? usedKib - m_lastUsed : m_lastUsed - usedKib;
 
-    if (totalKib == m_lastTotal && usedKib == m_lastUsed) {
+    // Ignore sub-8 MiB kernel page-cache noise when total memory is unchanged.
+    if (totalKib == m_lastTotal && diff < 8192) {
         return;
     }
     m_lastTotal = totalKib;

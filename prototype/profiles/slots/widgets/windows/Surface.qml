@@ -26,7 +26,7 @@ Scope {
     readonly property string myScreenName: root.screen ? root.screen.name : ""
     readonly property bool barAtBottom: root.services?.taskbar?.get("place") === "top" ? false : root.tokens?.barAtBottom !== undefined ? Boolean(root.tokens.barAtBottom) : true
     readonly property bool visible: root.committed && root.panelActive
-    readonly property bool backingWindowVisible: cardWin.backingWindowVisible
+    readonly property bool backingWindowVisible: Boolean((cardLoader.item as CardWindow)?.backingWindowVisible)
 
     function syncTheme(): void {
         Looks.sync(root.tokens, root.services, root.bus);
@@ -43,15 +43,11 @@ Scope {
             closedViaBus = true;
         }
         if (!closedViaBus) {
-            if (contentLoader.item) {
-                const view = contentLoader.item as WidgetsContent;
-                if (view)
-                    view.close();
-                else
-                    root.panelActive = false;
-            } else {
+            const win = cardLoader.item as CardWindow;
+            if (win)
+                win.requestClose();
+            else
                 root.panelActive = false;
-            }
         }
     }
 
@@ -95,22 +91,20 @@ Scope {
 
             root.open = isOpen;
             if (isOpen) {
-                if (!root.warmed || contentLoader.status !== Loader.Ready) {
-                    contentLoader.asynchronous = false;
+                if (!root.warmed || cardLoader.status !== Loader.Ready) {
+                    cardLoader.asynchronous = false;
                     root.warmed = true;
                 }
                 root.panelActive = true;
-                const view = contentLoader.item as WidgetsContent;
-                if (view)
-                    view.open();
-            } else if (contentLoader.item) {
-                const view = contentLoader.item as WidgetsContent;
-                if (view)
-                    view.close();
+                const win = cardLoader.item as CardWindow;
+                if (win)
+                    win.requestOpen();
+            } else {
+                const win = cardLoader.item as CardWindow;
+                if (win)
+                    win.requestClose();
                 else
                     root.panelActive = false;
-            } else {
-                root.panelActive = false;
             }
         }
     }
@@ -128,10 +122,25 @@ Scope {
         }
     }
 
+    Loader {
+        active: root.committed && root.panelActive
+        sourceComponent: BackdropWindow {}
+    }
+
+    Loader {
+        id: cardLoader
+
+        asynchronous: !root.panelActive
+        active: root.committed && (root.warmed || root.panelActive)
+        sourceComponent: CardWindow {}
+    }
+
     // qmllint disable uncreatable-type
-    PanelWindow {
+    component BackdropWindow: PanelWindow {
         // qmllint enable uncreatable-type
         id: backdropWin
+
+        readonly property rect cardMaskRect: (cardLoader.item as CardWindow)?.contentRect ?? Qt.rect(0, 0, 0, 0)
 
         screen: root.screen
         visible: root.committed && root.panelActive
@@ -144,10 +153,10 @@ Scope {
             height: backdropWin.height
 
             Region {
-                x: contentLoader.x + 12
-                y: contentLoader.y + 12
-                width: contentLoader.width - 24
-                height: contentLoader.height - 24
+                x: backdropWin.cardMaskRect.x
+                y: backdropWin.cardMaskRect.y
+                width: backdropWin.cardMaskRect.width
+                height: backdropWin.cardMaskRect.height
                 intersection: Intersection.Subtract
             }
         }
@@ -171,21 +180,31 @@ Scope {
     }
 
     // qmllint disable uncreatable-type
-    PanelWindow {
+    component CardWindow: PanelWindow {
         // qmllint enable uncreatable-type
         id: cardWin
+
+        readonly property rect contentRect: Qt.rect(widgetsView.x + 12, widgetsView.y + 12, Math.max(0, widgetsView.width - 24), Math.max(0, widgetsView.height - 24))
+
+        function requestOpen(): void {
+            widgetsView.open();
+        }
+
+        function requestClose(): void {
+            widgetsView.close();
+        }
 
         screen: root.screen
         visible: root.committed && root.panelActive
         color: "transparent"
         exclusiveZone: 0
-        implicitWidth: Math.max(1, Math.ceil(contentLoader.implicitWidth) + 8)
+        implicitWidth: Math.max(1, Math.ceil(widgetsView.implicitWidth) + 8)
         // Clicks beside the board belong to the backdrop
         mask: Region {
-            x: contentLoader.x + 12
-            y: contentLoader.y + 12
-            width: contentLoader.width - 24
-            height: contentLoader.height - 24
+            x: cardWin.contentRect.x
+            y: cardWin.contentRect.y
+            width: cardWin.contentRect.width
+            height: cardWin.contentRect.height
         }
 
         WlrLayershell.namespace: "muda-proto-widgets-windows"
@@ -206,36 +225,31 @@ Scope {
             focus: cardWin.visible
             Keys.onEscapePressed: root.closeSlot()
 
-            Loader {
-                id: contentLoader
+            WidgetsContent {
+                id: widgetsView
 
                 anchors {
                     left: parent.left
                     bottom: root.barAtBottom ? parent.bottom : undefined
                     top: root.barAtBottom ? undefined : parent.top
                 }
-                asynchronous: !root.panelActive
-                active: root.committed && (root.warmed || root.panelActive)
                 visible: root.panelActive
+                services: root.services
+                bus: root.bus
+                screenName: root.myScreenName
+                barAtBottom: root.barAtBottom
+                startOpen: root.panelActive
+                availableWidth: root.screen ? root.screen.width : 1920
+                availableHeight: hostArea.height > 0 ? hostArea.height : (root.screen ? root.screen.height - 48 : 1032)
+                height: implicitHeight
 
-                sourceComponent: WidgetsContent {
-                    services: root.services
-                    bus: root.bus
-                    screenName: root.myScreenName
-                    barAtBottom: root.barAtBottom
-                    startOpen: root.panelActive
-                    availableWidth: backdropWin.width > 0 ? backdropWin.width : (root.screen ? root.screen.width : 1920)
-                    availableHeight: backdropWin.height > 0 ? backdropWin.height : (hostArea.height > 0 ? hostArea.height : 1032)
-                    height: implicitHeight
-
-                    onClosed: {
-                        root.open = false;
-                        root.panelActive = false;
-                        if (root.bus && root.bus.isOpen("widgets", root.myScreenName))
-                            root.bus.close("widgets", root.myScreenName);
-                        if (root.bus && root.bus.isOpen("widgets", ""))
-                            root.bus.close("widgets", "");
-                    }
+                onClosed: {
+                    root.open = false;
+                    root.panelActive = false;
+                    if (root.bus && root.bus.isOpen("widgets", root.myScreenName))
+                        root.bus.close("widgets", root.myScreenName);
+                    if (root.bus && root.bus.isOpen("widgets", ""))
+                        root.bus.close("widgets", "");
                 }
             }
         }

@@ -90,7 +90,7 @@ Rectangle {
 
                     anchors.fill: parent
                     asynchronous: true
-                    cache: true
+                    cache: false
                     source: root.visible ? String(root.services?.media?.artUrl ?? "") : ""
                     sourceSize: Qt.size(116, 116)
                     fillMode: Image.PreserveAspectCrop

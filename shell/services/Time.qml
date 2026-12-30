@@ -15,7 +15,7 @@ Singleton {
         const comps = ShellState.componentsFor(s);
         if (cfg.bar.clock.showSeconds && cfg.bar.entries.values.some(e => e.id === "clock" && e.enabled)) {
             const bar = comps?.bar;
-            if (!bar || bar.shouldBeVisible || bar.visible)
+            if (bar && (bar.shouldBeVisible || bar.visible))
                 return true;
         }
         if (cfg.dashboard.enabled && cfg.dashboard.showDashboard && cfg.dashboard.showClockSeconds) {

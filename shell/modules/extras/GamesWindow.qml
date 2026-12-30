@@ -121,7 +121,8 @@ Item {
                     anchors.fill: parent
                     anchors.margins: 1
                     source: cell.modelData.cover ? `file://${cell.modelData.cover.split("/").map(encodeURIComponent).join("/")}` : ""
-                    sourceSize.width: 400
+                    sourceSize: Qt.size(400, 600)
+                    cache: false
                     fillMode: Image.PreserveAspectCrop
                     asynchronous: true
                     layer.enabled: Look.nothing && !over.hovered
@@ -137,6 +138,7 @@ Item {
                     width: 72
                     height: 72
                     sourceSize: Qt.size(144, 144)
+                    cache: false
                     source: !mark ? "" : mark.startsWith("/") ? `file://${mark}` : Quickshell.iconPath(mark, true)
                 }
                 LookIcon {

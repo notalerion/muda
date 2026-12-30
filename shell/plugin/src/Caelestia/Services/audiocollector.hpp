@@ -54,12 +54,14 @@ private:
     pw_main_loop* m_loop;
     pw_stream* m_stream;
     spa_source* m_timer;
+    spa_source* m_quitEvent;
     bool m_idle;
 
     std::stop_token m_token;
     AudioCollector* m_collector;
 
     static void handleTimeout(void* data, uint64_t expirations);
+    static void handleQuit(void* data, uint64_t expirations);
     void streamStateChanged(pw_stream_state state);
     void processStream();
 };
@@ -77,6 +79,7 @@ public:
     void loadChunk(const qint16* samples, quint32 count);
     quint32 readChunk(float* out, quint32 count = 0);
     quint32 readChunk(double* out, quint32 count = 0);
+    [[nodiscard]] bool isSilent() const noexcept { return m_silent.load(std::memory_order_relaxed); }
 
 private:
     explicit AudioCollector(QObject* parent = nullptr);
@@ -87,6 +90,8 @@ private:
     ac::SpinLock m_samplesLock;
     util::RingBuffer<float> m_pending; // Writer thread only, holds chunks which arrived while a reader had the lock
     std::atomic<bool> m_discardPending;
+    std::atomic<bool> m_silent{ true };
+    std::atomic<quint32> m_silentChunks{ 0 };
     quint32 m_sampleCount;
 
     template <typename T> quint32 readLatest(T* out, quint32 count);

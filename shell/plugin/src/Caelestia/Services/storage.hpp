@@ -42,6 +42,7 @@ signals:
 
 protected:
     void tick() override;
+    void onStarted() override;
 
 private:
     // One physical disk (or zfs pool), accumulated across the filesystems on it
@@ -77,6 +78,7 @@ private:
     QList<DiskInfo*> m_disks;
     QPointer<DiskInfo> m_manualPrimaryDisk;
     QFutureWatcher<AccumHash>* const m_futureWatcher;
+    int m_tickCounter = 0;
 };
 
 } // namespace caelestia::shell::services

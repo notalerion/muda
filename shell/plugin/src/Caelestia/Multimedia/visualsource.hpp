@@ -11,9 +11,9 @@
 #include <qurl.h>
 #include <qvariantanimation.h>
 
-#include <atomic>
-
 namespace caelestia::shell::multimedia {
+
+class SharedVideoStream;
 
 class VisualSource : public QObject {
     Q_OBJECT
@@ -55,6 +55,7 @@ public:
     Q_ENUM(FillMode)
 
     explicit VisualSource(QObject* parent = nullptr);
+    ~VisualSource() override;
 
     [[nodiscard]] Type type() const;
     [[nodiscard]] bool videoReady() const;
@@ -108,14 +109,15 @@ private:
     void loadBucket(const QSize& bucket);
     void watchWindow(QQuickWindow* window);
     void onPreviewStored();
-    void onVideoFrame();
-    void onMediaStatusChanged(QMediaPlayer::MediaStatus status);
+    void onFirstVideoFrame();
+    void onStreamUnloaded();
     void syncPlayer();
-    void easeTo(qreal rate);
-    void onEaseFinished();
-    void unload();
+    void detachStream();
+    [[nodiscard]] QVideoSink* targetSink() const;
     [[nodiscard]] QUrl rawUrl() const;
     [[nodiscard]] Qt::AspectRatioMode aspectMode() const;
+
+    friend class SharedVideoStream;
 
     Type m_type = Type::Unknown;
     bool m_videoReady = false;
@@ -126,23 +128,19 @@ private:
     QString m_source;
     QString m_localPath;
     bool m_playing = false;
+    int m_unloadDelay = 0;
     FillMode m_fillMode = FillMode::PreserveAspectCrop;
     QObject* m_videoOutput = nullptr;
+    QPointer<QVideoSink> m_targetSink;
     QQuickItem* m_sizeSource = nullptr;
     QString m_key;
     QSize m_bucket;
     QSize m_textureSize;
     QUrl m_preview;
-    qint64 m_position = 0;
-    bool m_loading = false;
     bool m_refreshQueued = false;
-    std::atomic<quint32> m_generation = 0;
     QPointer<QQuickWindow> m_window;
     QMetaObject::Connection m_windowConn;
-    QMetaObject::Connection m_sinkConn;
-    QMediaPlayer m_player;
-    QVariantAnimation m_rateAnim;
-    QTimer m_unloadTimer;
+    SharedVideoStream* m_stream = nullptr;
 };
 
 } // namespace caelestia::shell::multimedia

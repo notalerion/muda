@@ -35,11 +35,15 @@ PanelWindow {
 
     readonly property int phoneWidth: 280
     readonly property bool phoneBeside: Boolean(root.services?.near) && root.services.near.beside
+    readonly property int clampedMenuWidth: Math.max(260, Math.min(root.preferredWidth, root.hostWidth - 20))
+    readonly property int clampedMenuHeight: Math.max(260, Math.min(root.preferredHeight, root.hostHeight - root.barOffset - 16))
+    readonly property bool phoneWanted: root.phoneBeside && root.clampedMenuWidth + root.phoneWidth + 32 <= root.hostWidth
 
     // 0 below the taskbar, 1 open
     readonly property real rise: motion.progress
 
     signal prepareOpenRequested()
+    signal resetClosedRequested()
     signal focusSearchRequested()
 
     function syncStyle(): void {
@@ -135,6 +139,10 @@ PanelWindow {
         id: motion
 
         solid: true
+        onClosed: {
+            if (!root.open)
+                root.resetClosedRequested();
+        }
     }
 
     Loader {
@@ -155,35 +163,32 @@ PanelWindow {
                 onClicked: root.bus.close("launcher", root.screenName)
             }
 
-            // The phone beside the menu, both in the middle together; only when switched on in Settings
-            StartPhone {
-                id: phoneCard
-
-                readonly property bool wanted: root.phoneBeside && menuContent.clampedWidth + root.phoneWidth + 32 <= root.hostWidth
-
-                visible: phoneCard.wanted
-                shown: phoneCard.wanted && root.open
+            // The phone beside the menu, both in the middle together; only built when switched on in Settings
+            Loader {
+                active: root.phoneWanted
+                visible: active
                 width: root.phoneWidth
                 height: menuContent.height
                 x: menuContent.x + menuContent.width + 8
                 y: menuContent.y
-                services: root.services
-                opacity: motion.fade
-                transform: Translate {
-                    y: (1 - root.rise) * (root.barAtBottom ? 1 : -1) * (menuContent.height + root.barOffset)
+
+                sourceComponent: StartPhone {
+                    shown: root.phoneWanted && root.open
+                    services: root.services
+                    opacity: motion.fade
+                    transform: Translate {
+                        y: (1 - root.rise) * (root.barAtBottom ? 1 : -1) * (menuContent.height + root.barOffset)
+                    }
+                    onLeave: root.bus.close("launcher", root.screenName)
                 }
-                onLeave: root.bus.close("launcher", root.screenName)
             }
 
             StartMenuContent {
                 id: menuContent
 
-                readonly property int clampedWidth: Math.max(260, Math.min(root.preferredWidth, root.hostWidth - 20))
-                readonly property int clampedHeight: Math.max(260, Math.min(root.preferredHeight, root.hostHeight - root.barOffset - 16))
-
-                width: menuContent.clampedWidth
-                height: menuContent.clampedHeight
-                x: root.leftAlignApps ? 12 : Math.round((root.hostWidth - menuContent.width - (phoneCard.wanted ? root.phoneWidth + 8 : 0)) / 2)
+                width: root.clampedMenuWidth
+                height: root.clampedMenuHeight
+                x: root.leftAlignApps ? 12 : Math.round((root.hostWidth - menuContent.width - (root.phoneWanted ? root.phoneWidth + 8 : 0)) / 2)
                 y: root.barAtBottom
                     ? Math.max(12, root.hostHeight - menuContent.height - root.barOffset)
                     : Math.min(root.barOffset, Math.max(12, root.hostHeight - menuContent.height - 12))
@@ -214,6 +219,10 @@ PanelWindow {
 
                     function onPrepareOpenRequested(): void {
                         menuContent.resetForOpen();
+                    }
+
+                    function onResetClosedRequested(): void {
+                        menuContent.resetForClose();
                     }
 
                     function onFocusSearchRequested(): void {

@@ -75,10 +75,13 @@ WMouseAreaButton {
             winCard.closeWindow();
             event.accepted = true;
         } else if (event.button === Qt.RightButton) {
-            if (!windowMenu.visible)
-                windowMenu.popup();
-            else
-                windowMenu.close();
+            const menu = windowMenuLoader.item as WMenu;
+            if (menu && menu.visible) {
+                menu.close();
+            } else {
+                windowMenuLoader.active = true;
+                (windowMenuLoader.item as WMenu)?.popup();
+            }
         }
     }
 
@@ -216,45 +219,50 @@ WMouseAreaButton {
         }
     }
 
-    WMenu {
-        id: windowMenu
+    Loader {
+        id: windowMenuLoader
 
-        downDirection: true
+        active: false
 
-        Action {
-            icon.name: winCard.isPinned ? "checkmark" : ""
-            text: winCard.services.i18n.tr("Show this window on all desktops")
-            onTriggered: {
-                if (winCard.address !== "")
-                    winCard.services.wm.pinWindow(winCard.address);
+        sourceComponent: WMenu {
+            downDirection: true
+            onClosed: windowMenuLoader.active = false
+
+            Action {
+                icon.name: winCard.isPinned ? "checkmark" : ""
+                text: winCard.services.i18n.tr("Show this window on all desktops")
+                onTriggered: {
+                    if (winCard.address !== "")
+                        winCard.services.wm.pinWindow(winCard.address);
+                }
             }
-        }
 
-        Action {
-            icon.name: winCard.services.wm.isProgramPinned?.(winCard.appId) ? "checkmark" : ""
-            text: winCard.services.i18n.tr("Show windows from this app on all desktops")
-            onTriggered: winCard.services.wm.pinProgram(winCard.address)
-        }
-
-        Action {
-            icon.name: ""
-            text: winCard.isMinimized
-                ? winCard.services.i18n.tr("Restore")
-                : winCard.services.i18n.tr("Minimize")
-            onTriggered: {
-                if (winCard.address === "")
-                    return;
-                if (winCard.isMinimized)
-                    winCard.services.wm.restoreWindow(winCard.address);
-                else
-                    winCard.services.wm.minimizeWindow(winCard.address);
+            Action {
+                icon.name: winCard.services.wm.isProgramPinned?.(winCard.appId) ? "checkmark" : ""
+                text: winCard.services.i18n.tr("Show windows from this app on all desktops")
+                onTriggered: winCard.services.wm.pinProgram(winCard.address)
             }
-        }
 
-        Action {
-            icon.name: "dismiss"
-            text: winCard.services.i18n.tr("Close")
-            onTriggered: winCard.closeWindow()
+            Action {
+                icon.name: ""
+                text: winCard.isMinimized
+                    ? winCard.services.i18n.tr("Restore")
+                    : winCard.services.i18n.tr("Minimize")
+                onTriggered: {
+                    if (winCard.address === "")
+                        return;
+                    if (winCard.isMinimized)
+                        winCard.services.wm.restoreWindow(winCard.address);
+                    else
+                        winCard.services.wm.minimizeWindow(winCard.address);
+                }
+            }
+
+            Action {
+                icon.name: "dismiss"
+                text: winCard.services.i18n.tr("Close")
+                onTriggered: winCard.closeWindow()
+            }
         }
     }
 }

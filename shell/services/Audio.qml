@@ -107,6 +107,24 @@ Singleton {
         return stream.properties["application.name"] || stream.description || stream.name || Tr.trCtx("Unknown application", "unknown application audio stream");
     }
 
+    function _sameNodeList(a: var, b: var): bool {
+        if (a.length !== b.length)
+            return false;
+        for (let i = 0; i < a.length; i++)
+            if (a[i] !== b[i])
+                return false;
+        return true;
+    }
+
+    function _sameFilters(a: var, b: var): bool {
+        if (a.length !== b.length)
+            return false;
+        for (let i = 0; i < a.length; i++)
+            if (a[i].id !== b[i].id || a[i].name !== b[i].name)
+                return false;
+        return true;
+    }
+
     function refreshNodes(): void {
         const newSinks = [];
         const newSources = [];
@@ -131,10 +149,14 @@ Singleton {
             }
         }
 
-        root.sinks = newSinks;
-        root.sources = newSources;
-        root.streams = newStreams;
-        root.filters = newFilters;
+        if (!root._sameNodeList(root.sinks, newSinks))
+            root.sinks = newSinks;
+        if (!root._sameNodeList(root.sources, newSources))
+            root.sources = newSources;
+        if (!root._sameNodeList(root.streams, newStreams))
+            root.streams = newStreams;
+        if (!root._sameFilters(root.filters, newFilters))
+            root.filters = newFilters;
     }
 
     onSinkChanged: {
@@ -180,7 +202,7 @@ Singleton {
     // Always track the current defaults so volume/mute bind even if the lists
     // momentarily lag behind the default node.
     PwObjectTracker {
-        objects: [root.sink, root.source, ...root.sinks, ...root.sources, ...root.streams].filter(n => n)
+        objects: [...new Set([root.sink, root.source, ...root.sinks, ...root.sources, ...root.streams])].filter(n => n)
     }
 
     CavaProvider {

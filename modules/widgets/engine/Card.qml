@@ -50,6 +50,7 @@ Item {
         trial: root.trial
         live: root.live && root.page === ""
         unit: root.unit
+        pixelScale: root.scale * Screen.devicePixelRatio
         screen: root.screen
     }
 

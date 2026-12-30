@@ -34,6 +34,6 @@ Image {
         // qmllint disable missing-property
         const dpr = root.QsWindow.window?.devicePixelRatio ?? 1;
         // qmllint enable missing-property
-        return Qt.size(Math.max(0, Math.round(root.width * dpr)), Math.max(0, Math.round(root.height * dpr)));
+        return Qt.size(Math.max(1, Math.round(root.width * dpr)), Math.max(1, Math.round(root.height * dpr)));
     }
 }

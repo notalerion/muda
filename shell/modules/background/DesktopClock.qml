@@ -45,7 +45,7 @@ Item {
         Loader {
             asynchronous: true
             anchors.fill: parent
-            active: root.blurEnabled
+            active: root.blurEnabled && root.width > 0 && root.height > 0
 
             sourceComponent: MultiEffect {
                 source: ShaderEffectSource {

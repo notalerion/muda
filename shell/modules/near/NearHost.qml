@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
+import Caelestia
 import Caelestia.I18n
 import qs.modules.look
 import qs.modules.nexus
@@ -33,6 +34,7 @@ Scope {
                 if (!visible)
                     root.near.close();
             }
+            Component.onDestruction: Qt.callLater(() => CUtils.trimHeap())
 
             Item {
                 anchors.fill: parent

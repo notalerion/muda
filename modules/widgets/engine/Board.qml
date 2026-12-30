@@ -133,7 +133,7 @@ Item {
                 key: card.modelData
                 screen: root.screen
                 // Only what can be seen works
-                live: root.live && !root.adding && card.y + card.height > area.contentY && card.y < area.contentY + area.height
+                live: root.live && !root.engine.locked && !root.adding && card.y + card.height > area.contentY && card.y < area.contentY + area.height
                 z: card.held ? 3 : card.page === "menu" ? 2 : 1
                 scale: card.held ? 1.03 : 1
                 x: card.held ? card.x : card.spot.x

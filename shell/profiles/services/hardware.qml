@@ -331,7 +331,8 @@ Scope {
         root.tell(root.tr("Light profile"), next.name, "keyboard-brightness");
     }
 
-    readonly property string glowState: JSON.stringify({
+    readonly property bool glowNeeded: root.started && root.lights.some(l => root.look(l.id).effect !== "" && (root.lightWatchers > 0 || root.drawnHere(l.id)))
+    readonly property string glowState: !root.glowNeeded ? "" : JSON.stringify({
         show: root.lightWatchers > 0,
         react: { keys: root.react.keys && !root.locked, heat: root.react.heat },
         lights: root.lights.filter(l => root.look(l.id).effect !== "" && (root.lightWatchers > 0 || root.drawnHere(l.id))).map(l => {
@@ -344,9 +345,11 @@ Scope {
             };
         })
     })
-    readonly property bool glowNeeded: root.started && root.lights.some(l => root.look(l.id).effect !== "" && (root.lightWatchers > 0 || root.drawnHere(l.id)))
 
-    onGlowStateChanged: root.toGlow(root.glowState)
+    onGlowStateChanged: {
+        if (root.glowState !== "")
+            root.toGlow(root.glowState);
+    }
     onGlowNeededChanged: {
         if (root.glowNeeded) {
             linger.stop();

@@ -7,14 +7,35 @@
 #                                                     as JSON and deletes the picture
 #   snip.py can-read                                  prints true when tesseract is there
 import csv
+import ctypes
 import io
 import json
 import os
+import select
 import shutil
+import signal
 import subprocess
 import sys
 import time
 from pathlib import Path
+
+PR_SET_PDEATHSIG = 1
+
+
+def die_with_parent(parent_pid):
+    try:
+        libc = ctypes.CDLL("libc.so.6")
+        libc.prctl(PR_SET_PDEATHSIG, signal.SIGTERM, 0, 0, 0)
+    except OSError:
+        pass
+    if os.getppid() != parent_pid:
+        os._exit(0)
+
+
+def spawn_editor(editor):
+    run_app = Path(__file__).resolve().parents[2] / "assets" / "run-app.sh"
+    cmd = [str(run_app), *editor] if run_app.is_file() else editor
+    subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
 
 
 def note(title, text, *more):
@@ -32,7 +53,20 @@ def folder():
     return path
 
 
+def stop_proc(proc):
+    if proc and proc.poll() is None:
+        proc.terminate()
+        try:
+            proc.wait(timeout=0.5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+
+
 def image(area, edit, shape):
+    shell_pid = os.getppid()
+    die_with_parent(shell_pid)
+
     where = folder()
     name = time.strftime("Screenshot %Y-%m-%d %H%M%S")
     file = where / f"{name}.png"
@@ -53,13 +87,78 @@ def image(area, edit, shape):
         clear = Image.new("RGBA", picture.size)
         clear.paste(picture, mask=mask.resize(picture.size, Image.Resampling.LANCZOS))
         clear.save(file)
-    with open(file, "rb") as data:
-        subprocess.run(["wl-copy", "-t", "image/png"], stdin=data)
+
     editor = ["satty", "--filename", str(file)] if shutil.which("satty") else ["xdg-open", str(file)]
-    if edit:
-        subprocess.Popen(editor, start_new_session=True)
-    elif note("Screenshot copied to clipboard and saved", "Select here to mark up and share the image", "-i", str(file), "-h", f"string:image-path:{file}", "--action=default=Open") == "default":
-        subprocess.Popen(editor, start_new_session=True)
+    me = os.getpid()
+    copy_r, copy_w = os.pipe()
+    copy_proc = None
+    note_proc = None
+
+    def cleanup(*_):
+        stop_proc(note_proc)
+        stop_proc(copy_proc)
+        sys.exit(0)
+
+    signal.signal(signal.SIGTERM, cleanup)
+    signal.signal(signal.SIGINT, cleanup)
+
+    try:
+        with open(file, "rb") as data:
+            # --foreground keeps clipboard ownership in this child; it exits as soon as anything else is copied.
+            copy_proc = subprocess.Popen(
+                ["wl-copy", "--foreground", "-t", "image/png"],
+                stdin=data,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                pass_fds=(copy_w,),
+                preexec_fn=lambda: die_with_parent(me),
+            )
+        os.close(copy_w)
+        copy_w = -1
+
+        if edit:
+            spawn_editor(editor)
+            copy_proc.wait()
+            return
+
+        note_proc = subprocess.Popen(
+            [
+                "notify-send", "-a", "Snipping Tool",
+                "-i", str(file), "-h", f"string:image-path:{file}",
+                "--action=default=Open",
+                "Screenshot copied to clipboard and saved",
+                "Select here to mark up and share the image",
+            ],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            preexec_fn=lambda: die_with_parent(me),
+        )
+        note_fd = note_proc.stdout.fileno()
+        note_out = bytearray()
+        watching = [copy_r, note_fd]
+
+        while watching:
+            ready, _, _ = select.select(watching, [], [])
+            if note_fd in ready:
+                chunk = os.read(note_fd, 256)
+                if chunk:
+                    note_out.extend(chunk)
+                else:
+                    watching.remove(note_fd)
+                    note_proc.wait()
+                    if note_out.decode("utf-8", "replace").strip() == "default":
+                        spawn_editor(editor)
+            if copy_r in ready and not os.read(copy_r, 64):
+                # Another item took the clipboard (or wl-copy ended): stop waiting on the notification too.
+                copy_proc.wait()
+                break
+    finally:
+        if copy_w >= 0:
+            os.close(copy_w)
+        os.close(copy_r)
+        stop_proc(note_proc)
+        stop_proc(copy_proc)
 
 
 def text(file, x, y, w, h):

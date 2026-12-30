@@ -79,11 +79,16 @@ Scope {
     }
 
     function use(nextStyle: string, nextRoles: var): void {
+        if (style === nextStyle && JSON.stringify(roles) === JSON.stringify(nextRoles) && (ready || scan.running))
+            return;
         style = nextStyle;
         roles = nextRoles;
-        scan.again = true;
-        if (!scan.running)
+        if (scan.running) {
+            scan.again = true;
+        } else {
+            wait.stop();
             scan.running = true;
+        }
     }
 
     function take(raw: string): void {
@@ -150,8 +155,12 @@ Scope {
     Timer {
         id: wait
 
-        interval: 1500
+        property bool initial: true
+
+        running: true
+        interval: initial ? 150 : 1500
         onTriggered: {
+            initial = false;
             if (scan.running)
                 wait.restart();
             else
@@ -164,7 +173,6 @@ Scope {
 
         property bool again: false
 
-        running: true
         command: ["nice", "-n", "15", "python3", root.script, root.file, "--style", root.style, "--mode", root.mode, "--roles", JSON.stringify(root.roles)]
         onStarted: again = false
         onExited: {

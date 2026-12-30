@@ -65,10 +65,17 @@ Scope {
 
     Process {
         running: root.holders > 0
-        command: ["gdbus", "monitor", "--system", "--dest", "org.freedesktop.UDisks2"]
+        command: [
+            "dbus-monitor", "--system",
+            "type='signal',sender='org.freedesktop.UDisks2',interface='org.freedesktop.DBus.ObjectManager'",
+            "type='signal',sender='org.freedesktop.UDisks2',interface='org.freedesktop.DBus.Properties',arg0='org.freedesktop.UDisks2.Filesystem'",
+            "type='signal',sender='org.freedesktop.UDisks2',interface='org.freedesktop.DBus.Properties',arg0='org.freedesktop.UDisks2.Encrypted'",
+            "type='signal',sender='org.freedesktop.UDisks2',interface='org.freedesktop.DBus.Properties',arg0='org.freedesktop.UDisks2.Block'",
+            "type='signal',sender='org.freedesktop.DBus',interface='org.freedesktop.DBus',member='NameOwnerChanged',arg0='org.freedesktop.UDisks2'"
+        ]
         stdout: SplitParser {
             onRead: line => {
-                if (/InterfacesAdded|InterfacesRemoved|MountPoints|CleartextDevice|IdLabel|Configuration|is owned by/.test(line))
+                if (/InterfacesAdded|InterfacesRemoved|MountPoints|CleartextDevice|IdLabel|Configuration|NameOwnerChanged/.test(line))
                     soon.restart();
             }
         }

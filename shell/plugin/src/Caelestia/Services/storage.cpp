@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <mutex>
 
 namespace caelestia::shell::services {
 
@@ -89,6 +90,32 @@ QStringList resolveAtNode(const QString& node, int depth) {
 
 QStringList resolveByDevt(uint major, uint minor, int depth) {
     return resolveAtNode(sysfsRealPath(major, minor), depth);
+}
+
+QStringList resolveToPhysicalDisksCached(const QByteArray& device) {
+    static std::mutex s_cacheLock;
+    static QHash<QByteArray, QStringList> s_cache;
+
+    {
+        const std::scoped_lock lock(s_cacheLock);
+        const auto it = s_cache.constFind(device);
+        if (it != s_cache.constEnd())
+            return *it;
+    }
+
+    const QString devicePath = QString::fromLocal8Bit(device);
+    if (devicePath.isEmpty() || !devicePath.startsWith(u'/'))
+        return {};
+    struct stat st{};
+    if (::stat(device.constData(), &st) != 0 || !S_ISBLK(st.st_mode))
+        return {};
+
+    const QStringList resolved = resolveByDevt(major(st.st_rdev), minor(st.st_rdev));
+    if (!resolved.isEmpty()) {
+        const std::scoped_lock lock(s_cacheLock);
+        s_cache.insert(device, resolved);
+    }
+    return resolved;
 }
 
 } // namespace
@@ -236,7 +263,7 @@ Storage::AccumHash Storage::foldToDisks(const QHash<QByteArray, DeviceEntry>& by
 
     for (auto it = byDevice.constBegin(); it != byDevice.constEnd(); ++it) {
         const auto& e = it.value();
-        const auto disks = resolveToPhysicalDisks(QString::fromLocal8Bit(e.device));
+        const auto disks = resolveToPhysicalDisksCached(e.device);
 
         if (disks.isEmpty()) {
             // ZFS has no /dev block device to resolve, its "device" is a
@@ -273,7 +300,14 @@ Storage::AccumHash Storage::foldToDisks(const QHash<QByteArray, DeviceEntry>& by
     return byDisk;
 }
 
+void Storage::onStarted() {
+    m_tickCounter = 0;
+}
+
 void Storage::tick() {
+    // Disk usage changes slowly; sample immediately on start, then once every 15 ticks.
+    if (m_tickCounter++ % 15 != 0)
+        return;
     if (m_futureWatcher->isRunning())
         return;
 
@@ -322,7 +356,7 @@ void Storage::applyDisks(const AccumHash& byDisk) {
 
     if (listChanged)
         emit disksChanged();
-    if (std::abs(percentage() - prevPercentage) > 0.0001)
+    if (std::abs(percentage() - prevPercentage) >= 0.002)
         emit percentageChanged();
     if (manualCleared)
         emit manualPrimaryDiskChanged();

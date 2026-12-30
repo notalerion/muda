@@ -21,7 +21,26 @@ Row {
         source: Qt.resolvedUrl("../kit/fonts/Marcellus-Regular.ttf")
     }
 
+    // Step all three crystals together on one clock instead of three unsynchronized timers
+    Timer {
+        running: root.w.live && (Math.abs(stats.cpu - (gems.itemAt(0)?.value ?? 0)) > 0.004
+            || Math.abs(stats.memory - (gems.itemAt(1)?.value ?? 0)) > 0.004
+            || Math.abs(stats.disk - (gems.itemAt(2)?.value ?? 0)) > 0.004)
+        triggeredOnStart: true
+        repeat: true
+        interval: 90
+        onTriggered: {
+            for (let i = 0; i < gems.count; i++) {
+                const g = gems.itemAt(i);
+                if (g && Math.abs(g.wanted - g.value) > 0.004)
+                    g.value = !g.moves || Math.abs(g.wanted - g.value) < 0.02 ? g.wanted : g.value + (g.wanted - g.value) * 0.4;
+            }
+        }
+    }
+
     Repeater {
+        id: gems
+
         model: [["cpu", "CPU"], ["memory", "Memory"], ["disk", "Disk"]]
 
         delegate: Hex {
@@ -38,15 +57,6 @@ Row {
             bad: one.value > 0.85 ? 1 : 0
 
             readonly property real wanted: stats[one.modelData[0]]
-
-            // To the new level in a few held drawings
-            Timer {
-                running: root.w.live && Math.abs(one.wanted - one.value) > 0.004
-                triggeredOnStart: true
-                repeat: true
-                interval: 90
-                onTriggered: one.value = !one.moves || Math.abs(one.wanted - one.value) < 0.02 ? one.wanted : one.value + (one.wanted - one.value) * 0.4
-            }
 
             Ink {
                 x: 20

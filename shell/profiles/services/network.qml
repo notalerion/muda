@@ -75,25 +75,34 @@ Scope {
         }
     }
 
-    readonly property var networks: root.active ? Nmcli.networks.map(n => {
-        const profile = Nmcli.savedProfile(n.ssid);
-        const security = String(n.security ?? "");
-        return {
-            ssid: String(n.ssid ?? ""),
-            bssid: String(n.bssid ?? ""),
-            strength: Number(n.strength) || 0,
-            active: Boolean(n.active),
-            connecting: root.connectingSsid === n.ssid,
-            security: security,
-            secured: Boolean(security && security !== "--"),
-            // A user name is needed too: connect() opens the sign-in window
-            enterprise: security.includes("802.1X"),
-            band: n.frequency > 5925 ? "6 GHz" : n.frequency > 4900 ? "5 GHz" : "2.4 GHz",
-            known: Boolean(profile),
-            uuid: profile?.uuid ?? "",
-            autoconnect: profile?.autoconnect ?? true
-        };
-    }).sort((a, b) => (Number(b.active) - Number(a.active)) || (Number(b.connecting) - Number(a.connecting)) || (Number(b.known) - Number(a.known)) || (b.strength - a.strength)) : []
+    readonly property var networks: {
+        if (!root.active)
+            return [];
+        const bySsid = new Map();
+        for (const p of Nmcli.savedProfiles) {
+            if (p.ssid.length > 0 && p.name !== Nmcli.hotspotName && !bySsid.has(p.ssid))
+                bySsid.set(p.ssid, p);
+        }
+        return Nmcli.networks.map(n => {
+            const profile = bySsid.get(n.ssid) ?? null;
+            const security = String(n.security ?? "");
+            return {
+                ssid: String(n.ssid ?? ""),
+                bssid: String(n.bssid ?? ""),
+                strength: Number(n.strength) || 0,
+                active: Boolean(n.active),
+                connecting: root.connectingSsid === n.ssid,
+                security: security,
+                secured: Boolean(security && security !== "--"),
+                // A user name is needed too: connect() opens the sign-in window
+                enterprise: security.includes("802.1X"),
+                band: n.frequency > 5925 ? "6 GHz" : n.frequency > 4900 ? "5 GHz" : "2.4 GHz",
+                known: Boolean(profile),
+                uuid: profile?.uuid ?? "",
+                autoconnect: profile?.autoconnect ?? true
+            };
+        }).sort((a, b) => (Number(b.active) - Number(a.active)) || (Number(b.connecting) - Number(a.connecting)) || (Number(b.known) - Number(a.known)) || (b.strength - a.strength));
+    }
     // Saved networks, near or not: { uuid, ssid, security, autoconnect, metered }
     readonly property var known: root.active ? Nmcli.savedProfiles.filter(p => p.ssid.length > 0 && p.name !== Nmcli.hotspotName).sort((a, b) => a.ssid.localeCompare(b.ssid)) : []
     // Adapters: { id, kind (wifi or ethernet), connected, connecting, cable, speed (Mbit/s), uuid,
@@ -479,7 +488,11 @@ Scope {
         id: wifiMonitor
 
         running: root.active && root.watchers > 0 && root.wifiProblem === ""
-        command: ["dbus-monitor", "--system", "type='signal',sender='org.freedesktop.NetworkManager',interface='org.freedesktop.NetworkManager.Device.Wireless'"]
+        command: [
+            "dbus-monitor", "--system",
+            "type='signal',sender='org.freedesktop.NetworkManager',interface='org.freedesktop.NetworkManager.Device.Wireless',member='AccessPointAdded'",
+            "type='signal',sender='org.freedesktop.NetworkManager',interface='org.freedesktop.NetworkManager.Device.Wireless',member='AccessPointRemoved'"
+        ]
         stdout: SplitParser {
             onRead: line => {
                 if (line.includes("AccessPointAdded") || line.includes("AccessPointRemoved"))

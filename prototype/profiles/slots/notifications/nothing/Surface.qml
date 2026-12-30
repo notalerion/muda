@@ -210,7 +210,7 @@ PanelWindow {
         : WlrKeyboardFocus.None
 
     mask: Region {
-        item: root.open ? drawerStage : islandColumn
+        item: root.open ? drawerLoader.item : islandLoader.item
     }
 
     Component.onCompleted: {
@@ -219,20 +219,14 @@ PanelWindow {
     }
 
     onOpenChanged: {
-        if (root.open) {
+        if (root.open)
             root.monthOffset = 0;
-            drawerStage.forceActiveFocus();
-        }
     }
 
     GlyphPalette {
         id: pal
 
         tokens: root.tokens
-    }
-
-    GlyphFonts {
-        id: fonts
     }
 
     Connections {
@@ -245,12 +239,26 @@ PanelWindow {
     }
 
     // 1. Drawer mode: centered below top bar clock (Glyph 7x6 Month Calendar + Notification Center)
-    FocusScope {
-        id: drawerStage
+    Loader {
+        id: drawerLoader
 
-        visible: root.open
         anchors.fill: parent
-        focus: root.open
+        active: root.open
+
+        sourceComponent: FocusScope {
+            id: drawerStage
+
+            anchors.fill: parent
+            focus: root.open
+
+            GlyphFonts {
+                id: fonts
+            }
+
+            Component.onCompleted: {
+                if (root.open)
+                    drawerStage.forceActiveFocus();
+            }
 
         Keys.onPressed: event => {
             if (event.key === Qt.Key_Escape) {
@@ -823,18 +831,30 @@ PanelWindow {
             }
         }
     }
+    }
 
     // 2. Popup mode: Glyph top segmented LED strip + centered Dynamic Island stack
-    Column {
-        id: islandColumn
+    Loader {
+        id: islandLoader
 
         readonly property int islandWidth: Math.max(280, Math.min(480, root.width - 32))
 
-        visible: root.popupsVisible
+        active: root.popupsVisible
         x: Math.round((root.width - width) / 2)
         y: root.topBarClearance - 4
         width: islandWidth
-        spacing: 10
+
+        sourceComponent: Column {
+            id: islandColumn
+
+            readonly property int islandWidth: islandLoader.islandWidth
+
+            width: islandWidth
+            spacing: 10
+
+            GlyphFonts {
+                id: fonts
+            }
 
         // Top 12-segment Glyph LED notification flash bar
         GlyphSegments {
@@ -975,5 +995,6 @@ PanelWindow {
                 }
             }
         }
+    }
     }
 }

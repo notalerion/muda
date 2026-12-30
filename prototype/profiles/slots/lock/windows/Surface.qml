@@ -332,8 +332,9 @@ Item {
         z: 0
         width: root.width
         height: root.height
-        visible: root.hasWallpaper
-        source: root.wallpaperSource
+        visible: root.committed && root.hasWallpaper
+        source: root.committed && root.hasWallpaper ? root.wallpaperSource : ""
+        cache: false
         fillMode: Image.PreserveAspectCrop
 
     }
@@ -343,10 +344,10 @@ Item {
 
         z: 1
         anchors.fill: bg
-        source: bg
-        visible: root.hasWallpaper && opacity > 0
+        source: root.committed && bg.status === Image.Ready ? bg : null
+        visible: source !== null && opacity > 0
         autoPaddingEnabled: false
-        blurEnabled: true
+        blurEnabled: source !== null
         blur: 1.0
         blurMax: 64
         scale: root.passwordView ? 1.08 : 1.0
@@ -449,14 +450,15 @@ Item {
                         anchors.fill: parent
                         radius: width / 2
                         visible: false
-                        layer.enabled: true
+                        layer.enabled: avatarImage.visible
                     }
 
                     Image {
                         id: avatarImage
                         anchors.fill: parent
-                        visible: root.avatarSource.length > 0 && status === Image.Ready
-                        source: root.avatarSource
+                        visible: root.committed && root.avatarSource.length > 0 && status === Image.Ready
+                        source: root.committed ? root.avatarSource : ""
+                        cache: false
                         sourceSize: Qt.size(384, 384)
                         fillMode: Image.PreserveAspectCrop
                         smooth: true

@@ -38,12 +38,26 @@ Scope {
 
     readonly property string _snip: Qt.resolvedUrl("snip.py").toString().replace(/^file:\/\//, "")
 
+    // Direct child of this shell so snip.py ends when the shell ends (or when something else is copied).
+    Component {
+        id: snipProc
+
+        Process {
+            id: proc
+
+            running: true
+            onExited: proc.destroy() // qmllint disable signal-handler-parameters
+        }
+    }
+
     // points: the outline of a freeform snip inside the area, [[x, y], ...]
     function screenshotArea(x, y, w, h, edit, points) {
         const geom = formatGeometry(x, y, w, h);
         if (geom === "")
             return;
-        AppRun.start(["python3", root._snip, "image", geom, ...(edit ? ["--edit"] : []), ...(points?.length > 2 ? ["--shape", JSON.stringify(points)] : [])], "");
+        snipProc.createObject(root, {
+            command: ["python3", root._snip, "image", geom, ...(edit ? ["--edit"] : []), ...(points?.length > 2 ? ["--shape", JSON.stringify(points)] : [])]
+        });
     }
 
     // Text in a picture, read on this computer by tesseract

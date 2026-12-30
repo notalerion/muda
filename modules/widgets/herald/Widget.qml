@@ -88,6 +88,9 @@ Item {
         width: 300
         height: 330
         fragmentShader: Qt.resolvedUrl("shaders/alerion-herald.frag.qsb")
+        layer.enabled: visible
+        layer.smooth: true
+        layer.textureSize: Qt.size(Math.max(1, Math.ceil(width * (root.w.pixelScale || 1))), Math.max(1, Math.ceil(height * (root.w.pixelScale || 1))))
     }
 
     // What it says, on a stroke of the brush
@@ -101,6 +104,9 @@ Item {
         width: 300
         height: 74
         fragmentShader: Qt.resolvedUrl("shaders/alerion-stroke.frag.qsb")
+        layer.enabled: visible
+        layer.smooth: true
+        layer.textureSize: Qt.size(Math.max(1, Math.ceil(width * (root.w.pixelScale || 1))), Math.max(1, Math.ceil(height * (root.w.pixelScale || 1))))
     }
     Ink {
         visible: root.one !== null

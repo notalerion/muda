@@ -482,23 +482,27 @@ return {
                 return dofile(MODULES .. "/apps/identity.lua").load("windows", MODULES)
             end)
             icons.reset()
-            local function identify(win)
+            local function identify(win, title_only)
                 if not win then
                     return
                 end
                 local icon, title = nil, nil
                 if ok_apps then
                     pcall(function()
-                        icon  = apps.resolve(win.class).icon
+                        if not title_only then
+                            icon = apps.resolve(win.class).icon
+                        end
                         title = apps.format_title(win.class, win.title)
                     end)
                 end
-                pcall(hb.set_icon, win, icons.find(win.class, icon) or "")
+                if not title_only then
+                    pcall(hb.set_icon, win, icons.find(win.class, icon) or "")
+                end
                 pcall(hb.set_title, win, title ~= win.title and title or nil)
             end
             local function identify_all()
                 for _, win in ipairs(hl.get_windows and hl.get_windows() or {}) do
-                    identify(win)
+                    identify(win, false)
                 end
             end
             identify_all()
@@ -516,9 +520,10 @@ return {
                     end
                 end, { timeout = 1000, type = "repeat" })
             end
-            for _, event in ipairs({ "window.open", "window.class", "window.title" }) do
-                ctx.on(event, identify)
+            for _, event in ipairs({ "window.open", "window.class" }) do
+                ctx.on(event, function(win) identify(win, false) end)
             end
+            ctx.on("window.title", function(win) identify(win, true) end)
         end
     end,
 

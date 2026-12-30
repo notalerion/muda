@@ -1,7 +1,6 @@
 #pragma once
 
 #include <qproperty.h>
-#include <qtimer.h>
 
 #include "service.hpp"
 
@@ -16,22 +15,27 @@ public:
     explicit TickingService(QObject* parent = nullptr);
     explicit TickingService(int interval, QObject* parent = nullptr);
     explicit TickingService(QBindable<int> interval, QObject* parent = nullptr);
+    ~TickingService() override;
 
     [[nodiscard]] int updateInterval() const;
+    [[nodiscard]] bool isRunning() const { return m_running; }
 
 signals:
     void updateIntervalChanged();
 
 protected:
     virtual void tick() = 0;
+    virtual void onStarted() {}
+    virtual void onStopped() {}
 
     void applyInterval(int ms);
 
 private:
+    friend class SharedTickHub;
+
     void start() final;
     void stop() final;
 
-    QTimer* m_timer;
     int m_interval;
     bool m_running = false;
     QPropertyNotifier m_intervalNotifier;

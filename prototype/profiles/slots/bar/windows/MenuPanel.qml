@@ -131,6 +131,7 @@ ColumnLayout {
                     visible: row.modelData.checked !== true
                     source: row.modelData.iconSource ?? ""
                     sourceSize: Qt.size(32, 32)
+                    cache: false
                     asynchronous: true
                     fillMode: Image.PreserveAspectFit
                     mipmap: true

@@ -6,6 +6,7 @@ import Quickshell.Io
 import Caelestia
 import Caelestia.Config
 import Caelestia.I18n
+import qs.services
 
 Singleton {
     id: root
@@ -603,13 +604,14 @@ Singleton {
 
     // ── Generic engine ──────────────────────────────────────────────────────
 
-    Process {
-        id: nmMonitor
+    Connections {
+        target: root.selectedProvider.length > 0 ? Nmcli : null
 
-        running: root.selectedProvider.length > 0
-        command: ["nmcli", "monitor"]
-        stdout: SplitParser {
-            onRead: statusCheckTimer.restart()
+        function onDeviceInfoChanged(): void {
+            statusCheckTimer.restart();
+        }
+        function onIsConnectedChanged(): void {
+            statusCheckTimer.restart();
         }
     }
 

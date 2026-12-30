@@ -65,6 +65,8 @@ PanelWindow {
     }
 
     readonly property var sourceEntries: {
+        if (!root.visible)
+            return [];
         const wp = root.services?.wallpaper;
         const raw = (wp && typeof wp.search === "function")
             ? wp.search(root.queryText)
@@ -107,6 +109,8 @@ PanelWindow {
     }
 
     readonly property var categories: {
+        if (!root.visible)
+            return [];
         const seen = ({});
         const list = [{ id: "__all__", key: "", label: root.tr("All") }];
         const all = root.services?.wallpaper?.entries ?? [];
@@ -184,13 +188,15 @@ PanelWindow {
         root.services.wallpaper.setWallpaper(it.path, root.targetScreenArg, false);
     }
 
+    signal scrollRowRequested(int rowIdx)
+
     function moveSelection(delta: int): void {
         const n = root.filteredEntries.length;
         if (n === 0 || delta === 0)
             return;
         root.selectedIndex = Math.max(0, Math.min(n - 1, root.selectedIndex + delta));
         const rowIdx = Math.floor(root.selectedIndex / root.cols);
-        wallRowsView.positionViewAtIndex(rowIdx, ListView.Contain);
+        root.scrollRowRequested(rowIdx);
         root.previewSelected();
     }
 
@@ -249,13 +255,11 @@ PanelWindow {
     onVisibleChanged: {
         if (root.visible) {
             root.previewDirty = false;
-            searchInput.text = "";
             root.queryText = "";
             root.selectedCategory = "";
             root.orientFilter = "all";
             root.perScreenMode = root.screenHasOverride || root.portraitScreen;
             root.syncInitialSelection();
-            searchInput.forceActiveFocus();
         }
     }
 
@@ -273,9 +277,21 @@ PanelWindow {
         }
     }
 
-    FocusScope {
+    Loader {
         anchors.fill: parent
-        focus: root.visible
+        active: root.visible
+
+        sourceComponent: FocusScope {
+            anchors.fill: parent
+            focus: root.visible
+
+            Connections {
+                target: root
+
+                function onScrollRowRequested(rowIdx: int): void {
+                    wallRowsView.positionViewAtIndex(rowIdx, ListView.Contain);
+                }
+            }
 
         Rectangle {
             anchors.fill: parent
@@ -340,6 +356,10 @@ PanelWindow {
                             selectionColor: root.accentCol
                             selectedTextColor: root.accentInkCol
                             font.pixelSize: 14
+                            Component.onCompleted: {
+                                if (root.visible)
+                                    forceActiveFocus();
+                            }
                             onTextChanged: {
                                 root.queryText = searchInput.text;
                                 root.selectedIndex = 0;
@@ -546,6 +566,7 @@ PanelWindow {
                                     sourceSize: Qt.size(gridRow.cellW, 96)
                                     fillMode: Image.PreserveAspectCrop
                                     asynchronous: true
+                                    cache: false
                                 }
 
                                 Rectangle {
@@ -608,6 +629,7 @@ PanelWindow {
                 }
             }
         }
+    }
     }
 
     component PillButton: Rectangle {

@@ -363,13 +363,21 @@ Singleton {
                     name: String(Players.getIdentity(p) ?? ""),
                     detail: String(p.trackTitle ?? "")
                 });
-        if (reasonHolders > 0)
-            for (const ipc of Object.values(Hypr.windowFacts).map(f => f.ipc).filter(i => i?.inhibitingIdle))
+        if (reasonHolders > 0) {
+            const liveByAddr = {};
+            for (const t of Hypr.toplevels.values)
+                liveByAddr[t.address] = t;
+            for (const [addr, fact] of Object.entries(Hypr.windowFacts)) {
+                const ipc = fact.ipc;
+                if (!ipc?.inhibitingIdle)
+                    continue;
                 out.push({
                     kind: "window",
                     name: String(ipc.class ?? ""),
-                    detail: String(ipc.title ?? "")
+                    detail: String(liveByAddr[addr]?.title ?? ipc.title ?? "")
                 });
+            }
+        }
         for (const i of PowerManager.inhibitors.filter(i => i.who !== "muda"))
             out.push({
                 kind: "app",
