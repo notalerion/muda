@@ -19,6 +19,26 @@ Column {
 
     spacing: 16
 
+    // Tab and the arrows go from button to button, Escape puts the window away. Enter only counts on a button:
+    // nobody shall restart by a key that was meant for another window
+    function move(event: var, forward: bool): void {
+        event.accepted = true;
+        (root.Window.activeFocusItem ?? root).nextItemInFocusChain(forward)?.forceActiveFocus(Qt.TabFocusReason);
+    }
+    function putAway(): void {
+        if (root.failed)
+            root.updates.dismiss();
+        root.updates.showing = false;
+    }
+
+    focus: true
+    Component.onCompleted: root.forceActiveFocus()
+    Keys.onEscapePressed: root.putAway()
+    Keys.onLeftPressed: event => root.move(event, false)
+    Keys.onUpPressed: event => root.move(event, false)
+    Keys.onRightPressed: event => root.move(event, true)
+    Keys.onDownPressed: event => root.move(event, true)
+
     Item {
         width: parent.width
         height: Math.max(title.height, percent.height)
@@ -182,11 +202,7 @@ Column {
 
         LookButton {
             text: root.updates.running ? Tr.tr("Hide") : root.needsRestart ? Tr.tr("Later") : Tr.tr("Close")
-            onClicked: {
-                if (root.failed)
-                    root.updates.dismiss();
-                root.updates.showing = false;
-            }
+            onClicked: root.putAway()
         }
         LookButton {
             visible: root.failed && root.updates.run.changed === true && root.point !== ""

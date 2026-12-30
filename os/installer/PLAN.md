@@ -44,6 +44,8 @@ As root, in the live system only (`/run/muda-live`). Sizes are bytes. Errors com
 ```
 `places` names what goes to the second disk; the rest stays on the system disk, and an empty list is refused. `start` and `size` are whole MiB. `user`, `host` and `timezone` may be left out (from the name, `muda`, UTC). The keyboard also counts for the password at the start. Folders: `/data/<place>`, with links in the home folder.
 
+The first start of the desktop does not ask again: `~/.local/state/muda/first-start.json` gets `"answered"` with what was really taken over: `keyboard` always, `network` when a saved connection was copied from the live system, `programs` when nothing of them waits for internet.
+
 What had no internet is in `/var/lib/muda/finish.json` of the new system: `packages`, `chwd`, `choices`, `services`, `groups`.
 Tests: `os/test/disk-check.sh`, in virtual computers only.
 
@@ -75,6 +77,7 @@ Commands:
   - `erase`: serials of the disks where something is lost, for the plan.
   - Or `{ "ok": false, "why", "step": NUMBER IN THE LIST SENT, or null }`: the last click was not possible, such as a size below what the files need.
 - `muda-install room SERIAL ID`: how far a partition can be resized, `{ "min", "max", "used", "why" }`. `why` is not empty when it cannot be made smaller: BitLocker, hibernated or fast start, not clean, not enough room (Windows keeps 30 GB or 20 % free, whichever is more). `max` still counts. It may take a minute on a full Windows; call it when Resize is opened.
+- **The power must not go while NTFS or ext4 get smaller.** In the check `power`, cutting it in the middle damaged a file once and twice left an NTFS that ntfsresize could not open any more. So a laptop on battery is refused ("Plug in the charger first"), and the sentence of the step says to make a copy first: show it on the card "Make room for me" too.
 - **Make room for me**: `steps` with `{ "room": { "disk", "part", "size": NEW SIZE OF WINDOWS }, "lock": true }` gives the complete `steps` and `mounts` for Muda in the space that gets free.
 - In `disks` each partition also has `part`, `used` (bytes, null when unknown) and `cannot`: `{ "delete", "format", "resize" }`, `""` or the reason for a grey button.
 

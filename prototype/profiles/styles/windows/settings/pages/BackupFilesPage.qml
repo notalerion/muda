@@ -9,7 +9,7 @@ Page {
 
     readonly property var care: root.services?.care ?? null
     readonly property var shown: root.care?.shown ?? null
-    readonly property bool top: root.shown?.path === root.care?.backup.home || root.shown?.path === "/"
+    readonly property bool atTop: root.shown?.path === root.care?.backup.home || root.shown?.path === "/"
 
     Component.onCompleted: root.care?.loadCopies()
 
@@ -38,9 +38,9 @@ Page {
 
         PushButton {
             page: root
-            text: root.top ? root.tr("All copies") : root.tr("Up")
+            text: root.atTop ? root.tr("All copies") : root.tr("Up")
             onClicked: {
-                if (root.top)
+                if (root.atTop)
                     root.care.shown = null;
                 else
                     root.care.browse(root.shown.copy, root.shown.path.replace(/\/[^/]+$/, "") || "/");

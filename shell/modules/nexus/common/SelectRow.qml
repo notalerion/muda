@@ -93,6 +93,7 @@ ConnectedRect {
             id: splitButton
 
             type: SplitButton.Tonal
+            stateLayer.tab: false // Does the same as the arrow beside it
             stateLayer.onClicked: splitButton.expanded = !splitButton.expanded
             menu.onItemSelected: item => root.selected(item)
         }

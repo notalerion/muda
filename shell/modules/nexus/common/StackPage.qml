@@ -24,6 +24,9 @@ StackView {
         }
     }
 
+    // Where the keyboard was on the pages below
+    property var backs: []
+
     clip: busy
 
     Component.onCompleted: {
@@ -107,7 +110,11 @@ StackView {
 
     Connections {
         function onSubPageOpened(idx: int): void {
+            const keys = root.activeFocus;
+            root.backs.push(keys ? root.Window.activeFocusItem : null);
             root.openSubPage(idx, false);
+            if (keys)
+                (root.currentItem.nextItemInFocusChain(true) ?? root.currentItem).forceActiveFocus(Qt.TabFocusReason);
         }
 
         function onSubPageClosed(): void {
@@ -115,7 +122,11 @@ StackView {
                 console.log(logCat, "Attempted to close page while depth < stack depth. Ignoring.");
                 return;
             }
+            const keys = root.activeFocus;
+            const back = root.backs.pop();
             root.pop();
+            if (keys)
+                (back ?? root.currentItem).forceActiveFocus(Qt.TabFocusReason);
         }
 
         target: root.nState

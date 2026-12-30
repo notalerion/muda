@@ -5,6 +5,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
+import Quickshell.Hyprland
 import Quickshell.Wayland
 
 Variants {
@@ -18,19 +19,72 @@ Variants {
         return Quickshell.screens.find(s => s.name === name) ?? Quickshell.screens[0];
     }
 
-    // Those of glass have a window of their own, which is blurred
-    function windowOf(key: string): string {
-        return `${root.engine.item(key)?.desktop?.dress === "glass" ? "glass" : "plain"} ${root.screenOf(key)?.name ?? ""}`;
+    // The window of each widget: "glass 0.1 DP-1". Those of glass have one of their own, which is blurred and lies above the plain one.
+    // Only where a widget lies on one of the other kind, in the order of the engine, a further window is above. The numbers are all
+    // levels up to its own: when a lower one comes in, those above are made again, as the window made last is on top
+    readonly property var homes: {
+        const seen = [];
+        for (const key of root.engine.desktopKeys) {
+            const i = root.engine.item(key), screen = root.screenOf(key);
+            const size = root.engine.measure(i.id, i.size), zoom = i.desktop.zoom ?? 1;
+            const w = size.width * zoom, h = size.height * zoom;
+            const at = root.engine.spot(i.desktop, w, h, Qt.size(screen?.width ?? 1920, screen?.height ?? 1080));
+            const glass = i.desktop.dress === "glass";
+            let level = glass ? 1 : 0;
+            for (const o of seen)
+                if (o.screen === screen && at.x < o.x + o.w && o.x < at.x + w && at.y < o.y + o.h && o.y < at.y + h)
+                    level = Math.max(level, o.glass === glass ? o.level : o.level + 1);
+            seen.push({ key, screen, glass, level, x: at.x, y: at.y, w, h });
+        }
+        const out = {};
+        for (const o of seen.sort((a, b) => a.level - b.level)) {
+            const below = seen.filter(s => s.screen === o.screen && s.level <= o.level).map(s => s.level);
+            out[o.key] = `${o.glass ? "glass" : "plain"} ${[...new Set(below)].join(".")} ${o.screen?.name ?? ""}`;
+        }
+        return out;
     }
 
-    model: root.engine.ready && !root.engine.locked && !root.engine.arranging ? [...new Set(root.engine.desktopKeys.map(k => root.windowOf(k)))] : []
+    function isText(item: var): bool {
+        return item instanceof TextInput || item instanceof TextEdit;
+    }
+
+    function textAt(item: Item, x: real, y: real): bool {
+        for (const c of item.children) {
+            if (!c.visible)
+                continue;
+            const p = c.mapFromItem(item, x, y);
+            if (c.contains(p) && (root.isText(c) && !c.readOnly || root.textAt(c, p.x, p.y)))
+                return true;
+        }
+        return false;
+    }
+
+    model: root.engine.ready && !root.engine.locked && !root.engine.arranging ? [...new Set(Object.values(root.homes))] : []
 
     delegate: PanelWindow {
         id: win
 
         required property string modelData
-        readonly property string screenName: win.modelData.slice(6)
+        readonly property string screenName: win.modelData.split(" ").slice(2).join(" ")
         readonly property var own: Quickshell.screens.find(s => s.name === win.screenName) ?? Quickshell.screens[0]
+
+        // Only a text field needs the keyboard: while the pointer is on one, and while one is written in. Else a window
+        // that opens gets none from Hyprland, as this one could have it
+        property bool overText: false
+        readonly property bool writing: cards.Window.active && root.isText(cards.Window.activeFocusItem)
+
+        // After a note the keyboard stays in it, also when the wallpaper is clicked: a program that opens takes it
+        Connections {
+            target: win.writing ? Hyprland : null
+
+            function onRawEvent(event: HyprlandEvent): void {
+                const [address, workspace] = event.name === "openwindow" ? event.data.split(",") : [];
+                if (!address || workspace !== Hyprland.focusedWorkspace?.name)
+                    return;
+                cards.Window.activeFocusItem.focus = false;
+                root.engine.services?.wm?.focusWindow(address);
+            }
+        }
 
         screen: win.own
         color: "transparent"
@@ -47,7 +101,7 @@ Variants {
         // Blurred: hypr/hyprland/rules.lua
         WlrLayershell.namespace: win.modelData.startsWith("glass") ? "muda-widget-glass" : "muda-widget"
         WlrLayershell.layer: WlrLayer.Bottom
-        WlrLayershell.keyboardFocus: WlrKeyboardFocus.OnDemand
+        WlrLayershell.keyboardFocus: win.overText || win.writing ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
 
         Variants {
             id: places
@@ -69,9 +123,17 @@ Variants {
 
             anchors.fill: parent
 
+            HoverHandler {
+                onPointChanged: win.overText = hovered && root.textAt(cards, point.position.x, point.position.y)
+                onHoveredChanged: {
+                    if (!hovered)
+                        win.overText = false;
+                }
+            }
+
             Repeater {
                 model: ScriptModel {
-                    values: root.engine.desktopKeys.filter(k => root.windowOf(k) === win.modelData)
+                    values: root.engine.desktopKeys.filter(k => root.homes[k] === win.modelData)
                 }
 
                 delegate: Item {
@@ -99,7 +161,7 @@ Variants {
 
                     x: place.held ? place.to.x : place.rest.x
                     y: place.held ? place.to.y : place.rest.y
-                    z: place.held ? 1 : 0
+                    z: place.held ? 1e9 : place.spot.order ?? 0
                     width: card.shownWidth
                     height: card.shownHeight
                     clip: !place.held

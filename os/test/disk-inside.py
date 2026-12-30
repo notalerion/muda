@@ -161,8 +161,17 @@ def asleep():
     why("hibernated", "only asleep")
     sh(f"mount -t ntfs-3g -o remove_hiberfile {d}3 /b; head -c 100000 /dev/zero > /b/hiberfil.sys; mkdir -p /b/Windows/System32; echo x > /b/Windows/System32/ntoskrnl.exe; umount /b")
     why("Windows keeps 30 GB", "not enough free space")
-    sh(f"mount -t ntfs3 {d}3 /b; echo 1 > /b/now; sync; dd if={d}3 of=/run/log bs=1M count=0 2>/dev/null")
-    sh("umount /b")
+    import struct
+    page = bytearray(4096)
+    page[:4], page[16:26], page[48:64] = b"RSTR", struct.pack("<IIH", 4096, 4096, 48), struct.pack("<QHHHH", 9, 1, 0xFFFF, 0, 0)
+    head = subprocess.run(["ntfscat", "-i", "2", d + "3"], capture_output=True, check=True).stdout
+    pathlib.Path("/run/journal").write_bytes(bytes(page) * 2 + head[8192:])
+    sh(f"ntfscp -f -i {d}3 /run/journal 2")
+    why("not shut down well: the journal is in use", "was not shut down")
+    page[62:64] = b"\2\0"
+    pathlib.Path("/run/journal").write_bytes(bytes(page) * 2 + head[8192:])
+    sh(f"ntfscp -f -i {d}3 /run/journal 2; rm /run/journal")
+    why("shut down well: the journal is closed", "not enough free space")
     sh(f"echo y | ntfsresize -P -s 15G {d}3 >/dev/null")
     why("has to be checked", "chkdsk")
     sh(f"printf '\\353\\130\\220-FVE-FS-' | dd of={d}3 conv=notrunc status=none; udevadm settle")
@@ -202,7 +211,7 @@ def after_power():
     size = json.loads(subprocess.run(["sfdisk", "--json", d], capture_output=True, text=True, check=True).stdout)["partitiontable"]["partitions"][2]["size"] * 512
     good, text = files_same(d + "3", "/img/win.sha")
     info = subprocess.run(["ntfsresize", "--info", "-f", "-P", d + "3"], capture_output=True, text=True)
-    (OUT / "after.txt").write_text(f"{'intact' if good else 'DAMAGED'} partition {size >> 30} GiB, its files end at {' '.join(l.split(':')[1].split('(')[1][:-1] for l in info.stdout.splitlines() if l.startswith('Current volume size')) or info.stdout[-200:] + info.stderr[-200:]} {text}\n")
+    (OUT / "after.txt").write_text(f"{'all files read the same,' if good else 'FILES DAMAGED,'} partition {size >> 30} GiB, its files end at {' '.join(l.split(':')[1].split('(')[1][:-1] for l in info.stdout.splitlines() if l.startswith('Current volume size')) or 'nowhere, NTFS CANNOT BE OPENED: ' + ' '.join(info.stderr.split())[:90]} {text}\n")
 
 
 def torn():
@@ -357,6 +366,11 @@ def main(what):
         places = ["projects", "memory"]
         p = {"empty": lambda: plan(seen, "NEW"), "beside": lambda: plan(seen, "WIN"), "second": lambda: plan(seen, "NVME", "OLD", places, language="de_DE.UTF-8", keyboard="de", timezone="Europe/Berlin"),
              "asks": lambda: plan(seen, "NEW", "OLD", ["projects", "machines"], lock="second")}[what]()
+        if what == "asks":  # a Wi-Fi of the live system, and no programs that need internet
+            p["choices"] = []
+            wifi = pathlib.Path("/etc/NetworkManager/system-connections/Home.nmconnection")
+            wifi.write_text("[connection]\nid=Home\ntype=wifi\n[wifi]\nssid=Home\n")
+            wifi.chmod(0o600)
         if what == "second":
             SECRET["disk"] = "disk zass 2"
         code, _ = install(p, what)

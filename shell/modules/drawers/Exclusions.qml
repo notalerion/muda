@@ -2,8 +2,9 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
+import Caelestia.Components
 import Caelestia.Config
-import qs.components.containers
+import qs.services
 import qs.modules.bar as Bar
 
 Scope {
@@ -12,30 +13,33 @@ Scope {
     required property ShellScreen screen
     required property Bar.BarWrapper bar
 
-    ExclusionZone {
-        anchors.left: true
-        exclusiveZone: root.bar.exclusiveZone
+    Component.onCompleted: Hypr.extras.registerLayerRule({
+        match: {
+            namespace: "caelestia-border-exclusion"
+        },
+        no_anim: true
+    })
+
+    Edge {
+        edge: Qt.LeftEdge
+        zone: root.bar.exclusiveZone
     }
 
-    ExclusionZone {
-        anchors.top: true
+    Edge {
+        edge: Qt.TopEdge
     }
 
-    ExclusionZone {
-        anchors.right: true
+    Edge {
+        edge: Qt.RightEdge
     }
 
-    ExclusionZone {
-        anchors.bottom: true
+    Edge {
+        edge: Qt.BottomEdge
     }
 
-    component ExclusionZone: StyledWindow {
-        screen: root.screen
-        name: "border-exclusion"
-        animType: StyledWindow.NoAnim
-        exclusiveZone: contentItem.Config.border.thickness
-        mask: Region {}
-        implicitWidth: 1
-        implicitHeight: 1
+    component Edge: ExclusionZone {
+        screen: root.screen?.name ?? ""
+        name: "caelestia-border-exclusion"
+        zone: root.bar.Config.border.thickness
     }
 }

@@ -1,0 +1,4 @@
+#!/bin/sh
+# The release of this user: the one of the system until the first update of their own
+export MUDA_SHARE="${XDG_DATA_HOME:-$HOME/.local/share}/muda"
+exec "$MUDA_SHARE/current/bin/muda" "$@"

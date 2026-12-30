@@ -182,7 +182,7 @@ Item {
                 type: IconButton.Text
                 label.fill: 0
                 inactiveOnColour: hovered ? root.nState.isWindow ? Colours.palette.error : Colours.palette.primary : Colours.palette.onSurfaceVariant
-                stateLayer.opacity: 0
+                stateLayer.opacity: stateLayer.activeFocus ? 1 : 0
                 onClicked: {
                     if (!root.nState.isWindow)
                         WindowFactory.create();

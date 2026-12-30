@@ -9,7 +9,7 @@
 #   advanced lists of steps that are not possible, Windows that is asleep, power lost while a table is written
 #   steps    the advanced way, every kind of step in one plan, and the system it makes starts
 #   room     Windows made smaller for Muda, all its files the same
-#   power    the power goes while Windows is made smaller, five times
+#   power    the power goes while Windows is made smaller, six times. Damaged files are told, not a failure: ntfsresize cannot prevent them
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")/../.."
 work=$PWD/build/iso-disks; mkdir -p "$work"

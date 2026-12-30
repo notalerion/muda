@@ -1,0 +1,6 @@
+#!/bin/sh
+# A terminal as root over the installer. Shift+F10 and Ctrl+Alt+T open it too
+exec kitty --class muda-live-terminal --title "Terminal" --start-as=fullscreen sudo -H bash -c '
+cd
+echo "Tools: lsblk, cfdisk, gdisk, parted, gparted, cryptsetup, btrfs, testdisk, smartctl, nmtui. Close it to go back."
+exec bash'

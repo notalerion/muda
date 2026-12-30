@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Install Muda
+Comment=Put Muda on this computer
+Exec=qs -p /usr/local/lib/muda-live
+Icon=system-software-install
+Categories=System;
+Keywords=installer;setup;disk;
+StartupWMClass=muda-install

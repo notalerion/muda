@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Errors and numbers of the desktop, kept on this computer. Only `feedback send` goes to the network: one report, to the one
-address in diagnostics.json ("address", https, not there by default), when the user presses Send.
+address, when the user presses Send. The address is BOX, a public box of ntfy.sh that forgets after some hours, or "address" in
+diagnostics.json (https; "" sends nowhere). `inbox` fetches what others sent to the box.
 
   diagnostics.py sample [STYLE]   one short run, every 5 minutes, from services/diagnostics.qml: new errors, one line of numbers
   diagnostics.py read             { ok, on, errors, day, week, now, ready } for the settings pages
@@ -15,6 +16,8 @@ address in diagnostics.json ("address", https, not there by default), when the u
       keep             the draft becomes a report; { ok, id }
       discard          the draft and its picture go
       show|send|delete ID
+  diagnostics.py inbox            fetches the reports in the box and keeps them: `muda reports`. With "collect": true in
+                                  diagnostics.json `sample` does it once an hour, because the box forgets
 
 STATE/muda/diagnostics/2026-12-30.jsonl   one record in each line, `k` says what it is:
   sample                       t, version, style, shell and hyprland: { mem: MB (Pss), cpu: % of one core since the sample before }
@@ -551,9 +554,14 @@ def report():
 KINDS = {"broken": "does not work", "looks": "looks wrong", "slow": "slow", "idea": "idea"}
 
 
+BOX = "https://ntfy.sh/muda-reports-bdcfe5814c49b8c6"
+INBOX = REPORTS.parent / "inbox"
+PART, PARTS = 3600, 16  # ntfy: a message has 4096 bytes and stays 12 hours, a file stays 3
+
+
 def address():
-    """Where reports go: empty until somebody chooses it, and only https"""
-    url = load(CONFIG, {}).get("address")
+    """Where reports go, only https"""
+    url = load(CONFIG, {}).get("address", BOX)
     return url if isinstance(url, str) and re.fullmatch(r"https://[\w.-]+(?::\d+)?(?:/\S*)?", url) else ""
 
 
@@ -624,18 +632,82 @@ class Stay(urllib.request.HTTPRedirectHandler):
         return None
 
 
+def pieces(text):
+    """Cut so that each has at most PART bytes and no letter is cut in two"""
+    data, found = text.encode(), []
+    while data:
+        piece = data[:PART].decode(errors="ignore")
+        found.append(piece)
+        data = data[len(piece.encode()):]
+    return found
+
+
 def send(kept):
     if not address():
         raise OSError(0, "There is no address to send it to")
-    ask = urllib.request.Request(address(), kept["body"].encode(), {"Content-Type": "application/json; charset=utf-8", "User-Agent": "muda"}, method="POST")
+    if not address().startswith("https://ntfy.sh/"):
+        return talk(address(), kept["body"].encode(), {"Content-Type": "application/json; charset=utf-8"})
+    parts = pieces(shown(kept["body"])["shown"])
+    if len(parts) > PARTS:
+        raise OSError(0, "The report is too long: leave out the last ten minutes")
+    for number, part in enumerate(parts, 1):
+        talk(address(), part.encode(), {"Title": f"Muda {kept['id']} {number}/{len(parts)}"})
+    if picture := json.loads(kept["body"]).get("picture"):
+        talk(address(), base64.b64decode(picture), {"Title": f"Muda {kept['id']} picture", "Filename": f"{kept['id']}.jpg"})
+    return None
+
+
+def talk(url, data=None, headers=None, limit=1 << 23):
+    ask = urllib.request.Request(url, data, {"User-Agent": "muda", **(headers or {})}, method="GET" if data is None else "POST")
     try:
         with urllib.request.build_opener(Stay).open(ask, timeout=30) as got:
             if got.status >= 300:
                 raise OSError(0, f"The other side said {got.status}")
+            return got.read(limit)
     except urllib.error.HTTPError as error:
         raise OSError(0, f"The other side said {error.code}") from None
     except urllib.error.URLError:
         raise OSError(0, "The other side cannot be reached") from None
+
+
+def inbox():
+    """What lies in the box, kept here. Anybody can write into it: only whole reports of our form are taken, as text"""
+    if not address().startswith("https://ntfy.sh/"):
+        raise OSError(0, "Only the box at ntfy.sh can be read")
+    found, pictures = {}, {}
+    for line in talk(f"{address()}/json?poll=1&since=all").decode(errors="replace").splitlines():
+        with contextlib.suppress(ValueError, AttributeError, TypeError):
+            message = json.loads(line)
+            title = re.fullmatch(r"Muda ([0-9a-f]{8}) (?:(\d{1,2})/(\d{1,2})|picture)", message.get("title") or "")
+            if title and title[2]:
+                found.setdefault(title[1], {})[int(title[2]), int(title[3])] = message["message"]
+            elif title and (file := message.get("attachment")) and file["url"].startswith("https://ntfy.sh/file/") and file.get("size", 0) < 1 << 23:
+                pictures[title[1]] = file["url"]
+    INBOX.mkdir(parents=True, exist_ok=True, mode=0o700)
+    for ident, parts in found.items():
+        path, total = INBOX / f"{ident}.json", max(of for _, of in parts)
+        if not path.exists() and total <= PARTS and all((n, total) in parts for n in range(1, total + 1)):
+            with contextlib.suppress(ValueError, KeyError, TypeError):
+                body = "".join(parts[n, total] for n in range(1, total + 1))
+                if json.loads(body)["number"] == ident and len(list(INBOX.glob("*.json"))) < 500:
+                    private_write(path, body)
+        image = path.with_suffix(".jpg")
+        if path.exists() and ident in pictures and not image.exists():
+            with contextlib.suppress(OSError):
+                data = talk(pictures[ident])
+                if data.startswith(b"\xff\xd8"):
+                    image.write_bytes(data)
+    return sorted(INBOX.glob("*.json"), key=lambda path: path.stat().st_mtime, reverse=True)
+
+
+def inbox_text(paths):
+    """For a terminal: letters that steer it are taken out"""
+    lines = []
+    for path in paths[:30]:
+        told = load(path, {})
+        text = "".join(c for c in f"{told.get('made')}  {told.get('kind')}: {' '.join(str(told.get('text')).split())[:160]}" if c.isprintable())
+        lines.append(f"{text}\n    {path}" + ("  (with picture)" if path.with_suffix(".jpg").exists() else ""))
+    return "\n".join(lines) or "Nothing was reported"
 
 
 def feedback(action, ident):
@@ -684,6 +756,14 @@ def main(argv):
     if action == "sample":
         if switched_on():
             collect(argv[1] if len(argv) > 1 else "")
+        last = INBOX / ".last"
+        if load(CONFIG, {}).get("collect") and (not last.exists() or time.time() - last.stat().st_mtime > 3600):
+            with contextlib.suppress(OSError):
+                inbox()
+                last.touch()
+    elif action == "inbox":
+        print(inbox_text(inbox()))
+        return 0
     elif action == "read":
         errors, samples, starts = gathered()
         answer |= {"on": switched_on(), "errors": errors[:200], "day": buckets(samples, 86400, 96), "week": buckets(samples, WEEK, 84),

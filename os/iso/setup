@@ -1,0 +1,134 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Runs once as root inside the new system, with all packages there (os/iso/build). /root holds: muda.git, skel, live
+set -euo pipefail
+cd /root
+
+echo "== system"
+locale-gen
+ln -sf /usr/share/zoneinfo/UTC /etc/localtime
+passwd -l root
+sed -i 's|^SHELL=.*|SHELL=/usr/bin/zsh|' /etc/default/useradd
+chmod 755 /usr/local/bin/muda
+chmod 440 /etc/sudoers.d/wheel
+systemctl enable NetworkManager bluetooth sddm systemd-resolved systemd-timesyncd power-profiles-daemon cups.socket fstrim.timer muda-keys ananicy-cpp systemd-oomd
+systemctl disable NetworkManager-wait-online # nothing here waits for the internet
+
+echo "== Muda" # as build() of bin/muda does it, which needs a sandbox and a home; the functions are its own
+git config --global --add safe.directory '*'
+git clone -q muda.git muda
+git -C muda remote set-url origin "$(<muda.git/origin)"
+eval "$(sed -n '/^hyprland_version()/,/^}/p; /^versions()/,/^}/p; /^helpers()/,/^}/p' muda/bin/muda)"
+now=$(versions)
+echo "$now"
+! grep -q ' $' <<<"$now" || { echo "one of these does not run here" >&2; exit 1; }
+commit=$(git -C muda rev-parse HEAD)
+id=${commit:0:10}-$(sha256sum <<<"$now" | cut -c1-8)
+dir=/usr/lib/muda/releases/$id # its libraries know this path
+mkdir -p "${dir%/*}"
+if [[ -e /var/cache/muda/$id/build/ok ]]; then
+    cp -a "/var/cache/muda/$id" "$dir"
+    chown -R root:root "$dir"
+else
+    mv muda "$dir"
+    mkdir -p "$dir/build" /var/cache/muda/src
+    ln -s /var/cache/muda/src "$dir/build/src"
+    echo "$now" >"$dir/build/built-for"
+    "$dir/tools/build/build.sh"
+    for plugin in "$dir"/plugins/*/; do
+        if [[ -e $plugin/build.sh ]]; then set -- bash "$plugin/build.sh"; else set -- make -C "$plugin"; fi
+        "$@" || echo "WITHOUT plugin $(basename "$plugin")"
+    done
+    find "$dir/build/prefix" -name '*.so*' -type f -exec strip -g {} +
+    rm -rf "$dir"/build/{obj,tmp,run,src}
+    helpers "$dir"
+    touch "$dir/build/ok"
+    rm -rf /var/cache/muda/*-*
+    cp -a "$dir" /var/cache/muda/
+fi
+ln -s "releases/$id" /usr/lib/muda/current
+
+echo "== looks that Muda asks for and Arch does not package, each from its makers"
+sources=/var/cache/muda/looks
+mkdir -p "$sources" /usr/share/{fonts/muda,licenses/muda,themes,Kvantum}
+at() { # name repository commit: fetched by its commit, so nothing else can arrive
+    local to=$sources/$1
+    if [[ $(git -C "$to" rev-parse -q --verify HEAD 2>/dev/null) != "$3" ]]; then
+        rm -rf "$to"
+        git init -q "$to"
+        git -C "$to" fetch -q --depth 1 --filter=blob:none "https://github.com/$2" "$3"
+        git -C "$to" sparse-checkout set --no-cone "${@:4}"
+        git -C "$to" checkout -q --detach "$3"
+    fi
+    cp -r "$to" "$1"
+}
+at rubik google/fonts e09ebe46ba39be6077deb3fe9a866fce278bb9f8 /ofl/rubik/       # OFL
+at gtk vinceliuice/Fluent-gtk-theme 781a4b267faf55935141bdbd86af6a726c24ffaf '/*' # GPL-3.0
+at kde vinceliuice/Fluent-kde 44794f29c89de994b0179aebabd2f5776c90d236 /LICENSE /Kvantum/ /color-schemes/ # GPL-3.0
+at win11 yeyushengfan258/Win11-icon-theme a5b460a407da143b32f19a503d7fcebb3edf2371 '/*' # GPL-3.0
+cp -r rubik/ofl/rubik /usr/share/fonts/muda/
+[[ -e $sources/selawik.zip ]] || curl -sSfL -o "$sources/selawik.zip" https://github.com/microsoft/Selawik/releases/download/1.01/Selawik_Release.zip # OFL
+sha256sum -c <<<"3f62c51e05e3b5a1e6241cf92a371f0be2ea1183aa87b30718bbd40832a8d423  $sources/selawik.zip"
+mkdir /usr/share/fonts/muda/selawik
+bsdtar -xf "$sources/selawik.zip" -C /usr/share/fonts/muda/selawik '*.ttf'
+curl -sSfL -o /usr/share/licenses/muda/Selawik-OFL https://raw.githubusercontent.com/microsoft/Selawik/89362e84731d1f5777fa078fd4d5ebbd339e4378/LICENSE.txt
+for fonts in prototype/profiles/styles/nothing/fonts shell/assets/google-sans-flex modules/widgets/kit/fonts; do ln -s "/usr/lib/muda/current/$fonts" "/usr/share/fonts/muda/$(tr / - <<<"$fonts")"; done
+bash gtk/install.sh --tweaks round --size standard >/dev/null
+cp -r kde/Kvantum/Fluent-round{,-solid} /usr/share/Kvantum/
+cp kde/color-schemes/Fluent{Dark,Light}.colors /usr/share/color-schemes/
+bash win11/install.sh >/dev/null
+cp gtk/COPYING /usr/share/licenses/muda/Fluent-GPL-3.0
+cp win11/AUTHORS /usr/share/licenses/muda/Win11-icon-theme-AUTHORS
+# The pointers: Muda's own code fetches them and compares their sums
+XDG_DATA_HOME=/root/pointers PYTHONPATH=$dir/modules/pointer python3 -Bc 'import pointers, sys; sys.exit(not all([pointers.get(t) for t in pointers.FETCH]))'
+cp -r pointers/icons/. /usr/share/icons/
+
+echo "== first files of every user"
+cp -r skel/. /etc/skel
+share=/etc/skel/.local/share/muda
+mkdir -p "$share/releases" /etc/skel/.local/state/muda /etc/skel/.config/hypr/scheme
+ln -s "$dir" "$share/releases/$id"
+ln -s "releases/$id" "$share/current"
+echo "$id" >"$share/history"
+echo stable >"$share/channel"
+echo '{"version": 1, "wanted": true}' >/etc/skel/.local/state/muda/first-start.json
+"$dir/bin/muda" start-file "$share" | sed 's|^local share = .*|local share = os.getenv("HOME") .. "/.local/share/muda"|' >/etc/skel/.config/hypr/hyprland.lua
+# Compiled once here, so that the first start does not have to
+bash "$dir/tools/build/warm-qmlc.sh" "$dir" /etc/skel/.cache
+du -sh /etc/skel/.cache || true
+
+echo "== login screen"
+cp -r "$dir/login/windows" /usr/share/sddm/themes/muda-windows
+
+echo "== tools without a place in the Start menu"
+mkdir -p /usr/local/share/applications
+for app in assistant designer linguist qdbusviewer cmake-gui qt6ct qv4l2 qvidcap vkcube vkcubepp org.kde.kdeconnect.nonplasma; do
+    printf '[Desktop Entry]\nType=Application\nName=%s\nNoDisplay=true\n' "$app" >"/usr/local/share/applications/$app.desktop"
+done
+
+echo "== start from the USB"
+chmod 755 live/files/muda-live/{etc/skel/Desktop,usr/local/bin}/*
+# Its own programs leave the system, their files go with the rest of the live part
+mapfile -t tools < <(grep -v '^#' live/packages.txt)
+mapfile -t gone < <(pacman -Rs --print --print-format %n "${tools[@]}")
+((${#gone[@]} >= ${#tools[@]}))
+pacman -Qlq "${gone[@]}" | grep -v '/$' | tar -cf - -T - | tar -xf - -C live/files/muda-live
+pacman -Rns --noconfirm "${tools[@]}"
+cp live/hook /usr/lib/initcpio/hooks/muda_live
+cp live/install /usr/lib/initcpio/install/muda_live
+for kernel in /usr/lib/modules/*/; do
+    name=$(<"$kernel/pkgbase")
+    cp "$kernel/vmlinuz" "/boot/vmlinuz-$name"
+    mkinitcpio -c live/mkinitcpio.conf -k "$(basename "$kernel")" -g "/boot/initramfs-$name.img"
+done
+
+# What was only for this. The root image is the system to install
+rm -f /usr/lib/initcpio/{hooks,install}/muda_live /etc/pacman.d/hooks/90-mkinitcpio-install.hook /root/.gitconfig
+rmdir --ignore-fail-on-non-empty /etc/pacman.d/hooks
+pacman -Rns --noconfirm mkinitcpio-archiso sassc rust
+rm -rf muda muda.git skel live rubik gtk kde win11 pointers .cache
+
+# mkarchiso gives new files one same time: a font cache made before that looks current and is not. Old folders keep theirs
+find -L /usr/share/fonts -type d -exec touch -d @1 {} +
+fc-cache -rs
+touch /etc/.updated /var/.updated # nothing to make up for at the first start

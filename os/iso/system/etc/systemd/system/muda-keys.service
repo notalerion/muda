@@ -1,0 +1,14 @@
+[Unit]
+Description=The keys that packages are checked with, made once on each computer
+ConditionPathExists=!/etc/pacman.d/gnupg/muda-done
+After=time-sync.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/pacman-key --init
+ExecStart=/usr/bin/pacman-key --populate
+ExecStart=/usr/bin/touch /etc/pacman.d/gnupg/muda-done
+Nice=10
+
+[Install]
+WantedBy=multi-user.target

@@ -44,3 +44,26 @@ noto-fonts-emoji
 ttf-jetbrains-mono-nerd
 ttf-cascadia-code-nerd
 ttf-material-symbols-variable
+# What single modules and pages use: text from pictures, clipboard, emoji keys, bin, backup, file tools, phone, folders with a password
+polkit-kde-agent
+tesseract
+tesseract-data-eng
+cliphist
+wtype
+satty
+cava
+trash-cli
+libsecret
+restic
+rclone
+gocryptfs
+qpdf
+mat2
+libvips
+qrencode
+sshfs
+arch-audit
+python-pillow
+python-cryptography
+python-numpy
+potrace

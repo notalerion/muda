@@ -15,6 +15,7 @@
 #   muda updates [look|run|check|status]   system, programs and firmware, see modules/updates
 #   muda errors [--last]    what went wrong lately, how often, the newest last; --last: that one with all that is known
 #   muda feedback           the window to report a problem
+#   muda reports            what was reported from all computers, fetched from the public box
 #   muda first-start        the questions of the first start again
 #   muda awake [on|off|status|90m|2h|until 18:30|while PROGRAM|screen on/off|lid on/off]
 #
@@ -985,6 +986,7 @@ case $action in
         ;;
     care) exec python3 -B "$tree/modules/care/care.py" "$@" ;;
     errors) exec python3 -B "$tree/modules/diagnostics/diagnostics.py" errors "$@" ;;
+    reports) exec python3 -B "$tree/modules/diagnostics/diagnostics.py" inbox ;;
     feedback) qs ipc --pid "$(cat "$runtime/muda-shell.up" 2>/dev/null)" call feedback open || die "the desktop does not answer" ;;
     twindesk) twindesk "$@" ;;
     start-file) start_file "${1:-$share}" ;;

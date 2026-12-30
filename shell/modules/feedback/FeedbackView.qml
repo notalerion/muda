@@ -253,7 +253,7 @@ Item {
         font.pixelSize: 12
         maximumLineCount: 3
         elide: Text.ElideRight
-        text: root.problem || (root.diag?.canSend ? Tr.tr("It is sent only when you press Send") : Tr.tr("It stays on this computer: Settings, Diagnostics"))
+        text: root.problem || (root.diag?.canSend ? Tr.tr("Send puts it in a public box: anybody could read it. Look at the picture first") : Tr.tr("It stays on this computer: Settings, Diagnostics"))
     }
 
     Row {

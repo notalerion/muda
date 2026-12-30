@@ -97,6 +97,11 @@ FileSystemModel::FileSystemModel(QObject* parent)
     , m_filter(Filter::NoFilter) {
     connect(&m_watcher, &QFileSystemWatcher::directoryChanged, this, &FileSystemModel::watchDirIfRecursive);
     connect(&m_watcher, &QFileSystemWatcher::directoryChanged, this, &FileSystemModel::updateEntriesForDir);
+
+    m_written.setSingleShot(true);
+    m_written.setInterval(500);
+    connect(&m_watcher, &QFileSystemWatcher::fileChanged, &m_written, qOverload<>(&QTimer::start));
+    connect(&m_written, &QTimer::timeout, this, &FileSystemModel::updateEntries);
 }
 
 int FileSystemModel::rowCount(const QModelIndex& parent) const {
@@ -267,6 +272,9 @@ void FileSystemModel::updateWatcher() {
     if (!m_watcher.directories().isEmpty()) {
         m_watcher.removePaths(m_watcher.directories());
     }
+    if (!m_watcher.files().isEmpty()) {
+        m_watcher.removePaths(m_watcher.files());
+    }
 
     if (!m_watchChanges || m_path.isEmpty()) {
         return;
@@ -314,11 +322,12 @@ void FileSystemModel::updateEntriesForDir(const QString& dir) {
 
     auto future = QtConcurrent::run([=](QPromise<PathDiff>& promise) {
         const auto flags = recursive ? QDirIterator::Subdirectories : QDirIterator::NoIteratorFlags;
-        const auto newPaths = scanDir(dir, filtersFor(filter, nameFilters, showHidden), flags, promise);
+        QSet<QString> unread;
+        const auto newPaths = scanDir(dir, filtersFor(filter, nameFilters, showHidden), flags, promise, unread);
         if (!newPaths)
             return;
 
-        promise.addResult({ .removed = oldPaths - *newPaths, .added = *newPaths - oldPaths });
+        promise.addResult({ .removed = oldPaths - *newPaths, .added = *newPaths - oldPaths, .unread = unread });
     });
 
     if (m_futures.contains(dir))
@@ -331,6 +340,7 @@ void FileSystemModel::updateEntriesForDir(const QString& dir) {
                 m_futures.remove(dir);
                 if (!result.removed.isEmpty() || !result.added.isEmpty())
                     applyChanges(result.removed, result.added);
+                watchUnread(result.unread);
             })
         .onCanceled(this, [dir, this] {
             m_futures.remove(dir);
@@ -376,7 +386,7 @@ FileSystemModel::ScanFilters FileSystemModel::filtersFor(
 }
 
 std::optional<QSet<QString>> FileSystemModel::scanDir(const QString& dir, const ScanFilters& filters,
-    QDirIterator::IteratorFlags flags, const QPromise<PathDiff>& promise) {
+    QDirIterator::IteratorFlags flags, const QPromise<PathDiff>& promise, QSet<QString>& unread) {
     std::optional<QDirIterator> iter;
     if (filters.nameFilters.isEmpty())
         iter.emplace(dir, filters.filters, flags);
@@ -389,8 +399,10 @@ std::optional<QSet<QString>> FileSystemModel::scanDir(const QString& dir, const 
             return std::nullopt;
 
         const QString path = iter->next();
-        if (filters.filterFn && !filters.filterFn(iter->fileInfo()))
+        if (filters.filterFn && !filters.filterFn(iter->fileInfo())) {
+            unread.insert(path);
             continue;
+        }
 
         paths.insert(path);
     }
@@ -399,6 +411,22 @@ std::optional<QSet<QString>> FileSystemModel::scanDir(const QString& dir, const 
         return std::nullopt;
 
     return paths;
+}
+
+// The name of a picture, but nothing in it that can be read: most often it is still being written. The folder tells
+// only of new names, so the file itself is watched
+void FileSystemModel::watchUnread(const QSet<QString>& paths) {
+    if (!m_watchChanges)
+        return;
+
+    const auto watched = m_watcher.files();
+    const auto fresh = (paths - QSet<QString>(watched.constBegin(), watched.constEnd())).values();
+    if (fresh.isEmpty())
+        return;
+
+    m_watcher.addPaths(fresh);
+    // It may have been finished just before
+    m_written.start();
 }
 
 void FileSystemModel::applyChanges(const QSet<QString>& removedPaths, const QSet<QString>& addedPaths) {

@@ -58,6 +58,9 @@ Singleton {
                     root.last = null;
             }
 
+            // Tab goes through all that can be pressed (components/StateLayer.qml)
+            readonly property bool tabs: true
+
             property int initialPage: {
                 const raw = String(Quickshell.env("MUDA_NEXUS_PAGE") || "").trim();
                 if (raw === "")

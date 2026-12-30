@@ -26,6 +26,7 @@ local active = {
     saved_config       = {},
     touched_animations = false,
     rules              = {},
+    replaced_rules     = {},
     keybinds           = {},
     replaced_binds     = {},
     subscriptions      = {},
@@ -302,6 +303,13 @@ local function add_tracked_rule(kind, rule_spec, cache_suffix)
         return nil
     end
 
+    -- Hyprland has one rule for each selector: the one of the style takes the place of ours (rules.lua)
+    local own = kind == "workspace" and (_G._muda_workspace_rules or {})[rule_spec.workspace] or nil
+    if own then
+        active.replaced_rules[#active.replaced_rules + 1] = own
+        return creator(rule_spec)
+    end
+
     local cache_key = nil
     if active.resolved_file and cache_suffix ~= nil then
         cache_key = active.resolved_file .. ":" .. tostring(cache_suffix)
@@ -390,6 +398,11 @@ local function undo_active()
         end
     end
     active.rules = {}
+
+    for _, rule in ipairs(active.replaced_rules) do
+        pcall(hl.workspace_rule, rule)
+    end
+    active.replaced_rules = {}
 
     if active.touched_animations then
         if animations and animations.restore_base then

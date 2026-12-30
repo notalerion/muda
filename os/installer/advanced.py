@@ -69,7 +69,7 @@ def enrich(found):
 def read_file(path, *name):
     """The first 64 KB of a file on an NTFS partition, without mounting it; None when it is not there"""
     import subprocess
-    with subprocess.Popen(["ntfscat", *name[:-1], path, name[-1]] if name[0] != "-i" else ["ntfscat", *name, path], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=base.ENV) as cat:
+    with subprocess.Popen(["ntfscat", "-f", path, *name] if name[0] != "-i" else ["ntfscat", "-f", *name, path], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=base.ENV) as cat:
         data = cat.stdout.read(65536)
         cat.stdout.close()
         cat.terminate()
@@ -135,6 +135,11 @@ def tell_room(serial, name, found):
     if not part:
         raise Refused("That partition is not there")
     return cached(disk, part, True)
+
+
+def on_battery():
+    """The files move while a file system gets smaller: losing the power then can cost files (seen in os/test/disk-check.sh power)"""
+    return any((p / "type").read_text().strip() == "Battery" and (p / "status").read_text().strip() == "Discharging" for p in pathlib.Path("/sys/class/power_supply").glob("BAT*"))
 
 
 def after(disk, part):
@@ -252,6 +257,8 @@ def do_resize(disk, step, at, fresh):
         if may["why"] or size < may["min"]:
             raise Wrong(may["why"] or f"It cannot be smaller than {human(may['min'])}: that is what its files need, and some room to work", at)
     text = f"{text_of(part)} on {disk['name']} becomes {'larger' if size > old else 'smaller'}: {human(size)}. Its files stay"
+    if size < old and part["fs"] != "btrfs":
+        text += ", but not if the power goes meanwhile. Make a copy of what is important first"
     part["size"] = size
     return text, False
 
@@ -460,6 +467,8 @@ def check(plan, found):
         raise Refused("The plan mixes the easy and the advanced way")
     enrich(found)
     steps, mounts = plan.get("steps"), plan.get("mounts")
+    if on_battery() and any(isinstance(s, dict) and s.get("do") == "resize" for s in steps or []):
+        raise Refused("Plug in the charger first. Files can be lost when the power goes while a partition changes its size")
     done = look(steps, mounts, found, fresh=True)
     if done["missing"]:
         raise Refused(done["missing"][0])
@@ -568,6 +577,8 @@ class Custom(base.Install):
             if int(sysfs(pathlib.Path(node).name, "size")) * 512 != size:
                 raise Refused("The partition did not get its new size")
 
+        if size < old and on_battery():
+            raise Refused("Plug in the charger first. Files can be lost when the power goes while a partition is made smaller")
         if size > old:
             table()
         if fs == "ntfs":

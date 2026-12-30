@@ -204,7 +204,7 @@ Variants {
 
                 width: card.shownWidth
                 height: card.shownHeight
-                z: holder.on ? 1 : 0
+                z: holder.spot.order ?? 0
                 onSpotChanged: holder.settle()
                 onWidthChanged: holder.settle()
                 onHeightChanged: holder.settle()
@@ -256,6 +256,7 @@ Variants {
                     cursorShape: holder.held ? Qt.ClosedHandCursor : Qt.OpenHandCursor
                     onPressed: event => {
                         root.chosen = holder.modelData;
+                        root.engine.raise(holder.modelData);
                         keysHere.forceActiveFocus();
                         hand.from = Qt.point(event.x, event.y);
                     }

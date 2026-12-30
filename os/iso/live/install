@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+build() {
+    cp -a /root/live/files/. "$BUILDROOT/" # add_full_dir leaves out names that start with a dot
+    add_binary chroot
+    add_runscript
+}

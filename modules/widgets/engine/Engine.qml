@@ -33,7 +33,18 @@ Scope {
     property int boards: 0 // open ones
     readonly property bool wanted: root.boards > 0 || root.arranging || root.desktopKeys.length > 0
     readonly property var boardKeys: root.items.filter(i => i.board && root.info(i.id)).map(i => i.key)
-    readonly property var desktopKeys: root.items.filter(i => i.desktop && root.info(i.id)).map(i => i.key)
+    // From the lowest to the one on top: the one touched last (`order`)
+    readonly property var desktopKeys: root.items.filter(i => i.desktop && root.info(i.id)).sort((a, b) => (a.desktop.order ?? 0) - (b.desktop.order ?? 0)).map(i => i.key)
+
+    function above(): int {
+        return Math.max(0, ...root.items.map(i => i.desktop?.order ?? 0)) + 1;
+    }
+
+    function raise(key: string): void {
+        const i = root.item(key);
+        if (i?.desktop && root.desktopKeys[root.desktopKeys.length - 1] !== key)
+            root.change(key, { desktop: Object.assign({}, i.desktop, { order: root.above() }) });
+    }
 
     readonly property Look look: Look {
         services: root.services
@@ -117,7 +128,7 @@ Scope {
 
     function pin(key: string, screen: string): void {
         const others = root.items.filter(i => i.desktop?.screen === screen).length;
-        root.change(key, { desktop: { screen, x: 760 + others % 3 * 312, y: 80 + Math.floor(others / 3) * 158 } });
+        root.change(key, { desktop: { screen, x: 760 + others % 3 * 312, y: 80 + Math.floor(others / 3) * 158, order: root.above() } });
     }
 
     // --- Arranging the desktop (Arrange.qml) ---
@@ -151,7 +162,7 @@ Scope {
             return "";
         const key = `${id}-${Date.now().toString(36)}${root.items.length}`;
         root.items = [...root.items, { key, id, size: w.sizes.includes(size) ? size : w.sizes[0], settings: at.settings ?? {}, board: false,
-            desktop: { screen, x: at.x, y: at.y, dress: at.dress ?? "card", zoom: at.zoom ?? 1 } }];
+            desktop: { screen, x: at.x, y: at.y, dress: at.dress ?? "card", zoom: at.zoom ?? 1, order: root.above() } }];
         root.write();
         return key;
     }
@@ -190,7 +201,7 @@ Scope {
     function place(key: string, x: real, y: real): void {
         const i = root.item(key);
         if (i?.desktop)
-            root.change(key, { desktop: Object.assign({}, i.desktop, { x: Math.round(x), y: Math.round(y), fixed: undefined }) });
+            root.change(key, { desktop: Object.assign({}, i.desktop, { x: Math.round(x), y: Math.round(y), fixed: undefined, order: root.above() }) });
     }
 
     // Where one of this size is: `fixed` [0, 0.5 or 1 across, the same down] keeps it at a side or in the middle, whatever its size

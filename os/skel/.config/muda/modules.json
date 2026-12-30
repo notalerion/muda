@@ -1,0 +1,26 @@
+{
+  "format": 1,
+  "enabled": {
+    "apps": {"source": "shipped", "provides": "apps", "consentGranted": false, "consentedPaths": []},
+    "care": {"source": "shipped", "provides": "care", "consentGranted": false, "consentedPaths": []},
+    "diagnostics": {"source": "shipped", "provides": "diagnostics", "consentGranted": false, "consentedPaths": []},
+    "disk-management": {"source": "shipped", "provides": "disk-management", "consentGranted": false, "consentedPaths": []},
+    "fetch": {"source": "shipped", "provides": "fetch", "consentGranted": false, "consentedPaths": []},
+    "files": {"source": "shipped", "provides": "files", "consentGranted": true, "consentedPaths": ["${XDG_CONFIG_HOME:-~/.config}/mimeapps.list", "${XDG_DATA_HOME:-~/.local/share}/dolphin/view_properties/global/.directory", "${XDG_DATA_HOME:-~/.local/share}/user-places.xbel"]},
+    "filetools": {"source": "shipped", "provides": "filetools", "consentGranted": false, "consentedPaths": []},
+    "first-start": {"source": "shipped", "provides": "first-start", "consentGranted": false, "consentedPaths": []},
+    "games": {"source": "shipped", "provides": "games", "consentGranted": false, "consentedPaths": []},
+    "icons": {"source": "shipped", "provides": "icons", "consentGranted": false, "consentedPaths": []},
+    "near": {"source": "shipped", "provides": "near", "consentGranted": false, "consentedPaths": []},
+    "pointer": {"source": "shipped", "provides": "pointer", "consentGranted": false, "consentedPaths": []},
+    "security": {"source": "shipped", "provides": "security", "consentGranted": false, "consentedPaths": []},
+    "services": {"source": "shipped", "provides": "services", "consentGranted": false, "consentedPaths": []},
+    "shell-prompt": {"source": "shipped", "provides": "shell-prompt", "consentGranted": true, "consentedPaths": ["~/.zshrc"]},
+    "task-manager": {"source": "shipped", "provides": "task-manager", "consentGranted": false, "consentedPaths": []},
+    "terminal": {"source": "shipped", "provides": "terminal", "consentGranted": true, "consentedPaths": ["~/.config/kitty/kitty.conf"]},
+    "twins": {"source": "shipped", "provides": "twins", "consentGranted": false, "consentedPaths": []},
+    "updates": {"source": "shipped", "provides": "updates", "consentGranted": false, "consentedPaths": []}
+  },
+  "disabled": {},
+  "settings": {}
+}

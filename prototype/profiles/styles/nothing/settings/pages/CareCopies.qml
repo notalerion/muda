@@ -19,7 +19,7 @@ Column {
         return root.kit ? root.kit.tr(text) : text;
     }
     readonly property var shown: root.care?.shown ?? null
-    readonly property bool top: root.shown?.path === root.care?.backup.home || root.shown?.path === "/"
+    readonly property bool atTop: root.shown?.path === root.care?.backup.home || root.shown?.path === "/"
 
     onCareChanged: {
         if (root.care && !root.care.copies)
@@ -44,7 +44,7 @@ Column {
             kit: root.kit
             title: root.shown?.path ?? ""
             actions: [
-                { text: root.top ? root.tr("All copies") : root.tr("Up"), run: () => root.top ? root.care.shown = null : root.care.browse(root.shown.copy, root.shown.path.replace(/\/[^/]+$/, "") || "/") },
+                { text: root.atTop ? root.tr("All copies") : root.tr("Up"), run: () => root.atTop ? root.care.shown = null : root.care.browse(root.shown.copy, root.shown.path.replace(/\/[^/]+$/, "") || "/") },
                 { text: root.tr("Bring it back beside"), off: Boolean(root.care?.searching), run: () => root.care.restore(root.shown.copy, root.shown.path, "beside") }
             ]
         }

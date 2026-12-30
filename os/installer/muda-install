@@ -508,6 +508,7 @@ class Install:
         self.made = {}     # path: (disk, start, size) of the partitions made here. Only these are ever formatted
         self.opened, self.later, self.undo, self.efi_folder = [], {"packages": [], "choices": [], "services": [], "groups": []}, None, None
         self.guard = None
+        self.answered = ["keyboard"]  # what the first start of the desktop need not ask again
         self.keys, self.on_demand, self.finished = {}, [], []  # key files; units that open a locked disk later; steps done
 
     def step(self, name, text, percent):
@@ -779,6 +780,7 @@ class Install:
         for file in networks.glob("*") if networks.is_dir() else ():
             if file.is_file():
                 self.write(file.relative_to("/"), file.read_bytes(), 0o600)
+                self.answered.append("network")
 
     def drivers(self):
         needs = json.loads(run("python3", "-I", REPO / "modules/devices/devices.py", "needs"))
@@ -844,6 +846,11 @@ class Install:
             else:
                 continue
             links.append(f"/home/{user}/{name}")
+        first = home / ".local/state/muda/first-start.json"
+        if not kept and first.is_file():
+            if not self.later["packages"] and not self.later["choices"]:
+                self.answered.append("programs")
+            first.write_text(json.dumps({**json.loads(first.read_text()), "answered": sorted(set(self.answered))}) + "\n")
         self.inside("chown", "-R", "-h", f"{user}:{user}", *(links if kept else [f"/home/{user}"]))
 
     def mount_home(self):

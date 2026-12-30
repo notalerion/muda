@@ -67,6 +67,8 @@ TextFieldBase {
         StateLayer {
             id: stateLayer
 
+            tab: false // The field has the keyboard
+
             topLeftRadius: root.clampedRadius
             topRightRadius: root.clampedRadius
             radius: root.type === StyledTextField.Outlined ? root.clampedRadius : 0

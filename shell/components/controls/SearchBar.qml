@@ -30,6 +30,8 @@ TextFieldBase {
         StateLayer {
             id: stateLayer
 
+            tab: false // The field has the keyboard
+
             cursorShape: Qt.IBeamCursor
             disabled: root.activeFocus
             manualPressOverride: tapHandler.pressed

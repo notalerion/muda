@@ -103,6 +103,28 @@ ConnectedRect {
 
                 onClicked: popup.open = false
 
+                Keys.onEscapePressed: popup.open = false
+
+                // Opened with the keyboard: it goes in, and back to the row at the end
+                property bool byKeys
+
+                Connections {
+                    target: popup
+
+                    function onOpenChanged(): void {
+                        if (popup.open) {
+                            area.byKeys = stateLayer.activeFocus;
+                            if (area.byKeys)
+                                Qt.callLater(() => {
+                                    if (!area.activeFocus)
+                                        area.nextItemInFocusChain(true)?.forceActiveFocus();
+                                });
+                        } else if (area.byKeys) {
+                            stateLayer.forceActiveFocus();
+                        }
+                    }
+                }
+
                 BlobPopup {
                     id: popup
 

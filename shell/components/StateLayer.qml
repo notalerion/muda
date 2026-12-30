@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Shapes
+import Quickshell
 import Caelestia
 import Caelestia.Config
 import Caelestia.Scheme
@@ -14,6 +15,10 @@ MouseArea {
     property bool manualPressOverride
     property bool manualHoverOverride
     readonly property alias rect: base
+
+    // Tab comes here and Space or Enter press, in windows that want it (`tabs`). Off where the thing around it has the keyboard
+    property bool tab: QsWindow.window?.["tabs"] ?? false
+    property real ringMargin: 0
 
     property bool shapeMorph
     property real stateOpacity: containsMouse || manualHoverOverride ? 0.08 : 0
@@ -59,10 +64,27 @@ MouseArea {
 
     anchors.fill: parent
     enabled: !disabled
+    activeFocusOnTab: tab
+
+    Keys.onPressed: event => {
+        if (event.key !== Qt.Key_Space && event.key !== Qt.Key_Return && event.key !== Qt.Key_Enter)
+            return;
+        event.accepted = true;
+        if (event.isAutoRepeat)
+            return;
+        press(width / 2, height / 2);
+        clicked(null);
+    }
     cursorShape: disabled ? undefined : Qt.PointingHandCursor
     hoverEnabled: true
 
-    onPressed: e => press(e.x, e.y)
+    onPressed: e => {
+        // The mouse leaves no ring behind
+        const at = Window.activeFocusItem;
+        if (tab && at && !(at instanceof TextInput))
+            at.focus = false;
+        press(e.x, e.y);
+    }
 
     onPressedChanged: {
         if (!(pressed || manualPressOverride) && !rippleAnim.running && circleOpacity > 0)
@@ -113,6 +135,18 @@ MouseArea {
         bottomLeftRadius: root.parent?.bottomLeftRadius ?? radius ?? 0
         bottomRightRadius: root.parent?.bottomRightRadius ?? radius ?? 0
         // qmllint enable missing-property
+    }
+
+    Loader {
+        anchors.fill: parent
+        anchors.margins: root.ringMargin
+        active: root.activeFocus
+
+        sourceComponent: FocusRing {
+            around: base
+            out: -root.ringMargin
+            border.color: root.ringMargin < 0 ? Colours.palette.onSurface : base.color
+        }
     }
 
     Loader {

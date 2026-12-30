@@ -1,0 +1,2 @@
+# The first start turns on nothing by itself: os/iso/setup says what runs
+disable *

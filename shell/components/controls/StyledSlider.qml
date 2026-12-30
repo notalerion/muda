@@ -40,6 +40,25 @@ Slider {
     implicitWidth: 200
     implicitHeight: 12
 
+    // The value belongs to whoever listens to `interaction`
+    function nudge(by: real): void {
+        const step = stepSize > 0 ? stepSize / (to - from) : 0.05;
+        root.interaction(snapPos(CUtils.clamp(root.visualPosition + by * step, 0, 1)));
+    }
+
+    Keys.onLeftPressed: root.nudge(-1)
+    Keys.onRightPressed: root.nudge(1)
+
+    FocusRing {
+        anchors.fill: parent
+        anchors.margins: -4
+        visible: root.visualFocus
+        around: Rectangle {
+            radius: root.radius
+        }
+        out: 4
+    }
+
     contentItem: Item {
         anchors.fill: parent
 

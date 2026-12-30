@@ -37,6 +37,16 @@ StyledSwitch {
             stateLayer.press(stateLayer.mouseX, stateLayer.mouseY);
     }
 
+    function flip(event: KeyEvent): void {
+        if (event.isAutoRepeat)
+            return;
+        root.toggle();
+        root.toggled();
+    }
+
+    Keys.onReturnPressed: event => root.flip(event)
+    Keys.onEnterPressed: event => root.flip(event)
+
     background: ConnectedRect {
         id: bg
 
@@ -48,6 +58,13 @@ StyledSwitch {
             visible: !root.useKit
             disabled: root.disabled
             manualPressOverride: root.pressed
+            tab: false
+        }
+
+        FocusRing {
+            anchors.fill: parent
+            visible: root.visualFocus && !root.useKit
+            around: bg
         }
 
         Loader {

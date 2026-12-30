@@ -1,0 +1,4 @@
+# Tools for the disks, only on the USB. cryptsetup, btrfs-progs, ntfs-3g, dosfstools, exfatprogs, parted, smartmontools and nmtui are in the system
+gptfdisk
+testdisk
+gparted

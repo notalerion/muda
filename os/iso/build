@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# The Muda system as an ISO for the USB: os/iso/build -> build/iso/muda-DATE-x86_64.iso
+# Runs archiso in a container that is thrown away. What was committed goes in, as a release of Muda.
+#   pacman.conf  where packages come from, here and on the installed system
+#   system/      files of the system; setup makes the rest, inside it
+#   live/        only of the USB. It lies in the initramfs, so the root image is exactly the system to install
+set -euo pipefail
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+
+if [[ ${1:-} != inside ]]; then
+    root=$(cd "$here/../.." && pwd) out=${here%/os/iso}/build/iso
+    mkdir -p "$out"/{pkg,muda}
+    exec nice docker run --rm --privileged --name muda-iso --cpuset-cpus "0-$(($(nproc) / 2 - 1))" --memory "${MEMORY:-12g}" \
+        -e OWNER="$(id -u):$(id -g)" -e ORIGIN="$(git -C "$root" remote get-url origin)" \
+        -v "$root:/repo:ro" -v "$out:/out" -v "$out/pkg:/var/cache/pacman/pkg" archlinux:latest bash /repo/os/iso/build inside
+fi
+
+work=/work profile=/profile system=/profile/airootfs
+trap 'chown -R "$OWNER" /out' EXIT
+again() { for _ in 1 2 3; do "$@" && return; sleep 10; done; "$@"; } # mirrors have bad moments
+
+echo "== tools"
+pacman-key --init
+pacman-key --populate archlinux
+again pacman -Syu --noconfirm --needed archiso grub git
+key=882DCFE48E2051D48E2562ABF3B607488DB35A47 # CachyOS <admin@cachyos.org>
+again pacman-key --recv-keys "$key" --keyserver hkps://keyserver.ubuntu.com
+pacman-key --lsign-key "$key"
+echo 'Server = https://mirror.cachyos.org/repo/$arch/$repo' >/etc/pacman.d/cachyos-mirrorlist
+
+echo "== profile"
+mkdir -p "$profile/grub/themes" "$system/root"
+cp "$here/pacman.conf" "$here/profiledef.sh" "$profile"
+cp "$here/grub.cfg" "$profile/grub"
+cp -r /repo/os/grub/muda "$profile/grub/themes"
+{
+    grep -hv '^#' /repo/os/packages/{system,muda,programs}.txt "$here/live/packages.txt"
+    printf '%s\n' mkinitcpio-archiso sassc rust # setup takes these out again
+} >"$profile/packages.x86_64"
+cp -a "$here/system/." "$system"
+cp "$here/pacman.conf" "$system/etc"
+cp -a /repo/os/skel "$system/root/skel"
+cp -a "$here/live" "$system/root/live"
+cp "$here/setup" "$system/root/customize_airootfs.sh"
+# Its own setup makes the initramfs once, with the part of the USB
+mkdir -p "$system/etc/pacman.d/hooks"
+ln -s /dev/null "$system/etc/pacman.d/hooks/90-mkinitcpio-install.hook"
+
+echo "== Muda, as committed"
+git config --global --add safe.directory '*'
+git clone -q --bare --depth 1 file:///repo "$system/root/muda.git" # mkarchiso drops the modes of files, git keeps them
+echo "$ORIGIN" >"$system/root/muda.git/origin"
+mkdir -p "$work/x86_64/airootfs/var/cache/muda" # finished builds; left out of the image in profiledef.sh
+mount --bind /out/muda "$work/x86_64/airootfs/var/cache/muda"
+
+echo "== image"
+mkarchiso -v -w "$work" -o "$work/out" "$profile"
+rm -f /out/muda-*.iso
+mv "$work"/out/muda-*.iso /out
+cp "$work/iso/muda/pkglist.x86_64.txt" /out/packages.txt
+ls -lh /out/muda-*.iso

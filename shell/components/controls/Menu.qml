@@ -34,8 +34,42 @@ MouseArea {
 
     signal itemSelected(item: MenuItem)
 
+    // Opened with the keyboard: it goes into the menu, and back to the button at the end
+    property Item back: null
+
+    onExpandedChanged: {
+        const at = Window.activeFocusItem;
+        if (expanded) {
+            for (let i = at; i; i = i.parent) {
+                if (i === attachTo) {
+                    back = at;
+                    repeater.itemAt(Math.max(0, items.indexOf(active)))?.surface.forceActiveFocus();
+                    break;
+                }
+            }
+        } else if (back) {
+            back.forceActiveFocus();
+            back = null;
+        }
+    }
+
+    function step(by: int): void {
+        for (let i = 0; i < repeater.count; i++) {
+            if (repeater.itemAt(i).surface.activeFocus) {
+                repeater.itemAt((i + by + repeater.count) % repeater.count).surface.forceActiveFocus();
+                return;
+            }
+        }
+    }
+
+    Keys.onUpPressed: step(-1)
+    Keys.onDownPressed: step(1)
+    Keys.onTabPressed: step(1)
+    Keys.onBacktabPressed: step(-1)
+    Keys.onEscapePressed: expanded = false
+
     parent: {
-        const win = QsWindow.window;
+        const win = attachTo.QsWindow.window; // Of the button: without a parent this has no window itself, and never gets one
         const contentWin = win as ContentWindow; // If inside the drawer content window, put it inside the interaction wrapper so hover works
         return contentWin ? contentWin.interactionWrapper : (win as QsWindow)?.contentItem ?? null; // No window while its page goes away
     }
@@ -67,6 +101,7 @@ MouseArea {
 
         x: {
             CUtils.dependency(watcher.transform); // mapToItem is not reactive so this forces updates
+            CUtils.dependency(root.expanded); // The watcher does not see a page that slides in
             const item = root.attachTo;
             let off = root.attachSideX === Menu.Left ? 0 : item.width;
             if (root.thisSideX === Menu.Right)
@@ -75,6 +110,7 @@ MouseArea {
         }
         y: {
             CUtils.dependency(watcher.transform); // mapToItem is not reactive so this forces updates
+            CUtils.dependency(root.expanded); // The watcher does not see a page that slides in
             const item = root.attachTo;
             let off = root.attachSideY === Menu.Top ? 0 : item.height;
             if (root.thisSideY === Menu.Bottom)
@@ -99,6 +135,7 @@ MouseArea {
 
         MouseArea {
             anchors.fill: parent
+            enabled: root.expanded // Closed it took the mouse from the button below, unseen
             hoverEnabled: true
             onWheel: e => e.accepted = true
         }
@@ -126,6 +163,7 @@ MouseArea {
                         required property int index
                         required property MenuItem modelData
                         readonly property bool active: modelData === root?.active
+                        readonly property alias surface: optionLayer
 
                         Layout.fillWidth: true
                         implicitWidth: menuOptionRow.implicitWidth + Tokens.padding.medium * 2
@@ -144,6 +182,8 @@ MouseArea {
                         }
 
                         StateLayer {
+                            id: optionLayer
+
                             topLeftRadius: parent.topLeftRadius
                             topRightRadius: parent.topRightRadius
                             bottomLeftRadius: parent.bottomLeftRadius

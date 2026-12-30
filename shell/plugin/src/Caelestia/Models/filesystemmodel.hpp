@@ -10,6 +10,7 @@
 #include <qobject.h>
 #include <qqmlintegration.h>
 #include <qqmllist.h>
+#include <qtimer.h>
 
 #include "util/refgated.hpp"
 
@@ -138,6 +139,7 @@ private:
     struct PathDiff {
         QSet<QString> removed;
         QSet<QString> added;
+        QSet<QString> unread;
     };
 
     struct ScanFilters {
@@ -148,6 +150,8 @@ private:
 
     QDir m_dir;
     QFileSystemWatcher m_watcher;
+    // Reads the folder again when a file has been written to the end
+    QTimer m_written;
     QList<FileSystemEntry*> m_entries;
     QHash<QString, QFuture<PathDiff>> m_futures;
 
@@ -166,7 +170,8 @@ private:
     void updateEntriesForDir(const QString& dir);
     [[nodiscard]] static ScanFilters filtersFor(Filters filter, const QStringList& nameFilters, bool showHidden);
     [[nodiscard]] static std::optional<QSet<QString>> scanDir(const QString& dir, const ScanFilters& filters,
-        QDirIterator::IteratorFlags flags, const QPromise<PathDiff>& promise);
+        QDirIterator::IteratorFlags flags, const QPromise<PathDiff>& promise, QSet<QString>& unread);
+    void watchUnread(const QSet<QString>& paths);
     void applyChanges(const QSet<QString>& removedPaths, const QSet<QString>& addedPaths);
     [[nodiscard]] bool compareEntries(const FileSystemEntry* a, const FileSystemEntry* b) const;
 };

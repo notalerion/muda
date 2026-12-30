@@ -82,6 +82,8 @@ StyledRect {
     StateLayer {
         id: stateLayer
 
+        ringMargin: root.type === ButtonBase.Text ? 0 : -4
+
         color: root.internalChecked ? root.activeOnColour : root.inactiveOnColour
         disabled: root.disabled
         onClicked: {

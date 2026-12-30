@@ -25,9 +25,12 @@ btrfs-progs
 dosfstools
 exfatprogs
 cryptsetup
+squashfs-tools
 snapper
 zram-generator
 networkmanager
+wireguard-tools
+nftables
 wireless-regdb
 bluez
 bluez-utils
@@ -42,6 +45,8 @@ upower
 fwupd
 smartmontools
 udisks2
+cups
+fprintd
 sddm
 polkit
 sudo
@@ -49,3 +54,13 @@ pacman-contrib
 man-db
 less
 nano
+usbutils
+lsof
+psmisc
+# Drawing on any graphics card, also none
+mesa
+vulkan-radeon
+vulkan-intel
+vulkan-nouveau
+vulkan-swrast
+intel-media-driver

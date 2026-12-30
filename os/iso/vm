@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# The ISO in a virtual computer without screen or disk. Its card draws in software.
+#   os/iso/vm start            boot it with UEFI
+#   os/iso/vm shot NAME        picture in build/shots/iso-NAME.png
+#   os/iso/vm key KEY...       such as down, ret, meta_l-ret
+#   os/iso/vm type TEXT        and Enter
+#   os/iso/vm click X Y [2]    in a picture of 1920x1080
+#   os/iso/vm log | stop
+set -euo pipefail
+root=$(cd "$(dirname "$(readlink -f "$0")")/../.." && pwd) name=muda-iso-vm
+mon() { docker exec -i $name socat - unix-connect:/run/mon >/dev/null <<<"$1"; }
+case ${1:-} in
+    start)
+        docker rm -f $name >/dev/null 2>&1 || true
+        printf '%s\n' "FROM archlinux" "RUN pacman -Syu --noconfirm qemu-base qemu-hw-display-virtio-vga qemu-hw-display-virtio-gpu edk2-ovmf socat && rm -rf /var/cache/pacman/pkg/*" | docker build -q -t $name - >/dev/null
+        iso=$(ls -t "$root"/build/iso/muda-*.iso | head -n1)
+        nice docker run -d --name $name --device /dev/kvm --memory 7g --cpus "${CPUS:-6}" -v "$iso:/muda.iso:ro" $name bash -c '
+            cp /usr/share/edk2/x64/OVMF_VARS.4m.fd /vars; exec qemu-system-x86_64 -enable-kvm -machine q35 -cpu host -smp 6 -m 6G \
+            -drive if=pflash,format=raw,readonly=on,file=/usr/share/edk2/x64/OVMF_CODE.4m.fd -drive if=pflash,format=raw,file=/vars \
+            -device qemu-xhci -drive file=/muda.iso,if=none,id=usb,format=raw,readonly=on -device usb-storage,drive=usb,bootindex=0 \
+            -device usb-kbd -device usb-tablet -nic user,model=virtio-net-pci -vga none -device virtio-vga,edid=on,xres=1920,yres=1080 -display none \
+            -audiodev none,id=a -device intel-hda -device hda-duplex,audiodev=a \
+            -serial file:/serial.log -monitor unix:/run/mon,server,nowait -qmp unix:/run/qmp,server,nowait' ;;
+    shot)
+        mkdir -p "$root/build/shots"
+        mon "screendump /shot.png -f png"
+        sleep 2
+        docker exec $name cat /shot.png >"$root/build/shots/iso-$2.png" ;;
+    key) shift; for k; do mon "sendkey $k"; sleep 0.1; done ;;
+    type)
+        python3 - "$2" <<'PY' | while read -r k; do echo "sendkey $k"; sleep 0.06; done | docker exec -i $name socat - unix-connect:/run/mon >/dev/null
+import sys
+plain = dict(zip(" -=./,;'\\[]`", "spc minus equal dot slash comma semicolon apostrophe backslash bracket_left bracket_right grave_accent".split()))
+shift = dict(zip('_+?<:">|{}~!@#$%^&*()', "minus equal slash comma semicolon apostrophe dot backslash bracket_left bracket_right grave_accent 1 2 3 4 5 6 7 8 9 0".split()))
+plain["<"] = shift.pop("<") and "less"
+for c in sys.argv[1]:
+    print(plain.get(c) or (f"shift-{shift[c]}" if c in shift else f"shift-{c.lower()}" if c.isupper() else c), flush=True)
+print("ret", flush=True)
+PY
+        ;;
+    click)
+        ev() { printf '{"execute":"input-send-event","arguments":{"events":[%s]}}\n' "$1"; }
+        axis() { printf '{"type":"abs","data":{"axis":"%s","value":%d}}' "$1" $(($2 * 32767 / $3)); }
+        left() { printf '{"type":"btn","data":{"button":"left","down":%s}}' "$1"; }
+        { echo '{"execute":"qmp_capabilities"}'; ev "$(axis x "$2" 1920),$(axis y "$3" 1080)"; sleep 0.3; for ((i = ${4:-1}; i--; )); do ev "$(left true)"; sleep 0.05; ev "$(left false)"; sleep 0.05; done; sleep 0.3; } |
+            docker exec -i $name socat - unix-connect:/run/qmp >/dev/null ;;
+    log) docker exec $name cat /serial.log ;;
+    stop) docker rm -f $name >/dev/null ;;
+    *) sed -n '4,9p' "$0"; exit 2 ;;
+esac

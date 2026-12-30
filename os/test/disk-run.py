@@ -55,7 +55,7 @@ def live(what, disks, minutes=9, cut=None):
     if cut:
         work = subprocess.Popen(line)
         while work.poll() is None and time.time() - began < minutes * 60:
-            time.sleep(.02)
+            time.sleep(.002)
             if cut(began):
                 work.kill()
                 work.wait()
@@ -88,10 +88,18 @@ def keys(text):
 
 
 def cut_off(disks, wait):
-    """The power goes while Windows is made smaller, some time after that begins"""
+    """The power goes while Windows is made smaller, some time after the first bytes really reach the disk"""
+    def now(began):
+        if not (OUT / "moving").exists():
+            return False
+        if not started:
+            started.append(os.stat(disks["WIN"]).st_mtime_ns)
+        return os.stat(disks["WIN"]).st_mtime_ns != started[0] and time.sleep(wait) is None
+
+    started = []
     (OUT / "moving").unlink(missing_ok=True)
     try:
-        live("power", disks, minutes=3, cut=lambda began: (OUT / "moving").exists() and time.sleep(wait) is None)
+        live("power", disks, minutes=3, cut=now)
     except Cut:
         return "MOVED" not in (OUT / "power.serial").read_text(errors="replace")
     return False
@@ -221,7 +229,7 @@ def main():
         installed()
         same(WORK / "old.raw", disks["OLD"], "second disk, not chosen")
         text = start(disks, shot=(("asks", 22),), password="disk pass 2")
-        reported(text, system_on_the_locked_disk=r"^/ /dev/mapper/muda-root\[/@\] btrfs", zram_before_the_swap_file=r"^/dev/zram0.*\s100$[\s\S]*?^/swap/swapfile.*\s10$|^/swap/swapfile.*\s10$[\s\S]*?^/dev/zram0.*\s100$", argon2id="argon2id", first_restore_point="As new")
+        reported(text, system_on_the_locked_disk=r"^/ /dev/mapper/muda-root\[/@\] btrfs", zram_before_the_swap_file=r"^/dev/zram0.*\s100$[\s\S]*?^/swap/swapfile.*\s10$|^/swap/swapfile.*\s10$[\s\S]*?^/dev/zram0.*\s100$", argon2id="argon2id", first_start_asks_what_is_missing=r'"answered": \["keyboard"\]', first_restore_point="As new")
         same(WORK / "old.raw", disks["OLD"], "second disk after the start")
     elif CASE == "beside":
         disks = {"WIN": copy("win")}
@@ -260,7 +268,10 @@ def main():
         installed()
         text = start(disks)
         reported(text, starts_without_a_question="== booted", system_open=r"^/ /dev/vd\S+\[/@\] btrfs", second_disk_still_closed=r"crypto_LUKS\s*$", swap_file_with_a_random_key=r"^/dev/dm-\d.*\s10$")
-        say(not re.search(r"^/data/projects /dev", text, re.M), "started: projects are not open")
+        reported(text, first_start_asks_nothing_again=r'"wanted": true, "answered": \["keyboard", "network", "programs"\]', connection_only_for_root=r"^network root 600 .*Home", its_file_belongs_to_the_user=r"^first alex")
+        closed, _, opened = text.partition("== opened by its password")
+        say(not re.search(r"^/data/projects /dev", closed, re.M), "started: projects are not open")
+        say(all(f"/data/{p} /dev/mapper/muda-data[/{p}]" in opened for p in ("projects", "machines")), "muda-data.target: with the password its places are there")
     elif CASE == "steps":
         disks = {"NEW": new("new", 80), "MIX": copy("mix")}
         live(CASE, disks)
@@ -311,12 +322,15 @@ def main():
         live("torn", {"MIX": disks["MIX"]})
         results("torn.txt")
     elif CASE == "power":
-        for turn, wait in enumerate((0, .2, .5, 1, 2)):
+        for wait in (0, 4, 8, 12, 16, 20):
             disks = {"WIN": copy("win")}
             during = cut_off(disks, wait)
+            moved = sum(b - a for a, b in differences(WORK / "win.raw", disks["WIN"]))
             live("after_power", disks)
             text = (OUT / "after.txt").read_text().strip()
-            say(text.startswith("intact"), f"power lost {wait} s after the files began to move ({'during' if during else 'after'} it): {text}")
+            part = 117 * MIB, 117 * MIB + (20 << 30)
+            outside = [d for d in differences(WORK / "win.raw", disks["WIN"]) if d[0] < part[0] or d[1] > part[1]]
+            say(not outside and moved > 0, f"power lost {wait} s after the first bytes were written: nothing outside Windows changed, also not the table. Inside ({'during' if during else 'after'} the resize, {moved // 1024} KB other): {text}")
     for raw in OUT.glob("*.raw"):
         if all(RESULT):
             raw.unlink()

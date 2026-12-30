@@ -211,8 +211,13 @@ create_tag(todo_app_tag, { workspace = "special:todo" })
 ---- Workspace rules ----
 -------------------------
 
-hl.workspace_rule({ workspace = "w[tv1]s[false]", gaps_out = vars.singleWindowGapsOut })
-hl.workspace_rule({ workspace = "f[1]s[false]", gaps_out = vars.singleWindowGapsOut })
+-- Kept by selector: a style with a rule for the same one takes its place, and profiles.lua puts ours back
+_G._muda_workspace_rules = {}
+for _, selector in ipairs({ "w[tv1]s[false]", "f[1]s[false]" }) do
+    local rule = { workspace = selector, gaps_out = vars.singleWindowGapsOut }
+    _G._muda_workspace_rules[selector] = rule
+    hl.workspace_rule(rule)
+end
 
 
 ---------------------

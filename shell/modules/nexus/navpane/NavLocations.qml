@@ -29,8 +29,7 @@ VerticalFadeFlickable {
     }
 
     // The chosen page is in sight, away from the faded edges
-    function reveal(): void {
-        const row = list.itemAt(root.found.findIndex(p => p.at === root.nState.currentPageIdx));
+    function reveal(row = list.itemAt(root.found.findIndex(p => p.at === root.nState.currentPageIdx))): void {
         if (!row)
             return;
         const room = Tokens.padding.extraLarge * 4;
@@ -87,6 +86,7 @@ VerticalFadeFlickable {
                 required property var modelData
                 required property int index
                 readonly property var page: item.modelData.page
+                readonly property alias surface: stateLayer
 
                 readonly property bool isCurrentPage: item.modelData.at === root.nState.currentPageIdx
                 readonly property bool isCategoryStart: index === 0 || root.found[index - 1]?.page.category !== page.category
@@ -121,6 +121,15 @@ VerticalFadeFlickable {
                     bottomRightRadius: parent.bottomRightRadius
 
                     onClicked: root.nState.currentPageIdx = item.modelData.at
+
+                    // One stop for Tab, the arrows go through the list
+                    activeFocusOnTab: tab && (item.isCurrentPage || item.index === 0 && !root.found.some(p => p.at === root.nState.currentPageIdx))
+                    onActiveFocusChanged: {
+                        if (activeFocus)
+                            root.reveal(item);
+                    }
+                    Keys.onUpPressed: list.itemAt(item.index - 1)?.surface.forceActiveFocus()
+                    Keys.onDownPressed: list.itemAt(item.index + 1)?.surface.forceActiveFocus()
                 }
 
                 RowLayout {

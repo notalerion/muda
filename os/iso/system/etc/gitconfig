@@ -1,0 +1,3 @@
+# The desktop in /usr/lib/muda belongs to root; every user may ask it for its version
+[safe]
+	directory = /usr/lib/muda/releases/*

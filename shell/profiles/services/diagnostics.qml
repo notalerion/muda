@@ -146,7 +146,7 @@ Scope {
     property bool asking: false
     // Kept ones, the newest first: [{ id, state, made, sent, kind, text }]
     property var reports: []
-    // Only with an address in diagnostics.json, and nobody but the owner of the computer puts one there
+    // There is a box to send to: a public one, or the address in diagnostics.json ("" for none)
     property bool canSend: false
 
     readonly property var kinds: [

@@ -19,10 +19,12 @@ qml_module(caelestia-components
         annotationshape.cpp
         annotationdocument.cpp
         annotationcanvas.cpp
+        exclusionzone.cpp
     LIBRARIES
         Qt::Gui
         Qt::Quick
         Qt::QmlModels
+        PkgConfig::Wayland
         caelestia-core
         caelestia::caelestia
     DEPENDENCIES

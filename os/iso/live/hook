@@ -1,0 +1,9 @@
+#!/usr/bin/ash
+# The USB is the installed system plus this: a user without password, signed in by itself, and the way to the installer
+run_latehook() {
+    cp -a /muda-live/. /new_root/
+    : >/run/muda-live # muda-install works only where this is
+    rm -f /new_root/etc/skel/.local/state/muda/first-start.json # its questions are for who installs
+    chroot /new_root /usr/bin/useradd -m -G wheel live
+    chroot /new_root /usr/bin/passwd -d live
+}

@@ -23,6 +23,23 @@ ColumnLayout {
 
     default property Item contentChild
 
+    // What the keyboard is at comes into sight
+    Window.onActiveFocusItemChanged: {
+        const item = Window.activeFocusItem;
+        let up = item;
+        while (up && up !== root.contentChild)
+            up = up.parent;
+        if (!up)
+            return;
+        const room = Tokens.padding.extraLarge * 2;
+        const y = item.mapToItem(flickable.contentItem, 0, 0).y;
+        const lowest = Math.max(-flickable.topMargin, flickable.contentHeight + flickable.bottomMargin - flickable.height);
+        if (y - room < flickable.contentY)
+            flickable.contentY = Math.max(-flickable.topMargin, y - room);
+        else if (y + item.height + room > flickable.contentY + flickable.height)
+            flickable.contentY = Math.min(lowest, y + item.height + room - flickable.height);
+    }
+
     spacing: SettingsKit.active ? SettingsKit.numberValue("sectionSpacing", Tokens.spacing.extraLargeIncreased) : Tokens.spacing.extraLargeIncreased
 
     MouseArea { // Prevent clicks from reaching flickable

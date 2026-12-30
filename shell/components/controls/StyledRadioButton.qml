@@ -9,6 +9,9 @@ RadioButton {
 
     font: Tokens.font.body.small
 
+    Keys.onReturnPressed: root.click()
+    Keys.onEnterPressed: root.click()
+
     implicitWidth: implicitIndicatorWidth + implicitContentWidth + contentItem.anchors.leftMargin
     implicitHeight: Math.max(implicitIndicatorHeight, implicitContentHeight)
 
@@ -27,6 +30,7 @@ RadioButton {
             anchors.margins: -Tokens.padding.small
             color: root.checked ? Colours.palette.onSurface : Colours.palette.primary
             z: -1
+            tab: false
             onClicked: root.click()
         }
 
@@ -37,6 +41,14 @@ RadioButton {
 
             radius: Tokens.rounding.full
             color: Qt.alpha(Colours.palette.primary, root.checked ? 1 : 0)
+        }
+
+        FocusRing {
+            anchors.fill: parent
+            anchors.margins: -4
+            visible: root.visualFocus
+            around: outerCircle
+            out: 4
         }
 
         Behavior on border.color {
