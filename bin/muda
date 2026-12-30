@@ -379,12 +379,14 @@ options() {
     done
 }
 
-# Where Muda lives, the first that has it counts. The second is the home of before: it goes when all computers have moved
+# Where Muda lives; root believes these too. A move: the new home goes in front, the one of before stays behind it until all
+# computers have moved. Only an account that the owner has confirmed: who holds it decides what runs on every computer
 homes=(https://github.com/notalerion/muda.git)
 
 # The copy moves to the first home by itself, once that one has all that is installed here: never back to something older
 move_home() { # branch
     local old
+    ((${#homes[@]} > 1)) || return 0
     [[ $(git -C "$share/repo" remote get-url origin 2>/dev/null) == "${homes[1]}" ]] && old=$(current) || return 0
     GIT_TERMINAL_PROMPT=0 timeout 60 git -C "$share/repo" -c credential.helper= fetch -q "${homes[0]}" "+refs/heads/$1:refs/muda/home" 2>/dev/null || return 0
     if git -C "$share/repo" merge-base --is-ancestor "$(commit_of "$old")" refs/muda/home 2>/dev/null &&
