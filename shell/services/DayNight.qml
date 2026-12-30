@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Wallpapers that follow the sun. A file NAME-day.EXT with a NAME-night.EXT beside it is one wallpaper: whichever of the two
-// was chosen, the one of the hour is shown; NAME-dusk.EXT, if there, around sunrise and sunset. NAME-day-tall.EXT and NAME-night-tall.EXT, if there, go to screens turned upright.
+// Wallpapers that follow the sun, only those made for it: NAME-sun-day.EXT with a NAME-sun-night.EXT beside it is one
+// wallpaper. Whichever was chosen, the one of the hour is shown; NAME-sun-dusk.EXT, if there, around sunrise and sunset;
+// the same names with -tall before the dot, if there, on screens turned upright. Any other file stays as chosen.
 pragma Singleton
 
 import QtQuick
@@ -26,7 +27,7 @@ Singleton {
         return minute > rise && minute < set ? "day" : "night";
     }
     readonly property bool day: hour === "day"
-    readonly property var pattern: /^(.*)-(day|dusk|night)(-tall)?(\.\w+)$/
+    readonly property var pattern: /^(.*-sun)-(day|dusk|night)(-tall)?(\.\w+)$/
     // Files of the pairs in use that are really there
     property list<string> there: []
     readonly property var chosen: [Wallpapers.current, ...Object.values(Wallpapers.screenWallpapers)].filter(p => root.pattern.test(p))

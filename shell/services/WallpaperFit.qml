@@ -22,7 +22,7 @@ Singleton {
 
     // The day and the night of one wallpaper (DayNight) share their place
     function key(screen: string, path: string): string {
-        return `${screen}|${path.replace(/-(day|dusk|night)((-tall)?\.\w+)$/, "-sun$2")}`;
+        return `${screen}|${path.replace(/-sun-(day|dusk|night)((-tall)?\.\w+)$/, "-sun$2")}`;
     }
 
     function read(screen: string, path: string): var {
