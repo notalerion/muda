@@ -71,7 +71,7 @@ Item {
                     y: 14
                     w: root.w
                     tone: "#c8c8c8"
-                    text: root.w.locale.toString(new Date(day.modelData.date + "T12:00"), "ddd")
+                    text: root.w.locale.toString(new Date(day.modelData.date.replace(/\//g, "-") + "T12:00"), "ddd")
                 }
             }
         }

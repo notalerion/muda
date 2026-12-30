@@ -317,6 +317,21 @@ vec4 face(vec2 p) {
     return best;
 }
 
+// The setting of a great stone, for a hexagon() of about 61: a heavy ring with claws on its corners, a channel for light at 15, a
+// thin ring; the stone from 21 on. q: from the middle, h: how far inside. x: height, y: what it is made of
+vec2 setting(vec2 q, float h) {
+    float claw = abs(mod(atan(q.x, -q.y) + 0.5235988, 1.0471976) - 0.5235988) * length(q);
+    vec2 s = vec2(0.0, VOID);
+    if (h < 12.0) {
+        s = vec2(min(min(h, 3.5), (12.0 - h) * 1.2) * 1.4 + 5.0, GOLD);
+        s.x -= 1.6 * smoothstep(1.3, 0.3, abs(h - 6.0)) * step(9.0, claw) + 2.0 * step(abs(claw - 9.5), 0.9);
+    } else if (h > 18.5 && h < 21.0)
+        s = vec2(min(h - 18.5, 21.0 - h) * 1.4, GOLD);
+    if (h > 9.0 && h < 22.0 && claw < 3.6 + max(0.0, 15.0 - h) * 0.6)
+        s = vec2(min(min(3.6 + max(0.0, 15.0 - h) * 0.6 - claw, 22.0 - h), 2.0) * 1.7 + 5.0, GOLD);
+    return s;
+}
+
 // A stone of radius r with light in it, each face laid in flat. kind: any number, no two are alike; level: how far it is filled,
 // from below, the rest is only drawn; time: where the light is; rgb and cover
 vec4 crystal(vec2 p, float r, float kind, float level, float bad, float time, float drawing) {

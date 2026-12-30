@@ -3,8 +3,8 @@
   "description": "Your contributions on GitHub as the drum of a music box",
   "symbol": "calendar_view_month",
   "free": true,
-  "width": 640,
-  "height": 246,
+  "width": 700,
+  "height": 232,
   "settings": [
     {
       "key": "user",

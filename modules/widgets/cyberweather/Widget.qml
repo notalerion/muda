@@ -80,7 +80,7 @@ Item {
                     face: "tech"
                     px: 16
                     tone: night.main
-                    text: root.w.locale.toString(new Date(day.modelData.date + "T12:00"), "ddd").replace(".", "").toUpperCase()
+                    text: root.w.locale.toString(new Date(day.modelData.date.replace(/\//g, "-") + "T12:00"), "ddd").replace(".", "").toUpperCase()
                 }
                 Ink {
                     face: "tech"

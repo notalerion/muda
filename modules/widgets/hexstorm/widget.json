@@ -1,9 +1,9 @@
 {
   "name": "Hextech storm glass",
-  "description": "Crystals grow in the hours when it will rain",
+  "description": "Crystals grow in the hours when it will rain; lightning strikes where a storm comes",
   "symbol": "water_drop",
   "free": true,
-  "width": 620,
-  "height": 204,
+  "width": 660,
+  "height": 228,
   "settings": []
 }
