@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The time in brass on a plate of enamel, round a gate: the hours in signs, the minutes as light, the day and the night with the
-// sun on them, and in the middle a stone by day, the moon of tonight by night. Drawing: 620 x 250.
+// The time in brass on a plate of enamel, round a gate with a stone in it. Drawing: 620 x 250.
 // Build: /usr/lib/qt6/bin/qsb --glsl "100 es,120,150" -o hex-clock.frag.qsb hex-clock.frag
 #version 440
 #extension GL_GOOGLE_include_directive : require
@@ -19,7 +18,6 @@ layout(std140, binding = 0) uniform buf {
     vec2 size;
     vec4 digits;   // below 0: none
     vec4 fresh;    // 1: this one is new
-    vec4 sky;      // of the day, 0 to 1 from midnight: now, sunrise, sunset; then the age of the moon, 0 new, 0.5 full
 };
 
 #include "hex-lib.frag"
@@ -48,12 +46,6 @@ float numerals(vec2 p) {
         d = min(digit((p - vec2(465.0, MID.y)) / 88.0, digits.z, 0.082), digit((p - vec2(534.0, MID.y)) / 88.0, digits.w, 0.082));
     }
     return d * 88.0;
-}
-
-// Where the sun stands on the dial of the day: noon on top, midnight below, the hours going round to the right
-vec2 sun(vec2 p) {
-    float a = (sky.x + never(p) - 0.5) * 6.2831853;
-    return vec2(sin(a), -cos(a)) * 32.0;
 }
 
 // x: height, y: what it is made of
@@ -112,13 +104,6 @@ vec2 shape(vec2 p) {
             s = vec2(-3.0, VOID);
         else if (l > 47.5)
             s = vec2(min(min(53.0 - l, l - 47.5), 1.8) * 1.4, GOLD);
-        else if (l > 36.6 && l < 38.4)
-            s = vec2(2.0, GOLD);
-        else if (l > 24.0 && l < 27.4)
-            s = vec2(min(min(27.4 - l, l - 24.0), 1.3) * 1.5 + 1.0, GOLD);
-        float bead = 4.6 - length(q - sun(p));
-        if (bead > 0.0)
-            s = vec2(min(bead, 2.6) * 1.6 + 3.0, GOLD);
     }
     return s;
 }
@@ -218,52 +203,13 @@ vec4 paint(vec2 at_) {
     c += blue * now * 0.65 * exp(-sign_ * sign_ / 16.0) * step(sign_, 100.0);
 
     if (l < 47.5) {
-        vec4 sky = sky + never(p);
-        float night = step(sky.x, sky.y) + step(sky.z, sky.x);
-        float bead = length(q - sun(p));
-        if (s.y != GOLD) {
-            c += vec3(0.03, 0.20, 0.46) * exp(-l * l / 1500.0);
-            if (l > 38.4) {
-                // Signs that go round, a small step at a time, against the light
-                float a = around + time, k = floor(a / 0.3926991 + 0.5), f = a - k * 0.3926991;
-                float d = rune(vec2(sin(f) * l, 42.9 - cos(f) * l) / 2.9, mod(k, 16.0) * 5.0 + 1.0) * 2.9;
-                float lit = 0.45 + 0.55 * ss(0.35, 0.75, noise(vec2(mod(k, 16.0) * 1.7, floor(time * 2.0))));
-                c = mix(c, mix(blue, vec3(0.80, 0.97, 1.0), lit), ss(0.95, 0.35, d) * lit);
-                c += blue * 0.35 * lit * exp(-d * d / 5.0);
-            } else if (l > 27.4) {
-                // The day: gold while there is sun, deep blue with stars while there is none; a mark every three hours
-                float at_day = fract(around / 6.2831853 + 0.5 + 0.004 * (noise(vec2(l, 6.0)) - 0.5));
-                float light_ = step(sky.y, at_day) * step(at_day, sky.z);
-                float edge = min(abs(at_day - sky.y), abs(at_day - sky.z)) * 6.2831853 * l;
-                vec3 noon = mix(vec3(0.86, 0.42, 0.20), vec3(1.0, 0.80, 0.36), ss(3.0, 16.0, edge + 5.0 * (dabs(p, 12.0) - 0.5)));
-                vec3 dark_ = mix(vec3(0.050, 0.060, 0.220), vec3(0.090, 0.150, 0.420), step(0.55, dabs(p + 30.0, 12.0)));
-                float star = step(0.90, hash(floor(p / 2.6))) * ss(1.2, 0.5, length(fract(p / 2.6) - 0.5) * 2.6);
-                c = mix(mix(dark_, vec3(0.85, 0.93, 1.0), star), noon, light_);
-                float third = abs(fract(at_day * 8.0 + 0.5) - 0.5) / 8.0 * 6.2831853 * l;
-                c = mix(c, light_ > 0.5 ? vec3(0.30, 0.10, 0.06) : vec3(0.55, 0.72, 1.0), 0.85 * ss(0.95, 0.45, third) * step(l, 31.0));
-                c *= 1.0 - 0.45 * ss(3.4, 1.0, min(l - 27.4, 36.6 - l));
-            } else if (night > 0.5) {
-                // The moon as it is tonight, painted in three tones
-                vec2 m = q / 21.0;
-                float r2 = dot(m, m), age = cos(sky.w * 6.2831853);
-                if (r2 < 1.0) {
-                    float limb = sqrt(1.0 - m.y * m.y), rag = 0.10 * (noise(p * 0.7) - 0.5);
-                    float lit = sky.w < 0.5 ? m.x - age * limb : -m.x - age * limb;
-                    float seas = fbm(m * 1.9 + 4.0) + 0.16 * (dabs(p, 9.0) - 0.5);
-                    vec3 face_ = mix(vec3(0.62, 0.74, 0.92), vec3(0.95, 0.97, 1.0), ss(0.42, 0.47, seas));
-                    face_ = mix(face_, vec3(1.0, 0.98, 0.90), 0.6 * ss(0.62, 0.66, seas));
-                    vec3 back = mix(vec3(0.060, 0.080, 0.210), vec3(0.090, 0.130, 0.300), ss(0.44, 0.50, seas));
-                    c = mix(back, mix(vec3(0.34, 0.42, 0.68), face_, ss(0.10, 0.16, lit + rag)), ss(-0.02, 0.03, lit + rag));
-                    c = mix(c, vec3(0.55, 0.75, 1.0), 0.5 * ss(0.86, 0.95, r2) * step(0.4, noise(vec2(around * 3.0, drawing))));
-                } else
-                    c = vec3(0.020, 0.030, 0.100);
-            } else {
-                vec4 stone = crystal(q, 22.5, 0.0, 1.0, 0.0, time, drawing);
-                c = mix(c, stone.rgb, stone.a);
-            }
-        } else if (bead < 4.6)
-            c = mix(vec3(1.0, 0.82, 0.40), vec3(1.0, 0.99, 0.90), ss(3.0, 1.6, bead));
-        c += mix(vec3(1.0, 0.60, 0.20), vec3(0.35, 0.55, 1.0), night) * 0.55 * exp(-max(bead - 4.0, 0.0) * 0.42);
+        float glow = exp(-l * l / 1500.0);
+        c += vec3(0.05, 0.34, 0.75) * glow * 0.9;
+        // Thin rings and stars that hang in it
+        float ring = abs(length(q * mat2(0.96, 0.28, -0.28, 0.96) * vec2(1.0, 1.0 + 0.55 * cos(time * 0.5))) - 45.0);
+        c += blue * 0.8 * smoothstep(1.1, 0.2, ring) * (0.3 + 0.7 * noise(vec2(around * 3.0, 1.0)));
+        vec4 stone = crystal(q, 41.0, 0.0, 1.0, 0.0, time, drawing);
+        c = mix(c, stone.rgb, stone.a);
     }
     c += blue * 0.20 * exp(-pow(max(l - 40.0, 0.0), 2.0) / 700.0) * (s.y == GOLD ? 0.7 : 1.0);
     return vec4(min(c, vec3(1.0)), 1.0);
