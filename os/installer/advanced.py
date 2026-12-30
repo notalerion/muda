@@ -582,9 +582,7 @@ class Custom(base.Install):
         old = base.table_bytes(disk["path"], disk["size"], disk["sector"])
         (base.WORK / f"table-{disk['serial'].replace('/', '_')}").write_bytes(b"".join(b for _, b in old))
         self.guard.closed = [p for p in self.guard.closed if p not in [q["path"] for q in disk["partitions"]]]
-        self.reread(disk)
-        self.mark()
-        run("sfdisk", "--wipe", "always", disk["path"], send="label: gpt\n")
+        self.erase(disk, old, f"Begun, but not finished: {self.now}.", "label: gpt\n")
         if self.table(disk).get("partitions") or any(pathlib.Path("/sys/class/block", pathlib.Path(disk["path"]).name).glob("*/partition")):
             raise Refused("The disk is not empty after the step")
 
@@ -697,7 +695,7 @@ class Custom(base.Install):
                 os.chown(base.DATA, *((1000, 1000) if at == "/data/projects" else (0, 0)))
                 os.chmod(base.DATA, 0o700 if at == "/data/backups" else 0o755)
         if device != node:
-            run("cryptsetup", "close", self.opened.pop())
+            self.close(self.opened.pop())
 
     def step_name(self, step):
         disk, node = self.node(step)

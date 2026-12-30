@@ -552,10 +552,7 @@ class Install:
             self.touched.append(f"New partitions were added in the free space of {disk['name']}. All others are as they were.")
             run("sfdisk", "--append", "--no-reread", "--no-tell-kernel", "--wipe", "never", "--wipe-partitions", "never", path, send="\n".join(script) + "\n")
         else:
-            self.reread(disk)
-            self.touched.append(f"{title(disk)} was erased.")
-            run("sfdisk", "--wipe", "always", "--wipe-partitions", "always", path, send="\n".join(script) + "\n")
-            self.reread(disk)
+            self.erase(disk, old, f"{title(disk)} was erased.", "\n".join(script) + "\n")
         after = json.loads(run("sfdisk", "--json", path))["partitiontable"]
         found = {p.get("uuid", "").upper(): p for p in after["partitions"]}
         new = [found.pop(u, None) for _, u, _, _ in rows]
@@ -578,14 +575,30 @@ class Install:
         self.guard.look()
         return paths
 
+    def erase(self, disk, old, text, script):
+        """A new table instead of the old one. text says what is lost, and counts only when something was written"""
+        self.reread(disk)
+        before = [*self.touched]
+        self.touched.append(text)
+        try:
+            run("sfdisk", "--wipe", "always", "--wipe-partitions", "always", disk["path"], send=script)
+        except Refused:
+            if table_bytes(disk["path"], disk["size"], disk["sector"]) == old:
+                self.touched = before
+            raise
+        self.reread(disk)
+
     def reread(self, disk):
         """The kernel reads the table again, which it refuses while any program has a partition open, if only to look at it"""
         with open(disk["path"], "rb") as handle:
             for left in range(75, -1, -1):
                 try:
-                    return fcntl.ioctl(handle, 0x125F)  # BLKRRPART
+                    fcntl.ioctl(handle, 0x125F)  # BLKRRPART
+                    return
                 except OSError as problem:
-                    if problem.errno != errno.EBUSY or not left:
+                    if problem.errno != errno.EBUSY:
+                        return
+                    if not left:
                         raise Refused(f"Another program is using {title(disk)}") from None
                     time.sleep(.2)
 
@@ -710,7 +723,7 @@ class Install:
             self.swapfile(DATA / "memory")
         run("umount", DATA)
         if locked:
-            run("cryptsetup", "close", self.opened.pop())
+            self.close(self.opened.pop())
             self.crypttab.append(f"muda-data UUID={run('cryptsetup', 'luksUUID', part).strip()} " + ("none luks,noauto,nofail" if asks else f"/etc/cryptsetup-keys.d/muda-data.key luks,{SOFT}"))
         if asks:
             self.on_demand = ["systemd-cryptsetup@muda\\x2ddata.service"] + [f"data-{p}.mount" for p in PLACES if p in job["places"]] + (["data-memory-swapfile.swap"] if "memory" in job["places"] else [])
@@ -1039,11 +1052,18 @@ class Install:
                 run("umount", "-R", where, ok=(0, 1, 32))
                 time.sleep(.3)
         while self.opened:
-            name = self.opened.pop()
+            self.close(self.opened.pop())
+
+    @staticmethod
+    def close(name):
+        """A locked disk. While somebody still looks at it, it closes when the last one lets go, at the latest with the end of this program"""
+        try:
+            run("cryptsetup", "close", name)
+        except Refused:
             try:
-                run("cryptsetup", "close", name)
-            except Refused:  # it closes when the last one lets go, at the latest with the end of this program
                 run("cryptsetup", "close", "--deferred", name)
+            except Refused as problem:
+                note(f"{name} stays open: {problem}")
 
     def put_back(self):
         """Beside: after an error the table is written back as it was, so the free space is free again"""
