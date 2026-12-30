@@ -66,7 +66,7 @@ The first start asks a few questions, and every answer counts at once.
 
 It keeps itself new: once a day it looks for a new version, builds and checks it in the background, and uses it after the next sign in. Settings > Updates switches this off.
 
-A complete system on an ISO, with this desktop, is planned. The desktop will stay usable without it.
+How versions and updates work: [`docs/LTS.md`](docs/LTS.md). A complete system on an ISO, with this desktop, is planned. The desktop will stay usable without it.
 
 ## Make it yours
 | To make | Read |
@@ -75,7 +75,6 @@ A complete system on an ISO, with this desktop, is planned. The desktop will sta
 | A widget | [`docs/WIDGETS.md`](docs/WIDGETS.md) |
 | A part of a style, such as a bar | [`docs/SLOTS.md`](docs/SLOTS.md) |
 | A function that can be switched off | [`docs/MODULES.md`](docs/MODULES.md) |
-| Sure an update can be undone | [`docs/LTS.md`](docs/LTS.md) |
 
 ## Icons and names
 No file of Microsoft or Nothing is in here. The icons are free ones; genuine Windows icons can be imported from your own Windows ISO (`modules/windows-icons/import`) and stay on your PC. Windows is a trademark of Microsoft, Nothing of Nothing Technology. This project belongs to neither.
