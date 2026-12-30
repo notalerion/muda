@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
-Name=Check this computer
+Name=Test this computer
 Comment=What works on this computer, part by part
 Exec=qs -p /usr/local/lib/muda-check
-Icon=computer
+Icon=utilities-system-monitor
 Categories=System;
 Keywords=hardware;drivers;sound;test;

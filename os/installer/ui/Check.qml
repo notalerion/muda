@@ -51,7 +51,7 @@ Rectangle {
         spacing: 6
 
         Words {
-            text: T.tr("Check this computer")
+            text: T.tr("Test this computer")
             font.pixelSize: 28
             font.weight: 600
         }
@@ -185,7 +185,7 @@ Rectangle {
 
                     strong: true
                     text: `${modelData.name} (${modelData.size})`
-                    onClicked: { root.asking = ""; root.save(modelData.path); }
+                    onClicked: { const path = modelData.path; root.save(path); root.asking = ""; }
                 }
             }
             Small { visible: root.asking === "save"; text: T.tr("Look for a stick again"); onClicked: root.findSticks() }

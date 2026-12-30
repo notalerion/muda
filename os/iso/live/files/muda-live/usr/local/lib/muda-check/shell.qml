@@ -3,7 +3,7 @@ import Quickshell
 
 ShellRoot {
     FloatingWindow {
-        title: "Check this computer"
+        title: "Test this computer"
         implicitWidth: 980
         implicitHeight: 720
         color: "#1c1c1d"

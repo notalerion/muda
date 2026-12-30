@@ -3,7 +3,7 @@
 // English: [Spanish, Portuguese, German]
 const words = {
     "Not everything could be fetched": ["No se pudo descargar todo", "Não foi possível transferir tudo", "Nicht alles konnte geladen werden"],
-    "Check this computer": ["Comprobar este PC", "Verificar este PC", "Diesen PC prüfen"],
+    "Test this computer": ["Comprobar este PC", "Verificar este PC", "Diesen PC prüfen"],
     "Looking at the parts of this computer…": ["Mirando las piezas de este PC…", "A ver as peças deste PC…", "Die Teile dieses PCs werden angesehen…"],
     "Nothing was changed. Without names, addresses or serial numbers.": ["No se cambió nada. Sin nombres, direcciones ni números de serie.", "Nada foi alterado. Sem nomes, endereços nem números de série.", "Nichts wurde geändert. Ohne Namen, Adressen oder Seriennummern."],
     "The check does not answer. Try it again": ["La comprobación no responde. Prueba otra vez", "A verificação não responde. Tente de novo", "Die Prüfung antwortet nicht. Versuche es noch einmal"],

@@ -59,7 +59,7 @@ def number(path):
 
 
 def size(count):
-    return f"{count / 1e12:.1f} TB" if count >= 1e12 else f"{count / 1e9:.0f} GB"
+    return f"{count / 1e12:.1f} TB" if count >= 1e12 else f"{count / 1e9:.0f} GB" if count >= 1e9 else f"{count / 1e6:.0f} MB"
 
 
 def several(count, one, many=""):
@@ -313,7 +313,7 @@ def disks(seen):
     own = 0
     for path in sorted((SYS / "block").glob("*")):
         room = (number(path / "size") or 0) * 512
-        if "/devices/virtual/" in str(path.resolve()) or not room or re.search(r"boot\d|rpmb", path.name):
+        if "/devices/virtual/" in str(path.resolve()) or not room or re.search(r"boot\d|rpmb|^sr\d", path.name):
             continue
         kind = disk_kind(path)
         own += kind != "USB"
