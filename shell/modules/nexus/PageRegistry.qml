@@ -142,6 +142,7 @@ QtObject {
             label: Tr.tr("Privacy"),
             icon: "shield",
             description: Tr.tr("Recent files, camera, microphone, saved passwords"),
+            words: Tr.tr("diagnostics errors crash performance report"),
             category: "system"
         },
 

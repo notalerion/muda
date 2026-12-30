@@ -52,6 +52,7 @@ Scope {
     readonly property alias equaliser: equaliserService
     readonly property alias disks: disksService
     readonly property alias care: careService
+    readonly property alias diagnostics: diagnosticsService
     readonly property alias gamepads: gamepadsService
     readonly property alias known: knownService
     readonly property alias accounts: accountsService
@@ -113,6 +114,7 @@ Scope {
     StorageService { id: storageService }
     DisksService { id: disksService }
     CareService { id: careService; storage: storageService }
+    DiagnosticsService { id: diagnosticsService; style: profileService.name }
     SoundService { id: soundService; audio: audioService }
     EqualiserService { id: equaliserService }
     GamepadsService { id: gamepadsService }

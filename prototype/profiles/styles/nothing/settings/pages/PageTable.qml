@@ -35,6 +35,7 @@ QtObject {
         { index: 1130, name: "again", file: "AgainPage.qml", label: root.kit?.tr("Open again & sets") ?? "Open again & sets", icon: "history", description: "restore windows after restart session study work game set first start setup questions" },
         { index: 1131, name: "games", file: "GamesPage.qml", label: root.kit?.tr("Games") ?? "Games", icon: "games", description: "library steam epic gog lutris minecraft covers performance quiet" },
         { index: 1132, name: "touch", file: "TouchPage.qml", label: root.kit?.tr("Swipes & hot corners") ?? "Swipes & hot corners", icon: "mouse", description: "gesture three four fingers touchpad corner screen edge" },
+        { index: 1096, name: "diagnostics", file: "DiagnosticsPage.qml", label: root.kit?.tr("Diagnostics") ?? "Diagnostics", icon: "speed", description: "errors crash log performance memory processor report bug telemetry" },
         { index: 1095, name: "security", file: "SecurityPage.qml", label: root.kit?.tr("Security") ?? "Security", icon: "lock", replaces: "security", description: "tunnel vpn firewall kill switch private strict mode leak vault" }
     ]
 

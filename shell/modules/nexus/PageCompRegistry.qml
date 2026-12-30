@@ -191,7 +191,8 @@ QtObject {
                     Qt.resolvedUrl("pages/PrivacyPage.qml"),
                     Qt.resolvedUrl("pages/privacy/AppAccessPage.qml"),
                     Qt.resolvedUrl("pages/privacy/CredentialsPage.qml"),
-                    Qt.resolvedUrl("pages/privacy/CredentialPage.qml")
+                    Qt.resolvedUrl("pages/privacy/CredentialPage.qml"),
+                    Qt.resolvedUrl("pages/privacy/DiagnosticsPage.qml")
                 ]
             }
         },

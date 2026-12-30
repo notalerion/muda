@@ -54,6 +54,14 @@ Page {
     }
     LinkRow {
         page: root
+        visible: Boolean(root.services?.diagnostics)
+        icon: "error"
+        title: root.tr("Diagnostics & feedback")
+        sub: root.tr("Errors and performance, kept on this computer")
+        onOpened: root.go(1096, -1)
+    }
+    LinkRow {
+        page: root
         icon: "history"
         title: root.tr("Activity history")
         sub: root.tr("Which files you opened, and for how long that is kept")

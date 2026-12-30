@@ -74,6 +74,7 @@ Scope {
     readonly property alias equaliser: equaliserService
     readonly property alias disks: disksService
     readonly property alias care: careService
+    readonly property alias diagnostics: diagnosticsService
     readonly property alias gamepads: gamepadsService
     readonly property alias known: knownService
     readonly property alias accounts: accountsService
@@ -483,6 +484,15 @@ Scope {
 
         tr: Tr.tr
         storage: storageService
+    }
+
+    // Every style, also without a profile
+    DiagnosticsService {
+        id: diagnosticsService
+
+        tr: Tr.tr
+        style: root.active ? profileService.name : "default"
+        collects: true
     }
 
     SoundService {

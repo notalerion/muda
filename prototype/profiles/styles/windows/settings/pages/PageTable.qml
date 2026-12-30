@@ -79,6 +79,7 @@ QtObject {
         { index: 1092, name: "activity", file: "ActivityPage.qml", label: tr("Activity history"), parent: 1010, words: "recent files opened clear" },
         { index: 1093, name: "app-access", file: "AppAccessPage.qml", label: tr("App permissions"), parent: 1010, words: "camera microphone screen recording permission" },
         { index: 1094, name: "credentials", file: "CredentialsPage.qml", label: tr("Credential Manager"), parent: 1010, words: "passwords keyring wallet secrets" },
+        { index: 1096, name: "diagnostics", file: "DiagnosticsPage.qml", label: tr("Diagnostics & feedback"), parent: 1010, words: "errors crash log performance memory report bug telemetry" },
         { index: 1095, name: "security", file: "SecurityPage.qml", label: tr("Windows Security"), parent: 1010, words: "firewall vpn tunnel kill switch protection private strict leak vault" },
         { index: 1110, name: "update-history", file: "UpdateHistoryPage.qml", label: tr("Update history"), parent: 1011, words: "installed packages versions" },
         { index: 1111, name: "update-advanced", file: "UpdateAdvancedPage.qml", label: tr("Advanced options"), parent: 1011, words: "update active hours optional firmware aur flatpak pacnew" },

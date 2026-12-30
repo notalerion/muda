@@ -13,6 +13,7 @@
 #   muda phone              the window of the phone
 #   muda care [status|repair AREA|clean|backup|versions PATH]   repair, cleaning, backup
 #   muda updates [look|run|check|status]   system, programs and firmware, see modules/updates
+#   muda errors             what went wrong lately, how often, the newest last (modules/diagnostics)
 #   muda first-start        the questions of the first start again
 #   muda awake [on|off|status|90m|2h|until 18:30|while PROGRAM|screen on/off|lid on/off]
 #
@@ -936,6 +937,7 @@ case $action in
     near) near "$@" ;;
     phone) qs ipc --pid "$(cat "$runtime/muda-shell.up" 2>/dev/null)" call near phone ;;
     care) exec python3 -B "$tree/modules/care/care.py" "$@" ;;
+    errors) exec python3 -B "$tree/modules/diagnostics/diagnostics.py" errors ;;
     twindesk) twindesk "$@" ;;
     start-file) start_file "${1:-$share}" ;;
     help | -h | --help) usage ;;

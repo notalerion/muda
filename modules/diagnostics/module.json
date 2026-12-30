@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "name": "diagnostics",
+  "description": "Remembers errors and how the desktop does, on this computer only",
+  "provides": "diagnostics",
+  "needs": ["python3"],
+  "settings": [],
+  "hooks": {}
+}

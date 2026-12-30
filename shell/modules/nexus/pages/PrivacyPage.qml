@@ -112,6 +112,19 @@ PageBase {
             onConfirmed: root.privacy.clearRecent()
         }
 
+        SectionHeader {
+            text: Tr.tr("This desktop")
+        }
+
+        NavRow {
+            first: true
+            last: true
+            icon: "monitor_heart"
+            text: Tr.tr("Diagnostics")
+            subtext: Tr.tr("Errors and performance, kept on this computer")
+            onClicked: root.nState.openSubPage(4)
+        }
+
         NoteText {
             bad: true
             text: root.privacy?.error ?? ""
