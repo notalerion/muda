@@ -15,7 +15,7 @@ class AppEntry : public QObject {
     QML_UNCREATABLE("AppEntry instances can only be retrieved from an AppDb")
 
     // The actual DesktopEntry, but we don't have access to the type so it's a QObject
-    Q_PROPERTY(QObject* entry READ entry CONSTANT)
+    Q_PROPERTY(QObject* entry READ entry NOTIFY entryChanged)
 
     Q_PROPERTY(quint32 frequency READ frequency NOTIFY frequencyChanged)
     Q_PROPERTY(QString id READ id CONSTANT)
@@ -31,6 +31,8 @@ public:
     explicit AppEntry(QObject* entry, quint32 frequency, QObject* parent = nullptr);
 
     [[nodiscard]] QObject* entry() const;
+    // The same program, read anew by Quickshell
+    void setEntry(QObject* entry);
 
     [[nodiscard]] quint32 frequency() const;
     void setFrequency(quint32 frequency);
@@ -46,6 +48,7 @@ public:
     [[nodiscard]] QString keywords() const;
 
 signals:
+    void entryChanged();
     void frequencyChanged();
     void nameChanged();
     void commentChanged();
@@ -56,6 +59,8 @@ signals:
     void keywordsChanged();
 
 private:
+    void watch();
+
     QObject* m_entry;
     quint32 m_frequency;
 };

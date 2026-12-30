@@ -38,19 +38,8 @@ Item {
     readonly property var orderedPages: root.kit?.navPages(root.pages ?? []) ?? []
 
     readonly property var filteredPages: {
-        const list = root.orderedPages ?? [];
-        const q = root.searchQuery.trim().toLowerCase();
-        if (q === "")
-            return list;
-        const out = [];
-        for (let i = 0; i < list.length; i++) {
-            const p = list[i];
-            if (!p)
-                continue;
-            if (String(p.label ?? "").toLowerCase().includes(q) || String(p.description ?? "").toLowerCase().includes(q))
-                out.push(p);
-        }
-        return out;
+        const words = root.searchQuery.toLowerCase().split(/\s+/).filter(Boolean);
+        return words.length > 0 ? root.kit?.table?.findPages(words) ?? [] : root.orderedPages;
     }
 
     implicitWidth: root.kit?.navWidth ?? 312

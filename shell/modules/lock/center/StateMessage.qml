@@ -16,11 +16,11 @@ Item {
     readonly property string msg: {
         // Errors
         if (pam.fprint.state === Pam.Error)
-            return Tr.tr("FP ERROR: %1").arg(pam.fprint.message || pam.fprint.errorMessage);
+            return Tr.tr("The fingerprint could not be checked. Use your password.");
         if (pam.face.state === Pam.Error)
-            return Tr.tr("FACE ERROR: %1").arg(pam.face.message || pam.face.errorMessage);
+            return Tr.tr("The face could not be checked. Use your password.");
         if (pam.state === Pam.Error)
-            return Tr.tr("PW ERROR: %1").arg(pam.lockMessage || pam.passwordErrorMessage);
+            return pam.lockMessage || Tr.tr("The password could not be checked");
 
         // Fprint/face fail
         if (pam.state !== Pam.MaxTries) {

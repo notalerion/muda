@@ -66,7 +66,11 @@ Item {
                 width: parent.width
                 sub: true
                 font.capitalization: root.look.capitals ? Font.AllUppercase : Font.MixedCase
-                text: Qt.locale(root.engine.services?.i18n?.locale || "en_US").toString(root.engine.services?.clock?.date?.getTime() > 0 ? root.engine.services.clock.date : new Date(), "dddd, d MMMM")
+                text: {
+                    const locale = Qt.locale(root.engine.services?.i18n?.locale || "en_US");
+                    const now = root.engine.services?.clock?.date?.getTime() > 0 ? root.engine.services.clock.date : new Date();
+                    return locale.toString(now, locale.name === "en_US" ? "dddd, MMMM d" : "dddd, d MMMM");
+                }
             }
 
             Num {

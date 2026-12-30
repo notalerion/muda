@@ -19,7 +19,7 @@ Scope {
         // qmllint enable unresolved-type
         name: "nexus"
         description: "Open nexus"
-        onPressed: WindowFactory.create()
+        onPressed: WindowFactory.open()
     }
 
     // qmllint disable unresolved-type
@@ -154,6 +154,11 @@ Scope {
 
     InternalIpc.Handler {
         function open(): void {
+            WindowFactory.open();
+        }
+
+        // One more window
+        function another(): void {
             WindowFactory.create();
         }
 

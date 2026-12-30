@@ -338,7 +338,7 @@ Scope {
                 root.finishAuth("");
                 return;
             }
-            let msg = pam.passwordErrorMessage || pam.lockMessage;
+            let msg = pam.lockMessage || (pam.passwordErrorMessage ? Tr.tr("The password could not be checked") : "");
             if (!msg) {
                 if (res === PamResult.MaxTries)
                     msg = Tr.tr("Too many attempts");
@@ -352,7 +352,7 @@ Scope {
 
         function onError(err: int): void {
             if (!pam.passwd.active && root.authBusy)
-                root.finishAuth(PamError.toString(err));
+                root.finishAuth(Tr.tr("The password could not be checked"));
         }
     }
 

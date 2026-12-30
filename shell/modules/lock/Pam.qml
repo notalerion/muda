@@ -39,11 +39,18 @@ Scope {
     property string passwordErrorMessage: ""
     property int state
     property string buffer
+    property real keyAt
 
     signal flashMsg
 
     function handleKey(event: KeyEvent): void {
         if (passwd.active)
+            return;
+
+        // The space that wakes the screen is no part of the password; a second one is
+        const waking = event.key === Qt.Key_Space && buffer === "" && Date.now() - keyAt > 5000;
+        keyAt = Date.now();
+        if (waking)
             return;
 
         // Trigger face auth on enter while empty buffer

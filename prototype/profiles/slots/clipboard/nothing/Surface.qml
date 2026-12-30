@@ -138,9 +138,9 @@ Scope {
 
             width: 260
             height: rows.height + 16
-            radius: 20
+            radius: root.tokens.plain ? 25 : 20
             color: theme.s1
-            border.width: 1
+            border.width: root.tokens.plain ? 0 : 1
             border.color: theme.s3
             focus: true
             Component.onCompleted: menu.forceActiveFocus()
@@ -157,7 +157,8 @@ Scope {
                 y: 8
                 width: parent.width - 16
 
-                GlyphLabel {
+                KeyText {
+                    tokens: root.tokens
                     visible: menu.asking
                     width: parent.width
                     padding: 12
@@ -186,7 +187,8 @@ Scope {
                         radius: 14
                         color: choiceArea.containsMouse ? theme.s3 : "transparent"
 
-                        GlyphLabel {
+                        KeyText {
+                            tokens: root.tokens
                             x: 12
                             anchors.verticalCenter: parent.verticalCenter
                             text: root.tr(choice.modelData.text)
@@ -213,9 +215,9 @@ Scope {
         Rectangle {
             width: 440
             height: Math.min(560, root.height - 80)
-            radius: 28
+            radius: root.tokens.plain ? 25 : 28
             color: theme.s1
-            border.width: 1
+            border.width: root.tokens.plain ? 0 : 1
             border.color: theme.s3
 
             Component.onCompleted: {
@@ -228,7 +230,8 @@ Scope {
                 anchors.fill: parent
             }
 
-            GlyphLabel {
+            KeyText {
+                tokens: root.tokens
                 x: 24
                 y: 24
                 text: root.tr("Clipboard")
@@ -236,7 +239,8 @@ Scope {
                 px: 13
             }
 
-            GlyphLabel {
+            KeyText {
+                tokens: root.tokens
                 anchors.right: parent.right
                 anchors.rightMargin: 24
                 y: 24
@@ -254,7 +258,8 @@ Scope {
                 }
             }
 
-            GlyphLabel {
+            KeyText {
+                tokens: root.tokens
                 anchors.centerIn: parent
                 width: parent.width - 64
                 horizontalAlignment: Text.AlignHCenter
@@ -320,7 +325,7 @@ Scope {
                         maximumLineCount: 3
                         elide: Text.ElideRight
                         color: theme.fg
-                        font.family: theme.fonts.mono
+                        font.family: root.tokens.plain ? root.tokens.fontFamily : theme.fonts.mono
                         font.pixelSize: 13
                     }
 
@@ -357,11 +362,23 @@ Scope {
                                 width: 40
                                 height: 40
 
+                                readonly property color ink: button.modelData.lit ? theme.accent : buttonArea.containsMouse ? theme.fg : theme.grey
+
                                 DotIcon {
                                     anchors.centerIn: parent
+                                    visible: !root.tokens.plain
                                     name: button.modelData.icon
                                     size: 18
-                                    color: button.modelData.lit ? theme.accent : buttonArea.containsMouse ? theme.fg : theme.grey
+                                    color: button.ink
+                                }
+
+                                Text {
+                                    anchors.centerIn: parent
+                                    visible: Boolean(root.tokens.plain)
+                                    text: button.modelData.icon
+                                    color: button.ink
+                                    font.family: "Material Symbols Rounded"
+                                    font.pixelSize: 20
                                 }
 
                                 MouseArea {

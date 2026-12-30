@@ -148,16 +148,24 @@ local function opened(win)
     end
 end
 
-local function closing(win)
-    if not plain(win) or sibling(win) then return end
-    local class = win.class:lower()
-    if closed[class] == win.monitor.name then return end
-    closed[class] = win.monitor.name
+local writing
+local function write_closed()
+    if not writing then return end
+    writing = nil
     local file = io.open(closed_path .. ".tmp", "w")
     if not file then return end
     file:write(json.encode({ version = 1, screens = closed }))
     file:close()
     os.rename(closed_path .. ".tmp", closed_path)
+end
+
+local function closing(win)
+    if not plain(win) or sibling(win) then return end
+    local class = win.class:lower()
+    if closed[class] == win.monitor.name then return end
+    closed[class] = win.monitor.name
+    -- Not in the frame in which the window goes: the disk may let the compositor wait
+    writing = writing or hl.timer(write_closed, { timeout = 1000, type = "oneshot" })
 end
 
 -- ── No window between the screens ─────────────────────────────
@@ -236,6 +244,7 @@ function M.start()
     M.read()
     hl.on("window.open", opened)
     hl.on("window.close", closing)
+    hl.on("config.unload", write_closed)
     hl.on("window.open", look)
     hl.on("window.active", function(win)
         active = win ~= nil

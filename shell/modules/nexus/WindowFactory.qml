@@ -12,6 +12,28 @@ import qs.services
 Singleton {
     id: root
 
+    // The window opened last, if it is still there
+    property var last: null
+
+    // One window for every way in: an open one comes to the front and goes to the page. -1: no page in particular
+    function open(page = -1): void {
+        const win = root.last;
+        if (!win) {
+            root.create(null, page >= 0 ? { initialPage: page } : {});
+            return;
+        }
+        const own = Hypr.toplevels.values.find(t => t.title === win.title && Hypr.ipc(t)?.class === "org.quickshell");
+        if (page >= 0)
+            win.show(page);
+        if (!own)
+            return;
+        if (Hypr.isMinimized(own))
+            Hypr.restoreWindow(own.address);
+        else
+            Hypr.focusWindow(own.address);
+    }
+
+    // Always one more
     function create(parent: Item, props: var): void {
         nexusComp.createObject(parent ?? dummy, props);
     }
@@ -25,6 +47,16 @@ Singleton {
 
         FloatingWindow {
             id: win
+
+            function show(page: int): void {
+                nexus.show(page);
+            }
+
+            Component.onCompleted: root.last = win
+            Component.onDestruction: {
+                if (root.last === win)
+                    root.last = null;
+            }
 
             property int initialPage: {
                 const raw = String(Quickshell.env("MUDA_NEXUS_PAGE") || "").trim();
@@ -59,7 +91,7 @@ Singleton {
 
             title: SettingsKit.active
                 ? String(SettingsKit.strings.appTitle ?? Tr.tr("Settings"))
-                : Tr.tr("Nexus — %1").arg(PageRegistry.pages[nexus.nState.currentPageIdx]?.label ?? "")
+                : Tr.tr("Settings — %1").arg(PageRegistry.pages[nexus.nState.currentPageIdx]?.label ?? "")
 
             Nexus {
                 id: nexus

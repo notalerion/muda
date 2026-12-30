@@ -7,6 +7,11 @@ import "services"
 Scope {
     id: root
 
+    // The last moment all of this is there: what outlives it lets go now (styles/windows/Looks.qml)
+    signal ending()
+
+    Component.onDestruction: root.ending()
+
     readonly property alias profile: profileService
     readonly property alias clock: clockService
     readonly property alias wm: wmService
@@ -37,6 +42,7 @@ Scope {
     readonly property alias emoji: emojiService
     readonly property alias layouts: layoutsService
     readonly property alias shortcuts: shortcutsService
+    readonly property alias menuGrab: menuGrabService
     readonly property alias magnifier: magnifierService
     readonly property alias access: accessService
     readonly property alias timelang: timelangService
@@ -121,6 +127,10 @@ Scope {
     KnownService { id: knownService; displays: displaysService; system: systemService; taskbar: taskbarService; wallpaper: wallpaperService; inputs: inputsService }
 
     AccountsService { id: accountsService }
+
+    MenuGrabService {
+        id: menuGrabService
+    }
 
     MagnifierService {
         id: magnifierService

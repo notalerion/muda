@@ -29,12 +29,22 @@ Item {
         { id: "programs", title: Tr.tr("Add the programs you need"), sub: Tr.tr("More can come later."), there: root.service.groups.length > 0 },
         { id: "privacy", title: Tr.tr("Choose your privacy level"), sub: Tr.tr("What this computer remembers and what programs may use."), there: true },
         { id: "ready", title: Tr.tr("You're all set"), sub: Tr.tr("All of this can be changed later in Settings."), there: true }
-    ].filter(s => s.there)
+    ].filter(s => s.there && !(root.service.stored.answered ?? []).includes(s.id))
     property string at: root.service.stored.step || "language"
     readonly property int number: Math.max(0, root.steps.findIndex(s => s.id === root.at))
     readonly property var step: root.steps[root.number]
     readonly property bool last: root.number === root.steps.length - 1
 
+    readonly property bool online: !root.all.network.running || root.all.network.online
+    // "Next" installs what is ticked and goes on while it runs
+    readonly property bool installs: root.step.id === "programs" && root.online && !root.service.installing && root.service.chosen.length > 0
+    readonly property string programsText: root.service.error || (root.service.installing ? root.service.progress || Tr.tr("Installing...") : root.service.installed ? Tr.tr("Installed") : "")
+
+    function next(): void {
+        if (root.installs)
+            root.service.install();
+        root.go(1);
+    }
     function go(by: int): void {
         const next = root.steps[root.number + by];
         if (!next)
@@ -43,7 +53,47 @@ Item {
         root.service.save({ step: next.id });
     }
 
+    // By keyboard: Enter is "Next", Tab and the arrows go from one answer to the next
+    function move(event: var, forward: bool): void {
+        const next = (root.Window.activeFocusItem ?? root).nextItemInFocusChain(forward);
+        event.accepted = true;
+        next?.forceActiveFocus(Qt.TabFocusReason);
+    }
+    function enter(event: var): void {
+        event.accepted = true;
+        if (!event.isAutoRepeat)
+            root.next();
+    }
+
+    focus: true
+    Keys.onReturnPressed: event => root.enter(event)
+    Keys.onEnterPressed: event => root.enter(event)
+    Keys.onUpPressed: event => root.move(event, false)
+    Keys.onLeftPressed: event => root.move(event, false)
+    Keys.onDownPressed: event => root.move(event, true)
+    Keys.onRightPressed: event => root.move(event, true)
+
+    Connections {
+        target: root.Window.window
+
+        // In a long list what has the keyboard comes into sight
+        function onActiveFocusItemChanged(): void {
+            const item = root.Window.activeFocusItem;
+            let list = item?.parent ?? null;
+            while (list && list !== root && !(list instanceof Flickable))
+                list = list.parent;
+            if (!(list instanceof Flickable))
+                return;
+            const y = item.mapToItem(list.contentItem, 0, 0).y;
+            if (y < list.contentY)
+                list.contentY = Math.max(list.originY, y - 4);
+            else if (y + item.height > list.contentY + list.height)
+                list.contentY = y + item.height + 4 - list.height;
+        }
+    }
+
     Component.onCompleted: {
+        root.forceActiveFocus();
         root.service.loadPrograms();
         root.all.timelang.loadLanguages();
         root.all.layouts.load();
@@ -174,7 +224,10 @@ Item {
                     privacy: privacyStep,
                     ready: readyStep
                 })[root.step.id]
-            onLoaded: appear.restart()
+            onLoaded: {
+                appear.restart();
+                root.forceActiveFocus();
+            }
 
             NumberAnimation {
                 id: appear
@@ -212,8 +265,8 @@ Item {
                 }
                 LookButton {
                     primary: true
-                    text: root.last ? Tr.tr("Start") : Tr.tr("Next")
-                    onClicked: root.go(1)
+                    text: root.last ? Tr.tr("Start") : root.installs ? Tr.tr("Install %1 and go on").arg(root.service.chosen.length) : Tr.tr("Next")
+                    onClicked: root.next()
                 }
             }
         }
@@ -223,6 +276,7 @@ Item {
         clip: true
         spacing: Look.windows ? 4 : 6
         boundsBehavior: Flickable.StopAtBounds
+        keyNavigationEnabled: false
     }
 
     Component {
@@ -249,6 +303,11 @@ Item {
                 width: parent.width
                 icon: "search"
                 hint: Tr.tr("Find a language or country")
+                keepsEnter: text !== ""
+                onAccepted: {
+                    if (text !== "")
+                        input.nextItemInFocusChain().forceActiveFocus(Qt.TabFocusReason);
+                }
             }
             Rows {
                 anchors.fill: parent
@@ -330,6 +389,11 @@ Item {
                     width: parent.width
                     icon: "search"
                     hint: Tr.tr("Add another layout")
+                    keepsEnter: text !== ""
+                    onAccepted: {
+                        if (text !== "")
+                            input.nextItemInFocusChain().forceActiveFocus(Qt.TabFocusReason);
+                    }
                 }
             }
             Rows {
@@ -605,6 +669,18 @@ Item {
                     color: area.containsMouse ? Look.cardHover : Look.card
                     border.width: card.chosen ? 2 : 1
                     border.color: card.chosen ? Look.button : Look.fieldLine
+                    activeFocusOnTab: true
+                    Keys.onSpacePressed: styles.switchTo(card.modelData.name)
+                    Keys.onReturnPressed: event => card.enter(event)
+                    Keys.onEnterPressed: event => card.enter(event)
+
+                    function enter(event: var): void {
+                        event.accepted = !card.chosen;
+                        if (!card.chosen && !event.isAutoRepeat)
+                            styles.switchTo(card.modelData.name);
+                    }
+
+                    LookRing {}
 
                     // A tall part of the real desktop in that style
                     Image {
@@ -717,6 +793,18 @@ Item {
                         color: dot.modelData
                         border.width: dot.chosen ? 3 : 0
                         border.color: Look.fg
+                        activeFocusOnTab: true
+                        Keys.onSpacePressed: page.accent.pick(dot.modelData)
+                        Keys.onReturnPressed: event => dot.enter(event)
+                        Keys.onEnterPressed: event => dot.enter(event)
+
+                        function enter(event: var): void {
+                            event.accepted = !dot.chosen;
+                            if (!dot.chosen && !event.isAutoRepeat)
+                                page.accent.pick(dot.modelData);
+                        }
+
+                        LookRing {}
 
                         LookIcon {
                             anchors.centerIn: parent
@@ -913,27 +1001,17 @@ Item {
                     }
                 }
             }
-            Row {
+            LookText {
                 id: action
 
                 anchors.bottom: parent.bottom
-                spacing: 14
-
-                LookButton {
-                    enabled: !root.service.installing && root.service.chosen.length > 0
-                    text: root.service.installing ? Tr.tr("Installing...") : Tr.tr("Install %1").arg(root.service.chosen.length)
-                    onClicked: root.service.install()
-                }
-                LookText {
-                    width: page.width - 180
-                    anchors.verticalCenter: parent.verticalCenter
-                    soft: true
-                    font.pixelSize: 12
-                    maximumLineCount: 2
-                    elide: Text.ElideRight
-                    color: root.service.error ? Look.bad : Look.subfg
-                    text: root.service.error || root.service.progress || (root.service.installed ? Tr.tr("Installed") : Tr.tr("The whole system is brought up to date with them. You can go on meanwhile."))
-                }
+                width: parent.width
+                soft: true
+                font.pixelSize: 12
+                maximumLineCount: 2
+                elide: Text.ElideRight
+                color: root.service.error ? Look.bad : Look.subfg
+                text: root.programsText || (root.online ? Tr.tr("The whole system is brought up to date with them. You can go on meanwhile.") : Tr.tr("There is no internet, so nothing is installed now. You can add programs later."))
             }
         }
     }
@@ -1011,6 +1089,17 @@ Item {
                     sub: modelData.sub
                     onClicked: modelData.run?.()
                 }
+            }
+            LookText {
+                visible: root.programsText !== ""
+                width: parent.width
+                topPadding: 8
+                soft: true
+                font.pixelSize: 12
+                maximumLineCount: 3
+                elide: Text.ElideRight
+                color: root.service.error ? Look.bad : Look.subfg
+                text: Tr.tr("Programs: %1").arg(root.programsText)
             }
         }
     }

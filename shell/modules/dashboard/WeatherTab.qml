@@ -31,7 +31,7 @@ Item {
                 spacing: Tokens.spacing.extraSmall
 
                 StyledText {
-                    text: Weather.city || Tr.tr("Loading...")
+                    text: Weather.city || (Weather.failed ? Tr.tr("Weather unavailable") : Tr.tr("Loading..."))
                     font: Tokens.font.body.builders.large.size(28).weight(Font.DemiBold).build()
                     color: Colours.palette.onSurface
                 }

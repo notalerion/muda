@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Pictures of every page of the installer, without a screen: os/test/ui-shots [FOLDER]
+set -euo pipefail
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+to=$(realpath "${1:-$here/../../build/shots}")
+rm -f "$to"/instalador-[0-9][0-9]-*.png  # its own of before: a page may be gone
+QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software exec timeout 60 qml6 "$here/ui-shots.qml" -- "$to"

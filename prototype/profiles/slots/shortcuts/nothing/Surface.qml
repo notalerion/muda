@@ -99,6 +99,9 @@ KeyPanel {
                 id: row
 
                 required property var modelData
+                required property int index
+                // A second key for the same thing: its name stands once
+                readonly property bool more: !row.heading && panel.found[row.index - 1]?.text === row.modelData.text
                 readonly property bool heading: row.modelData.title !== undefined
                 readonly property bool waiting: !row.heading && root.source.waiting === row.modelData.id
 
@@ -113,8 +116,8 @@ KeyPanel {
                     width: parent.width - keys.width - 90
                     elide: Text.ElideRight
                     tokens: root.tokens
-                    text: root.tr(row.heading ? row.modelData.title : row.modelData.text)
-                    color: row.heading ? root.theme.grey : root.theme.fg
+                    text: row.more ? root.tr("or") : root.tr(row.heading ? row.modelData.title : row.modelData.text)
+                    color: row.heading || row.more ? root.theme.grey : root.theme.fg
                     px: row.heading ? 10 : 12
                 }
 

@@ -146,7 +146,6 @@ QtObject {
         const iconForKey = {
             appearance: "palette",
             wallpaper: "palette",
-            styles: "palette",
             network: "wifi",
             wifi: "wifi",
             bluetooth: "devices_other",
@@ -177,14 +176,13 @@ QtObject {
             about: "info",
             system: "info"
         };
+        const named = PageRegistry.pages.findIndex(p => p.id === key);
+        if (named >= 0)
+            return named;
         const targetIcon = iconForKey[key] ?? key;
-        for (let i = 0; i < PageRegistry.pages.length; i++) {
-            const p = PageRegistry.pages[i];
-            if (p.id && String(p.id).toLowerCase() === key)
-                return i;
-            if (String(p.icon ?? "").toLowerCase() === targetIcon)
-                return i;
-        }
+        const pictured = PageRegistry.pages.findIndex(p => p.icon === targetIcon);
+        if (pictured >= 0)
+            return pictured;
         for (let i = 0; i < PageRegistry.pages.length; i++) {
             if (String(PageRegistry.pages[i].category ?? "").toLowerCase() === key)
                 return i;
@@ -193,6 +191,6 @@ QtObject {
     }
 
     function openSettings(page) {
-        WindowFactory.create(null, { initialPage: resolveSettingsPageIndex(page) });
+        WindowFactory.open(resolveSettingsPageIndex(page));
     }
 }

@@ -118,6 +118,6 @@ Item {
         anchors.bottom: parent.bottom
         anchors.horizontalCenter: parent.horizontalCenter
         font.pixelSize: 15
-        text: root.w.locale.toString(root.now, "dddd, d MMMM")
+        text: root.w.locale.toString(root.now, root.w.locale.name === "en_US" ? "dddd, MMMM d" : "dddd, d MMMM")
     }
 }

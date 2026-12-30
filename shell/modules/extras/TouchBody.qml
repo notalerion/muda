@@ -102,7 +102,7 @@ Column {
     LookText {
         width: parent.width
         soft: true
-        font.pixelSize: 12
+        font.pixelSize: Look.subText
         text: Tr.tr("Left and right are on the page Touchpad.")
     }
     LookText {

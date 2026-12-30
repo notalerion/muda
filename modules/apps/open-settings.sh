@@ -8,6 +8,11 @@ try_qs() {
     qs ipc "$@" call nexus open >/dev/null 2>&1
 }
 
+# The shell that `muda` started
+if pid=$(cat "${XDG_RUNTIME_DIR:-/run/user/$UID}/muda-shell.up" 2>/dev/null) && try_qs --pid "$pid"; then
+    exit 0
+fi
+
 if [[ -n "${MUDA_SHELL:-}" ]] && try_qs -p "$MUDA_SHELL"; then
     exit 0
 fi
@@ -27,7 +32,7 @@ if command -v qs >/dev/null 2>&1; then
         if try_qs --pid "$pid"; then
             exit 0
         fi
-    done < <(qs list --all 2>/dev/null | sed -n 's/.*PID:[[:space:]]*\([0-9][0-9]*\).*/\1/p')
+    done < <(qs list --all 2>/dev/null | sed -n 's/.*\(PID\|Process ID\):[[:space:]]*\([0-9][0-9]*\).*/\2/p')
 fi
 
 if try_qs -c caelestia; then

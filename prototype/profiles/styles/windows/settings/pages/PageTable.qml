@@ -162,6 +162,17 @@ QtObject {
         return (idx >= 1000 ? root.page(idx)?.label : root.shared[idx]?.[1]) ?? rawTitle;
     }
 
+    // Every word must fit. Left out: pages about one thing that is chosen on the page before
+    function findPages(words: var): var {
+        return root.own.filter(p => {
+            const text = `${p.label} ${p.words ?? ""}`.toLowerCase();
+            return ![1032, 1041, 1045, 1046, 1047, 1091, 1101, 1106].includes(p.index) && words.every(w => text.includes(w));
+        }).map(p => {
+            const icon = root.page(root.navOwner(p.index)).name;
+            return { origIndex: p.index, label: p.label, icon: icon === "updates" ? "update" : icon };
+        });
+    }
+
     function navPages(raw: var): var {
         return root.own.filter(p => p.nav).map(p => ({
                     origIndex: p.index,

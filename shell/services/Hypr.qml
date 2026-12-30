@@ -56,7 +56,7 @@ Singleton {
         return workspaceByAddress(mon?.lastIpcObject.specialWorkspace?.address ?? "");
     }
 
-    // What Hyprland says of each window, by address: { ipc, workspace, monitor }. Bindings read this, never lastIpcObject
+    // What Hyprland says of each window, by address: { text, ipc, workspace, monitor }. Bindings read this, never lastIpcObject
     // of a window: Quickshell announces title, workspace and lastIpcObject as one group, and when the first one makes a
     // binding let go of a later one, Qt calls what is already gone and the shell crashes
     property var windowFacts: ({})
@@ -69,27 +69,10 @@ Singleton {
         return windowFacts[toplevel?.address ?? ""]?.ipc ?? null;
     }
 
-    function _sameIpc(a: var, b: var): bool {
-        if (a === b)
-            return true;
-        if (!a || !b)
-            return false;
-        if (a.class !== b.class || a.initialClass !== b.initialClass || a.title !== b.title
-            || a.mapped !== b.mapped || a.floating !== b.floating || a.pinned !== b.pinned
-            || a.fullscreen !== b.fullscreen || a.focusHistoryID !== b.focusHistoryID
-            || a.inhibitingIdle !== b.inhibitingIdle || a.contentType !== b.contentType || a.pid !== b.pid
-            || a.workspace?.id !== b.workspace?.id || a.workspace?.name !== b.workspace?.name)
-            return false;
-        if ((a.at?.[0] ?? 0) !== (b.at?.[0] ?? 0) || (a.at?.[1] ?? 0) !== (b.at?.[1] ?? 0)
-            || (a.size?.[0] ?? 0) !== (b.size?.[0] ?? 0) || (a.size?.[1] ?? 0) !== (b.size?.[1] ?? 0))
-            return false;
-        const ta = a.tags ?? [], tb = b.tags ?? [];
-        if (ta.length !== tb.length)
-            return false;
-        for (let i = 0; i < ta.length; i++)
-            if (ta[i] !== tb[i])
-                return false;
-        return true;
+    // The fields a change of which counts
+    function _ipcText(w: var): string {
+        return JSON.stringify([w?.class, w?.initialClass, w?.title, w?.mapped, w?.floating, w?.pinned, w?.fullscreen, w?.focusHistoryID,
+            w?.inhibitingIdle, w?.contentType, w?.pid, w?.workspace?.id, w?.workspace?.name, w?.at, w?.size, w?.tags]);
     }
 
     function scheduleWindowFacts(): void {
@@ -108,11 +91,13 @@ Singleton {
         for (const t of vals) {
             const mon = t.monitor?.name ?? "";
             const old = prev[t.address];
-            if (old && old.workspace === t.workspace && old.monitor === mon && _sameIpc(old.ipc, t.lastIpcObject)) {
+            const text = _ipcText(t.lastIpcObject);
+            if (old && old.workspace === t.workspace && old.monitor === mon && old.text === text) {
                 out[t.address] = old;
             } else {
                 changed = true;
-                out[t.address] = { ipc: t.lastIpcObject, workspace: t.workspace, monitor: mon };
+                // A copy to the bottom: lastIpcObject itself stays tied to the window and changes later
+                out[t.address] = { text, ipc: JSON.parse(JSON.stringify(t.lastIpcObject ?? null)), workspace: t.workspace, monitor: mon };
             }
         }
         if (changed)
@@ -349,23 +334,33 @@ Singleton {
     property bool _refreshQueued: false
     property var _wanted: ({ toplevels: false, workspaces: false, monitors: false })
 
+    property real _asked: 0
+
     function _refreshWanted(): void {
+        _asked = Date.now();
         if (_wanted.toplevels)
             Hyprland.refreshToplevels();
         if (_wanted.workspaces)
             Hyprland.refreshWorkspaces();
         if (_wanted.monitors)
             Hyprland.refreshMonitors();
+        if (!settled.running)
+            _wanted = { toplevels: false, workspaces: false, monitors: false };
     }
 
-    // Once for all events of a moment, and again when it is quiet: Quickshell drops a request while the one before is
-    // on its way (up to 300 ms when the shell is busy), and a window that opened just then would be missing
-    function _queueRefresh(top: bool, ws: bool, mon: bool): void {
+    // Once for all events of a moment. The compositor answers between two pictures, so it is asked again only where
+    // the first answer can be wrong: a window that still finds its place (moves), or a request so soon after another
+    // that Quickshell may have dropped it (up to 300 ms when the shell is busy)
+    function _queueRefresh(top: bool, ws: bool, mon: bool, moves = false): void {
         _wanted.toplevels = _wanted.toplevels || top;
         _wanted.workspaces = _wanted.workspaces || ws;
         _wanted.monitors = _wanted.monitors || mon;
-        settled.round = 0;
-        settled.restart();
+        if (leaving.running && !moves)
+            return;
+        if (moves || settled.running || Date.now() - _asked < 300) {
+            settled.round = 0;
+            settled.restart();
+        }
         if (_refreshQueued)
             return;
         _refreshQueued = true;
@@ -375,19 +370,27 @@ Singleton {
         });
     }
 
+    // A closed window leaves the lists by the event alone. The rest (order of use, counts) waits until it has faded
+    Timer {
+        id: leaving
+
+        interval: 250
+        onTriggered: root._queueRefresh(true, true, false)
+    }
+
     Timer {
         id: settled
 
         property int round: 0
 
-        interval: round === 0 ? 150 : 1000
+        interval: round === 0 ? 500 : 1000
         onTriggered: {
             root._refreshWanted();
             round += 1;
-            if (round < 2 || (round < 10 && root.toplevels.values.some(t => !root.closed[t.address] && !t.lastIpcObject.class)))
+            if (round < 10 && root.toplevels.values.some(t => !root.closed[t.address] && !t.lastIpcObject.class)) {
+                root._wanted.toplevels = true;
                 restart();
-            else
-                root._wanted = { toplevels: false, workspaces: false, monitors: false };
+            }
         }
     }
 
@@ -408,14 +411,17 @@ Singleton {
                 root.reloadDynamicConfs();
             } else if (["workspace", "moveworkspace", "activespecial", "focusedmon"].includes(n)) {
                 root._queueRefresh(false, true, true);
-            } else if (["openwindow", "closewindow", "movewindow"].includes(n)) {
-                root._queueRefresh(true, true, false);
+            } else if (n === "closewindow") {
+                if (!leaving.running)
+                    leaving.start();
+            } else if (n === "openwindow" || n === "movewindow") {
+                root._queueRefresh(true, true, false, true);
             } else if (n.includes("mon")) {
                 root._queueRefresh(false, false, true);
             } else if (n.includes("workspace")) {
                 root._queueRefresh(false, true, false);
             } else if (n.includes("window") || n.includes("group") || ["pin", "fullscreen", "changefloatingmode", "minimize", "minimized"].includes(n)) {
-                root._queueRefresh(true, false, false);
+                root._queueRefresh(true, false, false, n !== "activewindow");
             }
         }
 

@@ -23,6 +23,10 @@ AppEntry::AppEntry(QObject* entry, unsigned int frequency, QObject* parent)
     : QObject(parent)
     , m_entry(entry)
     , m_frequency(frequency) {
+    watch();
+}
+
+void AppEntry::watch() {
     const auto* mo = m_entry->metaObject();
     const auto* tmo = &AppEntry::staticMetaObject;
 
@@ -41,6 +45,33 @@ AppEntry::AppEntry(QObject* entry, unsigned int frequency, QObject* parent)
 
 QObject* AppEntry::entry() const {
     return m_entry;
+}
+
+void AppEntry::setEntry(QObject* entry) {
+    if (m_entry == entry)
+        return;
+
+    const auto* mo = &AppEntry::staticMetaObject;
+    const auto read = [this, mo] {
+        QVariantList out;
+        for (int i = mo->propertyOffset(); i < mo->propertyCount(); ++i)
+            out << (qstrcmp(mo->property(i).name(), "entry") == 0 ? QVariant() : mo->property(i).read(this));
+        return out;
+    };
+
+    const auto before = read();
+    if (m_entry)
+        QObject::disconnect(m_entry, nullptr, this, nullptr);
+    m_entry = entry;
+    watch();
+    const auto after = read();
+
+    emit entryChanged();
+    for (qsizetype i = 0; i < before.size(); ++i) {
+        const auto prop = mo->property(mo->propertyOffset() + static_cast<int>(i));
+        if (before[i] != after[i] && prop.hasNotifySignal())
+            prop.notifySignal().invoke(this);
+    }
 }
 
 quint32 AppEntry::frequency() const {
@@ -174,6 +205,11 @@ void AppDb::setEntries(const QObjectList& entries) {
     }
 
     m_entries = entries;
+    // Quickshell makes a program anew at each look when it lies in two folders: the same one for us
+    for (auto* entry : entries) {
+        if (auto* app = entry ? m_apps.value(entry->property("id").toString()) : nullptr)
+            app->setEntry(entry);
+    }
     emit entriesChanged();
 
     m_timer->start();

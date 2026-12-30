@@ -73,9 +73,19 @@ Flow {
         }
     }
 
+    // All as high as the one with the most words
+    readonly property real tallest: {
+        let most = 76;
+        for (let i = 0; i < cards.count; i++)
+            most = Math.max(most, (cards.itemAt(i)?.needs ?? 0));
+        return most;
+    }
+
     spacing: 8
 
     Repeater {
+        id: cards
+
         model: root.ways
 
         Rectangle {
@@ -85,7 +95,30 @@ Flow {
             readonly property bool chosen: card.modelData.value === root.value
 
             width: (root.width - (root.columns - 1) * root.spacing) / root.columns
-            height: 76
+            height: root.tallest
+            readonly property real needs: words.implicitHeight + 24
+            activeFocusOnTab: true
+            Keys.onSpacePressed: root.picked(card.modelData.value)
+            Keys.onReturnPressed: event => card.enter(event)
+            Keys.onEnterPressed: event => card.enter(event)
+
+            // On the one that is chosen already the page may take the key
+            function enter(event: var): void {
+                event.accepted = !card.chosen;
+                if (!card.chosen && !event.isAutoRepeat)
+                    root.picked(card.modelData.value);
+            }
+
+            Rectangle {
+                anchors.fill: parent
+                anchors.margins: 3
+                visible: card.activeFocus
+                radius: Math.max(0, card.radius - 3)
+                color: "transparent"
+                border.width: 2
+                border.color: root.fg
+            }
+
             radius: root.kit?.cardRadius ?? 6
             color: area.containsMouse ? (root.kit?.cardHover ?? "#22ffffff") : "transparent"
             border.width: card.chosen ? 2 : 1
@@ -116,6 +149,8 @@ Flow {
             }
 
             Column {
+                id: words
+
                 anchors {
                     left: picture.right
                     leftMargin: 14
@@ -139,7 +174,7 @@ Flow {
                     width: parent.width
                     text: card.modelData.sub
                     wrapMode: Text.Wrap
-                    maximumLineCount: 2
+                    maximumLineCount: 4
                     elide: Text.ElideRight
                     color: root.subfg
                     font.pixelSize: 12

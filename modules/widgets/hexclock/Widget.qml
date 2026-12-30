@@ -37,7 +37,7 @@ Item {
         const names = ["New moon", "Waxing crescent", "First quarter", "Waxing gibbous", "Full moon", "Waning gibbous", "Last quarter", "Waning crescent"];
         const clock = at => root.w.locale.toString(new Date(2000, 0, 1, 0, Math.round(at * 1440)), root.w.settings.twelve ? "h:mm ap" : "HH:mm");
         const left = Math.round(((sunny ? root.fall : root.rise) - root.today + 1) % 1 * 1440);
-        const date = root.w.locale.toString(now.date, "dddd · d MMMM");
+        const date = root.w.locale.toString(now.date, root.w.locale.name === "en_US" ? "dddd · MMMM d" : "dddd · d MMMM");
         const moon = `${tr(names[Math.floor(root.moon * 8 + 0.5) % 8])} · ${Math.round((1 - Math.cos(root.moon * 2 * Math.PI)) * 50)} %`;
         if (!root.known)
             return [date, moon];

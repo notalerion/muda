@@ -21,11 +21,22 @@ Item {
 
     Component.onCompleted: {
         const raw = root.initialPage >= 0 ? root.initialPage : SettingsKit.homePage;
-        if (raw >= 0) {
-            const rep = SettingsKit.replacement(raw);
-            nState.currentPageIdx = rep >= 0 ? rep : raw;
-        }
+        if (raw >= 0)
+            nState.currentPageIdx = root.pageFor(raw);
     }
+
+    // The style may have a page of its own in its place
+    function pageFor(idx: int): int {
+        const rep = SettingsKit.replacement(idx);
+        return rep >= 0 ? rep : idx;
+    }
+
+    function show(idx: int): void {
+        const page = root.pageFor(idx);
+        if (page !== nState.currentPageIdx || nState.subPageIdxStack.length > 0)
+            nState.go(page);
+    }
+
     property color blobColour: Colours.tPalette.surfaceContainerLow
     readonly property url frameUrl: SettingsKit.componentUrl("WindowFrame")
     readonly property bool useKitFrame: frameUrl.toString() !== "" && frameLoader.status !== Loader.Error

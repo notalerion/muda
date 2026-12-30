@@ -11,6 +11,8 @@ import Caelestia.Scheme
 import qs.components
 import qs.components.controls
 import qs.components.filedialog
+import qs.modules.look
+import qs.modules.nexus
 import qs.modules.nexus.common
 
 PageBase {
@@ -25,7 +27,33 @@ PageBase {
         width: root.cappedWidth
         spacing: Tokens.spacing.small
 
+        // A style with its own settings look has rows
+        ColumnLayout {
+            visible: SettingsKit.active
+            Layout.fillWidth: true
+            Layout.bottomMargin: Tokens.spacing.medium
+            spacing: Tokens.spacing.extraSmall / 2
+
+            RowButton {
+                first: true
+                icon: "photo_library"
+                text: Tr.tr("Browse")
+                onClicked: browseDialog.open()
+            }
+
+            RowButton {
+                last: true
+                icon: "shuffle"
+                text: Tr.tr("Random")
+                onClicked: {
+                    Wallpapers.setRandom();
+                    root.nState.closeSubPage();
+                }
+            }
+        }
+
         ButtonRow {
+            visible: !SettingsKit.active
             Layout.bottomMargin: Tokens.spacing.medium
             Layout.alignment: Qt.AlignHCenter
             spacing: Tokens.spacing.small
@@ -70,7 +98,7 @@ PageBase {
 
         WallItem {
             imgHeight: Math.round(width * 0.3)
-            radius: Tokens.rounding.extraLarge
+            radius: SettingsKit.active ? Look.radius : Tokens.rounding.extraLarge
             source: Wallpapers.defaultWallpaper()
             text: Tr.tr("Featured wallpaper")
             fillLabel: false
@@ -80,7 +108,13 @@ PageBase {
             }
         }
 
+        SectionHeader {
+            visible: SettingsKit.active
+            text: Tr.tr("Local wallpapers")
+        }
+
         StyledText {
+            visible: !SettingsKit.active
             Layout.topMargin: Tokens.spacing.large
             text: Tr.tr("Local wallpapers")
             font: Tokens.font.title.small
@@ -125,6 +159,7 @@ PageBase {
             delegate: WallItem {
                 required property FileSystemEntry modelData
 
+                radius: SettingsKit.active ? Look.radius : Tokens.rounding.largeIncreased
                 source: String(modelData?.path ?? "")
                 text: {
                     if (!modelData)
@@ -162,7 +197,7 @@ PageBase {
 
             sourceComponent: StyledRect {
                 color: Colours.tPalette.surfaceContainer
-                radius: Tokens.rounding.extraLarge
+                radius: SettingsKit.active ? Look.radius : Tokens.rounding.extraLarge
                 implicitHeight: noWallsLayout.implicitHeight + Tokens.padding.extraExtraLarge * 2
 
                 ColumnLayout {

@@ -77,6 +77,8 @@ Loader {
 
     active: false
     visible: active
+    // What takes the keys, also those that reach the bar (BarContent.qml)
+    readonly property Item body: root.item?.body ?? null
 
     // qmllint disable uncreatable-type
     sourceComponent: PopupWindow {
@@ -104,8 +106,18 @@ Loader {
         }
 
         visible: true
-        // The compositor closes it on a click anywhere else
-        grabFocus: true
+        // It gets the keys, and a click anywhere else closes it
+        readonly property var grab: Looks.services?.menuGrab ?? null
+        readonly property var held: [popupWindow, root.anchorItem?.QsWindow.window].filter(Boolean)
+        grabFocus: !popupWindow.grab
+
+        Connections {
+            target: popupWindow.grab
+
+            function onCleared(): void {
+                root.close();
+            }
+        }
         onVisibleChanged: {
             if (!popupWindow.visible && root.active)
                 Qt.callLater(root.finishClose);
@@ -128,8 +140,12 @@ Loader {
             if (root.contentItem)
                 root.contentItem.parent = realContent;
             popupWindow.body?.forceActiveFocus();
+            popupWindow.grab?.hold(popupWindow.held);
         }
         Component.onDestruction: {
+            // The bar stays for the menu that took its place
+            const next = OpenPopup.current && OpenPopup.current !== root;
+            popupWindow.grab?.drop(root.nested || next ? [popupWindow] : popupWindow.held);
             if (root.contentItem && root.contentItem.parent === realContent)
                 root.contentItem.parent = root;
         }

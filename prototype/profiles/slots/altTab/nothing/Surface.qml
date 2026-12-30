@@ -160,13 +160,13 @@ Scope {
                 root.pendingHoldAlt = false;
                 root.open = true;
                 const wasReady = winLoader.status === Loader.Ready;
+                root.panelActive = true; // before the window is built: it opens itself then
                 if (!root.warmed || !wasReady) {
                     root.pendingInitialStep = step;
                     root.pendingHoldAlt = holdAlt;
                     winLoader.asynchronous = false;
                     root.warmed = true;
                 }
-                root.panelActive = true;
                 if (wasReady)
                     (winLoader.item as AltTabWindow)?.requestOpen(step, holdAlt);
             } else {

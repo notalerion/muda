@@ -49,9 +49,9 @@ Scope {
     }
 
     Connections {
-        target: DesktopEntries.applications
+        target: Programs
 
-        function onValuesChanged(): void {
+        function onRevisionChanged(): void {
             root.identityRevision += 1;
         }
     }

@@ -83,7 +83,42 @@ PageBase {
             }
         }
 
+        // A style with its own settings look has rows
+        ColumnLayout {
+            visible: SettingsKit.active
+            Layout.fillWidth: true
+            spacing: Tokens.spacing.extraSmall / 2
+
+            NavRow {
+                first: true
+                icon: "wallpaper"
+                text: Tr.tr("Wallpapers")
+                disabled: !Config.background.wallpaperEnabled
+                onClicked: root.nState.openSubPage(1)
+            }
+
+            NavRow {
+                icon: "expand_content"
+                text: Tr.tr("Adjust")
+                disabled: !Config.background.wallpaperEnabled
+                onClicked: SettingsKit.services.widgets.engine.adjusting = true
+            }
+
+            NavRow {
+                last: true
+                icon: "palette"
+                text: Tr.tr("Colours")
+                onClicked: root.nState.openSubPage(3)
+            }
+        }
+
         ButtonRow {
+            id: buttons
+
+            // The window beside another is only half as wide
+            readonly property real sidePadding: root.cappedWidth < 560 ? Tokens.padding.medium : Tokens.padding.extraLarge
+
+            visible: !SettingsKit.active
             Layout.alignment: Qt.AlignHCenter
             spacing: Tokens.spacing.small
 
@@ -94,7 +129,7 @@ PageBase {
                 isRound: true
                 shapeMorph: true
                 type: IconTextButton.Tonal
-                horizontalPadding: Tokens.padding.extraLarge
+                horizontalPadding: buttons.sidePadding
                 verticalPadding: Tokens.padding.medium
                 disabled: !Config.background.wallpaperEnabled
                 onClicked: root.nState.openSubPage(1) // Wallpaper page
@@ -107,7 +142,7 @@ PageBase {
                 isRound: true
                 shapeMorph: true
                 type: IconTextButton.Tonal
-                horizontalPadding: Tokens.padding.extraLarge
+                horizontalPadding: buttons.sidePadding
                 verticalPadding: Tokens.padding.medium
                 disabled: !Config.background.wallpaperEnabled
                 onClicked: SettingsKit.services.widgets.engine.adjusting = true
@@ -120,7 +155,7 @@ PageBase {
                 isRound: true
                 shapeMorph: true
                 type: IconTextButton.Tonal
-                horizontalPadding: Tokens.padding.extraLarge
+                horizontalPadding: buttons.sidePadding
                 verticalPadding: Tokens.padding.medium
                 onClicked: root.nState.openSubPage(3) // Colours page
             }

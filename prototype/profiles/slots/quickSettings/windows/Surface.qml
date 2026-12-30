@@ -26,6 +26,7 @@ Scope {
 
     property bool open: false
     property bool panelActive: false
+    property bool backdropDue: false
     property bool warmed: false
 
     readonly property bool visible: root.committed && root.panelActive
@@ -104,8 +105,17 @@ Scope {
         }
     }
 
+    // What catches the clicks beside the panel is a window as large as the screen: made after the way in, not during it
+    onPanelActiveChanged: root.backdropDue = false
+
+    Timer {
+        interval: 300
+        running: root.panelActive
+        onTriggered: root.backdropDue = root.panelActive
+    }
+
     Loader {
-        active: root.committed && root.panelActive
+        active: root.committed && root.panelActive && root.backdropDue
         sourceComponent: BackdropWindow {}
     }
 

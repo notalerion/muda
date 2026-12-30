@@ -31,6 +31,14 @@ PopupWindow {
         // qmllint enable incompatible-type
     }
 
+    onVisibleChanged: {
+        if (root.visible)
+            Looks.services?.menuGrab?.hold([root]);
+        else
+            Looks.services?.menuGrab?.drop([root]);
+    }
+    Component.onDestruction: Looks.services?.menuGrab?.drop([root])
+
     WAmbientShadow {
         target: card
     }

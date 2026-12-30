@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The widgets on the desktop: each in a window as large as itself, under every other window, so that nothing beside it takes a click
+// The widgets on the desktop: all of a screen in one window under every other window, which takes the pointer only where a widget
+// is. Each window costs threads, a GL context and some 15 to 30 MB, whatever its size: one for each widget was half of the shell
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -11,144 +12,142 @@ Variants {
 
     required property var engine
 
-    model: root.engine.ready && !root.engine.locked && !root.engine.arranging ? root.engine.desktopKeys : []
+    // Its screen is not there: on the first one, but it comes back
+    function screenOf(key: string): var {
+        const name = root.engine.item(key)?.desktop?.screen ?? "";
+        return Quickshell.screens.find(s => s.name === name) ?? Quickshell.screens[0];
+    }
+
+    // Those of glass have a window of their own, which is blurred
+    function windowOf(key: string): string {
+        return `${root.engine.item(key)?.desktop?.dress === "glass" ? "glass" : "plain"} ${root.screenOf(key)?.name ?? ""}`;
+    }
+
+    model: root.engine.ready && !root.engine.locked && !root.engine.arranging ? [...new Set(root.engine.desktopKeys.map(k => root.windowOf(k)))] : []
 
     delegate: PanelWindow {
         id: win
 
         required property string modelData
-        readonly property var spot: root.engine.item(win.modelData)?.desktop ?? ({ screen: "", x: 0, y: 0 })
-        // Its screen is not there: on the first one, but it comes back
-        readonly property var own: Quickshell.screens.find(s => s.name === win.spot.screen) ?? Quickshell.screens[0]
-        property real x: 0
-        property real y: 0
-        property point to
-        // A window that hides all of it, or a full-screen one on its screen: then it rests
-        readonly property bool hidden: {
-            const wm = root.engine.services?.wm;
-            const monName = win.own?.name ?? "";
-            const at = wm?.activeWorkspaceFor?.(monName);
-            const sx = win.own?.x ?? 0, sy = win.own?.y ?? 0;
-            return (wm?.toplevels ?? []).some(t => !t.isMinimized
-                && (t.workspaceId === at || (t.pinned && t.monitor === monName))
-                && ((t.wayland?.fullscreen && (t.monitor === "" || t.monitor === monName))
-                    || (t.x <= sx + win.x && t.y <= sy + win.y
-                        && t.x + t.width >= sx + win.x + win.width && t.y + t.height >= sy + win.y + win.height)));
-        }
-
-        function settle(): void {
-            const at = root.engine.spot(win.spot, card.shownWidth, card.shownHeight, Qt.size(win.own?.width ?? 1920, win.own?.height ?? 1080));
-            win.x = at.x;
-            win.y = at.y;
-        }
-
-        onSpotChanged: win.settle()
-        onOwnChanged: win.settle()
-        onImplicitWidthChanged: win.settle()
-        onImplicitHeightChanged: win.settle()
-        Component.onCompleted: win.settle()
+        readonly property string screenName: win.modelData.slice(6)
+        readonly property var own: Quickshell.screens.find(s => s.name === win.screenName) ?? Quickshell.screens[0]
 
         screen: win.own
         color: "transparent"
-        implicitWidth: card.shownWidth
-        implicitHeight: card.shownHeight
         anchors {
             left: true
+            right: true
             top: true
-        }
-        margins {
-            left: win.x
-            top: win.y
+            bottom: true
         }
         exclusionMode: ExclusionMode.Ignore
-        // The one that is glass is blurred (hypr/hyprland/rules.lua); a new window each time it is dressed
-        WlrLayershell.namespace: root.engine.item(win.modelData)?.desktop?.dress === "glass" ? "muda-widget-glass" : "muda-widget"
+        mask: Region {
+            regions: places.instances
+        }
+        // Blurred: hypr/hyprland/rules.lua
+        WlrLayershell.namespace: win.modelData.startsWith("glass") ? "muda-widget-glass" : "muda-widget"
         WlrLayershell.layer: WlrLayer.Bottom
         WlrLayershell.keyboardFocus: WlrKeyboardFocus.OnDemand
 
-        // The copy goes when the window has arrived
-        Timer {
-            id: landing
+        Variants {
+            id: places
 
-            interval: 150
-        }
+            model: [...cards.children].filter(c => c.isPlace)
 
-        LazyLoader {
-            id: copy
+            delegate: Region {
+                required property var modelData
 
-            active: card.held || landing.running
-
-            PanelWindow {
-                screen: win.own
-                color: "transparent"
-                anchors {
-                    left: true
-                    right: true
-                    top: true
-                    bottom: true
-                }
-                exclusionMode: ExclusionMode.Ignore
-                mask: Region {}
-                WlrLayershell.namespace: "muda-widget-copy"
-                WlrLayershell.layer: WlrLayer.Bottom
-
-                Card {
-                    x: win.to.x
-                    y: win.to.y
-                    engine: root.engine
-                    key: win.modelData
-                    screen: win.own?.name ?? ""
-                    onDesktop: true
-                    live: true
-                    dress: card.dress
-                    wears: card.wears
-                    zoom: card.zoom
-                }
+                x: modelData.x
+                y: modelData.y
+                width: modelData.width
+                height: modelData.height
             }
         }
 
-        Card {
-            id: card
+        Item {
+            id: cards
 
-            opacity: copy.item?.backingWindowVisible ? 0 : 1
+            anchors.fill: parent
 
-            property point from
-            property bool held: false
-
-            engine: root.engine
-            key: win.modelData
-            screen: win.own?.name ?? ""
-            onDesktop: true
-            live: !win.hidden
-            dress: win.spot.dress ?? "card"
-            wears: win.spot.effect
-            zoom: win.spot.zoom ?? 1
-
-            Connections {
-                target: card.grip
-
-                function onPressed(event: var): void {
-                    card.from = Qt.point(event.x, event.y);
+            Repeater {
+                model: ScriptModel {
+                    values: root.engine.desktopKeys.filter(k => root.windowOf(k) === win.modelData)
                 }
 
-                // The window stays where it was taken until it is let go: moved while held, it would measure the pointer
-                // against a place it has already left, and jump. What moves is a copy, on a window that keeps still
-                function onPositionChanged(event: var): void {
-                    if (!card.grip.pressed || !(event.buttons & Qt.LeftButton))
-                        return;
-                    const dx = (event.x - card.from.x) * card.scale, dy = (event.y - card.from.y) * card.scale;
-                    if (!card.held && Math.hypot(dx, dy) < 8)
-                        return;
-                    card.held = true;
-                    win.to = Qt.point(Math.max(0, Math.min(win.x + dx, win.own.width - card.shownWidth)), Math.max(0, Math.min(win.y + dy, win.own.height - card.shownHeight)));
-                }
+                delegate: Item {
+                    id: place
 
-                function onReleased(): void {
-                    if (!card.held)
-                        return;
-                    card.held = false;
-                    landing.restart();
-                    root.engine.place(win.modelData, win.to.x, win.to.y);
+                    required property string modelData
+                    readonly property bool isPlace: true
+                    readonly property var spot: root.engine.item(place.modelData)?.desktop ?? ({ screen: "", x: 0, y: 0 })
+                    readonly property point rest: root.engine.spot(place.spot, card.shownWidth, card.shownHeight, Qt.size(win.own?.width ?? 1920, win.own?.height ?? 1080))
+                    property point to
+                    property point from
+                    property bool held: false
+                    // A window that hides all of it, or a full-screen one on its screen: then it rests
+                    readonly property bool hidden: {
+                        const wm = root.engine.services?.wm;
+                        const monName = win.own?.name ?? "";
+                        const at = wm?.activeWorkspaceFor?.(monName);
+                        const sx = win.own?.x ?? 0, sy = win.own?.y ?? 0;
+                        return (wm?.toplevels ?? []).some(t => !t.isMinimized
+                            && (t.workspaceId === at || (t.pinned && t.monitor === monName))
+                            && ((t.wayland?.fullscreen && (t.monitor === "" || t.monitor === monName))
+                                || (t.x <= sx + place.x && t.y <= sy + place.y
+                                    && t.x + t.width >= sx + place.x + place.width && t.y + t.height >= sy + place.y + place.height)));
+                    }
+
+                    x: place.held ? place.to.x : place.rest.x
+                    y: place.held ? place.to.y : place.rest.y
+                    z: place.held ? 1 : 0
+                    width: card.shownWidth
+                    height: card.shownHeight
+                    clip: !place.held
+
+                    Card {
+                        id: card
+
+                        engine: root.engine
+                        key: place.modelData
+                        screen: win.own?.name ?? ""
+                        onDesktop: true
+                        live: !place.hidden
+                        dress: place.spot.dress ?? "card"
+                        wears: place.spot.effect
+                        zoom: place.spot.zoom ?? 1
+
+                        Connections {
+                            target: card.grip
+
+                            function onPressed(event: var): void {
+                                place.from = card.grip.mapToItem(place, event.x, event.y);
+                                card.grip.forceActiveFocus(); // a text field elsewhere lets go of the keyboard
+                            }
+
+                            // Measured against the window, which keeps still
+                            function onPositionChanged(event: var): void {
+                                if (!card.grip.pressed || !(event.buttons & Qt.LeftButton))
+                                    return;
+                                const p = card.grip.mapToItem(cards, event.x, event.y);
+                                const x = p.x - place.from.x, y = p.y - place.from.y;
+                                if (!place.held && Math.hypot(x - place.x, y - place.y) < 8)
+                                    return;
+                                place.to = Qt.point(Math.max(0, Math.min(x, cards.width - place.width)), Math.max(0, Math.min(y, cards.height - place.height)));
+                                place.held = true;
+                            }
+
+                            function onReleased(): void {
+                                if (!place.held)
+                                    return;
+                                root.engine.place(place.modelData, place.to.x, place.to.y);
+                                place.held = false;
+                            }
+
+                            function onCanceled(): void {
+                                place.held = false;
+                            }
+                        }
+                    }
                 }
             }
         }

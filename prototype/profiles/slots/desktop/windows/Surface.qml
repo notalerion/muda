@@ -133,6 +133,11 @@ Scope {
 
     // Notice banner for non-destructive warnings (e.g. rename collision)
     property string noticeText: ""
+    readonly property Timer noticeEnd: Timer {
+        interval: 8000
+        running: root.noticeText !== ""
+        onTriggered: root.noticeText = ""
+    }
     // Untrusted .desktop shortcut confirmation prompt (null at rest)
     property var trustPrompt: null
     // "Choose another app" for this path, and "Create Shortcut" for this place on the grid
@@ -653,6 +658,11 @@ Scope {
         // qmllint enable uncreatable-type
         id: desktopWin
 
+        property bool handedOver: false
+        property real restX: -1
+        property real restY: -1
+        property var known: [] // windows whose place is known
+
         screen: root.screen
         visible: root.committed
         color: "transparent"
@@ -668,13 +678,45 @@ Scope {
         WlrLayershell.layer: WlrLayer.Bottom
         WlrLayershell.exclusionMode: ExclusionMode.Normal
         WlrLayershell.exclusiveZone: 0
-        WlrLayershell.keyboardFocus: WlrKeyboardFocus.OnDemand
+        WlrLayershell.keyboardFocus: desktopWin.handedOver ? WlrKeyboardFocus.None : WlrKeyboardFocus.OnDemand
+
+        // While the desktop holds the keyboard (at the start Qt does not even know that it does),
+        // Hyprland gives a window that opens none: hand it over,
+        // and take none until the mouse moves here, or the pointer resting above the desktop brings it back
+        Connections {
+            target: root.services?.wm ?? null
+
+            function onToplevelsChanged(): void {
+                const wm = root.services.wm;
+                const before = desktopWin.known;
+                desktopWin.known = wm.toplevels.filter(t => t.monitor !== "").map(t => t.address);
+                if (!desktopFocusScope.Window.active && wm.toplevels.some(t => t.activated))
+                    return;
+                const fresh = wm.toplevels.find(t => !before.includes(t.address) && !t.isMinimized && t.monitor === root.screenName && t.workspaceId === wm.activeWorkspaceId);
+                if (fresh) {
+                    desktopWin.handedOver = true;
+                    wm.focusWindow(fresh.address);
+                }
+            }
+        }
 
         FocusScope {
             id: desktopFocusScope
 
             anchors.fill: parent
             onActiveFocusChanged: root.desktopFocused = activeFocus
+
+            HoverHandler {
+                // Announced again at the same place is not moved
+                onPointChanged: {
+                    if (hovered && (point.position.x !== desktopWin.restX || point.position.y !== desktopWin.restY)) {
+                        desktopWin.restX = point.position.x;
+                        desktopWin.restY = point.position.y;
+                        desktopWin.handedOver = false;
+                    }
+                }
+            }
+
             onWidthChanged: root.files?.setCanvas?.(root.screenName, width, height)
             onHeightChanged: root.files?.setCanvas?.(root.screenName, width, height)
 

@@ -20,13 +20,22 @@ Rectangle {
 
     signal clicked
 
-    implicitHeight: Math.max(root.sub !== "" ? 56 : 44, words.implicitHeight + 16)
+    implicitHeight: Math.max(root.sub !== "" ? 56 : 44, words.implicitHeight + (Look.own ? 24 : 16))
     radius: Look.small
     color: root.picked && Look.neutral ? Look.cardHover : root.picked ? Qt.alpha(Look.nothing ? Look.fg : Look.accent, 0.14) : area.containsMouse ? Look.cardHover : Look.card
-    border.width: 1
-    border.color: root.picked && !Look.neutral ? Look.button : Look.line
+    border.width: root.activeFocus ? 2 : 1
+    border.color: root.activeFocus ? Look.fg : root.picked && !Look.neutral ? Look.button : Look.line
     activeFocusOnTab: true
     Keys.onSpacePressed: root.clicked()
+    Keys.onReturnPressed: event => root.enter(event)
+    Keys.onEnterPressed: event => root.enter(event)
+
+    // On the line that is chosen already, or from a field in it, the page may take the key
+    function enter(event: var): void {
+        event.accepted = root.activeFocus && !root.picked;
+        if (event.accepted && !event.isAutoRepeat)
+            root.clicked();
+    }
 
     MouseArea {
         id: area
@@ -70,7 +79,7 @@ Rectangle {
             width: parent.width
             soft: true
             text: root.sub
-            font.pixelSize: 12
+            font.pixelSize: Look.subText
             elide: Text.ElideRight
             maximumLineCount: 2
         }

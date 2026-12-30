@@ -9,25 +9,42 @@ Rectangle {
     property bool chosen
     property string mark: "✓"
     property bool off
+    // Says something, is not an answer
+    property bool fixed
+    // One of several that can be chosen together
+    property bool many
+    readonly property bool open: !off && !fixed
     default property alias extra: more.data
     signal picked
+
+    function press(event: var): void {
+        // Enter on what is chosen already goes on to the next page
+        event.accepted = !event.isAutoRepeat && (root.many || !root.chosen);
+        if (event.accepted)
+            root.picked();
+    }
+
+    activeFocusOnTab: open
+    Keys.onSpacePressed: root.picked()
+    Keys.onReturnPressed: e => root.press(e)
+    Keys.onEnterPressed: e => root.press(e)
 
     width: parent.width
     implicitHeight: Math.max(60, body.implicitHeight + 28)
     radius: 10
-    color: chosen ? "#1fffffff" : area.containsMouse && !off ? "#12ffffff" : "#0affffff"
+    color: chosen ? "#1fffffff" : area.containsMouse && open ? "#12ffffff" : "#0affffff"
     border.color: chosen ? "#d9ffffff" : "#1cffffff"
     border.width: chosen ? 1.5 : 1
-    opacity: off ? .45 : 1
 
     MouseArea {
         id: area
 
         anchors.fill: parent
         hoverEnabled: true
-        enabled: !root.off
+        enabled: root.open
         onClicked: root.picked()
     }
+    Ring {}
     Column {
         id: body
 
@@ -38,6 +55,7 @@ Rectangle {
 
         Words {
             text: root.title
+            opacity: root.off ? .45 : 1
             font.pixelSize: 16
             font.weight: Font.Medium
         }
@@ -53,7 +71,14 @@ Rectangle {
 
             visible: children.length > 0
             width: parent.width
-            height: childrenRect.y + childrenRect.height + 4
+            // Of what is to be seen
+            height: {
+                let end = 0;
+                for (const child of children)
+                    if (child.visible)
+                        end = Math.max(end, child.y + child.height + 4);
+                return end;
+            }
         }
     }
     Words {

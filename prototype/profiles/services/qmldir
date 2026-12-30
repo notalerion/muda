@@ -29,6 +29,7 @@ DisplaysService 1.0 displays.qml
 EmojiService 1.0 emoji.qml
 LayoutsService 1.0 layouts.qml
 ShortcutsService 1.0 shortcuts.qml
+MenuGrabService 1.0 menuGrab.qml
 HelperProcess 1.0 helper.qml
 DevicesService 1.0 devices.qml
 PrintersService 1.0 printers.qml

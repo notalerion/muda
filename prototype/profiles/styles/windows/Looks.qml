@@ -24,6 +24,16 @@ Singleton {
             root.bus = nextBus;
     }
 
+    // When the shell ends the services go first: all that reads them here would write an error
+    Connections {
+        target: root.services
+        ignoreUnknownSignals: true
+
+        function onEnding(): void {
+            root.sync(null, null, null);
+        }
+    }
+
     property string iconsPath: Qt.resolvedUrl("icons").toString().replace(/\/$/, "")
     property bool dark: {
         const m = root.services?.profile?.mode ?? root.tokens?.mode ?? "dark";

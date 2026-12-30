@@ -48,6 +48,7 @@ PanelWindow {
 
     readonly property bool wifiEnabled: root.services?.network?.wifiEnabled !== false
     readonly property bool netConnected: Boolean(root.services?.network?.connected)
+    readonly property bool wifiThere: !["service", "adapter"].includes(root.services?.network?.wifiProblem)
     readonly property string netType: String(root.services?.network?.type ?? "wifi")
     readonly property string netSsid: String(root.services?.network?.ssid ?? "")
     readonly property bool wifiScanning: Boolean(root.services?.network?.scanning)
@@ -606,13 +607,13 @@ PanelWindow {
                         // Wi-Fi pill
                         ConnectivityPill {
                             width: Math.floor((parent.width - 10) / 2)
-                            activeOn: root.wifiEnabled
+                            activeOn: root.wifiEnabled && root.wifiThere
                             expanded: root.pickerKind === "wifi"
                             titleText: root.tr("Wi-Fi")
                             subText: root.wifiSubtitle
                             isWifiIcon: true
                             onToggled: {
-                                if (root.services?.network && typeof root.services.network.toggleWifi === "function")
+                                if (root.wifiThere && root.services?.network && typeof root.services.network.toggleWifi === "function")
                                     root.services.network.toggleWifi();
                             }
                             onExpandRequested: root.togglePicker("wifi")
@@ -1227,7 +1228,7 @@ PanelWindow {
                         Repeater {
                             model: [
                                 { what: "phone", text: root.services?.near?.phone ? `${root.services.near.phone.name}${root.services.near.phone.battery ? ` ${root.services.near.phone.battery.level}%` : ""}` : root.tr("phone"), lit: Boolean(root.services?.near?.phone) },
-                                { what: "visible", text: (root.services?.near?.visible ?? "nobody") === "nobody" ? root.tr("hidden") : root.tr("visible"), lit: (root.services?.near?.visible ?? "nobody") !== "nobody" },
+                                { what: "visible", text: (root.services?.near?.visible ?? "nobody") === "nobody" ? root.tr("not visible") : root.tr("visible"), lit: (root.services?.near?.visible ?? "nobody") !== "nobody" },
                                 { what: "send", text: root.tr("send nearby"), lit: false }
                             ]
 

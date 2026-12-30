@@ -180,7 +180,7 @@ Item {
                         return root.w.tr(root.trouble);
                     if (root.w.size === "medium" && root.plans.length > 0)
                         return root.plans.map(e => `${e.time} ${e.title}`.trim()).join("  ·  ");
-                    return root.w.locale.toString(new Date(root.day.replace(/-/g, "/")), "dddd, d MMMM");
+                    return root.w.locale.toString(new Date(root.day.replace(/-/g, "/")), root.w.locale.name === "en_US" ? "dddd, MMMM d" : "dddd, d MMMM");
                 }
             }
 

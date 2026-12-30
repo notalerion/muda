@@ -84,6 +84,25 @@ Singleton {
         return { kind: "", name: plain, icon };
     }
 
+    // The picture of a notice, "" when it is not there: Qt draws a pink square for those it does not find.
+    // The name of an icon instead of a picture says no more than the icon; appIcon null: the icon is enough
+    function picture(image: string, appIcon: var): string {
+        const themed = /^image:\/\/icon\/([^?]+)/.exec(image);
+        if (!themed)
+            return image;
+        let name = themed[1];
+        try {
+            name = decodeURIComponent(name);
+        } catch (e) {} // a % that is only a %
+        if (name.startsWith("/")) {
+            pictureFile.path = name;
+            const there = pictureFile.data().byteLength > 0;
+            pictureFile.path = "";
+            return there ? image : "";
+        }
+        return appIcon === null || name === appIcon ? "" : Icons.apps.icon(name);
+    }
+
     // The program that sent it, when it says which process it is and still runs
     function program(hints: var): string {
         const pid = Number(hints?.["sender-pid"] ?? 0);
@@ -159,6 +178,14 @@ Singleton {
         printErrors: false
     }
 
+    FileView {
+        id: pictureFile
+
+        blockLoading: true
+        blockAllReads: true
+        printErrors: false
+    }
+
     QtObject {
         id: openTasks
 
@@ -211,9 +238,7 @@ Singleton {
                 const said = root.known(n.appName, n.appIcon, n.summary, n.body, n.hints);
                 clean.kind = said.kind;
                 clean.hints = n.hints;
-                // The name of an icon instead of a picture says no more than the icon
-                const themed = /^image:\/\/icon\/([^/%?]+)$/.exec(n.image);
-                clean.image = themed && (said.kind !== "" || themed[1] === n.appIcon || Icons.apps.icon(themed[1]) === "") ? "" : n.image;
+                clean.image = root.picture(n.image, said.kind !== "" ? null : n.appIcon);
                 clean.expireTimeout = n.expireTimeout;
                 clean.urgency = n.urgency;
                 clean.resident = n.resident;

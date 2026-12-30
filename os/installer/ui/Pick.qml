@@ -12,7 +12,19 @@ Rectangle {
     height: 32
     radius: 8
     color: "#33000000"
+    activeFocusOnTab: true
+    Keys.onLeftPressed: if (root.at > 0) root.picked(root.at - 1)
+    Keys.onRightPressed: if (root.at < root.options.length - 1) root.picked(root.at + 1)
 
+    Rectangle {
+        anchors.fill: parent
+        anchors.margins: -3
+        visible: root.activeFocus && T.keys
+        radius: 11
+        color: "transparent"
+        border.color: "#ffffff"
+        border.width: 2
+    }
     Row {
         id: row
 

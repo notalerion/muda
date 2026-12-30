@@ -19,11 +19,16 @@ Rectangle {
     opacity: root.enabled ? 1 : 0.4
     activeFocusOnTab: true
     color: root.primary ? (area.containsMouse ? Qt.tint(Look.button, Qt.alpha(Look.bg, 0.12)) : Look.button) : area.containsMouse ? Look.cardHover : root.plain ? "transparent" : Look.nothing ? "transparent" : Look.windows ? Look.field : Look.card
-    border.width: root.activeFocus ? 2 : root.primary || root.plain ? 0 : 1
+    border.width: root.activeFocus && !root.primary ? 2 : root.primary || root.plain ? 0 : 1
     border.color: root.activeFocus ? Look.fg : Look.fieldLine
 
     Keys.onSpacePressed: root.clicked()
-    Keys.onReturnPressed: root.clicked()
+    Keys.onReturnPressed: event => event.isAutoRepeat || root.clicked()
+    Keys.onEnterPressed: event => event.isAutoRepeat || root.clicked()
+
+    LookRing {
+        visible: root.primary && root.activeFocus
+    }
 
     Row {
         id: row

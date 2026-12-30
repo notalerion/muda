@@ -123,7 +123,7 @@ Item {
         px: 31
         rotation: -2.5
         tone: "#ffffff"
-        text: root.w.locale.toString(now.date, "d MMMM")
+        text: root.w.locale.toString(now.date, root.w.locale.name === "en_US" ? "MMMM d" : "d MMMM")
     }
     Hand {
         visible: Boolean(root.w.services.weather?.temp)

@@ -37,7 +37,7 @@ Column {
     LookText {
         width: parent.width
         soft: true
-        font.pixelSize: 12
+        font.pixelSize: Look.subText
         text: Tr.tr("Programs come back with what they keep themselves, such as tabs. Terminals come back in their folder.")
     }
     LookText {
@@ -47,7 +47,7 @@ Column {
     LookText {
         width: parent.width
         soft: true
-        font.pixelSize: 12
+        font.pixelSize: Look.subText
         text: Tr.tr("Programs, places, style and quiet by one click, for Study, Work or Game.")
     }
     Repeater {

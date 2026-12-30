@@ -18,7 +18,16 @@ Scope {
 
     IdleInhibitor {
         enabled: Power.awake && Power.awakeScreen
-        window: PanelWindow {
+        window: holder.item
+    }
+
+    // Wayland wants a window for it; a window costs a thread and a GL context, so only while it is on
+    LazyLoader {
+        id: holder
+
+        active: Power.awake && Power.awakeScreen
+
+        PanelWindow {
             implicitWidth: 0
             implicitHeight: 0
             color: "transparent"

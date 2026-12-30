@@ -66,7 +66,7 @@ Item {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.top: big.bottom
         sub: true
-        text: root.w.locale.toString(root.now, "dddd, d MMMM")
+        text: root.w.locale.toString(root.now, root.w.locale.name === "en_US" ? "dddd, MMMM d" : "dddd, d MMMM")
     }
 
     Rows {

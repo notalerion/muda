@@ -13,7 +13,8 @@ Scope {
 
     property var tr: text => text
     property bool open: false
-    // { version, wanted, done, step }. wanted: by `muda install` on a new computer, or by the image
+    // { version, wanted, done, step, answered }. wanted: by `muda install` on a new computer, or by the image.
+    // answered: the pages the installer has asked already, by id; they are left out this one time
     property var stored: ({})
 
     readonly property string folder: `${String(Quickshell.env("MUDA_MODULES_ROOT") || "") || Quickshell.shellPath("../modules")}/first-start`
@@ -39,7 +40,7 @@ Scope {
     // Closed on the way: it does not come back by itself
     function finish(): void {
         root.open = false;
-        root.save({ wanted: false, done: true, step: "" });
+        root.save({ wanted: false, done: true, step: "", answered: undefined });
     }
 
     function loadPrograms(): void {
@@ -96,6 +97,8 @@ Scope {
             root.error = root.installed ? "" : root.tr(installer.last.error || "The programs could not be installed");
             if (root.installed)
                 root.chosen = [];
+            else if (!root.open)
+                Quickshell.execDetached(["notify-send", "-a", root.tr("Programs"), "-i", "dialog-error", "--", root.tr("The programs could not be installed"), root.error.replace(/&/g, "&amp;").replace(/</g, "&lt;")]);
             lister.running = true;
         }
     }

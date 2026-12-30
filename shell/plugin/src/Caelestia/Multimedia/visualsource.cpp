@@ -11,6 +11,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
+
+#include <dlfcn.h>
+#include <link.h>
 
 #include "imagecache.hpp"
 #include "ktxencoder.hpp"
@@ -29,6 +33,27 @@ QVideoSink* resolveVideoSink(QObject* output) {
     if (auto* sink = qobject_cast<QVideoSink*>(output))
         return sink;
     return output->property("videoSink").value<QVideoSink*>();
+}
+
+// Qt tells FFmpeg to take a thread for each core, and each thread keeps pictures and tables of its own: 16 of them for a film
+// that the graphics card decodes. Qt has no setting for it, so FFmpeg is told of fewer cores. It is loaded with the first player
+void limitDecoderThreads() {
+    static const bool done = [] {
+        dl_iterate_phdr(
+            [](dl_phdr_info* info, size_t, void*) {
+                if (!info->dlpi_name || !std::strstr(info->dlpi_name, "/libavutil.so"))
+                    return 0;
+                if (void* lib = dlopen(info->dlpi_name, RTLD_LAZY | RTLD_NOLOAD)) {
+                    if (auto* force = reinterpret_cast<void (*)(int)>(dlsym(lib, "av_cpu_force_count")))
+                        force(3); // four threads: enough for 4K without a graphics card
+                    dlclose(lib);
+                }
+                return 1;
+            },
+            nullptr);
+        return true;
+    }();
+    Q_UNUSED(done);
 }
 
 } // namespace
@@ -123,6 +148,7 @@ private:
 
     explicit SharedVideoStream(QString path)
         : m_path(std::move(path)) {
+        limitDecoderThreads();
         m_player.setLoops(QMediaPlayer::Infinite);
         m_player.setAudioOutput(nullptr);
         m_player.setVideoSink(&m_sink);

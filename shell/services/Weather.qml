@@ -25,6 +25,8 @@ Singleton {
     // Somebody shows the weather, and when it was last read
     property bool asked: false
     property double readAt: 0
+    // The place could not be found, such as without internet
+    property bool failed: false
 
     readonly property string icon: cc ? Icons.getWeatherIcon(cc.weatherCode) : "cloud_alert"
     readonly property string description: cc ? getWeatherCondition(cc.weatherCode) : Tr.tr("No weather")
@@ -95,6 +97,7 @@ Singleton {
                 loc = `${lat},${lon}`;
             }, (error, metadata) => {
                 ipApiRequestPending = false;
+                failed = true;
 
                 if (!recordIpApiRateLimit(metadata))
                     console.warn(lc, `ip-api request failed: ${error}`);
@@ -237,7 +240,7 @@ Singleton {
                 loc = "";
                 reload();
             }
-        });
+        }, () => failed = true);
     }
 
     function fetchWeatherData(): void {
@@ -351,6 +354,8 @@ Singleton {
 
     Connections {
         function onWeatherLocationChanged(): void {
+            if (!GlobalConfig.services.weatherLocation)
+                root.loc = ""; // found by itself again, not the place typed before
             root.reload();
         }
 

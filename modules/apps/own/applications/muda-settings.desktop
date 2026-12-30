@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Settings
+Comment=Look, sound, network and screens of this desktop
+Icon=preferences-system
+Exec=sh -c "exec bash \\"\\${XDG_DATA_HOME:-\\$HOME/.local/share}/muda/current/modules/apps/open-settings.sh\\""
+TryExec=muda
+Terminal=false
+Categories=Settings;
+Keywords=preferences;control panel;ajustes;configuración;definições;configurações;

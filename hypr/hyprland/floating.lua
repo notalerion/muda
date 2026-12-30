@@ -306,6 +306,33 @@ local function save_desktop_state()
     })
 end
 
+-- A window that closes fades for some frames in that moment, and the disk may let the compositor wait: what
+-- happens to a window is written a second later, once for all of them
+local writer, owed = nil, {}
+
+local function flush()
+    if writer then
+        writer:set_enabled(false)
+        writer = nil
+    end
+    local now = owed
+    owed = {}
+    for write in pairs(now) do
+        write()
+    end
+end
+
+local function write_later(write)
+    if not hl.timer then
+        return write()
+    end
+    owed[write] = true
+    writer = writer or hl.timer(function()
+        writer = nil
+        flush()
+    end, { timeout = 1000, type = "oneshot" })
+end
+
 local function load_desktop_state()
     local saved = {}
     local saved_floated = {}
@@ -513,7 +540,7 @@ function M.remember_position(win, rect_override)
         monitor = mon_rect.name,
     }
     state.dirty = true
-    save_positions()
+    write_later(save_positions)
     return true
 end
 
@@ -544,7 +571,7 @@ function M.place_new_window(win)
     if wkey and not is_inherently_floating(win) then
         state.floated_by_profile[wkey] = true
         set_profile_float_tag(win, true)
-        save_desktop_state()
+        write_later(save_desktop_state)
     end
 
     local at = read_vec2(win.at)
@@ -783,6 +810,7 @@ end
 
 function M.enable(ctx)
     state.enabled = true
+    flush()
     load_positions()
     load_desktop_state()
 
@@ -820,11 +848,14 @@ function M.enable(ctx)
                 state.placed_pos[k] = nil
                 if state.floated_by_profile[k] then
                     state.floated_by_profile[k] = nil
-                    save_desktop_state()
+                    write_later(save_desktop_state)
                 end
             end
         end)
+        -- A reload forgets what is still owed
+        local s3 = hl.timer and on_fn("config.unload", flush)
         if not (ctx and ctx.on) then
+            if s3 then state.subscriptions[#state.subscriptions + 1] = s3 end
             if s1 then state.subscriptions[#state.subscriptions + 1] = s1 end
             if s2 then state.subscriptions[#state.subscriptions + 1] = s2 end
         end

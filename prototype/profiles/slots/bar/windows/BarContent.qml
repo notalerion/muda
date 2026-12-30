@@ -139,7 +139,15 @@ Item {
         root.keyRow = null;
     }
 
+    // The compositor gives the keys to the bar when the menu is not on the screen in time
+    focus: true
+    Keys.forwardTo: OpenPopup.current?.body ? [OpenPopup.current.body] : []
     Keys.onPressed: event => {
+        if (OpenPopup.current && event.key === Qt.Key_Escape) {
+            event.accepted = true;
+            OpenPopup.current.close();
+            return;
+        }
         if (!root.keyRow)
             return;
         event.accepted = true;

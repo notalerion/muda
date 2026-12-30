@@ -227,6 +227,13 @@ Singleton {
         Tr.language = name;
     }
 
+    // Of the weather; empty: found by itself
+    readonly property string city: GlobalConfig.services.weatherLocation
+
+    function setCity(name: string): void {
+        GlobalConfig.services.weatherLocation = name.trim();
+    }
+
     function regionEntry(key: string): var {
         const degrees = [[Tr.tr("Auto"), TemperatureUnit.Auto], ["°C", TemperatureUnit.Celsius], ["°F", TemperatureUnit.Fahrenheit], ["K", TemperatureUnit.Kelvin]];
         const [icon, title, sub, list] = ({
@@ -296,7 +303,7 @@ Singleton {
 
     readonly property var apps: {
         const service = SettingsKit.services?.apps;
-        return [...DesktopEntries.applications.values].map(e => ({
+        return [...Programs.list].map(e => ({
                     id: e.id,
                     name: service?.identity(e.id).name || e.name,
                     comment: e.comment || e.genericName,

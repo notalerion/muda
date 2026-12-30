@@ -6,6 +6,7 @@ import QtQuick.Layouts
 import Quickshell
 import Caelestia.Config
 import Caelestia.I18n
+import Caelestia.Scheme
 import qs.components.controls
 import qs.modules.nexus
 import qs.modules.nexus.common
@@ -221,9 +222,6 @@ PageBase {
         ToggleRow {
             first: bridge.profiles.length === 0
             text: Tr.tr("Dark appearance")
-            subtext: bridge.activeProfile !== ""
-                ? Tr.tr("Applies to the active style (%1)").arg(bridge.activeProfile)
-                : Tr.tr("Select a style above to switch dark or light appearance")
             enabled: bridge.activeProfile !== ""
             checked: bridge.activeMode === "dark"
             onToggled: bridge.setMode(checked ? "dark" : "light")
@@ -232,10 +230,7 @@ PageBase {
         RowButton {
             last: true
             icon: "update"
-            text: Tr.tr("Refresh styles")
-            subtext: bridge.userProfilesDir !== ""
-                ? Tr.tr("Rescan shipped and user styles (%1)").arg(bridge.userProfilesDir)
-                : Tr.tr("Rescan shipped and user styles")
+            text: Tr.tr("Look for new styles")
             disabled: bridge.busy
             onClicked: bridge.refresh()
         }

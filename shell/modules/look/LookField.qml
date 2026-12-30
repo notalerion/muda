@@ -10,7 +10,13 @@ Rectangle {
     property string icon: ""
     property bool secret: false
 
+    // Enter is for this field only, not for the page
+    property bool keepsEnter: root.secret
+
     signal accepted
+
+    Keys.onReturnPressed: event => event.accepted = root.keepsEnter
+    Keys.onEnterPressed: event => event.accepted = root.keepsEnter
 
     implicitWidth: 280
     implicitHeight: Look.windows ? 32 : 40

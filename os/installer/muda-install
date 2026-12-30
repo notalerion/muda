@@ -1,0 +1,1103 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Puts Muda on the disks, as os/installer/PLAN.md says. No window: ui/ shows what this tells. Only runs as root in the
+live system of the USB, which has the file /run/muda-live.
+
+  muda-install disks                        JSON list of the disks: { name, serial, size, table, text: what is on it in words, windows, free, gaps,
+                                            whole, beside, second: "" when it can be used that way, else the reason in words, partitions }
+  muda-install check PLAN.json              { ok, erased, stays, muda } in sentences, or { ok: false, why }
+  muda-install steps FILE                   the advanced way: what a list of steps would do (PLAN.md, advanced.py)
+  muda-install room SERIAL ID               how far a partition can be resized
+  muda-install key                          a new recovery key; the window shows it and has it confirmed
+  muda-install run PLAN.json --image FILE   does it. FILE is a squashfs of the system, with FILE.sha512 (or airootfs.sha512) beside it
+
+plan.json. "disk" is { serial, size, table } copied from "disks", sizes are bytes:
+  { "format": 1,
+    "system": { "disk": {...}, "mode": "whole" }  or  { "disk": {...}, "mode": "beside", "start": START OF THE GAP, "size": N },
+    "second": null  or  { "disk": {...}, "places": ["projects", "machines", "backups", "memory"] },
+    "erase": [serial of each disk that is erased, no more and no less],
+    "lock": "all" | "second" | "none", "ownPassword": false,
+    "name": "Alex", "user": "alex", "host": "muda",                   user and host may be left out
+    "language": "en_US.UTF-8", "keyboard": "us" or "us:intl", "timezone": "UTC", "choices": ["code"] }
+The plan of the advanced way ("mode": "custom") is in PLAN.md.
+stdin of "run", one JSON object: { "password": ..., "disk": the disk's own password, "recovery": the key }
+
+"run" prints one JSON object a line:
+  { "event": "step", "id", "text", "percent" }   { "event": "progress", "percent" }   { "event": "later", "text" }
+  { "event": "done", "text" }   { "event": "error", "text", "changed": bool, "changes": one sentence, "log": file }
+Ends with 0 when done, 1 when refused with nothing changed, 2 when it failed after a change.
+"""
+
+import contextlib
+import ctypes
+import fcntl
+import hashlib
+import json
+import os
+import pathlib
+import re
+import secrets
+import shutil
+import signal
+import socket
+import struct
+import subprocess
+import sys
+import time
+import unicodedata
+import uuid
+import zlib
+
+sys.dont_write_bytecode = True
+
+HERE = pathlib.Path(__file__).resolve().parent
+OS, REPO = HERE.parent, HERE.parent.parent
+LIVE = pathlib.Path("/run/muda-live")
+WORK = pathlib.Path("/run/muda-install")
+ROOT, DATA, LOOK = WORK / "root", WORK / "data", WORK / "look"
+MIB, GIB = 1 << 20, 1 << 30
+EFI_SIZE, BOOT_SIZE, SWAP_SIZE, SMALLEST = GIB, 4 * GIB, 16 * GIB, 60 * 10**9
+ESP, LINUX, LUKS, MSR = "C12A7328-F81F-11D2-BA4B-00A0C93EC93B", "0FC63DAF-8483-4772-8E79-3D69D8477DE4", "CA7D7CCB-63ED-4C53-861C-1742536059CC", "E3C9E316-0B5C-4DB8-817D-F92DF00215AE"
+PLACES = {"projects": "Projects", "machines": "Machines", "backups": "Backups", "memory": "extra memory"}
+BTRFS = "noatime,compress=zstd:1,discard=async"
+SOFT = "nofail,x-systemd.device-timeout=10s"
+ENV = {"PATH": "/usr/local/sbin:/usr/local/bin:/usr/bin:/usr/sbin:/bin", "LC_ALL": "C.UTF-8", "HOME": "/root"}
+
+
+class Refused(Exception):
+    """It stops here; the text is for the owner of the computer"""
+
+
+def say(event, **more):
+    print(json.dumps({"event": event, **more}, ensure_ascii=False), flush=True)
+
+
+def note(text):
+    if WORK.is_dir():
+        with open(WORK / "log", "a", encoding="utf-8") as log:
+            log.write(time.strftime("%H:%M:%S ") + text.rstrip() + "\n")
+
+
+def run(*cmd, send=None, ok=(0,), fds=()):
+    """The output of a command. What it gets on stdin is never written down"""
+    cmd = [str(c) for c in cmd]
+    note("$ " + " ".join(cmd))
+    done = subprocess.run(cmd, input=send.encode() if isinstance(send, str) else send or b"", capture_output=True, env=ENV, pass_fds=fds)
+    out, err = done.stdout.decode(errors="replace"), done.stderr.decode(errors="replace").strip()
+    if err:
+        note(err)
+    if done.returncode not in ok:
+        note(f"ended with {done.returncode}\n{out[-4000:]}")
+        raise Refused(f"{cmd[0]} did not work: {(err or out).strip().splitlines()[-1] if (err or out).strip() else done.returncode}")
+    return out
+
+
+def human(size):
+    return f"{size / 10**12:.3g} TB" if size >= 10**12 else f"{size / 10**9:.0f} GB"
+
+
+# --- Looking at the disks: nothing here writes ----------------------------------------------------------------------
+
+def sysfs(name, what, default=""):
+    try:
+        return pathlib.Path("/sys/class/block", name, what).read_text().strip()
+    except OSError:
+        return default
+
+
+def table_bytes(path, size, sector):
+    """The partition table: [(where, bytes)] at the start and at the end of the disk"""
+    with open(path, "rb") as disk:
+        head = disk.read(34 * sector)
+        disk.seek(size - 33 * sector)
+        return [(0, head), (size - 33 * sector, disk.read(33 * sector))]
+
+
+def sound(table, size, sector):
+    """Both copies of a GPT are whole and say the same"""
+    (_, head), (_, tail) = table
+
+    def one(header, entries, here):
+        if header[:8] != b"EFI PART":
+            return None
+        length, crc = struct.unpack_from("<I", header, 12)[0], struct.unpack_from("<I", header, 16)[0]
+        count, each, summed = struct.unpack_from("<III", header, 80)
+        if not 92 <= length <= sector or count * each != 16384 or struct.unpack_from("<Q", header, 24)[0] != here:
+            return None
+        if zlib.crc32(header[:16] + b"\0\0\0\0" + header[20:length]) != crc or zlib.crc32(entries[:16384]) != summed:
+            return None
+        return header[56:72], summed
+
+    first = one(head[sector:2 * sector], head[2 * sector:], 1)
+    return first is not None and first == one(tail[-sector:], tail[:-sector], size // sector - 1)
+
+
+def private():
+    """Mounts of this program are seen by nobody else and vanish with it"""
+    if ctypes.CDLL(None, use_errno=True).unshare(0x00020000):
+        raise Refused("The system does not allow private mounts")
+    run("mount", "--make-rprivate", "/")
+    LOOK.mkdir(parents=True, exist_ok=True)
+
+
+@contextlib.contextmanager
+def mounted(part, where, *options):
+    run("mount", *options, part, where)
+    try:
+        yield where
+    finally:
+        run("umount", where)
+
+
+def look_efi(part):
+    """{ windows, free, folders } of an EFI partition, read-only"""
+    try:
+        with mounted(part, LOOK, "-t", "vfat", "-o", "ro"):
+            base = LOOK / "EFI"
+            names = [p.name for p in base.iterdir()] if base.is_dir() else []
+            space = os.statvfs(LOOK)
+            return {"windows": (base / "Microsoft/Boot/bootmgfw.efi").is_file(), "free": space.f_bavail * space.f_frsize, "folders": names}
+    except (Refused, OSError):
+        return None
+
+
+def probe(path):
+    """What lies on a disk or partition, read from itself: { TYPE, UUID, LABEL, ... }"""
+    return dict(line.split("=", 1) for line in run("blkid", "-p", "-o", "export", path, ok=(0, 2, 8)).splitlines() if "=" in line)
+
+
+def kind(part):
+    fs = part["fs"]
+    if part["type"] == ESP:
+        return "Start files"
+    if part["type"] == MSR:
+        return "Reserved by Windows"
+    if fs == "BitLocker":
+        return "Windows, locked with BitLocker"
+    return {"ntfs": "Windows files", "crypto_LUKS": "Locked Linux", "": "Unknown"}.get(fs, "Memory of Linux" if fs == "swap" else f"Files ({fs})")
+
+
+def pluggable(name):
+    """Something that is plugged in from outside, whatever the disk itself says"""
+    if sysfs(name, "removable") == "1" or sysfs(name, "device/type") == "SD":
+        return True
+    place = pathlib.Path("/sys/class/block", name).resolve()
+    return "/usb" in str(place) or any((p / "removable").is_file() and (p / "removable").read_text().strip() == "removable" for p in place.parents if p != pathlib.Path("/"))
+
+
+def gaps(disk):
+    """[{ start, size }] of the free spaces, in whole MiB"""
+    at, found = disk["_range"][0], []
+    for start, end in sorted((p["start"], p["start"] + p["size"]) for p in disk["partitions"]) + [(disk["_range"][1],) * 2]:
+        room = (start - at) // MIB * MIB
+        if room >= 16 * MIB:
+            found.append({"start": at, "size": room})
+        at = max(at, -(-end // MIB) * MIB)
+    return found
+
+
+def shown(found):
+    """The disks as the window gets them"""
+    return [{k: v for k, v in d.items() if k[0] != "_"} for d in found]
+
+
+def advanced():
+    """The advanced way, only loaded when it is asked for"""
+    sys.path.insert(0, str(HERE))
+    import advanced as module
+    return module
+
+
+def disks():
+    tree = json.loads(run("lsblk", "-J", "-b", "-o", "NAME,PATH,TYPE,SIZE,RO,MODEL,SERIAL,WWN,TRAN,LOG-SEC,MOUNTPOINTS"))["blockdevices"]
+    found = []
+
+    def busy(node):
+        return any(node.get("mountpoints") or []) or any(c["type"] not in ("part",) or busy(c) for c in node.get("children", []))
+
+    for node in tree:
+        if node["type"] != "disk" or re.match(r"(zram|loop|ram|sr|fd|nbd|dm-|md)", node["name"]) or not node["size"]:
+            continue
+        name, path, size, sector = node["name"], node["path"], int(node["size"]), int(node["log-sec"])
+        table = table_bytes(path, size, sector)
+        disk = {"path": path, "name": (node["model"] or "Disk without a name").strip(), "serial": (node["serial"] or node["wwn"] or "").strip(), "size": size,
+                "sector": sector, "table": hashlib.sha256(b"".join(b for _, b in table)).hexdigest(), "partitions": [], "gaps": [], "windows": False}
+        whole = probe(path)
+        disk["gpt"] = whole.get("PTTYPE") == "gpt"
+        disk["empty"] = not whole
+        disk["_uuids"], disk["_efi"] = {whole["UUID"]} if "UUID" in whole else set(), {}
+        kinds = {whole.get("TYPE", "")}
+        listed = {}
+        if whole.get("PTTYPE"):
+            shown = json.loads(run("sfdisk", "--json", path))["partitiontable"]
+            listed = {p["node"]: p for p in shown.get("partitions", [])}
+        for sub in sorted(pathlib.Path("/sys/class/block", name).glob(f"{name}*/partition"), key=lambda p: int(p.read_text())):
+            part = {"path": f"/dev/{sub.parent.name}", "number": int(sub.read_text()), "start": int(sysfs(sub.parent.name, "start")) * 512, "size": int(sysfs(sub.parent.name, "size")) * 512}
+            entry = listed.pop(part["path"], {})
+            if entry.get("start", -1) * sector != part["start"]:
+                disk["odd"] = True
+            seen = probe(part["path"]) if part["size"] > MIB else {}
+            part |= {"type": entry.get("type", "").upper(), "fs": seen.get("TYPE", ""), "label": seen.get("LABEL", "") or entry.get("name", ""), "uuid": seen.get("UUID", ""), "id": entry.get("uuid", "")}
+            part["part"] = {"id": part["id"], "start": part["start"], "size": part["size"]}
+            part["what"] = kind(part)
+            disk["_uuids"] |= {part["uuid"]} - {""}
+            kinds.add(part["fs"])
+            if part["type"] == ESP and (efi := look_efi(part["path"])):
+                disk["_efi"][part["path"]] = efi
+                disk["windows"] |= efi["windows"]
+            disk["partitions"].append(part)
+        disk["odd"] = bool(disk.get("odd") or listed)  # the kernel and the disk disagree about the partitions
+        types = {p["type"] for p in disk["partitions"]}
+        disk["_windows"] = any(p["fs"] == "BitLocker" or p["fs"] == "ntfs" and p["size"] > 15 * GIB for p in disk["partitions"]) or (MSR in types and "ntfs" in kinds)
+        disk["windows"] |= disk["_windows"]
+        # Whole MiB between the two copies of the table
+        disk["_range"] = (-(-max(shown["firstlba"] * sector, MIB) // MIB) * MIB, (shown["lastlba"] + 1) * sector) if disk["gpt"] else (0, 0)
+        disk["gaps"] = gaps(disk)
+        why = ""
+        if not disk["serial"]:
+            why = "It has no serial number, so it cannot be told apart from others"
+        elif node["ro"]:
+            why = "It can only be read"
+        elif node["tran"] == "usb" or pluggable(name):
+            why = "It is plugged in from outside"
+        elif busy(node) or any(pathlib.Path("/sys/class/block", name).glob("holders/*")):
+            why = "It is in use right now"
+        elif any(k.endswith("_member") or k.startswith("LVM") or k in ("bcache", "ceph_bluestore") for k in kinds):
+            why = "It belongs together with other disks (RAID or LVM)"
+        elif disk["odd"]:
+            why = "Its partitions changed a moment ago. Restart the PC"
+        disk["why"] = why
+        disk["free"] = max((g["size"] for g in disk["gaps"]), default=0)
+        disk["text"] = summary(disk)
+        found.append(disk)
+    for disk in found:
+        others = [d for d in found if d is not disk]
+        if not disk["why"] and any(d["serial"] == disk["serial"] and d["size"] == disk["size"] for d in others):
+            disk["why"] = "Another disk has the same serial number and size"
+        if not disk["why"] and any(d["_uuids"] & disk["_uuids"] for d in others):
+            disk["why"] = "It shares its files with another disk"
+        disk["whole"] = disk["why"] or ("It is too small" if disk["size"] < SMALLEST else "")
+        disk["second"] = disk["why"] or ("It is too small" if disk["size"] < 2 * SWAP_SIZE else "")
+        if any(e["windows"] for e in disk["_efi"].values()) and not disk["_windows"] and any(d["_windows"] for d in others):
+            disk["whole"] = disk["second"] = disk["why"] or "Windows on another disk starts from it"
+        disk["beside"] = disk["why"] or ("It is empty" if disk["empty"] else "Its partition table is of an old kind or damaged" if not disk["gpt"] or not sound(table_bytes(disk["path"], disk["size"], disk["sector"]), disk["size"], disk["sector"])
+                                         else "" if any(g["size"] >= SMALLEST for g in disk["gaps"]) else "It has no free space of 60 GB or more. Make room for Muda here, or make Windows smaller in its Disk Management")
+    return found
+
+
+def title(disk):
+    return f"{disk['name']}, {human(disk['size'])}, serial number {disk['serial']}"
+
+
+def summary(disk):
+    """For the disk page: "Windows, 620 GB. 380 GB free" """
+    if disk["empty"]:
+        return "Empty"
+    parts, windows = [p for p in disk["partitions"] if p["size"] > GIB], [p for p in disk["partitions"] if p["fs"] in ("ntfs", "BitLocker") and p["size"] > GIB]
+    out = []
+    if disk["windows"] and windows:
+        main = max(windows, key=lambda p: p["size"])
+        parts.remove(main)
+        out.append(f"Windows, {human(main['size'])}" + (", locked with BitLocker" if main["fs"] == "BitLocker" else ""))
+    out += [p["what"] + (f' "{p["label"]}"' if p["label"] else "") + f", {human(p['size'])}" for p in parts]
+    if disk["free"] >= 10**9:
+        out.append(f"{human(disk['free'])} free")
+    return ". ".join(out) or "Nothing that is known"
+
+
+def content(disk):
+    parts = [p["what"] + (f' "{p["label"]}"' if p["label"] else "") + f" ({human(p['size'])})" for p in disk["partitions"] if p["size"] > GIB]
+    return "It is empty" if disk["empty"] else "On it: " + (", ".join(parts) or "no files that are known")
+
+
+# --- The plan -------------------------------------------------------------------------------------------------------
+
+def key_map(keyboard):
+    """The console's name of a keyboard, for the password at the start"""
+    layout, _, variant = keyboard.partition(":")
+    for line in pathlib.Path("/usr/share/systemd/kbd-model-map").read_text().splitlines():
+        cells = line.split()
+        if len(cells) >= 4 and not line.startswith("#") and cells[1] == layout and cells[3].strip("-") == variant:
+            return cells[0]
+    name = f"{layout}-{variant}" if variant else layout
+    if any(pathlib.Path("/usr/share/kbd/keymaps").rglob(name + ".map*")):
+        return name
+    raise Refused(f"The keyboard {keyboard} is not known at the start of the PC, where the password is typed")
+
+
+def pick(wanted, found, use):
+    same = [d for d in found if d["serial"] == wanted.get("serial")]
+    if not wanted.get("serial") or not same:
+        raise Refused(f"The disk with the serial number {wanted.get('serial')} is not there")
+    disk = same[0]
+    if disk[use]:
+        raise Refused(f"{title(disk)} cannot be used: {disk[use]}")
+    if disk["size"] != wanted.get("size") or disk["table"] != wanted.get("table"):
+        raise Refused(f"{title(disk)} has changed since it was chosen. Choose again")
+    return disk
+
+
+def read_plan(path):
+    try:
+        plan = json.loads(pathlib.Path(path).read_text())
+        if not isinstance(plan, dict) or plan.get("format") != 1:
+            raise Refused("The plan is not one of this installer")
+        return plan
+    except (OSError, ValueError) as problem:
+        raise Refused(f"The plan cannot be read: {problem}") from None
+
+
+def check(plan, found):
+    """Everything a plan can be wrong about, against the disks as they are now. Gives { system, second, efi, ... }"""
+    custom = isinstance(plan.get("system"), dict) and plan["system"].get("mode") == "custom"
+    known = {"format", "system", "second", "erase", "lock", "ownPassword", "name", "user", "host", "language", "keyboard", "timezone", "choices"} | ({"steps", "mounts", "disks"} if custom else set())
+    if extra := set(plan) - known:
+        raise Refused(f"The plan says something unknown: {', '.join(sorted(extra))}")
+    job = {"plan": plan, "disks": found, **(advanced().check(plan, found) if custom else easy(plan, found))}
+    return person(plan, job)
+
+
+def easy(plan, found):
+    """Beside what is there, or a whole disk, and perhaps a second one"""
+    system, second, lock = plan.get("system"), plan.get("second"), plan.get("lock")
+    if not isinstance(system, dict) or not isinstance(system.get("disk"), dict) or system.get("mode") not in ("whole", "beside"):
+        raise Refused("The plan does not say where Muda goes")
+    job = {"mode": system["mode"], "lock": lock, "second": None, "places": []}
+    disk = job["system"] = pick(system["disk"], found, system["mode"])
+    if job["mode"] == "whole":
+        job["start"], job["size"] = MIB, (disk["size"] - 2 * MIB) // MIB * MIB
+    else:
+        start, size = system.get("start"), system.get("size")
+        if type(start) is not int or type(size) is not int or start % MIB or size % MIB:
+            raise Refused("The plan does not say which free space to use")
+        if size < SMALLEST // MIB * MIB:
+            raise Refused("Muda needs at least 60 GB")
+        if not any(g["start"] <= start and start + size <= g["start"] + g["size"] for g in disk["gaps"]):
+            raise Refused(f"There is something else in that part of {title(disk)}")
+        job["start"], job["size"] = start, size
+    # The start files go to the EFI partition that is there, if they fit
+    job["efi"] = next((p for p in disk["partitions"] if disk["_efi"].get(p["path"], {}).get("free", 0) > 16 * MIB), None) if job["mode"] == "beside" else None
+    if second is not None:
+        if not isinstance(second, dict) or not isinstance(second.get("disk"), dict):
+            raise Refused("The plan does not say which second disk")
+        job["second"] = pick(second["disk"], found, "second")
+        if job["second"] is disk:
+            raise Refused("The second disk is the same as the first")
+        job["places"] = second.get("places")
+        if not isinstance(job["places"], list) or not job["places"] or set(map(str, job["places"])) - set(PLACES):
+            raise Refused("The second disk was chosen, but nothing goes on it. Choose a place for it, or leave the disk as it is" if job["places"] in ([], None) else "The plan names a place for the second disk that does not exist")
+    erased = [d for d in (disk if job["mode"] == "whole" else None, job["second"]) if d]
+    if not isinstance(plan.get("erase"), list) or sorted(map(str, plan["erase"])) != sorted(d["serial"] for d in erased):
+        raise Refused("The disks that would be erased are not the ones that were confirmed")
+    if lock not in ("all", "second", "none") or lock == "second" and not second:
+        raise Refused("The plan does not say what to lock")
+    return job
+
+
+def person(plan, job):
+    """Names, language, keyboard and programs"""
+    name = plan.get("name")
+    if not isinstance(name, str) or not name.strip() or re.search(r"[:,=\x00-\x1f]", name):
+        raise Refused("A name is missing, or it has a sign that is not possible")
+    plain = re.sub(r"[^a-z0-9]", "", unicodedata.normalize("NFKD", name.split()[0]).encode("ascii", "ignore").decode().lower())
+    job["user"] = plan.get("user") or (plain[:31] if re.match("[a-z]", plain) else "user")
+    accounts = {line.split(":")[0] for line in pathlib.Path("/etc/passwd").read_text().splitlines() if int(line.split(":")[2]) < 1000 or line.startswith("nobody:")}
+    groups = {line.split(":")[0] for line in pathlib.Path("/etc/group").read_text().splitlines() if int(line.split(":")[2]) < 1000}
+    if job["user"] in accounts | groups and not plan.get("user"):
+        job["user"] += "1"
+    if not re.fullmatch(r"[a-z][a-z0-9_-]{0,31}", str(job["user"])) or job["user"] in accounts | groups:
+        raise Refused(f"The name {job['user']} is not possible for an account")
+    job["host"] = plan.get("host") or "muda"
+    if not re.fullmatch(r"[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?", str(job["host"])):
+        raise Refused(f"The PC cannot be called {job['host']}")
+    job["language"], job["keyboard"], job["timezone"] = plan.get("language"), plan.get("keyboard"), plan.get("timezone") or "UTC"
+    if not re.fullmatch(r"[a-z]{2,3}_[A-Z]{2}\.UTF-8", str(job["language"])) or not pathlib.Path("/usr/share/i18n/locales", job["language"][:-6]).is_file():
+        raise Refused(f"The language {job['language']} is not known")
+    if not re.fullmatch(r"[a-z]{2,8}(:[A-Za-z0-9_-]+)?", str(job["keyboard"])):
+        raise Refused(f"The keyboard {job['keyboard']} is not known")
+    job["keymap"] = key_map(job["keyboard"])
+    if not re.fullmatch(r"[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*", str(job["timezone"])) or not pathlib.Path("/usr/share/zoneinfo", job["timezone"]).is_file():
+        raise Refused(f"The time zone {job['timezone']} is not known")
+    job["choices"] = plan.get("choices") or []
+    for choice in job["choices"]:
+        if not re.fullmatch(r"[a-z]+", str(choice)) or not (OS / "packages" / f"choice-{choice}.txt").is_file():
+            raise Refused(f"There are no programs called {choice}")
+    if not pathlib.Path("/sys/firmware/efi").is_dir():
+        raise Refused("The PC was started in the old way (BIOS). Start the USB as UEFI")
+    return job
+
+
+def words(job):
+    if job["mode"] == "custom":
+        return {**advanced().words(job, job["disks"]), "user": job["user"]}
+    disk, second = job["system"], job["second"]
+    erased = [d for d in (disk if job["mode"] == "whole" else None, second) if d]
+    stays = [f"{title(d)}. {content(d)}" for d in job["disks"] if d not in (disk, second)]
+    muda = [f"{human(job['size'])} on {disk['name']}" + ("" if job["mode"] == "whole" else ", in its free space")]
+    if job["mode"] == "beside":
+        stays.insert(0, f"Everything that is on {title(disk)} now. {content(disk)}")
+        if job["efi"]:
+            muda.append("A folder with the start menu is added to the partition with the start files. Nothing in it is replaced")
+    if second:
+        muda.append(f"On {second['name']}: {', '.join(PLACES[p] for p in PLACES if p in job['places'])}")
+    muda.append({"all": "Locked: " + ("both disks" if second else "the system") + ", with a password at the start", "second": "Locked: only the second disk. It asks when it is opened", "none": "Not locked. Anybody with the disk can read the files"}[job["lock"]])
+    return {"ok": True, "erased": [f"{title(d)}. {content(d)}" + (". Windows is erased too" if d["windows"] else "") for d in erased], "stays": stays, "muda": muda, "user": job["user"]}
+
+
+# --- Keeping hands off ----------------------------------------------------------------------------------------------
+
+class Guard:
+    """Everything that stays is read-only for the kernel, so a mistake in here gets an error and not somebody's photos.
+    The lock on each disk keeps udev from reading the tables again, which would lift that."""
+
+    def __init__(self, job):
+        self.files, self.closed = [], []
+        ours = [job["system"]["path"]] + ([job["second"]["path"]] if job["second"] else [])
+        for disk in job["disks"]:
+            fd = os.open(disk["path"], os.O_RDONLY | os.O_CLOEXEC)
+            self.files.append(fd)
+            for left in range(50, -1, -1):
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except OSError:
+                    if not left:
+                        raise Refused(f"Another program is using {title(disk)}") from None
+                    time.sleep(.2)
+            if job["mode"] == "custom":  # a step opens the partition it names, and no other
+                self.closed += ([] if disk["serial"] in job["names"] else [disk["path"]]) + [p["path"] for p in disk["partitions"]]
+            elif disk["path"] not in ours:
+                self.closed += [disk["path"]] + [p["path"] for p in disk["partitions"]]
+            elif job["mode"] == "beside" and disk is job["system"]:
+                self.closed += [p["path"] for p in disk["partitions"]]
+        for path in self.closed:
+            self.set(path, True)
+        self.look()
+
+    @staticmethod
+    def set(path, closed):
+        fd = os.open(path, os.O_RDONLY | os.O_CLOEXEC)
+        try:
+            fcntl.ioctl(fd, 0x125D, struct.pack("i", closed))  # BLKROSET
+        finally:
+            os.close(fd)
+
+    def look(self):
+        for path in self.closed:
+            if sysfs(pathlib.Path(path).name, "ro") != "1":
+                raise Refused(f"{path} could not be protected against writing")
+
+    def open(self, path):
+        self.closed.remove(path)
+        self.set(path, False)
+
+    def end(self):
+        for path in self.closed:
+            with contextlib.suppress(OSError):
+                self.set(path, False)
+        for fd in self.files:
+            os.close(fd)
+
+
+# --- Writing --------------------------------------------------------------------------------------------------------
+
+class Install:
+    def __init__(self, job, image, secret):
+        self.job, self.image, self.secret = job, image, secret
+        self.touched = []  # sentences: what is not as it was
+        self.made = {}     # path: (disk, start, size) of the partitions made here. Only these are ever formatted
+        self.opened, self.later, self.undo, self.efi_folder = [], {"packages": [], "choices": [], "services": [], "groups": []}, None, None
+        self.guard = None
+        self.keys, self.on_demand, self.finished = {}, [], []  # key files; units that open a locked disk later; steps done
+
+    def step(self, name, text, percent):
+        if self.guard:
+            self.guard.look()
+        note(f"== {text}")
+        say("step", id=name, text=text, percent=percent)
+
+    # Disks
+
+    def partition(self, disk, wanted, append):
+        """wanted: [(name, type, size)] one after the other. append leaves all that is there; without it the disk is erased"""
+        path, sector = disk["path"], disk["sector"]
+        old = table_bytes(path, disk["size"], sector)
+        if hashlib.sha256(b"".join(b for _, b in old)).hexdigest() != disk["table"]:
+            raise Refused(f"{title(disk)} has changed since it was chosen. Choose again")
+        (WORK / f"table-{disk['serial'].replace('/', '_')}").write_bytes(b"".join(b for _, b in old))
+        at, rows, script = self.job["start"] if disk is self.job["system"] else MIB, [], [] if append else ["label: gpt"]
+        for name, type_, size in wanted:
+            rows.append((name, str(uuid.uuid4()).upper(), at, size))
+            script.append(f'start={at // sector}, size={size // sector}, type={type_}, uuid={rows[-1][1]}, name="{name}"')
+            at += size
+        before = json.loads(run("sfdisk", "--json", path))["partitiontable"] if append else {}
+        if append:
+            self.undo = (disk, old)
+            self.touched.append(f"New partitions were added in the free space of {disk['name']}. All others are as they were.")
+            run("sfdisk", "--append", "--no-reread", "--no-tell-kernel", "--wipe", "never", "--wipe-partitions", "never", path, send="\n".join(script) + "\n")
+        else:
+            self.touched.append(f"{title(disk)} was erased.")
+            run("sfdisk", "--wipe", "always", "--wipe-partitions", "always", path, send="\n".join(script) + "\n")
+        after = json.loads(run("sfdisk", "--json", path))["partitiontable"]
+        found = {p.get("uuid", "").upper(): p for p in after["partitions"]}
+        new = [found.pop(u, None) for _, u, _, _ in rows]
+        if any(p is None or (p["start"] * sector, p["size"] * sector) != (start, size) for p, (_, _, start, size) in zip(new, rows)):
+            raise Refused("The new partitions are not where they should be")
+        if list(found.values()) != before.get("partitions", []) or append and any(before[k] != after[k] for k in ("id", "firstlba", "lastlba")):
+            raise Refused("Another partition changed too")
+        paths = {}
+        for part, (name, _, start, size) in zip(new, rows):
+            node = part["node"]
+            if append:
+                number = re.search(r"\d+$", node)[0]
+                run("partx", "--add", "--nr", number, path)
+            for _ in range(50):
+                if os.path.exists(node) and sysfs(pathlib.Path(node).name, "size"):
+                    break
+                time.sleep(.1)
+            self.made[node] = (disk["path"], start, size)
+            paths[name] = node
+        self.guard.look()
+        return paths
+
+    def ours(self, part):
+        """Stops when a partition is not exactly one that was made here a moment ago"""
+        disk, start, size = self.made[part]
+        name = pathlib.Path(part).name
+        if (int(sysfs(name, "start", "-1")) * 512, int(sysfs(name, "size", "-1")) * 512) != (start, size) or pathlib.Path("/sys/class/block", name).resolve().parent.name != pathlib.Path(disk).name:
+            raise Refused(f"{part} is not the partition that was made for Muda")
+        return part
+
+    def lock_up(self, part, name, key=None):
+        """LUKS2 on a new partition; gives the open one. Keys: password, recovery key, and a file for a second disk"""
+        password, recovery = self.secret["disk"], self.secret["recovery"]
+        run("cryptsetup", "luksFormat", "--batch-mode", "--type", "luks2", "--pbkdf", "argon2id", "--label", name, "--key-file=-", self.ours(part), send=password)
+        extra = [(recovery.encode(), ["--pbkdf", "argon2id", "--key-slot", "1"])]
+        if key:
+            extra.append((key, ["--pbkdf", "pbkdf2", "--pbkdf-force-iterations", "1000", "--key-slot", "2"]))  # 512 random bytes need no stretching
+        for value, how in extra:
+            fd = os.memfd_create("key")
+            try:
+                os.write(fd, value)
+                run("cryptsetup", "luksAddKey", "--batch-mode", *how, "--key-file=-", part, f"/proc/self/fd/{fd}", send=password, fds=(fd,))
+            finally:
+                os.close(fd)
+        if key:
+            run("cryptsetup", "config", "--key-slot", "2", "--priority", "prefer", part)
+        run("cryptsetup", "open", "--key-file=-", "--allow-discards", "--persistent", part, f"{name}-install", send=password)
+        self.opened.append(f"{name}-install")
+        return f"/dev/mapper/{name}-install"
+
+    @staticmethod
+    def btrfs(device, label, places, where):
+        """places: { subvolume: without copy-on-write? }"""
+        run("mkfs.btrfs", "-f", "-L", label, device)
+        run("mount", "-o", BTRFS, device, where)
+        for name, plain in places.items():
+            run("btrfs", "subvolume", "create", where / name)
+            if plain:
+                run("chattr", "+C", where / name)
+        return run("blkid", "-p", "-s", "UUID", "-o", "value", device).strip()
+
+    @staticmethod
+    def swapfile(folder):
+        os.chmod(folder, 0o700)
+        run("btrfs", "filesystem", "mkswapfile", "--size", SWAP_SIZE, folder / "swapfile")
+
+    def prepare(self):
+        """Partitions, locks and file systems of both disks. Leaves the new system's root at ROOT"""
+        job, lock = self.job, self.job["lock"]
+        beside = job["mode"] == "beside"
+        wanted = [] if job["efi"] else [("muda-efi", ESP, EFI_SIZE)]
+        wanted.append(("muda-boot", LINUX, BOOT_SIZE))
+        wanted.append(("muda-root", LUKS if lock == "all" else LINUX, job["size"] - sum(w[2] for w in wanted)))
+        # The second disk first: if it does not work, less has been touched
+        self.fstab, self.crypttab = [], []
+        if job["second"]:
+            self.prepare_second(job["second"])
+        rest, self.fstab = self.fstab, []
+        parts = self.partition(job["system"], wanted, append=beside)
+        if not job["efi"]:
+            run("mkfs.fat", "-F", "32", "-n", "MUDA_EFI", self.ours(parts["muda-efi"]))
+        run("mkfs.ext4", "-q", "-F", "-L", "muda-boot", self.ours(parts["muda-boot"]))
+        root = self.ours(parts["muda-root"])
+        mapped = self.lock_up(root, "muda-root") if lock == "all" else root
+        self.assemble(root, mapped, parts["muda-boot"], parts.get("muda-efi") or job["efi"]["path"], "muda", lock == "all", set(), "memory" not in job["places"])
+        self.fstab += rest
+
+    def assemble(self, root, mapped, boot, efi, label, locked, without, memory):
+        """The file system of the new system, with all its places mounted at ROOT"""
+        job, self.efi = self.job, efi
+        self.args = "rootflags=subvol=@ rw"
+        if locked:
+            self.args = f"rd.luks.name={run('cryptsetup', 'luksUUID', root).strip()}=muda-root root=/dev/mapper/muda-root {self.args}"
+        where = {"@": "/", "@home": "/home", "@log": "/var/log", "@cache": "/var/cache", "@snapshots": "/.snapshots"}
+        if "machines" not in job["places"]:
+            where["@machines"] = "/data/machines"
+        if memory:
+            where["@swap"] = "/swap"
+        where = {name: place for name, place in where.items() if name not in without}
+        top = self.btrfs(mapped, label, {name: name in ("@machines", "@swap") for name in where}, ROOT)
+        if memory:
+            self.swapfile(ROOT / "@swap")
+        run("umount", ROOT)
+        if not locked:
+            self.args = f"root=UUID={top} {self.args}"
+        for name, place in where.items():
+            (ROOT / place[1:]).mkdir(parents=True, exist_ok=True)
+            run("mount", "-o", f"subvol={name},{BTRFS}", mapped, ROOT / place[1:])
+            self.fstab.append((f"UUID={top}", place, "btrfs", f"subvol={name},{BTRFS}"))
+        (ROOT / "boot").mkdir()
+        run("mount", boot, ROOT / "boot")
+        uuid_of = lambda part: run("blkid", "-p", "-s", "UUID", "-o", "value", part).strip()
+        self.fstab += [(f"UUID={uuid_of(boot)}", "/boot", "ext4", "noatime"), (f"UUID={uuid_of(efi)}", "/efi", "vfat", f"umask=0077,{SOFT}")]
+        if memory:
+            if job["lock"] == "second":  # an open disk: what was in memory must not be readable on it later
+                self.crypttab.append("muda-swap /swap/swapfile /dev/urandom swap,cipher=aes-xts-plain64,size=512,nofail")
+                self.fstab.append(("/dev/mapper/muda-swap", "none", "swap", "pri=10,nofail"))
+            else:
+                self.fstab.append(("/swap/swapfile", "none", "swap", "pri=10,nofail"))
+
+    def prepare_second(self, disk):
+        job = self.job
+        locked = job["lock"] != "none"
+        part = self.partition(disk, [("muda-data", LUKS if locked else LINUX, (disk["size"] - 2 * MIB) // MIB * MIB)], append=False)["muda-data"]
+        asks = job["lock"] == "second"
+        if job["lock"] == "all":
+            self.keys["muda-data"] = secrets.token_bytes(512)
+        device = self.lock_up(part, "muda-data", self.keys.get("muda-data")) if locked else self.ours(part)
+        top = self.btrfs(device, "muda-data", {p: p in ("machines", "memory") for p in PLACES if p in job["places"]}, DATA)
+        if "projects" in job["places"]:
+            os.chown(DATA / "projects", 1000, 1000)
+        if "backups" in job["places"]:
+            os.chmod(DATA / "backups", 0o700)
+        if "memory" in job["places"]:
+            self.swapfile(DATA / "memory")
+        run("umount", DATA)
+        if locked:
+            run("cryptsetup", "close", self.opened.pop())
+            self.crypttab.append(f"muda-data UUID={run('cryptsetup', 'luksUUID', part).strip()} " + ("none luks,noauto,nofail" if asks else f"/etc/cryptsetup-keys.d/muda-data.key luks,{SOFT}"))
+        if asks:
+            self.on_demand = ["systemd-cryptsetup@muda\\x2ddata.service"] + [f"data-{p}.mount" for p in PLACES if p in job["places"]] + (["data-memory-swapfile.swap"] if "memory" in job["places"] else [])
+        source, how = "/dev/mapper/muda-data" if locked else f"UUID={top}", ("noauto," if asks else "") + SOFT
+        self.fstab += [(source, f"/data/{p}", "btrfs", f"subvol={p},{BTRFS},{how}") for p in PLACES if p in job["places"]]
+        if "memory" in job["places"]:
+            self.fstab.append(("/data/memory/swapfile", "none", "swap", "pri=10,nofail" + (",noauto" if asks else "")))
+
+    # The system
+
+    def verify(self):
+        """The image is whole. Before anything is written"""
+        sums = [p for p in (self.image.with_name(self.image.name + ".sha512"), self.image.with_suffix(".sha512")) if p.is_file()]
+        if not self.image.is_file() or not sums:
+            raise Refused("The system on the USB, or the number to check it with, is missing")
+        want, total, done, last, summed = sums[0].read_text().split()[0].lower(), self.image.stat().st_size, 0, 0, hashlib.sha512()
+        with open(self.image, "rb") as image:
+            while block := image.read(8 * MIB):
+                summed.update(block)
+                done += len(block)
+                if done * 8 // total > last:
+                    last = done * 8 // total
+                    say("progress", percent=last)
+        if summed.hexdigest() != want:
+            raise Refused("The USB is damaged. Make it again")
+
+    def copy(self):
+        cmd = ["unsquashfs", "-f", "-percentage", "-d", str(ROOT), str(self.image)]
+        note("$ " + " ".join(cmd))
+        last, tail = 0, ""
+        with open(WORK / "log", "a") as log, subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=log, stdin=subprocess.DEVNULL, env=ENV) as work:
+            while block := work.stdout.read1(4096):
+                tail = (tail + block.decode(errors="replace"))[-64:]
+                now = re.findall(r"\b(\d{1,3})\b\s", tail)
+                if now and last < int(now[-1]) <= 100:
+                    last = int(now[-1])
+                    say("progress", percent=12 + last * 48 // 100)
+        if work.returncode:
+            raise Refused("The system could not be copied")
+
+    def write(self, path, text, mode=0o644):
+        path = ROOT / path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if path.is_symlink():
+            path.unlink()
+        path.touch(mode)
+        path.chmod(mode)
+        path.write_bytes(text if isinstance(text, bytes) else text.encode())
+
+    def inside(self, *cmd, **more):
+        return run("chroot", ROOT, *cmd, **more)
+
+    def enter(self):
+        """What programs in the new system need to run"""
+        for kind_, name in (("proc", "proc"), ("sysfs", "sys"), ("tmpfs", "run")):
+            (ROOT / name).mkdir(exist_ok=True)
+            run("mount", "-t", kind_, kind_, ROOT / name)
+        (ROOT / "dev").mkdir(exist_ok=True)
+        run("mount", "--rbind", "/dev", ROOT / "dev")
+        if os.path.exists("/etc/resolv.conf"):
+            real = ROOT / "etc/resolv.conf"
+            self.resolv = os.readlink(real) if real.is_symlink() else None
+            real.unlink(missing_ok=True)
+            shutil.copyfile("/etc/resolv.conf", real)
+
+    def settings(self):
+        job = self.job
+        os.chown(ROOT, 0, 0)
+        os.chmod(ROOT, 0o755)
+        # The image is also the live system: what is only for that goes
+        for path in ("etc/machine-id", "var/lib/dbus/machine-id", "var/lib/systemd/random-seed", "etc/mkinitcpio.conf.d/archiso.conf", *(p.relative_to(ROOT) for p in (ROOT / "etc/ssh").glob("ssh_host_*"))):
+            (ROOT / path).unlink(missing_ok=True)
+        self.write("etc/machine-id", "")
+        self.write("etc/fstab", "# Made by muda-install\n" + "".join(f"{s} {w} {t} {o} 0 {2 if t == 'ext4' else 0}\n" for s, w, t, o in self.fstab))
+        self.write("etc/crypttab", "# Made by muda-install\n" + "".join(line + "\n" for line in self.crypttab), 0o600)
+        if self.keys:
+            (ROOT / "etc/cryptsetup-keys.d").mkdir(mode=0o700, exist_ok=True)
+        for name, key in self.keys.items():
+            self.write(f"etc/cryptsetup-keys.d/{name}.key", key, 0o400)
+        for _, place, type_, _ in self.fstab:
+            if place.startswith("/data/") and type_ == "btrfs" and place[6:] in job["places"]:
+                (ROOT / place[1:]).mkdir(parents=True, exist_ok=True)
+                run("chattr", "+i", ROOT / place[1:])  # without the disk nothing can be saved here by mistake
+        if self.on_demand:
+            self.write("etc/systemd/system/muda-data.target", "[Unit]\nDescription=What is locked and opened by its password after the start\nWants=" + " ".join(self.on_demand) + "\n")
+        self.write("etc/systemd/zram-generator.conf", "# Extra memory in RAM; the swap file has a lower priority\n[zram0]\nzram-size = ram\ncompression-algorithm = zstd\nswap-priority = 100\n")
+        self.write("etc/hostname", job["host"] + "\n")
+        self.write("etc/hosts", f"127.0.0.1 localhost\n::1 localhost\n127.0.1.1 {job['host']}\n")
+        layout, _, variant = job["keyboard"].partition(":")
+        self.write("etc/vconsole.conf", f"KEYMAP={job['keymap']}\nXKBLAYOUT={layout}\n" + (f"XKBVARIANT={variant}\n" if variant else ""))
+        self.write("etc/X11/xorg.conf.d/00-keyboard.conf", f'Section "InputClass"\n    Identifier "system-keyboard"\n    MatchIsKeyboard "on"\n    Option "XkbLayout" "{layout}"\n' + (f'    Option "XkbVariant" "{variant}"\n' if variant else "") + "EndSection\n")
+        languages = ROOT / "etc/locale.gen"
+        have = languages.read_text() if languages.is_file() else ""
+        self.write("etc/locale.gen", have.rstrip() + "\n" + "".join(f"{x} UTF-8\n" for x in sorted({job["language"], "en_US.UTF-8"}) if not re.search(rf"^{re.escape(x)} ", have, re.M)))
+        self.inside("locale-gen")
+        self.write("etc/locale.conf", f"LANG={job['language']}\n")
+        (ROOT / "etc/localtime").unlink(missing_ok=True)
+        (ROOT / "etc/localtime").symlink_to(f"/usr/share/zoneinfo/{job['timezone']}")
+        # The Wi-Fi goes along
+        networks = pathlib.Path("/etc/NetworkManager/system-connections")
+        for file in networks.glob("*") if networks.is_dir() else ():
+            if file.is_file():
+                self.write(file.relative_to("/"), file.read_bytes(), 0o600)
+
+    def drivers(self):
+        needs = json.loads(run("python3", "-I", REPO / "modules/devices/devices.py", "needs"))
+        packages = list(needs["packages"])
+        for choice in self.job["choices"]:
+            packages += [line.strip() for line in (OS / "packages" / f"choice-{choice}.txt").read_text().splitlines() if line.strip() and not line.startswith("#")]
+        self.later |= {"services": needs["services"], "groups": needs["groups"], "choices": self.job["choices"]}
+        try:
+            socket.create_connection(("mirror.cachyos.org", 443), 5).close()
+            online = True
+        except OSError:
+            online = False
+        chwd = (ROOT / "usr/bin/chwd").exists()
+        try:
+            if not online:
+                raise Refused("There is no internet")
+            self.inside("pacman", "-Syu", "--noconfirm", "--needed", *packages)
+            self.later["choices"] = []
+            packages = []
+            if chwd:
+                self.inside("chwd", "-a")
+                chwd = False
+        except Refused as problem:
+            note(f"later: {problem}")
+            self.later |= {"packages": packages, "chwd": chwd}
+            if packages or chwd:
+                say("later", text=f"{problem}. Drivers and programs that are missing come with the first internet connection")
+        for unit in ("NetworkManager.service", "bluetooth.service", "sddm.service", "systemd-timesyncd.service", "fstrim.timer", *needs["services"]):
+            if (ROOT / "usr/lib/systemd/system" / unit).exists() or (ROOT / "etc/systemd/system" / unit).exists():
+                self.inside("systemctl", "enable", unit)
+                if unit in self.later["services"]:
+                    self.later["services"].remove(unit)
+
+    def account(self):
+        job, user = self.job, self.job["user"]
+        for line in (ROOT / "etc/passwd").read_text().splitlines():
+            name, _, number = line.split(":")[:3]
+            if 1000 <= int(number) < 60000:  # who used the live system
+                self.inside("userdel", "-r", name, ok=(0, 12))
+        if (OS / "skel").is_dir():
+            shutil.copytree(OS / "skel", ROOT / "etc/skel", dirs_exist_ok=True)
+        self.mount_home()
+        home, uid = ROOT / "home" / user, 1000
+        kept = home.is_dir()  # a /home that stays, with files of the same person
+        if kept and home.stat().st_uid >= 1000:
+            uid = home.stat().st_uid
+        shell = next(s for s in ("/usr/bin/zsh", "/bin/bash") if (ROOT / s[1:]).exists())
+        for group in self.later["groups"]:
+            self.inside("groupadd", "-r", "-f", group)
+        self.inside("useradd", "-m", "-u", uid, "-U", "-c", job["plan"]["name"].strip(), "-G", ",".join(["wheel", *self.later["groups"]]), "-s", shell, user)
+        self.later["groups"] = []
+        self.inside("chpasswd", send=f"{user}:{self.secret['password']}\n")
+        self.inside("passwd", "-l", "root")
+        self.write("etc/sudoers.d/10-muda", "%wheel ALL=(ALL:ALL) ALL\n", 0o440)
+        links = []
+        for place, name in PLACES.items():
+            if os.path.lexists(home / name) or place == "memory":
+                continue
+            if place in job["places"] or place == "machines":
+                (home / name).symlink_to(f"/data/{place}")
+            elif place == "projects":
+                (home / name).mkdir()
+            else:
+                continue
+            links.append(f"/home/{user}/{name}")
+        self.inside("chown", "-R", "-h", f"{user}:{user}", *(links if kept else [f"/home/{user}"]))
+
+    def mount_home(self):
+        """Only the advanced way has a /home of its own"""
+
+    def start(self):
+        """Kernels, the start menu and the entry in the firmware"""
+        job, boot = self.job, ROOT / "boot"
+        splash = (ROOT / "usr/bin/plymouth").exists()
+        hooks = f"base systemd keyboard autodetect microcode modconf kms sd-vconsole {'plymouth ' if splash else ''}block sd-encrypt filesystems fsck"
+        self.write("etc/mkinitcpio.conf.d/50-muda.conf", f"HOOKS=({hooks})\n")
+        kernels = {base.read_text().strip(): base for base in (ROOT / "usr/lib/modules").glob("*/pkgbase")}
+        steady = max(kernels, key=lambda n: (n.endswith("-lts"), n), default="")  # the one with a start for any PC, with all drivers
+        for name, base in sorted(kernels.items()):
+            shutil.copyfile(base.parent / "vmlinuz", boot / f"vmlinuz-{name}")
+            self.write(f"etc/mkinitcpio.d/{name}.preset", f"ALL_kver=\"/boot/vmlinuz-{name}\"\nPRESETS=('default'{" 'fallback'" if name == steady else ''})\ndefault_image=\"/boot/initramfs-{name}.img\"\nfallback_image=\"/boot/initramfs-{name}-fallback.img\"\nfallback_options=\"-S autodetect\"\n")
+        if not kernels:
+            raise Refused("The system on the USB has no kernel")
+        self.inside("mkinitcpio", "-P")
+        say("progress", percent=94)
+        # Our menu instead of the general one; pacman must not bring that back
+        conf = ROOT / "etc/pacman.conf"
+        others = ("10_linux", "20_linux_xen", "30_os-prober", "30_uefi-firmware")
+        for name in others:
+            (ROOT / "etc/grub.d" / name).unlink(missing_ok=True)
+        if conf.is_file() and "grub.d/10_linux" not in conf.read_text():
+            self.write("etc/pacman.conf", conf.read_text().replace("[options]\n", "[options]\nNoExtract = " + " ".join(f"etc/grub.d/{n}" for n in others) + "\n", 1))
+        self.write("etc/grub.d/10_muda", (HERE / "grub-menu.sh").read_text(), 0o755)
+        windows = job["windows"] if "windows" in job else [p for d in job["disks"] for p in d["partitions"] if d["_efi"].get(p["path"], {}).get("windows") and (d is job["system"] and job["mode"] == "beside" or d not in (job["system"], job["second"]))]
+        # BitLocker asks for its recovery key when another start menu ran before Windows. Then the firmware starts it
+        entries = run("efibootmgr", ok=(0, 1, 2)) if any(p["fs"] == "BitLocker" for d in job["disks"] for p in d["partitions"]) else ""
+        def number(part):
+            return next((m[1] for m in re.finditer(r"(?m)^Boot([0-9A-F]{4})\*?\s.*$", entries) if part["id"].lower() in m[0].lower() and "bootmgfw.efi" in m[0].lower()), "")
+        self.write("etc/default/grub", "# Made by muda-install. After a change: grub-mkconfig -o /boot/grub/grub.cfg\n"
+                   f'GRUB_DEFAULT=0\nGRUB_TIMEOUT=5\nGRUB_DISTRIBUTOR="Muda"\nGRUB_CMDLINE_LINUX="{self.args}"\nGRUB_CMDLINE_LINUX_DEFAULT="{"quiet splash" if splash else "quiet"}"\n'
+                   'GRUB_PRELOAD_MODULES="part_gpt"\nGRUB_GFXMODE=auto\nGRUB_GFXPAYLOAD_LINUX=keep\nGRUB_DISABLE_RECOVERY=true\nGRUB_DISABLE_BOOTNEXT=true\nGRUB_THEME="/boot/grub/themes/muda/theme.txt"\n')
+        self.write("etc/default/muda-windows", "".join(f"{w['uuid']} {number(w)}".strip() + "\n" for w in windows))
+        shutil.copytree(OS / "grub/muda", boot / "grub/themes/muda", dirs_exist_ok=True)
+        # The EFI partition: one new folder, nothing in it is replaced
+        if job["efi"]:
+            self.guard.open(self.efi)
+        (ROOT / "efi").mkdir(exist_ok=True)
+        run("mount", "-t", "vfat", "-o", "umask=0077", self.efi, ROOT / "efi")
+        names = {p.name.lower() for p in (ROOT / "efi/EFI").glob("*")}
+        folder = next(n for n in ("Muda", *(f"Muda-{i}" for i in range(2, 100))) if n.lower() not in names)
+        self.efi_folder = ROOT / "efi/EFI" / folder
+        self.inside("grub-install", "--target=x86_64-efi", "--efi-directory=/efi", "--boot-directory=/boot", f"--bootloader-id={folder}", "--no-nvram")
+        self.inside("grub-mkconfig", "-o", "/boot/grub/grub.cfg")
+        self.inside("grub-script-check", "/boot/grub/grub.cfg")
+        if not job["efi"]:
+            (ROOT / "efi/EFI/BOOT").mkdir(exist_ok=True)
+            shutil.copyfile(self.efi_folder / "grubx64.efi", ROOT / "efi/EFI/BOOT/BOOTX64.EFI")
+        menu = (boot / "grub/grub.cfg").read_text()
+        files = set(re.findall(r"^\s*(?:linux|initrd)\s+(/\S+)", menu, re.M))
+        if len(files) < 2 or any(not (boot / f[1:]).is_file() or not (boot / f[1:]).stat().st_size for f in files) or not (self.efi_folder / "grubx64.efi").is_file():
+            raise Refused("Not all files for the start are there")
+
+    def restore_point(self):
+        """The first one: the system as new"""
+        template = ROOT / "usr/share/snapper/config-templates/default"
+        if not template.is_file():
+            return
+        text = re.sub(r'^TIMELINE_CREATE=.*$', 'TIMELINE_CREATE="no"', template.read_text(), flags=re.M)
+        self.write("etc/snapper/configs/root", re.sub(r'^ALLOW_GROUPS=.*$', 'ALLOW_GROUPS="wheel"', text, flags=re.M), 0o640)
+        self.write("etc/conf.d/snapper", 'SNAPPER_CONFIGS="root"\n')
+        os.chmod(ROOT / ".snapshots", 0o750)
+        self.inside("snapper", "--no-dbus", "-c", "root", "create", "-d", "As new")
+
+    def firmware(self):
+        folder = self.efi_folder.name
+        disk, number = self.job["system"]["path"], sysfs(pathlib.Path(self.efi).name, "partition")
+        loader = f"\\EFI\\{folder}\\grubx64.efi"
+        try:
+            run("efibootmgr", "--create", "--disk", disk, "--part", number, "--label", folder, "--loader", loader)
+        except Refused as problem:
+            if self.job["efi"]:
+                raise Refused("The firmware of the PC did not take the start entry, so Muda could not be started") from None
+            note(f"no entry, the standard file is used: {problem}")
+
+    # All of it
+
+    def leave(self):
+        """Closes everything that is open in the new system"""
+        for pid in filter(str.isdigit, os.listdir("/proc")):  # pacman leaves gpg-agent behind
+            with contextlib.suppress(OSError):
+                if os.readlink(f"/proc/{pid}/root").startswith(str(ROOT)):
+                    os.kill(int(pid), signal.SIGKILL)
+        for where in (ROOT, DATA):
+            for _ in range(10):
+                if not os.path.ismount(where):
+                    break
+                run("umount", "-R", where, ok=(0, 1, 32))
+                time.sleep(.3)
+        while self.opened:
+            run("cryptsetup", "close", self.opened.pop())
+
+    def put_back(self):
+        """Beside: after an error the table is written back as it was, so the free space is free again"""
+        disk, old = self.undo
+        with open(disk["path"], "r+b") as handle:
+            for where, data in old:
+                handle.seek(where)
+                handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+        for part in [p for p, (d, _, _) in self.made.items() if d == disk["path"]]:
+            run("partx", "--delete", "--nr", sysfs(pathlib.Path(part).name, "partition"), disk["path"])
+        if hashlib.sha256(b"".join(b for _, b in table_bytes(disk["path"], disk["size"], disk["sector"]))).hexdigest() != disk["table"]:
+            raise Refused("The partition table could not be put back")
+        self.touched = [t for t in self.touched if not t.startswith("New partitions")]
+
+    def all(self):
+        self.step("verify", "Checking the USB", 0)
+        self.verify()
+        self.guard = Guard(self.job)
+        fresh = check(self.job["plan"], disks())  # once more, now that nobody else can write
+        if [d["path"] for d in fresh["disks"]] != [d["path"] for d in self.job["disks"]]:
+            raise Refused("A disk was added or removed. Choose again")
+        self.job = fresh
+        self.step("disks", "Preparing the disk", 8)
+        self.prepare()
+        self.step("copy", "Copying the system", 12)
+        self.copy()
+        self.enter()
+        self.settings()
+        self.step("drivers", "Drivers and programs for this PC", 60)
+        self.drivers()
+        self.step("account", "Your account", 85)
+        self.account()
+        self.step("start", "Start menu", 88)
+        self.start()
+        self.write("var/lib/muda/finish.json", json.dumps(self.later, indent=2) + "\n")
+        for table in WORK.glob("table-*"):
+            self.write(f"var/lib/muda/disks-before/{table.name}", table.read_bytes(), 0o600)
+        (ROOT / "etc/resolv.conf").unlink(missing_ok=True)
+        if getattr(self, "resolv", None):
+            (ROOT / "etc/resolv.conf").symlink_to(self.resolv)
+        self.write("var/log/muda-install.log", (WORK / "log").read_bytes(), 0o600)
+        self.restore_point()
+        self.guard.look()
+        os.sync()
+        self.firmware()
+        self.leave()
+
+    def go(self):
+        try:
+            self.all()
+            self.guard.end()
+            say("done", text="Muda is ready. Take out the USB and restart", percent=100)
+            return 0
+        except BaseException as problem:
+            for name in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+                signal.signal(name, signal.SIG_IGN)
+            text = str(problem) if isinstance(problem, Refused) else "It was stopped" if isinstance(problem, KeyboardInterrupt) else f"Something unexpected happened: {type(problem).__name__}: {problem}"
+            note(f"ERROR {text}")
+            try:
+                if self.efi_folder and self.job["efi"] and self.efi_folder.is_dir():
+                    shutil.rmtree(self.efi_folder)  # made in this run
+                self.leave()
+                if self.undo:
+                    self.put_back()
+            except (Refused, OSError) as second:
+                note(f"while putting back: {second}")
+            if self.guard:
+                self.guard.end()
+            steps = {"done": self.finished, "undone": [s["text"] for s in self.job["done"]["steps"]][len(self.finished):]} if self.job["mode"] == "custom" else {}
+            changes = " ".join(self.touched) or "Nothing was changed. All disks are as they were."
+            say("error", text=text, changed=bool(self.touched), changes=changes, log=str(WORK / "log"), **steps)
+            return 2 if self.touched else 1
+
+
+# --- Start ----------------------------------------------------------------------------------------------------------
+
+def guarded():
+    """Never on an installed PC, whatever is typed"""
+    if os.geteuid() != 0 or not LIVE.is_file():
+        raise Refused("This only runs as root in the live system of the Muda USB")
+    kind_ = subprocess.run(["findmnt", "-no", "FSTYPE", "/"], capture_output=True, text=True, env=ENV).stdout.strip()
+    if kind_ not in ("overlay", "squashfs", "tmpfs"):
+        raise Refused("This is an installed system and not the USB")
+
+
+def read_secrets(plan):
+    try:
+        given = json.loads(sys.stdin.read())
+        secret = dict(given)
+        password = secret["password"]
+        secret["disk"] = secret["disk"] if plan.get("ownPassword") and "disk" in secret else password
+        locked = plan["lock"] != "none" if "lock" in plan else any(s.get("lock") and s.get("fs") != "swap" for s in plan.get("steps", []))
+        needed = [password] + ([secret["disk"], secret["recovery"]] if locked else [])
+        if locked and plan.get("ownPassword") and "disk" not in given:
+            raise KeyError("disk")
+    except (ValueError, KeyError, TypeError, AttributeError):
+        raise Refused("A password or the recovery key is missing") from None
+    if any(not isinstance(s, str) or not s or re.search(r"[\x00-\x1f]", s) for s in needed):
+        raise Refused("A password is empty or has a sign that is not possible")
+    if locked and len(secret["recovery"]) < 40:
+        raise Refused("The recovery key is too short")
+    return secret
+
+
+def main(args):
+    try:
+        guarded()
+        if args == ["key"]:
+            letters = "cbdefghijklnrtuv"  # on the same keys of nearly all keyboards
+            print(json.dumps({"key": "-".join("".join(secrets.choice(letters) for _ in range(8)) for _ in range(8))}))
+        elif args == ["disks"]:
+            private()
+            print(json.dumps(shown(advanced().enrich(disks())), indent=1, ensure_ascii=False))
+        elif len(args) == 2 and args[0] == "steps":
+            private()
+            try:
+                ask = json.loads(pathlib.Path(args[1]).read_text())
+            except (OSError, ValueError):
+                raise Refused("The list of steps cannot be read") from None
+            told = advanced().answer(ask, disks())
+            print(json.dumps(told, indent=1, ensure_ascii=False))
+            return 0 if told["ok"] else 1
+        elif len(args) == 3 and args[0] == "room":
+            private()
+            print(json.dumps(advanced().tell_room(args[1], args[2], disks())))
+        elif len(args) == 2 and args[0] == "check":
+            private()
+            print(json.dumps(words(check(read_plan(args[1]), disks())), indent=1, ensure_ascii=False))
+        elif len(args) == 4 and args[0] == "run" and args[2] == "--image":
+            WORK.mkdir(mode=0o700, exist_ok=True)
+            with open(WORK / "lock", "w") as lock:
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except OSError:
+                    raise Refused("It is already running") from None
+                for name in (signal.SIGTERM, signal.SIGHUP):
+                    signal.signal(name, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
+                for old in (WORK / "log", *WORK.glob("table-*")):
+                    old.unlink(missing_ok=True)
+                private()
+                for folder in (ROOT, DATA):
+                    folder.mkdir(exist_ok=True)
+                plan = read_plan(args[1])
+                secret = read_secrets(plan)
+                job = check(plan, disks())
+                return (advanced().Custom if job["mode"] == "custom" else Install)(job, pathlib.Path(args[3]).resolve(), secret).go()
+        else:
+            print(__doc__, file=sys.stderr)
+            return 1
+        return 0
+    except Refused as problem:
+        if args[:1] == ["run"]:
+            say("error", text=str(problem), changed=False, changes="Nothing was changed. All disks are as they were.", log=str(WORK / "log"))
+        else:
+            print(json.dumps({"ok": False, "why": str(problem)}, ensure_ascii=False))
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

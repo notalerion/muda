@@ -45,7 +45,10 @@ Singleton {
     readonly property string font: (root.neutral && SettingsKit.kit?.dotFont !== undefined ? undefined : SettingsKit.kit?.fontFamily) ?? Tokens.font.body.medium.family
     readonly property string titleFont: root.nothing ? root.kit.dotFont : root.windows ? root.font : Tokens.font.title.large.family
     readonly property string smallFont: root.nothing ? root.kit.monoFont ?? root.font : root.font
-    readonly property int text: 14
+    // Caelestia's own rows (ToggleRow) give their letters in points
+    readonly property bool own: root.style === "default"
+    readonly property int text: root.own ? Math.round(Tokens.font.body.small.pointSize * 4 / 3) : 14
+    readonly property int subText: root.own ? Math.round(Tokens.font.label.small.pointSize * 4 / 3) : 12
     readonly property int title: root.nothing ? 40 : root.windows ? 28 : 32
 
     readonly property int radius: root.nothing ? 16 : root.windows ? 6 : 20

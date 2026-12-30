@@ -82,6 +82,8 @@ StyledRect {
                     roleValue: "wifi"
                     delegate: Toggle {
                         icon: "wifi"
+                        // Without a Wi-Fi device there is nothing to switch
+                        disabled: !Object.values(Nmcli.deviceInfo).some(d => d.type === "wifi")
                         checked: Nmcli.wifiEnabled
                         onClicked: Nmcli.toggleWifi()
                     }
@@ -118,7 +120,7 @@ StyledRect {
                         isToggle: false
                         onClicked: {
                             root.screenState.utilities = false;
-                            WindowFactory.create();
+                            WindowFactory.open();
                         }
                     }
                 }

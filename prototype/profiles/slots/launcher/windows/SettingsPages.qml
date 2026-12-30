@@ -60,6 +60,21 @@ QtObject {
         { page: "known", name: tr("Known screens and places"), words: "monitor projector places pantallas lugares ecras" },
         { page: "controllers", name: tr("Game controllers"), words: "gamepad joystick mando comando" },
         { page: "gaming", name: tr("Gaming"), words: "game mode juegos modo juego jogos" },
+        { page: "near", name: tr("Mobile devices & sharing"), words: "phone link nearby android iphone send files telefono movil enviar archivos cerca telemovel ficheiros perto" },
+        { page: "games", name: tr("Games"), words: "library steam epic lutris juegos biblioteca jogos" },
+        { page: "again", name: tr("Open again & sets"), words: "restore windows session restart abrir de nuevo ventanas sesion conjuntos janelas sessao" },
+        { page: "touch", name: tr("Swipes & hot corners"), words: "gesture fingers touchpad corner gestos dedos esquinas activas panel tactil cantos" },
+        { page: "lights", name: tr("Dynamic Lighting"), words: "keyboard rgb backlight iluminacion luces teclado colores iluminacao luzes" },
+        { page: "special-keys", name: tr("Special keys"), words: "keyboard macro shortcut fn teclas especiales atajo teclado especiais atalho" },
+        { page: "hardware", name: tr("Fans and device support"), words: "fan cooling temperature driver ventilador ventiladores temperatura controlador ventoinha" },
+        { page: "terminal", name: tr("Terminal"), words: "kitty powershell console consola" },
+        { page: "diagnostics", name: tr("Diagnostics & feedback"), words: "errors crash report bug problem diagnostico errores fallo informe erros falha relatorio" },
+        { page: "recovery", name: tr("Recovery"), words: "restore point go back uninstall update recuperacion restaurar punto recuperacao ponto" },
+        { page: "repair", name: tr("Troubleshoot"), words: "problem fix repair help solucionar problemas reparar ayuda resolver ajuda" },
+        { page: "backup", name: tr("Backup"), words: "copy restore file history copia de seguridad respaldo restaurar seguranca" },
+        { page: "storage-sense", name: tr("Storage Sense"), words: "clean automatically sensor de almacenamiento limpiar armazenamento limpar" },
+        { page: "update-history", name: tr("Update history"), words: "installed packages versions historial de actualizaciones historico atualizacoes" },
+        { page: "computer-management", name: tr("Computer Management"), words: "disk services devices administracion de equipos discos servicios gestao do computador servicos" },
         { page: "about", name: tr("About"), words: "system info computer name properties propiedades acerca sistema sobre" }
     ]
 

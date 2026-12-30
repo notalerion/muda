@@ -55,12 +55,15 @@ local FRAME = {
 }
 
 -- Non-fullscreen translucent shell layers only:
--- - Taskbar (`bar`) and `widgets` card use xray (wallpaper-only, like Windows 11 Mica). The shell says
---   how the bar is blurred, from the look the user chose for it (shell/profiles/services/taskbar.qml).
+-- - Never xray on a layer that is always there: while one is mapped, every picture of a widget or a film
+--   makes Hyprland draw and blur the whole screen (m_blurFBDirty, GLRenderer::preRender). The taskbar (`bar`)
+--   blurs only its own strip; windows end above it, so the picture is the same. The shell says
+--   how it is blurred, from the look the user chose for it (shell/profiles/services/taskbar.qml).
+-- - The `widgets` card uses xray (wallpaper-only, like Windows 11 Mica) for as long as it is open.
 -- - Exact-sized card overlays (`osd`, `notifications-popup`, `fallback-notifs`, and card-sized
 --   `quickSettings`, `notifications`, `altTab` whose click-catchers are separate `*-backdrop-*` layers)
 --   use live Acrylic blur.
--- - `launcher`, `clipboard`, `desktop-menu` span the screen; ignore_alpha leaves all but their card alone.
+-- - `launcher`, `clipboard`, `desktop-menu` and the panels of keys (WKeyPanel) span the screen; ignore_alpha leaves all but their card alone.
 --   The `*-backdrop-*` layers get no blur.
 -- - Opaque layers (`power`, `taskView`, `run`, `wallpaper`, `snap`, `titlebar-menu`, `polkit`) get no blur.
 local MUDA_BAR_NAMESPACE    = "^muda-(proto-)?bar-windows$"
@@ -70,6 +73,10 @@ local MUDA_CARD_SPECS       = {
     { slot = "launcher",      xray = true  },
     { slot = "clipboard",     xray = false },
     { slot = "desktop-menu",  xray = false },
+    { slot = "shortcuts",     xray = false },
+    { slot = "emoji",         xray = false },
+    { slot = "layouts",       xray = false },
+    { slot = "magnifier",     xray = false },
 }
 local MUDA_LAYER_NAMESPACE  = "^muda-.*"
 
@@ -391,7 +398,7 @@ return {
                 match        = { namespace = MUDA_BAR_NAMESPACE },
                 blur         = true,
                 blur_popups  = true,
-                xray         = true,
+                xray         = false,
                 ignore_alpha = 0.5,
             }, "bar-blur"),
             -- Without the popups: their soft shadow would be blurred too. They are opaque
@@ -400,7 +407,7 @@ return {
                 match        = { namespace = MUDA_BAR_NAMESPACE },
                 blur         = true,
                 blur_popups  = false,
-                xray         = true,
+                xray         = false,
                 ignore_alpha = 0.02,
             }, "bar-blur-low"),
         }

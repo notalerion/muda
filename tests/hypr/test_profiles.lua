@@ -174,7 +174,7 @@ local function run(t)
             t.eq(all_rules_state(env.window_rules, true), true)
             t.eq(#env.workspace_rules, 2)
             t.eq(all_rules_state(env.workspace_rules, true), true)
-            t.eq(#env.layer_rules, 8) -- one general, the others per panel (windows.lua)
+            t.eq(#env.layer_rules, 12) -- one general, the others per panel (windows.lua)
             t.eq(env.layer_rules[1]:is_enabled(), true)
             local bar
             for _, rule in ipairs(env.layer_rules) do

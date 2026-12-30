@@ -41,6 +41,8 @@ MaterialIcon {
                 profile: { mode: Colours.light ? "light" : "dark" }
             },
             tokens: {
+                plain: true,
+                fontFamily: Tokens.font.body.small.family,
                 mode: Colours.light ? "light" : "dark",
                 bg: String(c.surface),
                 surface: String(c.surfaceContainer),

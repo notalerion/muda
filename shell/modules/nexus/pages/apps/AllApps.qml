@@ -33,7 +33,7 @@ PageBase {
         viewport: Qt.rect(0, Math.max(0, root.flickable.contentY), width, Math.max(200, root.flickable.height))
 
         model: ScriptModel {
-            values: [...DesktopEntries.applications.values].sort((a, b) => a.name.localeCompare(b.name))
+            values: [...Programs.list].sort((a, b) => a.name.localeCompare(b.name))
         }
 
         delegate: ConnectedRect {

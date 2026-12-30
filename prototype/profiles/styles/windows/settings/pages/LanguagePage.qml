@@ -328,6 +328,26 @@ Page {
             }
         }
     }
+    LinkRow {
+        page: root
+        arrow: false
+        icon: "globe"
+        title: root.tr("City")
+        sub: root.tr("For the weather. Empty: found by itself")
+        onOpened: city.input.forceActiveFocus()
+
+        Field {
+            id: city
+
+            anchors.right: parent.right
+            anchors.rightMargin: 16
+            anchors.verticalCenter: parent.verticalCenter
+            width: 240
+            page: root
+            text: root.sys?.city ?? ""
+            input.onEditingFinished: root.sys?.setCity(text)
+        }
+    }
     Repeater {
         // Each: { key, icon, title, sub, value, choices }
         model: root.sys?.regionKeys ?? []

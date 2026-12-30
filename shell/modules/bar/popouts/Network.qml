@@ -342,6 +342,18 @@ ColumnLayout {
         }
     }
 
+    IconTextButton {
+        Layout.fillWidth: true
+        Layout.topMargin: Tokens.spacing.medium
+        inactiveColour: Colours.palette.primaryContainer
+        inactiveOnColour: Colours.palette.onPrimaryContainer
+        verticalPadding: Tokens.padding.extraSmall
+        text: Tr.tr("Open settings")
+        icon: "settings"
+
+        onClicked: root.popouts.detachRequested("network")
+    }
+
     Connections {
         function onActiveChanged(): void {
             if (Nmcli.active && root.connectingToSsid === Nmcli.active.ssid) {

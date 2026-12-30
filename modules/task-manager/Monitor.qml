@@ -260,10 +260,22 @@ Scope {
 
     // --- Names and icons: from the desktop entries, so a style's own names show here too ---
 
+    // Quickshell looks through them all again whenever a file comes or goes in the home folder, and tells it for each one: taken
+    // here once, at the end
+    property var entries: []
+    Component.onCompleted: root.entries = [...DesktopEntries.applications.values]
+    Connections {
+        target: DesktopEntries
+
+        function onApplicationsChanged(): void {
+            root.entries = [...DesktopEntries.applications.values];
+        }
+    }
+
     property var entryCache: ({})
     readonly property var entryByProgram: {
         const found = {};
-        for (const entry of DesktopEntries.applications.values) {
+        for (const entry of root.entries) {
             const program = String(entry.command[0] ?? "").split("/").pop();
             // A program with many entries, or one that only runs others, says nothing about the app
             if (program && !/^(sh|bash|zsh|env|sudo|pkexec|python[\d.]*|perl|node|java|electron\d*|flatpak|xdg-open)$/.test(program))
@@ -339,7 +351,7 @@ Scope {
     readonly property var styleNames: {
         const names = {};
         // Read as a list and not with byId(), so that this runs again when the entries are loaded
-        const installed = new Set(DesktopEntries.applications.values.map(e => e.id.toLowerCase()));
+        const installed = new Set(root.entries.map(e => e.id.toLowerCase()));
         for (const role of new Set([...Object.keys(baseRoles.roles), ...Object.keys(ownRoles.roles)])) {
             const spec = Object.assign({}, baseRoles.roles[role], ownRoles.roles[role]);
             const ids = (spec.desktopIds ?? []).map(id => id.toLowerCase());

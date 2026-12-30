@@ -60,7 +60,7 @@ ws2=$(hyprctl -j monitors | jq -r '.[] | select(.name=="HEADLESS-2") | .activeWo
 
 # Open two real Nexus windows and move the second onto HEADLESS-2 (portrait)
 for n in 1 2; do
-    qs ipc --pid "$pid" call nexus open >/dev/null 2>&1 || true
+    qs ipc --pid "$pid" call nexus another >/dev/null 2>&1 || true
     for _ in {1..40}; do (($(hyprctl -j clients | jq length) >= n)) && break; sleep 0.25; done # a busy machine is slow
 done
 sleep 1.2

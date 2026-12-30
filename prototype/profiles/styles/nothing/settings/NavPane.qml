@@ -50,27 +50,21 @@ Item {
                 origIndex: i,
                 label: String(p.label ?? ""),
                 icon: String(p.icon ?? ""),
-                description: String(p.description ?? "")
+                category: String(p.category ?? ""),
+                description: `${p.description ?? ""} ${p.words ?? ""}`
             });
         }
         const own = root.kit?.table?.navPages() ?? [];
-        return [...out.map(p => own.find(o => o.replaces && o.replaces === p.icon) ?? p), ...own.filter(o => !out.some(p => p.icon === o.replaces))];
+        const kinds = ["appearance", "connectivity", "system", "shell", "about"];
+        return [...out.map(p => own.find(o => o.replaces && o.replaces === p.icon) ?? p), ...own.filter(o => !out.some(p => p.icon === o.replaces))].map((page, at) => ({ page, at })).sort((a, b) => kinds.indexOf(a.page.category) - kinds.indexOf(b.page.category) || a.at - b.at).map(p => p.page);
     }
 
     readonly property var filteredPages: {
-        const list = root.normalizedPages ?? [];
-        const q = root.searchQuery.trim().toLowerCase();
-        if (q === "")
-            return list;
-        const out = [];
-        for (let i = 0; i < list.length; i++) {
-            const p = list[i];
-            if (!p)
-                continue;
-            if (String(p.label ?? "").toLowerCase().includes(q) || String(p.description ?? "").toLowerCase().includes(q))
-                out.push(p);
-        }
-        return out;
+        const words = root.searchQuery.toLowerCase().split(/\s+/).filter(Boolean);
+        return root.normalizedPages.filter(p => {
+            const text = `${p.label} ${p.description}`.toLowerCase();
+            return words.every(w => text.includes(w));
+        });
     }
 
     implicitWidth: root.kit?.navWidth ?? 268
@@ -272,11 +266,16 @@ Item {
             clip: true
             spacing: 4
             model: root.filteredPages
+            // Keeps the chosen page in sight
+            currentIndex: root.filteredPages.findIndex(p => p.origIndex === root.currentIdx)
 
             delegate: Item {
                 id: navRow
 
                 required property var modelData
+                required property int index
+                // A gap before each kind
+                readonly property int gap: navRow.index > 0 && root.filteredPages[navRow.index - 1]?.category !== navRow.modelData.category ? 12 : 0
                 readonly property bool selected: navRow.modelData.origIndex === root.currentIdx
                 readonly property string iconKey: {
                     if (root.kit && typeof root.kit.icon === "function")
@@ -285,10 +284,11 @@ Item {
                 }
 
                 width: navList.width
-                height: 38
+                height: 38 + navRow.gap
 
                 Rectangle {
                     anchors.fill: parent
+                    anchors.topMargin: navRow.gap
                     radius: 12
                     color: navRow.selected
                         ? root.activeColor
@@ -348,6 +348,7 @@ Item {
                     id: rowArea
 
                     anchors.fill: parent
+                    anchors.topMargin: navRow.gap
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
                     onClicked: {

@@ -7,6 +7,8 @@ import Caelestia.Components
 import Caelestia.Config
 import Caelestia.Models
 import Caelestia.Scheme
+import qs.modules.look
+import qs.modules.nexus
 import qs.modules.nexus.common
 
 PageBase {
@@ -43,6 +45,7 @@ PageBase {
         delegate: WallItem {
             required property FileSystemEntry modelData
 
+            radius: SettingsKit.active ? Look.radius : Tokens.rounding.largeIncreased
             source: String(modelData?.path ?? "")
             text: modelData?.name ?? ""
             onClicked: {

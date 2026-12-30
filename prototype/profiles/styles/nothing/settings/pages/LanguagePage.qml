@@ -236,6 +236,14 @@ Column {
         kit: root.kit
         title: root.tr("On the desktop")
 
+        Entry {
+            kit: root.kit
+            title: root.tr("City for the weather")
+            hint: root.tr("Found by itself")
+            text: root.sys?.city ?? ""
+            input.onEditingFinished: root.sys?.setCity(text)
+        }
+
         Repeater {
             // Each: { icon, title, sub, value, choices }
             model: root.sys?.regionKeys ?? []

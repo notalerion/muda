@@ -33,6 +33,7 @@ Scope {
 
     property bool centerOpen: false
     property bool centerActive: false
+    property bool backdropDue: false
     property bool warmed: false
     // Folded stays folded the next time, as in Windows
     property bool calendarCollapsed: false
@@ -140,8 +141,17 @@ Scope {
         }
     }
 
+    // What catches the clicks beside the panel is a window as large as the screen: made after the way in, not during it
+    onCenterActiveChanged: root.backdropDue = false
+
+    Timer {
+        interval: 300
+        running: root.centerActive
+        onTriggered: root.backdropDue = root.centerActive
+    }
+
     Loader {
-        active: root.committed && root.centerActive
+        active: root.committed && root.centerActive && root.backdropDue
 
         // qmllint disable uncreatable-type
         sourceComponent: PanelWindow {

@@ -17,20 +17,6 @@ Page {
     }
     LinkRow {
         page: root
-        icon: "history"
-        title: root.tr("Open again & sets")
-        sub: root.tr("Windows after signing in, programs by one click, first start")
-        onOpened: root.go(1130, -1)
-    }
-    LinkRow {
-        page: root
-        icon: "home"
-        title: root.tr("Known screens and places")
-        sub: root.tr("What is remembered of each display, place and device")
-        onOpened: root.go(1079, -1)
-    }
-    LinkRow {
-        page: root
         icon: "volume_up"
         title: root.tr("Sound")
         sub: root.tr("Volume levels, output, input, sound devices")
@@ -66,13 +52,6 @@ Page {
     }
     LinkRow {
         page: root
-        icon: "build"
-        title: root.tr("Troubleshoot")
-        sub: root.tr("Find and repair problems with sound, network, printer and more")
-        onOpened: root.go(1100, -1)
-    }
-    LinkRow {
-        page: root
         icon: "multitasking"
         title: root.tr("Multitasking")
         sub: root.tr("Snap windows, desktops, task switching")
@@ -80,10 +59,17 @@ Page {
     }
     LinkRow {
         page: root
-        icon: "devices"
-        title: root.tr("Shared desk")
-        sub: root.tr("Mouse, keyboard, clipboard and files across computers")
-        onOpened: root.go(1057, -1)
+        icon: "build"
+        title: root.tr("Troubleshoot")
+        sub: root.tr("Find and repair problems with sound, network, printer and more")
+        onOpened: root.go(1100, -1)
+    }
+    LinkRow {
+        page: root
+        icon: "shield"
+        title: root.tr("Recovery")
+        sub: root.tr("Restore points, uninstall the last update")
+        onOpened: root.go(1112, -1)
     }
     LinkRow {
         page: root
@@ -91,6 +77,27 @@ Page {
         title: root.tr("Clipboard")
         sub: root.tr("Cut and copy history, clear")
         onOpened: root.go(1060, -1)
+    }
+    LinkRow {
+        page: root
+        icon: "history"
+        title: root.tr("Open again & sets")
+        sub: root.tr("Windows after signing in, programs by one click, first start")
+        onOpened: root.go(1130, -1)
+    }
+    LinkRow {
+        page: root
+        icon: "home"
+        title: root.tr("Known screens and places")
+        sub: root.tr("What is remembered of each display, place and device")
+        onOpened: root.go(1079, -1)
+    }
+    LinkRow {
+        page: root
+        icon: "devices"
+        title: root.tr("Shared desk")
+        sub: root.tr("Mouse, keyboard, clipboard and files across computers")
+        onOpened: root.go(1057, -1)
     }
     LinkRow {
         page: root
@@ -104,13 +111,6 @@ Page {
         icon: "info"
         title: root.tr("About")
         sub: root.tr("Device specifications, versions")
-        onOpened: root.go(1025, -1)
-    }
-    LinkRow {
-        page: root
-        icon: "build"
-        title: root.tr("Properties")
-        sub: root.tr("Processor, memory, Windows version")
         onOpened: root.go(1025, -1)
     }
 }

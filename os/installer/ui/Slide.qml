@@ -7,10 +7,14 @@ Item {
     property real from: 0
     property real to: 100
     property real value: 0
+    property real step: 10
     signal moved(real value)
 
     width: parent.width
     height: 26
+    activeFocusOnTab: visible
+    Keys.onLeftPressed: root.moved(Math.max(root.from, root.value - root.step))
+    Keys.onRightPressed: root.moved(Math.min(root.to, root.value + root.step))
 
     Rectangle {
         anchors.verticalCenter: parent.verticalCenter
@@ -35,10 +39,21 @@ Item {
         height: 18
         radius: 9
         color: "#ffffff"
+
+        Rectangle {
+            anchors.fill: parent
+            anchors.margins: -4
+            visible: root.activeFocus && T.keys
+            radius: 13
+            color: "transparent"
+            border.color: "#ffffff"
+            border.width: 2
+        }
     }
     MouseArea {
         function set(x: real): void {
-            root.moved(Math.round((root.from + Math.max(0, Math.min(1, (x - 9) / (width - 18))) * (root.to - root.from)) / 10) * 10);
+            const part = Math.max(0, Math.min(1, (x - 9) / (width - 18)));
+            root.moved(part === 1 ? root.to : Math.max(root.from, Math.min(root.to, Math.round((root.from + part * (root.to - root.from)) / root.step) * root.step)));
         }
 
         anchors.fill: parent

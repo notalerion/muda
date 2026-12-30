@@ -5,6 +5,7 @@ pragma Singleton
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import Quickshell
 
 QtObject {
     id: root
@@ -20,31 +21,47 @@ QtObject {
         root.users = Math.max(0, root.users - 1);
     }
 
-    readonly property FontLoader dotoLoader: FontLoader {
-        source: root.active ? Qt.resolvedUrl("fonts/Doto[ROND,wght].ttf") : ""
+    readonly property LazyLoader dotoLoader: LazyLoader {
+        active: root.active
+
+        FontLoader {
+            source: Qt.resolvedUrl("fonts/Doto[ROND,wght].ttf")
+        }
     }
 
-    readonly property FontLoader groteskRegularLoader: FontLoader {
-        source: root.active ? Qt.resolvedUrl("fonts/SpaceGrotesk-Regular.otf") : ""
+    readonly property LazyLoader groteskRegularLoader: LazyLoader {
+        active: root.active
+
+        FontLoader {
+            source: Qt.resolvedUrl("fonts/SpaceGrotesk-Regular.otf")
+        }
     }
 
-    readonly property FontLoader groteskMediumLoader: FontLoader {
-        source: root.active ? Qt.resolvedUrl("fonts/SpaceGrotesk-Medium.otf") : ""
+    readonly property LazyLoader groteskMediumLoader: LazyLoader {
+        active: root.active
+
+        FontLoader {
+            source: Qt.resolvedUrl("fonts/SpaceGrotesk-Medium.otf")
+        }
     }
 
-    readonly property FontLoader monoRegularLoader: FontLoader {
-        source: root.active ? Qt.resolvedUrl("fonts/SpaceMono-Regular.ttf") : ""
+    readonly property LazyLoader monoRegularLoader: LazyLoader {
+        active: root.active
+
+        FontLoader {
+            source: Qt.resolvedUrl("fonts/SpaceMono-Regular.ttf")
+        }
     }
 
-    readonly property string dot: root.active && dotoLoader.status === FontLoader.Ready
-        ? dotoLoader.name
-        : (root.active && monoRegularLoader.status === FontLoader.Ready ? monoRegularLoader.name : "Space Mono")
+    readonly property string dot: dotoLoader.item?.status === FontLoader.Ready
+        ? dotoLoader.item.name
+        : (monoRegularLoader.item?.status === FontLoader.Ready ? monoRegularLoader.item.name : "Space Mono")
 
-    readonly property string ui: root.active && groteskMediumLoader.status === FontLoader.Ready
-        ? groteskMediumLoader.name
-        : (root.active && groteskRegularLoader.status === FontLoader.Ready ? groteskRegularLoader.name : "Space Grotesk")
+    readonly property string ui: groteskMediumLoader.item?.status === FontLoader.Ready
+        ? groteskMediumLoader.item.name
+        : (groteskRegularLoader.item?.status === FontLoader.Ready ? groteskRegularLoader.item.name : "Space Grotesk")
 
-    readonly property string mono: root.active && monoRegularLoader.status === FontLoader.Ready
-        ? monoRegularLoader.name
+    readonly property string mono: monoRegularLoader.item?.status === FontLoader.Ready
+        ? monoRegularLoader.item.name
         : "Space Mono"
 }

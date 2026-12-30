@@ -209,7 +209,7 @@ for _ in {1..20}; do
     (($(hyprctl -j clients | jq 'length') >= 1)) && break
     sleep 0.3
 done
-qs ipc --pid "$pid" call nexus open >/dev/null 2>&1 || true
+qs ipc --pid "$pid" call nexus another >/dev/null 2>&1 || true
 for _ in {1..20}; do
     (($(hyprctl -j clients | jq 'length') >= 2)) && break
     sleep 0.3

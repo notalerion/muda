@@ -18,6 +18,11 @@ import "services"
 Scope {
     id: root
 
+    // The last moment all of this is there: what outlives it lets go now (styles/windows/Looks.qml)
+    signal ending()
+
+    Component.onDestruction: root.ending()
+
     property bool active: false
     property bool hasPolkitSlot: false
     property alias polkitDisabled: polkitService.polkitDisabled
@@ -58,6 +63,7 @@ Scope {
     readonly property alias emoji: emojiService
     readonly property alias layouts: layoutsService
     readonly property alias shortcuts: shortcutsService
+    readonly property alias menuGrab: menuGrabService
     readonly property alias magnifier: magnifierService
     readonly property alias access: accessService
     readonly property alias timelang: timelangService
@@ -545,6 +551,10 @@ Scope {
         title: Tr.tr("Choose a picture")
         filters: FileSystemModel.Images
         onAccepted: path => accountsService.chosen(path)
+    }
+
+    MenuGrabService {
+        id: menuGrabService
     }
 
     MagnifierService {

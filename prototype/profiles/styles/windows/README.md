@@ -53,7 +53,6 @@ Connections {
 
 ## Waffle Looks Controls & Containers (keep Waffle's names & properties)
 
-- **`FluentFrame.qml`**: `color bgColor`, `color borderColor`, `int cornerRadius`
 - **`AcrylicRectangle.qml`**: `bool shiny`, `color borderColor`, `color internalBorderColor`, `color`, `radius`
 - **`AcrylicButton.qml`**: `WButton` + `color colBackgroundBorder`, `color`, `alias border`, `alias shinyColor`
 - **`BodyRectangle.qml`**: `Rectangle` (`Looks.colors.bgPanelBody`, fills layout)
@@ -62,7 +61,6 @@ Connections {
 - **`VerticalPageIndicator.qml`**: `bool showArrows`, `int currentIndex`, `int count`; signals `clicked(int index)`, `increasePage()`, `decreasePage()`
 - **`WAmbientShadow.qml`**: `required var target`, `border`, `radius`
 - **`WRectangularShadow.qml`**: `StyledRectangularShadow` (`required var target`, `blur: 10`, `spread: 2`, `offset: Qt.vector2d(0, 4)`, `color: Looks.colors.shadow`)
-- **`WRectangularShadowThis.qml`**: `default Item contentItem`, `Item shadow`
 - **`WPane.qml`**: `Item contentItem`, `real radius: Looks.radius.large`, `alias color`, `alias border`, `alias borderColor`, `alias borderWidth`
 - **`WBarAttachedPanelContent.qml`**: `required Item contentItem`, `real visualMargin: 12`, `int closeAnimDuration: 150`, `bool revealFromSides: false`, `bool revealFromLeft: true`, `bool barAtBottom: true`, `close()`, signal `closed()`
 - **`WPanelPageColumn.qml`**: `ColumnLayout` (`spacing: 0`)
@@ -90,12 +88,8 @@ Connections {
 - **`WTextWithFixedWidth.qml`**: `string longestText`, `alias text`, `alias font`, `alias horizontalAlignment`, `alias verticalAlignment`, `alias color`
 - **`WTextInput.qml`**: `TextInput` (Fluent UI font, `Looks.colors.selection`)
 - **`WTextField.qml`**: `TextField` (Fluent UI font & `Looks` background/border without `FluentWinUI3` module dependency)
-- **`WToolbar.qml`**: `real padding: 9`, `alias colBackground`, `alias spacing`, `alias radius`, `default alias toolbarData`
 - **`WToolbarButton.qml`**: `WButton` (`implicitHeight: 32`)
-- **`WToolbarIconButton.qml`**: `WToolbarButton` (`icon.name`, square)
-- **`WToolbarIconTabButton.qml`**: `TabButton` (`icon.name`, `icon.color`)
 - **`WToolbarSeparator.qml`**: `Rectangle` (1x24 vertical divider)
-- **`WToolbarTabBar.qml`**: `TabBar` (`currentIndex`, `count`, sliding indicator)
 - **`WToolTipContent.qml`**: `required Item realContentItem`, `alias radius`, `real verticalPadding: 8`, `real horizontalPadding: 10`
 - **`WToolTip.qml`**: `StyledToolTip` (`Item realContentItem`, `text`, `extraVisibleCondition`, `alternativeVisibleCondition`, `verticalPadding`, `horizontalPadding`)
 - **`WPopupToolTip.qml`**: `PopupToolTip` (`Item realContentItem`, `real visualMargin: 11`, `text`, `extraVisibleCondition`, `alternativeVisibleCondition`, `anchorEdges`, `anchorGravity`, `updateAnchor()`)

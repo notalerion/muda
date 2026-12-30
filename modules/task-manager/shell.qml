@@ -7,6 +7,9 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
+// Not used by name: Quickshell only knows the files of folders it finds in an import
+import "windows" as Windows
+import "nothing" as Nothing
 
 ShellRoot {
     id: root

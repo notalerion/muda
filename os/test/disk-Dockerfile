@@ -1,0 +1,16 @@
+# For os/test/disk-check.sh. "root" is a small stand-in for the image of the USB: live system and what gets installed
+# in one, as on the real one. Arch kernels instead of those of CachyOS; "disk-report" tells the test how it started.
+FROM archlinux:latest AS root
+RUN sed -i '/^NoExtract/d' /etc/pacman.conf && pacman -Syu --noconfirm && pacman -S --noconfirm glibc \
+  && pacman -S --noconfirm --needed base linux linux-lts mkinitcpio plymouth grub efibootmgr btrfs-progs dosfstools e2fsprogs cryptsetup \
+     ntfs-3g squashfs-tools snapper zram-generator networkmanager python sudo zsh kbd && pacman -Scc --noconfirm
+RUN printf '%s\n' 'MODULES=(virtio_pci virtio_blk nvme squashfs overlay 9p 9pnet_virtio)' 'HOOKS=(base systemd modconf block sd-volatile filesystems)' > /live.conf \
+  && k=$(basename "$(dirname "$(grep -lx linux /usr/lib/modules/*/pkgbase)")") && mkdir /live && mkinitcpio -c /live.conf -k "$k" -g /live/initrd && cp /usr/lib/modules/$k/vmlinuz /live/vmlinuz \
+  && rm -rf /boot/* /etc/mkinitcpio.d/* /live.conf
+RUN pacman -Sy --noconfirm ntfsprogs exfatprogs strace && pacman -Scc --noconfirm
+COPY disk-report.sh /usr/local/bin/disk-report
+RUN printf '%s\n' '[Unit]' 'ConditionKernelCommandLine=!muda.live' 'After=multi-user.target' '[Service]' 'Type=oneshot' 'ExecStart=/usr/local/bin/disk-report' '[Install]' 'WantedBy=graphical.target' > /etc/systemd/system/disk-report.service \
+  && : > /etc/machine-id && systemctl enable disk-report.service
+
+FROM muda-os-test AS tools
+RUN pacman -Syu --noconfirm --needed python squashfs-tools && pacman -Scc --noconfirm

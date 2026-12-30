@@ -37,7 +37,7 @@ ColumnLayout {
         if (time.getTime() >= yesterday.getTime() + 86400000 || minutes < 720)
             return root.services.i18n.tr("%1h ago").arg(Math.floor(minutes / 60));
         if (time.getTime() >= yesterday.getTime())
-            return root.services.i18n.tr("Yesterday at %1").arg(Qt.formatTime(time, "HH:mm"));
+            return root.services.i18n.tr("Yesterday at %1").arg(root.services.taskbar?.timeText(time, false) ?? Qt.formatTime(time, "HH:mm"));
         return time.toLocaleDateString(Qt.locale(), Locale.ShortFormat);
     }
 

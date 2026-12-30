@@ -9,7 +9,7 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 HERE = os.path.dirname(os.path.abspath(__file__)); SRC, OUT = HERE + "/source/", HERE + "/muda/"
 INTER = "/usr/share/fonts/inter/InterVariable.ttf"
-SIZE, WINDOW, CARD, LOGO = (1920, 1080), (320, 140, 1600, 940), (960, 160, 1580, 920), (1170, 400, 1390, 620)
+SIZE, WINDOW, CARD = (1920, 1080), (320, 140, 1600, 940), (960, 160, 1580, 920)
 
 
 def tone(img, stops, greys):
@@ -59,7 +59,9 @@ bg = Image.alpha_composite(bg, edge.resize(SIZE, Image.Resampling.LANCZOS))
 card = Image.new("RGB", SIZE); card.paste(tone(src.crop(CARD), [0, .12, .4, .75, 1], [6, 12, 66, 178, 250]), CARD[:2])
 bg.paste(card, (0, 0), rounded(CARD, 16))
 
-info = Image.open(SRC + "info.png").convert("RGBA"); ImageDraw.Draw(info).rectangle(LOGO, fill=(0, 0, 0, 0))
+info = Image.new("RGBA", SIZE, (255, 255, 255, 0)); info.putalpha(rounded((1029, 203, 1207, 235), 16)); pen = ImageDraw.Draw(info)
+pen.text((1118, 219), "\u2190  Select your system", font=font(15, 500), fill=(20, 20, 21), anchor="mm")
+pen.text((1270, 808), "Enter starts, arrows choose", font=font(20, 500), fill=(255, 255, 255), anchor="mm")
 word = Image.new("L", SIZE, 0); ImageDraw.Draw(word).text((1270, 500), "muda", font=font(120, 640), fill=255, anchor="mm")
 dark = Image.new("RGBA", SIZE, (0, 0, 0, 0)); dark.putalpha(word.filter(ImageFilter.GaussianBlur(26)).point(lambda v: min(255, int(v * 1.5))))
 foot = Image.new("L", SIZE, 0); ImageDraw.Draw(foot).rounded_rectangle((1040, 735, 1500, 880), radius=70, fill=170)

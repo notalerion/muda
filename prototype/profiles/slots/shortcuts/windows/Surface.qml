@@ -120,6 +120,9 @@ WKeyPanel {
                 id: row
 
                 required property var modelData
+                required property int index
+                // A second key for the same thing: its name stands once
+                readonly property bool more: !row.heading && panel.found[row.index - 1]?.text === row.modelData.text
                 readonly property bool heading: row.modelData.title !== undefined
                 readonly property bool waiting: !row.heading && root.source.waiting === row.modelData.id
 
@@ -135,7 +138,8 @@ WKeyPanel {
                     y: row.heading ? 18 : 24 - height / 2
                     width: parent.width - keys.width - 80
                     elide: Text.ElideRight
-                    text: root.tr(row.heading ? row.modelData.title : row.modelData.text)
+                    text: row.more ? root.tr("or") : root.tr(row.heading ? row.modelData.title : row.modelData.text)
+                    color: row.more ? Looks.colors.subfg : Looks.colors.fg
                     font.pixelSize: 14
                     font.weight: row.heading ? Looks.font.weight.strong : Looks.font.weight.regular
                 }

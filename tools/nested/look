@@ -35,6 +35,12 @@ export TEST_WALLPAPER=${TEST_WALLPAPER:-$root/shell/assets/wallpaper.webp}
 icons=breeze-dark
 [[ $mode == dark ]] || icons=breeze
 [[ $profile != windows || ! -d /usr/share/icons/Win11-dark ]] || icons=Win11$([[ $mode == light ]] || echo -dark)
+# The set of nothing takes half a minute to build, so not here: python3 modules/icons/build.py build --out-dir build/icons
+if [[ $profile == nothing && -d $root/build/icons/Muda-Nothing ]]; then
+    mkdir -p "$HOME/.local/share/icons"
+    ln -sfn "$root"/build/icons/Muda-Nothing{,-Light} "$HOME/.local/share/icons/"
+    icons=Muda-Nothing$([[ $mode == dark ]] || echo -Light)
+fi
 export QS_ICON_THEME=${QS_ICON_THEME:-$icons}
 copy=/tmp/look
 cp -r "$from" "$copy"

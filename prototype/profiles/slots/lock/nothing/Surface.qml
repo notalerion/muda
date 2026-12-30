@@ -72,7 +72,8 @@ Item {
         const d = root.services?.clock?.date;
         if (d) {
             const locName = String(root.services?.i18n?.locale ?? "").trim();
-            return (locName !== "" ? Qt.locale(locName) : Qt.locale()).toString(d, "dddd · d MMMM");
+            const loc = locName !== "" ? Qt.locale(locName) : Qt.locale();
+            return loc.toString(d, loc.name === "en_US" ? "dddd · MMMM d" : "dddd · d MMMM");
         }
         return String(root.services?.clock?.dateText ?? "");
     }
@@ -512,6 +513,11 @@ Item {
 
                     onAccepted: root.submitPassword()
 
+                    // The space that wakes the screen is no part of the password; a second one is
+                    property real keyAt: 0
+
+                    Keys.onSpacePressed: event => event.accepted = pwdInput.text === "" && Date.now() - pwdInput.keyAt > 5000
+                    Keys.onReleased: pwdInput.keyAt = Date.now()
                     Keys.onEscapePressed: event => {
                         if (pwdInput.text.length > 0) {
                             pwdInput.text = "";

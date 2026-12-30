@@ -20,7 +20,6 @@ ColorPickerToggle 1.0 ColorPickerToggle.qml
 DarkModeToggle 1.0 DarkModeToggle.qml
 EnergySaverToggle 1.0 EnergySaverToggle.qml
 FadeLoader 1.0 FadeLoader.qml
-FluentFrame 1.0 FluentFrame.qml
 FluentIcon 1.0 FluentIcon.qml
 FocusedScrollMouseArea 1.0 FocusedScrollMouseArea.qml
 FooterRectangle 1.0 FooterRectangle.qml
@@ -75,7 +74,6 @@ WPanelSeparator 1.0 WPanelSeparator.qml
 WPopupToolTip 1.0 WPopupToolTip.qml
 WProgressBar 1.0 WProgressBar.qml
 WRectangularShadow 1.0 WRectangularShadow.qml
-WRectangularShadowThis 1.0 WRectangularShadowThis.qml
 WScrollBar 1.0 WScrollBar.qml
 WSessionScreenTextButton 1.0 WSessionScreenTextButton.qml
 WSingleNotification 1.0 WSingleNotification.qml
@@ -87,12 +85,8 @@ WTextButton 1.0 WTextButton.qml
 WTextField 1.0 WTextField.qml
 WTextInput 1.0 WTextInput.qml
 WTextWithFixedWidth 1.0 WTextWithFixedWidth.qml
-WToolbar 1.0 WToolbar.qml
 WToolbarButton 1.0 WToolbarButton.qml
-WToolbarIconButton 1.0 WToolbarIconButton.qml
-WToolbarIconTabButton 1.0 WToolbarIconTabButton.qml
 WToolbarSeparator 1.0 WToolbarSeparator.qml
-WToolbarTabBar 1.0 WToolbarTabBar.qml
 WToolTip 1.0 WToolTip.qml
 WToolTipContent 1.0 WToolTipContent.qml
 WUserAvatar 1.0 WUserAvatar.qml

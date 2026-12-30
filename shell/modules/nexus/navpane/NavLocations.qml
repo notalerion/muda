@@ -28,7 +28,30 @@ VerticalFadeFlickable {
             root.nState.currentPageIdx = root.found[0].at;
     }
 
+    // The chosen page is in sight, away from the faded edges
+    function reveal(): void {
+        const row = list.itemAt(root.found.findIndex(p => p.at === root.nState.currentPageIdx));
+        if (!row)
+            return;
+        const room = Tokens.padding.extraLarge * 4;
+        const lowest = Math.max(-root.topMargin, root.contentHeight + root.bottomMargin - root.height);
+        if (row.y - room < root.contentY)
+            root.contentY = Math.max(-root.topMargin, row.y - room);
+        else if (row.y + row.height + room > root.contentY + root.height)
+            root.contentY = Math.min(lowest, row.y + row.height + room - root.height);
+    }
+
     onFoundChanged: root.contentY = -root.topMargin
+    onHeightChanged: root.reveal()
+    onContentHeightChanged: root.reveal()
+
+    Connections {
+        function onCurrentPageIdxChanged(): void {
+            root.reveal();
+        }
+
+        target: root.nState
+    }
 
     topMargin: Tokens.padding.large
     bottomMargin: Tokens.padding.large

@@ -6,6 +6,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import qs.utils
 
 Scope {
     id: root
@@ -22,9 +23,9 @@ Scope {
     }
 
     Connections {
-        target: DesktopEntries
+        target: Programs
 
-        function onApplicationsChanged(): void {
+        function onRevisionChanged(): void {
             settled.restart();
         }
     }

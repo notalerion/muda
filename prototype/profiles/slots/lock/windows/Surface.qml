@@ -306,7 +306,8 @@ Item {
             return;
         }
         root.watchCapsLock(event);
-        root.openPasswordView(root.isPrintable(event) ? event.text : "");
+        // The space that wakes the screen is no part of the password
+        root.openPasswordView(root.isPrintable(event) && event.key !== Qt.Key_Space ? event.text : "");
         event.accepted = true;
     }
 

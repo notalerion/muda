@@ -1343,7 +1343,7 @@ PanelWindow {
             anchors { fill: parent; margins: -3 }
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
-            onClicked: root.services.session.openSettings("hardware")
+            onClicked: root.services.session.openSettings("storage")
         }
     }
 

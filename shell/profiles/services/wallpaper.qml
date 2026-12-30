@@ -1,8 +1,10 @@
 pragma ComponentBehavior: Bound
 
+import QtCore
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Caelestia.Config
 import Caelestia.Multimedia
 import Caelestia.Scheme
 import qs.components.widgets
@@ -42,6 +44,22 @@ QtObject {
             Wallpapers.setStyleDefaults(Quickshell.shellPath("assets/wallpapers"), root.mode);
         if ("activeProfile" in Wallpapers)
             Wallpapers.activeProfile = root.active ? root.activeProfile : "";
+    }
+
+    // The usual folder is made when it is missing, else pictures put there later are not noticed. A folder of
+    // the user's own is not: its disk may only be unplugged
+    readonly property Process _folder: Process {
+        readonly property string path: LibConfig.wallpapersDir
+
+        running: [`${Paths.home}/Pictures`, Paths.pictures, Paths.location(StandardPaths.PicturesLocation)].some(p => path === `${p}/Wallpapers`)
+        command: ["sh", "-c", '[ -d "$1" ] || { mkdir -p "$1" && echo made; }', "sh", path]
+        stdout: SplitParser {
+            onRead: {
+                // It watches only what was there when it was told the place
+                Wallpapers.model.path = "";
+                Wallpapers.model.path = LibConfig.wallpapersDir;
+            }
+        }
     }
 
     onActiveChanged: root.syncBackendProfile()

@@ -26,8 +26,13 @@ ConnectedRect {
     readonly property bool isBroken: String(root.profileData?.state ?? "") === "broken"
     readonly property bool isUser: String(root.profileData?.source ?? "") === "user"
     readonly property string profileName: String(root.profileData?.name ?? "")
-    readonly property string profileLabel: String(root.profileData?.label ?? root.profileName)
+    readonly property string profileLabel: root.isUser ? String(root.profileData?.label ?? root.profileName) : root.title(root.profileName)
     readonly property string extendsName: String(root.profileData?.extends ?? "")
+    // Our styles are called Default, Nothing and Windows
+    function title(name: string): string {
+        return ["default", "nothing", "windows"].includes(name) ? name.charAt(0).toUpperCase() + name.slice(1) : name;
+    }
+
     readonly property string profileMode: String(root.profileData?.mode ?? "dark")
     readonly property string errorReason: String(root.profileData?.error ?? "")
     readonly property var profileTokens: root.profileData?.tokens ?? ({})
@@ -338,7 +343,7 @@ ConnectedRect {
                         return root.errorReason !== "" ? root.errorReason : Tr.tr("Invalid style definition");
                     const bits = [];
                     if (root.extendsName !== "")
-                        bits.push(Tr.tr("Extends %1").arg(root.extendsName));
+                        bits.push(Tr.tr("Extends %1").arg(root.title(root.extendsName)));
                     else
                         bits.push(root.isUser ? Tr.tr("Custom style") : Tr.tr("Built-in"));
                     bits.push(root.profileMode === "light" ? Tr.tr("Light") : Tr.tr("Dark"));

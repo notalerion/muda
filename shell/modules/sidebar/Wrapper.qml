@@ -14,6 +14,13 @@ Item {
     readonly property bool shouldBeActive: screenState.sidebar && Config.sidebar.enabled
     property real offsetScale: shouldBeActive ? 0 : 1
 
+    focus: shouldBeActive
+    onShouldBeActiveChanged: {
+        if (shouldBeActive)
+            forceActiveFocus();
+    }
+    Keys.onEscapePressed: screenState.sidebar = false
+
     visible: offsetScale < 1
     anchors.rightMargin: (-implicitWidth - 5) * offsetScale
     implicitWidth: Tokens.sizes.sidebar.width

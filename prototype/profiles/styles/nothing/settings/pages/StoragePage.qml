@@ -102,6 +102,31 @@ Column {
 
     Group {
         kit: root.kit
+        visible: (root.services?.devices?.drives.length ?? 0) > 0
+        title: root.tr("USB drives")
+
+        Repeater {
+            model: root.services?.devices?.drives ?? []
+
+            Line {
+                id: drive
+
+                required property var modelData
+
+                kit: root.kit
+                icon: "hard_drive"
+                title: drive.modelData.name
+                sub: drive.modelData.volumes.map(v => `${root.services.devices.title(v, null)} (${root.st?.size(v.size) ?? ""})`).join(", ")
+                actions: [
+                    { text: root.tr("Open"), run: () => root.services.devices.open(drive.modelData.volumes[0].device) },
+                    { text: root.tr("Eject"), off: root.services.devices.ejecting !== "", run: () => root.services.devices.eject(drive.modelData.id) }
+                ]
+            }
+        }
+    }
+
+    Group {
+        kit: root.kit
         title: root.tr("What takes the space")
 
         Repeater {
