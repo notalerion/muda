@@ -64,6 +64,7 @@ const words = {
     "%1, serial number %2": ["%1, número de serie %2", "%1, número de série %2", "%1, Seriennummer %2"],
     "The disk with the serial number %1 is not there": ["El disco con el número de serie %1 no está", "O disco com o número de série %1 não está lá", "Die Platte mit der Seriennummer %1 ist nicht da"],
     "The keyboard %1 is not known at the start of the PC, where the password is typed": ["El teclado %1 no se conoce al arrancar el PC, donde se escribe la contraseña", "O teclado %1 não é conhecido no arranque do PC, onde se escreve a palavra-passe", "Die Tastatur %1 ist beim Start des PCs nicht bekannt, wo das Passwort getippt wird"],
+    "This PC starts systems in a 32-bit way (UEFI of 32 bits), which Muda does not support. It cannot be installed here": ["Este PC arranca los sistemas en modo de 32 bits (UEFI de 32 bits), que Muda no admite. No se puede instalar aquí", "Este PC arranca os sistemas em modo de 32 bits (UEFI de 32 bits), que o Muda não suporta. Não pode ser instalado aqui", "Dieser PC startet Systeme mit 32 Bit (UEFI mit 32 Bit), was Muda nicht unterstützt. Hier kann es nicht installiert werden"],
     "The PC was started in the old way (BIOS). Start the USB as UEFI": ["El PC arrancó a la antigua (BIOS). Arranca el USB como UEFI", "O PC arrancou à maneira antiga (BIOS). Arranque o USB como UEFI", "Der PC wurde auf die alte Art gestartet (BIOS). Starte den USB-Stick als UEFI"],
     "Plug in the charger first. Files can be lost when the power goes while a partition changes its size": ["Enchufa antes el cargador. Se pueden perder archivos si se va la corriente mientras una partición cambia de tamaño", "Ligue primeiro o carregador. Podem perder-se ficheiros se a energia faltar enquanto uma partição muda de tamanho", "Schließe zuerst das Ladegerät an. Dateien können verloren gehen, wenn der Strom ausfällt, während ein Teil seine Größe ändert"],
     "Plug in the charger first. Files can be lost when the power goes while a partition is made smaller": ["Enchufa antes el cargador. Se pueden perder archivos si se va la corriente mientras una partición encoge", "Ligue primeiro o carregador. Podem perder-se ficheiros se a energia faltar enquanto uma partição encolhe", "Schließe zuerst das Ladegerät an. Dateien können verloren gehen, wenn der Strom ausfällt, während ein Teil kleiner wird"],
@@ -210,6 +211,7 @@ const words = {
     "In use": ["En uso", "Em uso", "Belegt"],
     "It asks for its password when you open it.": ["Pide su contraseña cuando lo abres.", "Pede a palavra-passe quando o abre.", "Sie fragt nach ihrem Passwort, wenn du sie öffnest."],
     "It belongs together with other disks (RAID or LVM)": ["Forma parte de un conjunto de discos (RAID o LVM)", "Faz parte de um conjunto de discos (RAID ou LVM)", "Sie gehört mit anderen Platten zusammen (RAID oder LVM)"],
+    "It cannot be read. It is damaged, or its partition table is of a kind that Muda does not know": ["No se puede leer. Está dañado, o su tabla de particiones es de un tipo que Muda no conoce", "Não pode ser lido. Está danificado, ou a sua tabela de partições é de um tipo que o Muda não conhece", "Sie kann nicht gelesen werden. Sie ist beschädigt, oder ihre Partitionstabelle ist von einer Art, die Muda nicht kennt"],
     "It can only be read": ["Solo se puede leer", "Só pode ser lido", "Sie kann nur gelesen werden"],
     "It did not connect. Try again, or choose another": ["No se ha conectado. Prueba otra vez o elige otra", "Não se ligou. Tente outra vez ou escolha outra", "Keine Verbindung. Versuche es noch einmal oder wähle ein anderes"],
     "It did not work": ["No ha funcionado", "Não funcionou", "Es hat nicht geklappt"],
@@ -339,6 +341,7 @@ const words = {
     "Your name": ["Tu nombre", "O seu nome", "Dein Name"],
     "Your recovery key": ["Tu clave de recuperación", "A sua chave de recuperação", "Dein Wiederherstellungsschlüssel"],
     "You type a password when the PC starts.": ["Escribes una contraseña al arrancar el PC.", "Escreve uma palavra-passe quando o PC arranca.", "Du tippst beim Start des PCs ein Passwort."],
+    "something that Muda does not know": ["algo que Muda no conoce", "algo que o Muda não conhece", "etwas, das Muda nicht kennt"],
     "no files that are known": ["ningún archivo conocido", "nenhum ficheiro conhecido", "keine bekannten Dateien"],
     "%1 GB, only when the RAM is full": ["%1 GB, solo cuando la RAM está llena", "%1 GB, só quando a RAM está cheia", "%1 GB, nur wenn der RAM voll ist"]
 };

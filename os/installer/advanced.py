@@ -241,7 +241,7 @@ def whole_mib(value, at):
 def do_table(disk, step, at):
     lost = f"{title(disk)} gets a new, empty table. " + (base.content(disk) + ". All of it is lost" if not disk["empty"] else "It is empty")
     loses = not disk["empty"]
-    disk.update(partitions=[], gpt=True, empty=False, windows=False, _windows=False, _efi={}, _table="", _range=(MIB, (disk["size"] - 34 * disk["sector"]) // MIB * MIB))
+    disk.update(partitions=[], gpt=True, empty=False, bare="no files that are known", windows=False, _windows=False, _efi={}, _table="", _range=(MIB, (disk["size"] - 34 * disk["sector"]) // MIB * MIB))
     return lost, loses
 
 

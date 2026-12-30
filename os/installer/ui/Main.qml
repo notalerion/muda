@@ -245,7 +245,7 @@ Item {
     // What would be lost with it
     function content(disk: var): string {
         const parts = (disk?.partitions ?? []).filter(p => p.size > 1073741824).map(p => T.tr(p.what) + (p.label ? ` “${p.label}”` : "") + ` (${root.human(p.size)})`);
-        return !disk || disk.empty ? T.tr("It is empty") : T.tr("On it: %1", parts.join(", ") || T.tr("no files that are known"));
+        return !disk || disk.empty ? T.tr("It is empty") : T.tr("On it: %1", parts.join(", ") || T.tr(disk.partitions.length ? "no files that are known" : disk.bare));
     }
     function place(index: int, on: int): void {
         root.places = root.places.map((p, i) => i === index ? Object.assign({}, p, { on: on }) : p);
@@ -1029,7 +1029,7 @@ Item {
             Choice {
                 fixed: true
                 visible: !root.home
-                title: T.tr(!root.found && !root.blind ? "Looking at the disks…" : root.disks.length ? "None of the disks can be used" : "No disk was found")
+                title: T.tr(!root.found && !root.blind ? "Looking at the disks…" : root.blind || root.disks.length ? "None of the disks can be used" : "No disk was found")
                 text: root.blind ? T.tr(root.blind) : root.disks.map(d => `${root.called(d)}: ${T.tr(d.whole || d.beside)}`).join("\n")
                 chosen: true
                 mark: "!"

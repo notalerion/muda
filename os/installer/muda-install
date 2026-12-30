@@ -103,6 +103,15 @@ def human(size):
     return f"{size / 10**12:.3g} TB" if size >= 10**12 else f"{size / 10**9:.0f} GB"
 
 
+def can_start():
+    """Muda's start menu is a program for 64-bit UEFI"""
+    efi = pathlib.Path("/sys/firmware/efi")
+    if not efi.is_dir():
+        raise Refused("The PC was started in the old way (BIOS). Start the USB as UEFI")
+    if (efi / "fw_platform_size").read_text().strip() != "64":
+        raise Refused("This PC starts systems in a 32-bit way (UEFI of 32 bits), which Muda does not support. It cannot be installed here")
+
+
 # --- Looking at the disks: nothing here writes ----------------------------------------------------------------------
 
 def sysfs(name, what, default=""):
@@ -184,6 +193,19 @@ def kind(part):
     return {"ntfs": "Windows files", "crypto_LUKS": "Locked Linux", "": "Unknown"}.get(fs, "Memory of Linux" if fs == "swap" else f"Files ({fs})")
 
 
+def bare(whole):
+    """What lies on a disk without partitions, in words"""
+    return kind({"type": "", "fs": whole["TYPE"]}) if "TYPE" in whole else "no files that are known" if "PTTYPE" in whole else "something that Muda does not know"
+
+
+def blank(path, size):
+    """Nothing but zeros where every table and file system has its first or last bytes"""
+    with open(path, "rb") as disk:
+        head = disk.read(MIB)
+        disk.seek(max(0, size - MIB))
+        return not any(head) and not any(disk.read(MIB))
+
+
 def pluggable(name):
     """Something that is plugged in from outside, whatever the disk itself says"""
     if sysfs(name, "removable") == "1" or sysfs(name, "device/type") == "SD":
@@ -215,68 +237,94 @@ def advanced():
     return module
 
 
-def disks():
-    tree = json.loads(run("lsblk", "-J", "-b", "-o", "NAME,PATH,TYPE,SIZE,RO,MODEL,SERIAL,WWN,TRAN,LOG-SEC,MOUNTPOINTS"))["blockdevices"]
-    found = []
+def answers(path):
+    """blkid reads the start and the end of the disk. A dying one can hold a program for minutes, even a killed one: nobody waits for it longer"""
+    look = subprocess.Popen(["blkid", "-p", path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=ENV)
+    try:
+        look.wait(20)
+    except subprocess.TimeoutExpired:
+        raise Refused(f"{path} does not answer") from None
 
+
+def read_disk(node):
+    """One disk as "disks" tells it; its reason not to be used is only what can be seen without the others"""
     def busy(node):
         return any(node.get("mountpoints") or []) or any(c["type"] not in ("part",) or busy(c) for c in node.get("children", []))
 
+    name, path, size, sector = node["name"], node["path"], int(node["size"]), int(node["log-sec"])
+    answers(path)
+    table = table_bytes(path, size, sector)
+    disk = {"path": path, "name": (node["model"] or "Disk without a name").strip(), "serial": (node["serial"] or node["wwn"] or "").strip(), "size": size,
+            "sector": sector, "table": hashlib.sha256(b"".join(b for _, b in table)).hexdigest(), "partitions": [], "gaps": [], "windows": False}
+    whole = probe(path)
+    disk["gpt"] = whole.get("PTTYPE") == "gpt"
+    disk["empty"] = not whole and blank(path, size)
+    disk["bare"] = bare(whole)
+    disk["_uuids"], disk["_efi"] = {whole["UUID"]} if "UUID" in whole else set(), {}
+    kinds = {whole.get("TYPE", "")}
+    listed = {}
+    if whole.get("PTTYPE"):
+        shown = json.loads(run("sfdisk", "--json", path))["partitiontable"]
+        listed = {p["node"]: p for p in shown.get("partitions", [])}
+    for sub in sorted(pathlib.Path("/sys/class/block", name).glob(f"{name}*/partition"), key=lambda p: int(p.read_text())):
+        part = {"path": f"/dev/{sub.parent.name}", "number": int(sub.read_text()), "start": int(sysfs(sub.parent.name, "start")) * 512, "size": int(sysfs(sub.parent.name, "size")) * 512}
+        entry = listed.pop(part["path"], {})
+        if entry.get("start", -1) * sector != part["start"]:
+            disk["odd"] = True
+        seen = probe(part["path"]) if part["size"] > MIB else {}
+        part |= {"type": entry.get("type", "").upper(), "fs": seen.get("TYPE", ""), "label": seen.get("LABEL", "") or entry.get("name", ""), "uuid": seen.get("UUID", ""), "id": entry.get("uuid", "")}
+        part["part"] = {"id": part["id"], "start": part["start"], "size": part["size"]}
+        part["what"] = kind(part)
+        disk["_uuids"] |= {part["uuid"]} - {""}
+        kinds.add(part["fs"])
+        if part["type"] == ESP and (efi := look_efi(part["path"])):
+            disk["_efi"][part["path"]] = efi
+            disk["windows"] |= efi["windows"]
+        disk["partitions"].append(part)
+    disk["odd"] = bool(disk.get("odd") or listed)  # the kernel and the disk disagree about the partitions
+    types = {p["type"] for p in disk["partitions"]}
+    disk["_windows"] = any(p["fs"] == "BitLocker" or p["fs"] == "ntfs" and p["size"] > 15 * GIB for p in disk["partitions"]) or (MSR in types and "ntfs" in kinds)
+    disk["windows"] |= disk["_windows"]
+    # Whole MiB between the two copies of the table
+    disk["_range"] = (-(-max(shown["firstlba"] * sector, MIB) // MIB) * MIB, (shown["lastlba"] + 1) * sector) if disk["gpt"] else (0, 0)
+    disk["gaps"] = gaps(disk)
+    why = ""
+    if not disk["serial"]:
+        why = "It has no serial number, so it cannot be told apart from others"
+    elif node["ro"]:
+        why = "It can only be read"
+    elif node["tran"] == "usb" or pluggable(name):
+        why = "It is plugged in from outside"
+    elif busy(node) or any(pathlib.Path("/sys/class/block", name).glob("holders/*")):
+        why = "It is in use right now"
+    elif any(k.endswith("_member") or k.startswith("LVM") or k in ("bcache", "ceph_bluestore") for k in kinds):
+        why = "It belongs together with other disks (RAID or LVM)"
+    elif disk["odd"]:
+        why = "Its partitions changed a moment ago. Restart the PC"
+    disk["why"] = why
+    disk["free"] = max((g["size"] for g in disk["gaps"]), default=0)
+    disk["text"] = summary(disk)
+    return disk
+
+
+def unreadable(node):
+    return {"path": node["path"], "name": (node["model"] or "Disk without a name").strip(), "serial": (node["serial"] or node["wwn"] or "").strip(), "size": int(node["size"]),
+            "sector": int(node["log-sec"]), "table": "", "partitions": [], "gaps": [], "windows": False, "gpt": False, "empty": False, "bare": bare({}), "odd": False, "free": 0,
+            "_uuids": set(), "_efi": {}, "_windows": False, "_range": (0, 0), "text": "Nothing that is known",
+            "why": "It cannot be read. It is damaged, or its partition table is of a kind that Muda does not know"}
+
+
+def disks():
+    tree = json.loads(run("lsblk", "-J", "-b", "-o", "NAME,PATH,TYPE,SIZE,RO,MODEL,SERIAL,WWN,TRAN,LOG-SEC,MOUNTPOINTS"))["blockdevices"]
+    found = []
     for node in tree:
-        if node["type"] != "disk" or re.match(r"(zram|loop|ram|sr|fd|nbd|dm-|md)", node["name"]) or not node["size"]:
+        if node["type"] != "disk" or re.match(r"(zram|loop|ram|sr|fd|nbd|dm-|md|mmcblk\d+boot)", node["name"]) or not node["size"]:
             continue
-        name, path, size, sector = node["name"], node["path"], int(node["size"]), int(node["log-sec"])
-        table = table_bytes(path, size, sector)
-        disk = {"path": path, "name": (node["model"] or "Disk without a name").strip(), "serial": (node["serial"] or node["wwn"] or "").strip(), "size": size,
-                "sector": sector, "table": hashlib.sha256(b"".join(b for _, b in table)).hexdigest(), "partitions": [], "gaps": [], "windows": False}
-        whole = probe(path)
-        disk["gpt"] = whole.get("PTTYPE") == "gpt"
-        disk["empty"] = not whole
-        disk["_uuids"], disk["_efi"] = {whole["UUID"]} if "UUID" in whole else set(), {}
-        kinds = {whole.get("TYPE", "")}
-        listed = {}
-        if whole.get("PTTYPE"):
-            shown = json.loads(run("sfdisk", "--json", path))["partitiontable"]
-            listed = {p["node"]: p for p in shown.get("partitions", [])}
-        for sub in sorted(pathlib.Path("/sys/class/block", name).glob(f"{name}*/partition"), key=lambda p: int(p.read_text())):
-            part = {"path": f"/dev/{sub.parent.name}", "number": int(sub.read_text()), "start": int(sysfs(sub.parent.name, "start")) * 512, "size": int(sysfs(sub.parent.name, "size")) * 512}
-            entry = listed.pop(part["path"], {})
-            if entry.get("start", -1) * sector != part["start"]:
-                disk["odd"] = True
-            seen = probe(part["path"]) if part["size"] > MIB else {}
-            part |= {"type": entry.get("type", "").upper(), "fs": seen.get("TYPE", ""), "label": seen.get("LABEL", "") or entry.get("name", ""), "uuid": seen.get("UUID", ""), "id": entry.get("uuid", "")}
-            part["part"] = {"id": part["id"], "start": part["start"], "size": part["size"]}
-            part["what"] = kind(part)
-            disk["_uuids"] |= {part["uuid"]} - {""}
-            kinds.add(part["fs"])
-            if part["type"] == ESP and (efi := look_efi(part["path"])):
-                disk["_efi"][part["path"]] = efi
-                disk["windows"] |= efi["windows"]
-            disk["partitions"].append(part)
-        disk["odd"] = bool(disk.get("odd") or listed)  # the kernel and the disk disagree about the partitions
-        types = {p["type"] for p in disk["partitions"]}
-        disk["_windows"] = any(p["fs"] == "BitLocker" or p["fs"] == "ntfs" and p["size"] > 15 * GIB for p in disk["partitions"]) or (MSR in types and "ntfs" in kinds)
-        disk["windows"] |= disk["_windows"]
-        # Whole MiB between the two copies of the table
-        disk["_range"] = (-(-max(shown["firstlba"] * sector, MIB) // MIB) * MIB, (shown["lastlba"] + 1) * sector) if disk["gpt"] else (0, 0)
-        disk["gaps"] = gaps(disk)
-        why = ""
-        if not disk["serial"]:
-            why = "It has no serial number, so it cannot be told apart from others"
-        elif node["ro"]:
-            why = "It can only be read"
-        elif node["tran"] == "usb" or pluggable(name):
-            why = "It is plugged in from outside"
-        elif busy(node) or any(pathlib.Path("/sys/class/block", name).glob("holders/*")):
-            why = "It is in use right now"
-        elif any(k.endswith("_member") or k.startswith("LVM") or k in ("bcache", "ceph_bluestore") for k in kinds):
-            why = "It belongs together with other disks (RAID or LVM)"
-        elif disk["odd"]:
-            why = "Its partitions changed a moment ago. Restart the PC"
-        disk["why"] = why
-        disk["free"] = max((g["size"] for g in disk["gaps"]), default=0)
-        disk["text"] = summary(disk)
-        found.append(disk)
+        try:
+            found.append(read_disk(node))
+        except (Refused, OSError) as problem:
+            note(f"{node['path']}: {problem}")
+            found.append(unreadable(node))
     for disk in found:
         others = [d for d in found if d is not disk]
         if not disk["why"] and any(d["serial"] == disk["serial"] and d["size"] == disk["size"] for d in others):
@@ -314,7 +362,7 @@ def summary(disk):
 
 def content(disk):
     parts = [p["what"] + (f' "{p["label"]}"' if p["label"] else "") + f" ({human(p['size'])})" for p in disk["partitions"] if p["size"] > GIB]
-    return "It is empty" if disk["empty"] else "On it: " + (", ".join(parts) or "no files that are known")
+    return "It is empty" if disk["empty"] else "On it: " + (", ".join(parts) or ("no files that are known" if disk["partitions"] else disk["bare"]))
 
 
 # --- The plan -------------------------------------------------------------------------------------------------------
@@ -365,6 +413,7 @@ def check(plan, found):
     known = {"format", "system", "second", "erase", "lock", "ownPassword", "name", "user", "host", "language", "keyboard", "timezone", "choices"} | ({"steps", "mounts", "disks", "copy"} if custom else set())
     if extra := set(plan) - known:
         raise Refused(f"The plan says something unknown: {', '.join(sorted(extra))}")
+    can_start()
     job = {"plan": plan, "disks": found, **(advanced().check(plan, found) if custom else easy(plan, found))}
     return person(plan, job)
 
@@ -434,8 +483,6 @@ def person(plan, job):
     for choice in job["choices"]:
         if not re.fullmatch(r"[a-z]+", str(choice)) or not (OS / "packages" / f"choice-{choice}.txt").is_file():
             raise Refused(f"There are no programs called {choice}")
-    if not pathlib.Path("/sys/firmware/efi").is_dir():
-        raise Refused("The PC was started in the old way (BIOS). Start the USB as UEFI")
     return job
 
 
@@ -1221,6 +1268,7 @@ def main(args):
         elif args == ["hardware"]:
             print(json.dumps(hardware(), ensure_ascii=False))
         elif args == ["disks"]:
+            can_start()
             private()
             print(json.dumps(shown(advanced().enrich(disks())), indent=1, ensure_ascii=False))
         elif len(args) == 2 and args[0] == "steps":
