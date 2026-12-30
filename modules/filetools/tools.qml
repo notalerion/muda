@@ -51,7 +51,8 @@ FloatingWindow {
         rename: tr("Rename several"), picture: tr("Change pictures"), pdf: tr("PDF"), media: tr("Films and sound"),
         archive: root.first, pack: tr("Pack"), using: tr("What is using this?")
     })[root.tool]
-    color: look.base
+    color: Qt.alpha(look.base, 1 - look.clear)
+    surfaceFormat.opaque: false
     implicitWidth: ["rename", "archive"].includes(root.tool) ? 780 : 600
     implicitHeight: ({ rename: 640, picture: 560, pdf: 520, media: 600, archive: 600, pack: 440, using: 480 })[root.tool]
     minimumSize: Qt.size(480, 380)

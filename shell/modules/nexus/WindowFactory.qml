@@ -38,7 +38,7 @@ Singleton {
 
             // Known before the window is there: its size is that of the screen it opens on
             screen: Quickshell.screens.find(s => s.name === Hypr.focusedMonitor?.name) ?? Quickshell.screens[0]
-            color: SettingsKit.active ? SettingsKit.colorValue("bg", Colours.tPalette.surface) : Colours.tPalette.surface
+            color: SettingsKit.active ? SettingsKit.colorValue("windowBase", SettingsKit.colorValue("bg", Colours.tPalette.surface)) : Colours.tPalette.surface
             surfaceFormat.opaque: false
 
             onVisibleChanged: {

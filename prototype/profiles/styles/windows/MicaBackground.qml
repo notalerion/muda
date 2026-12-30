@@ -32,7 +32,7 @@ Rectangle {
         return String(svc.micaFor(root.screenName, Looks.dark ? "dark" : "light", root.kind) ?? "");
     }
 
-    readonly property bool activeMica: root.focused
+    readonly property bool activeMica: root.focused && Looks.windowClear === 0
         && Looks.effectiveTransparency
         && root.resolvedSource !== ""
         && micaImg.status === Image.Ready
@@ -41,7 +41,7 @@ Rectangle {
         ? Looks.colors.micaAltFallback
         : Looks.colors.micaBaseFallback
 
-    color: root.fallbackColor
+    color: Qt.alpha(root.fallbackColor, 1 - Looks.windowClear)
     clip: true
 
     // Desktop-aligned crop of the pre-baked Mica image (no live blur pass).

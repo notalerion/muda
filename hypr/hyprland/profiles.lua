@@ -31,6 +31,9 @@ local active = {
     subscriptions      = {},
 }
 
+-- What the style draws windows with beyond colours (services/accent.qml "glass"); absent: as the style ships
+local EXTRAS = { "blur", "clear", "softness", "fade", "corners", "border", "shadow" }
+
 local function normalize_look(look)
     local out = {
         mode         = DEFAULT_LOOK.mode,
@@ -51,6 +54,9 @@ local function normalize_look(look)
         if type(look.tint) == "number" then
             out.tint = math.max(0, math.min(100, math.floor(look.tint)))
         end
+        for _, key in ipairs(EXTRAS) do
+            out[key] = look[key]
+        end
     end
     return out
 end
@@ -61,6 +67,11 @@ local function look_equal(a, b)
     end
     if type(a) ~= "table" or type(b) ~= "table" then
         return false
+    end
+    for _, key in ipairs(EXTRAS) do
+        if a[key] ~= b[key] then
+            return false
+        end
     end
     return a.mode == b.mode
         and a.accent == b.accent
@@ -152,6 +163,9 @@ local function save_state()
             accent_frame = active.look.accent_frame == true,
             tint         = active.look.tint,
         }
+        for _, key in ipairs(EXTRAS) do
+            payload.look[key] = active.look[key]
+        end
     end
 
     local ok, encoded = pcall(json.encode, payload)

@@ -121,6 +121,29 @@ local function tinted(colour, accent, amount)
     return head .. string.format("%02x%02x%02x", byte(rgb[1]), byte(rgb[2]), byte(rgb[3])) .. alpha
 end
 
+local SOFTNESS = { light = { 6, 2 }, normal = { 10, 3 }, strong = { 14, 4 } }
+local CORNERS  = { round = 8, small = 4, square = 0 }
+
+-- "See-through" of other programs, in steps: a rule cannot change, so each step is one of its own
+local function sync_fade(ctx, reduced)
+    local want = not reduced and ctx.look and ctx.look.blur and tonumber(ctx.look.fade) or 0
+    want = math.max(0, math.min(40, math.floor(want / 5 + 0.5) * 5))
+    ctx.state.fades = ctx.state.fades or {}
+    if want > 0 and not ctx.state.fades[want] then
+        ctx.state.fades[want] = ctx.add_window_rule({
+            name    = "muda-profile-windows-fade-" .. want,
+            -- Not what draws its own glass, and nothing that shows pictures or films
+            match   = { fullscreen = false, class = "negative:^(org\\.quickshell|muda-.*|kitty|mpv|vlc|imv|gimp.*|krita|org\\.kde\\.(gwenview|kdenlive)|com\\.obsproject\\.Studio|steam_app_.*)$" },
+            opacity = string.format("%.2f override", 1 - want / 100),
+        }, "fade-" .. want)
+    end
+    for step, rule in pairs(ctx.state.fades) do
+        if rule and rule.set_enabled then
+            pcall(rule.set_enabled, rule, step == want)
+        end
+    end
+end
+
 -- Colours of borders, title bars, blur and shadows. Alone when only the look changes: windows stay where they are.
 -- true when the title bars are there
 local function paint(ctx)
@@ -132,15 +155,25 @@ local function paint(ctx)
     local function surface(colour)
         return tinted(colour, ctx.look and ctx.look.accent, ctx.look and ctx.look.tint)
     end
+    local own      = ctx.look or {}
+    local soft     = SOFTNESS[own.softness] or SOFTNESS.normal
+    local shadows  = not reduced and own.shadow ~= false
     pcall(ctx.set_config, {
-        general = { col = { active_border = fill or surface(BORDER) } },
+        general = {
+            border_size = own.border == false and 0 or 1,
+            col         = { active_border = fill or surface(BORDER) },
+        },
         decoration = {
+            rounding = CORNERS[own.corners] or CORNERS.round,
             blur = {
                 enabled = not reduced,
                 popups  = not reduced,
+                size    = soft[1],
+                passes  = soft[2],
             },
         },
     })
+    sync_fade(ctx, reduced)
     sync_bar_blur(ctx, reduced)
     if ctx.state.widgets_blur_rule and ctx.state.widgets_blur_rule.set_enabled then
         pcall(ctx.state.widgets_blur_rule.set_enabled, ctx.state.widgets_blur_rule, not reduced)
@@ -153,7 +186,7 @@ local function paint(ctx)
     -- A build without our patches would draw round buttons: rather no bar at all
     local hb = hl.plugin and hl.plugin.hyprbars
     if not ctx.has_plugin("hyprbars") or not hb or type(hb.set_icon) ~= "function" then
-        pcall(ctx.set_config, { decoration = { shadow = { enabled = not reduced } } })
+        pcall(ctx.set_config, { decoration = { shadow = { enabled = shadows } } })
         return false
     end
 
@@ -170,8 +203,8 @@ local function paint(ctx)
             text_inactive   = look.text_inactive,
             button_hover    = look.hover,
             close_hover     = "rgb(c42b1c)",
-            shadow          = reduced and NO_SHADOW or look.shadow,
-            shadow_inactive = reduced and NO_SHADOW or look.shadow_inactive,
+            shadow          = shadows and look.shadow or NO_SHADOW,
+            shadow_inactive = shadows and look.shadow_inactive or NO_SHADOW,
         },
         bar_text_size              = 12,
         bar_text_font              = "Selawik,Noto Sans", -- not "Segoe UI": fontconfig turns it into Inter

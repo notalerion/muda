@@ -17,8 +17,16 @@ Page {
         { text: root.tr("Never"), value: "never" }
     ]
 
+    // The situations that are being changed, together
+    property var chosen: ["desktop"]
     property string shownState: "desktop"
-    readonly property string lookNow: root.options?.get(`look.${root.shownState}`) ?? "normal"
+    readonly property string lookNow: root.same("look") ?? ""
+
+    // The value they share, or undefined
+    function same(kind: string): var {
+        const all = root.chosen.map(s => root.options?.get(`${kind}.${s}`));
+        return all.every(v => v === all[0]) ? all[0] : undefined;
+    }
 
     readonly property var partNames: ({ start: root.tr("Start"), search: root.tr("Search"), taskView: root.tr("Task view"), apps: root.tr("Apps"), widgets: root.tr("Widgets"), tray: root.tr("Tray"), clipboard: root.tr("Clipboard"), system: root.tr("System"), clock: root.tr("Clock") })
 
@@ -226,9 +234,10 @@ Page {
         title: root.tr("Look of the taskbar")
         sub: root.tr("Transparency, blur and color, for each situation")
 
-        InnerCombo {
+        InnerTicks {
             page: root
             title: root.tr("When")
+            sub: root.tr("Tick one or more: what you choose below goes to all of them")
             choices: [
                 { text: root.tr("Desktop"), value: "desktop" },
                 { text: root.tr("A window is open"), value: "window" },
@@ -237,12 +246,19 @@ Page {
                 { text: root.tr("Task view is open"), value: "taskView" },
                 { text: root.tr("Battery saver is on"), value: "saver" }
             ]
-            value: root.shownState
-            onPicked: value => root.shownState = value
+            values: root.chosen
+            onPicked: values => {
+                // The picture shows the one ticked last
+                root.shownState = values.find(v => !root.chosen.includes(v)) ?? (values.includes(root.shownState) ? root.shownState : values[0]);
+                root.chosen = values;
+            }
         }
-        OptionCombo {
-            key: `look.${root.shownState}`
+        InnerCombo {
+            page: root
             title: root.tr("Look")
+            value: root.same("look")
+            otherText: root.tr("Different ones")
+            onPicked: value => root.options.setFor("look", root.chosen, value)
             choices: [
                 { text: root.tr("Same as desktop"), value: "same" },
                 { text: root.tr("Normal"), value: "normal" },
@@ -251,16 +267,20 @@ Page {
                 { text: root.tr("Blur"), value: "blur" },
                 { text: root.tr("Acrylic"), value: "acrylic" },
                 { text: root.tr("Opaque"), value: "opaque" }
-            ].filter(c => c.value !== "same" || root.shownState !== "desktop")
+            ].filter(c => c.value !== "same" || !root.chosen.includes("desktop"))
         }
-        OptionColor {
+        InnerColor {
+            page: root
             visible: ["tint", "blur", "acrylic", "opaque"].includes(root.lookNow)
-            key: `color.${root.shownState}`
             title: root.tr("Color")
+            value: root.options?.get(`color.${root.shownState}`) ?? ""
+            onPicked: value => root.options.setFor("color", root.chosen, value)
         }
-        OptionSlider {
+        InnerSlider {
+            page: root
             visible: ["tint", "blur", "acrylic"].includes(root.lookNow)
-            key: `strength.${root.shownState}`
+            value: root.options?.get(`strength.${root.shownState}`) ?? 0
+            onPicked: value => root.options.setFor("strength", root.chosen, value)
             title: root.tr("Strength of the color")
             unit: " %"
         }

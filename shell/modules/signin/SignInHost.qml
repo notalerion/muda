@@ -22,7 +22,7 @@ Scope {
             readonly property int wanted: Math.max(200, Math.round(content.item?.implicitHeight ?? 0))
 
             title: NetworkSignIn.name
-            color: SettingsKit.active ? SettingsKit.colorValue("bg", Colours.tPalette.surface) : Colours.tPalette.surface
+            color: SettingsKit.active ? SettingsKit.colorValue("windowBg", SettingsKit.colorValue("bg", Colours.tPalette.surface)) : Colours.tPalette.surface
             implicitWidth: 480
             implicitHeight: win.wanted
             // One size only: such a window floats

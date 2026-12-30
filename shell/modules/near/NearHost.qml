@@ -23,7 +23,7 @@ Scope {
             readonly property size fixed: window.sends ? Qt.size(560, 620) : Qt.size(940, 640)
 
             title: window.sends ? Tr.tr("Send nearby") : Look.windows ? Tr.tr("Phone Link") : Tr.tr("Phone")
-            color: Look.bg
+            color: Look.windowBg
             implicitWidth: window.fixed.width
             implicitHeight: window.fixed.height
             // One size only: such a window floats

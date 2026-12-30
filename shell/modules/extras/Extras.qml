@@ -59,7 +59,7 @@ Scope {
 
         FloatingWindow {
             title: Tr.tr("Open again")
-            color: Look.bg
+            color: Look.windowBg
             implicitWidth: 480
             implicitHeight: 220
             minimumSize: Qt.size(480, 220)
@@ -113,7 +113,7 @@ Scope {
 
         FloatingWindow {
             title: Tr.tr("Games")
-            color: Look.bg
+            color: Look.windowBg
             implicitWidth: 1100
             implicitHeight: 720
             minimumSize: Qt.size(640, 420)

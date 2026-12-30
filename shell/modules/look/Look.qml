@@ -20,6 +20,7 @@ Singleton {
     readonly property bool dark: root.kit?.dark ?? !Colours.light
 
     readonly property color bg: root.kit?.bg ?? Colours.palette.surface
+    readonly property color windowBg: root.kit?.windowBg ?? root.bg
     readonly property color card: root.kit?.cardColor ?? Colours.palette.surfaceContainer
     readonly property color cardHover: root.kit?.cardHover ?? Colours.palette.surfaceContainerHigh
     readonly property color line: root.kit?.cardBorderColor ?? "transparent"

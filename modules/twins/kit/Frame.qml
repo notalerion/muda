@@ -21,6 +21,7 @@ FloatingWindow {
     property color titleColor: "transparent"
     property bool dark: true
     property string accent: ""
+    property real clear: 0                  // of the window's own colour, when the style blurs behind windows
     default property alias body: body.data
     readonly property alias overlay: overlay
 
@@ -33,7 +34,7 @@ FloatingWindow {
     }
     readonly property color accentInk: root.dark ? "#000000" : "#ffffff"
     property color base: root.dark ? "#202020" : "#f3f3f3"
-    readonly property color content: root.dark ? "#272727" : "#f9f9f9"
+    readonly property color content: Qt.alpha(root.dark ? "#272727" : "#f9f9f9", root.clear > 0 ? 0.35 : 1)
     readonly property color line: root.dark ? "#1d1d1d" : "#e5e5e5"
     readonly property color text: root.dark ? "#ffffff" : "#1a1a1a"
     readonly property color dim: root.dark ? "#c5c5c5" : "#5f5f5f"
@@ -57,7 +58,8 @@ FloatingWindow {
     }
 
     title: root.name
-    color: root.base
+    color: Qt.alpha(root.base, 1 - root.clear)
+    surfaceFormat.opaque: false // it may turn see-through while open
     onClosed: Qt.quit()
 
     // hypr/hyprland/profiles.lua keeps the style in use here
@@ -71,6 +73,7 @@ FloatingWindow {
             } catch (e) {}
             root.dark = look.mode !== "light";
             root.accent = look.accent || "";
+            root.clear = look.blur === true ? Math.max(0, Math.min(90, Number(look.clear) || 0)) / 100 : 0;
         }
 
         path: Quickshell.env("MUDA_HYPR_PROFILE_STATE") || `${Quickshell.env("XDG_RUNTIME_DIR")}/hypr/${Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE")}/muda-profile.json`

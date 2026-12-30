@@ -164,6 +164,20 @@ QtObject {
         root.changed();
     }
 
+    // One value for several states: "look" for ["desktop", "window"]
+    function setFor(kind: string, states: var, value: var): void {
+        const next = Object.assign({}, root.stored);
+        for (const s of states) {
+            const key = `${kind}.${s}`;
+            if (root.fits(key, value))
+                next[key] = value;
+            if (next[key] === root.defaults[key])
+                delete next[key];
+        }
+        root.stored = next;
+        root.changed();
+    }
+
     function touched(group: string): bool {
         return root.groups[group].some(k => k in root.stored);
     }

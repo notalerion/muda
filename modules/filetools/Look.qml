@@ -10,6 +10,7 @@ QtObject {
     property string style: "default"
     property bool dark: true
     property string wish: ""
+    property real clear: 0 // of the window's own colour, when the style blurs behind windows
     readonly property bool windows: root.style === "windows"
     readonly property bool nothing: root.style === "nothing"
 
@@ -65,6 +66,7 @@ QtObject {
                 root.style = names.some(n => n.startsWith("windows")) ? "windows" : names.some(n => n.startsWith("nothing")) ? "nothing" : "default";
                 root.dark = said.look?.mode !== "light";
                 root.wish = said.look?.accent ?? "";
+                root.clear = root.windows && said.look?.blur === true ? Math.max(0, Math.min(90, Number(said.look.clear) || 0)) / 100 : 0;
             } catch (e) {}
         }
     }

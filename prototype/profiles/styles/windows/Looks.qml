@@ -52,6 +52,12 @@ Singleton {
     readonly property bool effectiveTransparency: root.transparencyEnabled && !root.batterySaver
         && Boolean(root.services?.system?.transparencyEffects ?? true)
 
+    // "Blur" in Personalization > Colors: 0 when off, else how much of the desktop comes through
+    readonly property var ownGlass: root.tokens?.glass ?? null
+    readonly property real windowClear: root.ownGlass?.blur === true && root.effectiveTransparency ? root.ownGlass.clear / 100 : 0
+    // The compositor blurs behind panels only where they are more than half there (ignore_alpha in windows.lua)
+    readonly property real panelClear: root.ownGlass?.panels === true ? Math.min(0.46, root.windowClear) : 0
+
     // Light acrylic takes the hue of the wallpaper; without this it is a dull grey
     readonly property string wallpaperPath: String(root.services?.wallpaper?.currentStill ?? root.services?.wallpaper?.current ?? "").replace(/^file:\/\//, "")
     readonly property ColorQuantizer wallpaperColour: ColorQuantizer {
@@ -66,8 +72,8 @@ Singleton {
     // Calibrated with Hyprland Dual-Kawase blur (hypr/profiles/windows.lua) against
     // WinUI 3 Acrylic (microsoft/microsoft-ui-xaml, MIT): frosted tint with >= 4.5:1
     // text contrast over white (dark) and black (light); exact solid fallback when off.
-    property real backgroundTransparency: root.effectiveTransparency ? (root.dark ? 0.20 : 0.12) : 0
-    property real panelBackgroundTransparency: root.effectiveTransparency ? (root.dark ? 0.16 : 0.08) : 0
+    property real backgroundTransparency: root.effectiveTransparency ? Math.max(root.panelClear, root.dark ? 0.20 : 0.12) : 0
+    property real panelBackgroundTransparency: root.effectiveTransparency ? Math.max(root.panelClear, root.dark ? 0.16 : 0.08) : 0
     property real panelLayerTransparency: root.dark ? 0.9 : 0.7
     property real contentTransparency: root.dark ? 0.87 : 0.5
 

@@ -52,7 +52,7 @@ Rectangle {
             root.popOutRequested();
     }
 
-    color: root.bgColor
+    color: root.kit?.windowBase ?? root.bgColor
     radius: root.ownWindow ? 0 : 8
     border.width: root.ownWindow ? 0 : 1
     border.color: root.borderColor

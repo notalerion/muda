@@ -16,8 +16,15 @@ Column {
 
     readonly property var options: root.services?.taskbar ?? null
     readonly property bool floating: (root.options?.get("shape") ?? "full") !== "full"
-    property string situation: "desktop"
-    readonly property string lookNow: root.options?.get(`look.${root.situation}`) ?? "normal"
+    // The situations that are being changed, together
+    property var chosen: ["desktop"]
+    readonly property string lookNow: root.same("look") ?? ""
+
+    // The value they share, or undefined
+    function same(kind: string): var {
+        const all = root.chosen.map(s => root.options?.get(`${kind}.${s}`));
+        return all.every(v => v === all[0]) ? all[0] : undefined;
+    }
 
     spacing: 18
 
@@ -51,6 +58,10 @@ Column {
         required property string key
         property string title: ""
         property string unit: " px"
+
+        signal picked(value: int)
+
+        onPicked: value => root.options.set(level.key, value)
         readonly property var range: root.options?.ranges[level.key.split(".")[0]] ?? [0, 100]
         readonly property int now: root.options?.get(level.key) ?? 0
 
@@ -64,7 +75,7 @@ Column {
             readonly property string valueLabel: level.now + level.unit
 
             function moved(v: real): void {
-                root.options.set(level.key, Math.round(level.range[0] + v * (level.range[1] - level.range[0])));
+                level.picked(Math.round(level.range[0] + v * (level.range[1] - level.range[0])));
             }
         }
     }
@@ -83,7 +94,7 @@ Column {
         kit: root.kit
         title: root.tr("Look")
 
-        Choice {
+        Several {
             kit: root.kit
             title: root.tr("When")
             choices: [
@@ -94,34 +105,37 @@ Column {
                 { text: root.tr("Task view is open"), value: "taskView" },
                 { text: root.tr("Battery saver is on"), value: "saver" }
             ]
-            value: root.situation
-            onPicked: value => root.situation = value
+            values: root.chosen
+            onPicked: values => root.chosen = values
         }
-        Pick {
-            key: `look.${root.situation}`
+        Choice {
+            kit: root.kit
             title: root.tr("Look")
+            value: root.same("look")
             // This style has no blur
-            otherText: root.tr("Normal")
+            otherText: root.lookNow === "" ? root.tr("Different ones") : root.tr("Normal")
+            onPicked: value => root.options.setFor("look", root.chosen, value)
             choices: [
                 { text: root.tr("Same as desktop"), value: "same" },
                 { text: root.tr("Normal"), value: "normal" },
                 { text: root.tr("Clear"), value: "clear" },
                 { text: root.tr("Transparent with color"), value: "tint" },
                 { text: root.tr("Opaque"), value: "opaque" }
-            ].filter(c => c.value !== "same" || root.situation !== "desktop")
+            ].filter(c => c.value !== "same" || !root.chosen.includes("desktop"))
         }
         Entry {
             visible: ["tint", "opaque", "blur"].includes(root.lookNow)
             kit: root.kit
             title: root.tr("Color")
             hint: "#000000"
-            text: root.options?.get(`color.${root.situation}`) ?? ""
+            text: root.options?.get(`color.${root.chosen[0]}`) ?? ""
             wrong: !/^#[0-9a-f]{6}$/i.test(text)
-            onAccepted: root.options.set(`color.${root.situation}`, text.toLowerCase())
+            onAccepted: root.options.setFor("color", root.chosen, text.toLowerCase())
         }
         Level {
             visible: ["tint", "blur"].includes(root.lookNow)
-            key: `strength.${root.situation}`
+            key: `strength.${root.chosen[0]}`
+            onPicked: value => root.options.setFor("strength", root.chosen, value)
             title: root.tr("Strength of the color")
             unit: "%"
         }

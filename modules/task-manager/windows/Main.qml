@@ -12,6 +12,7 @@ FocusScope {
     property var win: null
     property bool dark: true
     property string accent: ""
+    property real clear: 0 // of the window's own colour, when the style blurs behind windows
 
     // Windows shows a lighter shade of the accent on dark and a darker one on light
     readonly property color accentColor: {
@@ -76,7 +77,7 @@ FocusScope {
 
     Rectangle {
         anchors.fill: parent
-        color: main.base
+        color: Qt.alpha(main.base, 1 - main.clear)
     }
 
     // --- Title bar, 48 px ---
@@ -290,7 +291,7 @@ FocusScope {
         anchors.right: parent.right
         anchors.bottom: parent.bottom
         topLeftRadius: 8
-        color: main.content
+        color: Qt.alpha(main.content, main.clear > 0 ? 0.35 : 1)
         border.width: 0
 
         Rectangle {

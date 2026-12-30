@@ -77,6 +77,7 @@ ShellRoot {
                 win: window
                 dark: root.look.mode !== "light"
                 accent: root.look.accent || ""
+                clear: root.look.blur === true ? Math.max(0, Math.min(90, Number(root.look.clear) || 0)) / 100 : 0
             }
         }
 

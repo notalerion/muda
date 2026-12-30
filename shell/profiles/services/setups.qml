@@ -67,7 +67,7 @@ Scope {
         if (part === "colours") {
             const a = root.services.accent.entry;
             const accent = { accent: a.accent ?? "", automatic: a.automatic === true, bars: a.bars === true, frames: a.frames === true,
-                surfaces: a.surfaces === true, tint: Number(a.tint) || 0, programs: a.programs !== false };
+                surfaces: a.surfaces === true, tint: Number(a.tint) || 0, programs: a.programs !== false, glass: a.glass ?? {} };
             return root.plain ? { mode: Colours.mode === ColoursImpl.Light ? "light" : "dark", scheme: [Colours.scheme, Colours.flavour], accent } : { mode: root.services.profile.mode, accent };
         }
         if (part === "pointer")

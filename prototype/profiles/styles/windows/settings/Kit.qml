@@ -2,6 +2,7 @@
 import QtQuick
 import Quickshell
 import "pages"
+import ".."
 import "../Tint.js" as Tint
 
 QtObject {
@@ -40,6 +41,9 @@ QtObject {
 
     // Fluent 2 fills. They are see-through, because Mica lies below; bg is what Mica falls back to
     readonly property color bg: root.tinted(root.dark ? "#202020" : "#f3f3f3")
+    // What a window is filled with, and what lies below Settings, which draws it itself
+    readonly property color windowBg: Qt.alpha(root.bg, 1 - Looks.windowClear)
+    readonly property color windowBase: Looks.windowClear > 0 ? "transparent" : root.bg
     readonly property color navBg: "transparent"
     readonly property color navHover: root.dark ? "#0fffffff" : "#09000000"
     readonly property color navActive: root.dark ? "#0cffffff" : "#09000000"

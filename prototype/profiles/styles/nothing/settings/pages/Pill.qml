@@ -13,6 +13,8 @@ Rectangle {
     property bool bad: false
     readonly property color ink: (root.bad ? root.kit?.danger : root.kit?.fg) ?? "#f2f2f2"
 
+    property color textColor: !root.over ? root.ink : root.bad ? "#ffffff" : (root.kit?.cardColor ?? "#0e0e0e")
+
     readonly property bool over: root.enabled && area.containsMouse
 
     signal clicked
@@ -30,7 +32,7 @@ Rectangle {
 
         anchors.centerIn: parent
         text: root.text
-        color: !root.over ? root.ink : root.bad ? "#ffffff" : (root.kit?.cardColor ?? "#0e0e0e")
+        color: root.textColor
         font.family: root.kit?.monoFont ?? "Space Mono"
         font.pixelSize: 11
     }

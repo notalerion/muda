@@ -107,6 +107,131 @@ Page {
         onMoved: v => root.sys.setTransparency(v)
     }
     Expander {
+        id: glass
+
+        readonly property var now: root.service?.glass ?? null
+        readonly property bool on: glass.now?.blur === true
+
+        page: root
+        open: true
+        icon: "transparency"
+        title: root.tr("Blur instead of gray")
+        sub: root.tr("See the desktop, blurred, through Settings, windows and panels")
+        value: glass.on ? root.tr("On") : root.tr("Off")
+
+        InnerSwitch {
+            page: root
+            title: root.tr("Blur behind windows")
+            sub: root.sys?.transparency ? "" : root.tr("Needs transparency effects")
+            enabled: Boolean(root.sys?.transparency)
+            opacity: enabled ? 1 : 0.4
+            on: glass.on
+            onMoved: on => root.service.setGlass("blur", on)
+        }
+        InnerSlider {
+            page: root
+            visible: glass.on
+            title: root.tr("See-through")
+            to: 90
+            unit: " %"
+            value: clearing.running ? clearing.wanted : glass.now?.clear ?? 0
+            onPicked: value => {
+                clearing.wanted = value;
+                clearing.restart();
+            }
+
+            Timer {
+                id: clearing
+
+                property int wanted: 0
+
+                interval: 250
+                onTriggered: root.service.setGlass("clear", clearing.wanted)
+            }
+        }
+        InnerCombo {
+            page: root
+            visible: glass.on
+            title: root.tr("Amount of blur")
+            choices: [
+                { text: root.tr("Light"), value: "light" },
+                { text: root.tr("Normal"), value: "normal" },
+                { text: root.tr("Strong"), value: "strong" }
+            ]
+            value: glass.now?.softness
+            onPicked: value => root.service.setGlass("softness", value)
+        }
+        InnerSwitch {
+            page: root
+            visible: glass.on
+            title: root.tr("Start, taskbar menus and panels too")
+            on: glass.now?.panels === true
+            onMoved: on => root.service.setGlass("panels", on)
+        }
+        InnerCombo {
+            page: root
+            visible: glass.on
+            title: root.tr("File Explorer and other programs")
+            sub: root.tr("Their text and pictures fade a little too")
+            choices: [
+                { text: root.tr("Not see-through"), value: 0 },
+                { text: root.tr("A little"), value: 10 },
+                { text: root.tr("Medium"), value: 20 },
+                { text: root.tr("A lot"), value: 30 }
+            ]
+            value: glass.now?.fade
+            onPicked: value => root.service.setGlass("fade", value)
+        }
+    }
+    Expander {
+        id: shape
+
+        readonly property var now: root.service?.glass ?? null
+
+        page: root
+        icon: "monitor"
+        title: root.tr("Shape of windows")
+        sub: root.tr("Corners, border and shadow")
+
+        InnerCombo {
+            page: root
+            title: root.tr("Corners")
+            choices: [
+                { text: root.tr("Round, as in Windows 11"), value: "round" },
+                { text: root.tr("Slightly round"), value: "small" },
+                { text: root.tr("Square, as in Windows 10"), value: "square" }
+            ]
+            value: shape.now?.corners
+            onPicked: value => root.service.setGlass("corners", value)
+        }
+        InnerSwitch {
+            page: root
+            title: root.tr("Thin line around windows")
+            on: shape.now?.border !== false
+            onMoved: on => root.service.setGlass("border", on)
+        }
+        InnerSwitch {
+            page: root
+            title: root.tr("Shadow below windows")
+            on: shape.now?.shadow !== false
+            onMoved: on => root.service.setGlass("shadow", on)
+        }
+        InnerRow {
+            page: root
+            title: root.tr("Blur and shape as in Windows")
+
+            PushButton {
+                anchors.right: parent.right
+                anchors.rightMargin: 16
+                anchors.verticalCenter: parent.verticalCenter
+                page: root
+                text: root.tr("Reset")
+                enabled: Object.keys(root.service?.entry?.glass ?? {}).length > 0
+                onClicked: root.service.resetGlass()
+            }
+        }
+    }
+    Expander {
         page: root
         open: true
         icon: "themes"

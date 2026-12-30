@@ -39,8 +39,8 @@ ShellRoot {
         readonly property var area: tab?.area ?? null
         readonly property real zoom: tab?.zoom ?? 1
         readonly property string mono: ["Consolas", "Cascadia Mono", "Cascadia Mono NF", "Noto Sans Mono"].find(f => Qt.fontFamilies().includes(f)) ?? "monospace"
-        readonly property color paper: dark ? "#272727" : "#fdfdfd"
-        readonly property color strip: dark ? "#2d2d2d" : "#f9f9f9"
+        readonly property color paper: Qt.alpha(dark ? "#272727" : "#fdfdfd", clear > 0 ? 0.35 : 1)
+        readonly property color strip: Qt.alpha(dark ? "#2d2d2d" : "#f9f9f9", clear > 0 ? 0.35 : 1)
         readonly property alias options: options
         readonly property alias finder: finder
         readonly property alias question: question

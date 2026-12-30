@@ -31,6 +31,32 @@ QtObject {
     // The same colours for other programs too (GTK, Qt, the terminal)
     readonly property bool programs: root.entry.programs !== false
 
+    // How windows and panels are drawn beyond colours; the windows style has it.
+    // blur: see the desktop through them, `clear` percent; panels: Start and the like too; fade: percent for other programs
+    readonly property var glassUsual: ({ blur: false, clear: 45, softness: "normal", panels: true, fade: 0, corners: "round", border: true, shadow: true })
+    readonly property var glassRanges: ({ clear: [0, 90], fade: [0, 40] })
+    readonly property var glassChoices: ({ softness: ["light", "normal", "strong"], corners: ["round", "small", "square"] })
+    readonly property var glass: root.glassOf(root.entry)
+
+    function glassOf(entry: var): var {
+        const out = {};
+        for (const key in root.glassUsual) {
+            const usual = root.glassUsual[key], value = entry?.glass?.[key], range = root.glassRanges[key];
+            const fits = typeof value === typeof usual && (!range || value >= range[0] && value <= range[1]) && (!root.glassChoices[key] || root.glassChoices[key].includes(value));
+            out[key] = fits ? value : usual;
+        }
+        return out;
+    }
+
+    function setGlass(key: string, value: var): void {
+        if (key in root.glassUsual && root.glassOf({ glass: { [key]: value } })[key] === value)
+            root.change({ glass: Object.assign({}, root.entry.glass, { [key]: value }) });
+    }
+
+    function resetGlass(): void {
+        root.change({ glass: {} });
+    }
+
     // The strongest of the wallpaper's main colours, not too dark and not too light to be an accent
     readonly property string fromWallpaper: {
         let best = null;
@@ -142,6 +168,8 @@ QtObject {
             out.accentFrames = true;
         if (own.surfaces === true && Number(own.tint) > 0)
             out.tint = Number(own.tint);
+        if (own.glass)
+            out.glass = root.glassOf(own);
         return out;
     }
 

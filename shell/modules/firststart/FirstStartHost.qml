@@ -18,7 +18,7 @@ Scope {
 
         FloatingWindow {
             title: Tr.tr("Welcome")
-            color: Look.bg
+            color: Look.windowBg
             implicitWidth: 1040
             implicitHeight: 700
             // One size only: such a window floats

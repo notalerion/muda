@@ -267,12 +267,17 @@ Scope {
         }
     }
 
+    function luaGlass(glass: var): string {
+        const plain = v => typeof v === "string" ? Hypr.luaString(v) : String(v);
+        return ["blur", "clear", "softness", "fade", "corners", "border", "shadow"].map(k => `, ${k} = ${plain(glass[k])}`).join("");
+    }
+
     // Modules, window frames and app themes: what is outside the shell
     function applyOutside(name: string, fallback: string): void {
         const mode = shellServices.profile.mode;
         const accent = shellServices.accent;
         moduleManager.reapplyAll(name, mode, manager.currentSpec?.tokens ?? ({}));
-        const look = `{ mode = ${Hypr.luaString(mode)}, accent = ${Hypr.luaString(accent.value)}, accent_frame = ${accent.onFrames}, tint = ${accent.tint} }`;
+        const look = `{ mode = ${Hypr.luaString(mode)}, accent = ${Hypr.luaString(accent.value)}, accent_frame = ${accent.onFrames}, tint = ${accent.tint}${root.luaGlass(accent.glass)} }`;
         Hypr.extras.message(`eval require("hyprland.profiles").apply(${Hypr.luaString(name)}, ${fallback ? Hypr.luaString(fallback) : "nil"}, ${look})`);
         root.enqueueThemeTask({
             action: "apply",
@@ -554,6 +559,20 @@ Scope {
         function setTint(amount: int): int {
             shellServices.accent.setTint(Math.max(0, Math.min(100, amount)));
             return shellServices.accent.tint;
+        }
+
+        // Blur and shape of windows, as in Personalization > Colors: setGlass blur true, setGlass corners square
+        function setGlass(key: string, value: string): string {
+            if (key === "" || key === "reset") {
+                shellServices.accent.resetGlass();
+            } else {
+                try {
+                    shellServices.accent.setGlass(key, JSON.parse(value));
+                } catch (e) {
+                    shellServices.accent.setGlass(key, value);
+                }
+            }
+            return JSON.stringify(shellServices.accent.glass);
         }
 
         function setMode(mode: string): string {
