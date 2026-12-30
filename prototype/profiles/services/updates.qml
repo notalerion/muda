@@ -84,7 +84,7 @@ Scope {
     readonly property string sentence: {
         switch (root.level) {
         case "working":
-            return [root.stepText, root.run.total > 0 ? root.tr("%1 of %2").arg(Math.min(root.run.done, root.run.total)).arg(root.run.total) : "", root.run.name ?? ""].filter(Boolean).join(" · ");
+            return [root.stepText, root.amountText, root.run.name ?? ""].filter(Boolean).join(" · ");
         case "broken":
             return root.broken.map(b => root.brokenText(b)).slice(0, 4).join(" ");
         case "failed":
@@ -104,8 +104,66 @@ Scope {
     readonly property real last: state.last ?? 0
     readonly property string lookedText: root.looked ? root.tr("Last checked: %1").arg(root.timeText(found.at)) : ""
     readonly property bool restartAfter: system.some(p => p.kind === "kernel" || p.kind === "driver")
-    // 0 to 1, -1 while nobody can tell
-    readonly property real progress: !root.running ? 0 : run.total > 0 ? Math.min(1, run.done / run.total) : -1
+
+    // Of the step of now, 0 to 1; -1 while nobody can tell
+    readonly property real stepProgress: run.total > 0 ? Math.min(1, run.done / run.total) : -1
+    readonly property bool inBytes: run.phase === "download" && run.total > 100000
+    readonly property string amountText: !(run.total > 0) ? "" : root.inBytes ? [root.tr("%1 of %2").arg(root.sizeText(run.done) || "0 MB").arg(root.sizeText(run.total)), root.leftText].filter(Boolean).join(" · ")
+        : root.tr("%1 of %2").arg(Math.min(run.done, run.total)).arg(run.total)
+    // The parts of the run in their order. weight: about how much of the time it takes
+    readonly property var stages: {
+        const system = { install: [["point", 4], ["lists", 3], ["download", 40], ["install", 30], ["finish", 6]], undo: [["install", 30], ["finish", 6]], point: [["point", 1]], back: [["back", 1]] }[run.kind] ?? [];
+        const weights = { aur: 12, flatpak: 6, fit: 20, check: 3 };
+        const list = [];
+        for (const step of run.steps ?? []) {
+            const now = step.name === run.step && root.running;
+            const parts = step.name === "system" ? system.filter(p => p[0] !== "point" || run.kind === "point" || root.settings.point !== false && root.hasPoints) : [[step.name, weights[step.name] ?? 3]];
+            const phase = run.phase === "keys" ? "lists" : run.phase;
+            const at = step.name === "system" ? parts.findIndex(p => p[0] === phase) : 0;
+            parts.forEach((p, i) => list.push({
+                    key: p[0],
+                    weight: p[1],
+                    state: step.state === "done" ? "done" : step.state === "failed" ? (i < at ? "done" : i === Math.max(0, at) ? "failed" : "waiting") : !now || i > at ? "waiting" : i < at ? "done" : "now"
+                }));
+        }
+        return list;
+    }
+    // Of all of it, 0 to 1
+    readonly property real progress: {
+        if (!root.running)
+            return 0;
+        const all = root.stages.reduce((sum, s) => sum + s.weight, 0);
+        return all > 0 ? root.stages.reduce((sum, s) => sum + (s.state === "done" ? s.weight : s.state === "now" ? s.weight * Math.max(0, root.stepProgress) : 0), 0) / all : 0;
+    }
+    // [when, bytes] at the start of the download, for the time that is left
+    property var loadedFrom: null
+    readonly property string leftText: {
+        const from = root.loadedFrom;
+        const gone = from ? (Date.now() - from[0]) / 1000 : 0;
+        const got = from ? run.done - from[1] : 0;
+        if (!root.inBytes || gone < 8 || got <= 0)
+            return "";
+        const left = (run.total - run.done) * gone / got;
+        return left < 60 ? root.tr("less than a minute left") : root.tr("about %1 min left").arg(Math.ceil(left / 60));
+    }
+
+    // The window that shows the run
+    property bool showing: false
+
+    function stageText(key: string): string {
+        return ({
+                point: root.tr("Restore point"),
+                lists: root.tr("Reading the lists"),
+                download: root.tr("Download"),
+                install: run.kind === "undo" ? root.tr("Putting back") : root.tr("Installation"),
+                finish: root.tr("Finishing"),
+                back: root.tr("Bringing the old state back"),
+                aur: root.tr("Programs from the AUR"),
+                flatpak: root.tr("Flatpak programs"),
+                fit: root.tr("Fitting Muda to the new system"),
+                check: root.tr("Checking that everything loads")
+            })[key] ?? key;
+    }
 
     readonly property string stepText: ({
             password: root.tr("Waiting for your password"),
@@ -255,6 +313,7 @@ Scope {
         root.error = "";
         root.seen = false;
         root.broken = null;
+        root.showing = true;
         starter.command = ["setsid", "--fork", "--wait", "python3", root.program, "run", ...args];
         starter.running = true;
     }
@@ -317,10 +376,12 @@ Scope {
         root.askSlow(["muda-back"]);
     }
 
-    function askSlow(args: var): void {
+    function askSlow(args: var, then: var): void {
         root.error = "";
         slow.call(args, said => {
             root.error = said.ok ? "" : root.explain(said.error, said.detail ?? "");
+            if (said.ok)
+                then?.();
             root.load();
         }, null);
     }
@@ -372,11 +433,14 @@ Scope {
         return until;
     }
 
+    // Days between two looks. Muda that keeps itself new needs one a day, also when nobody wants to hear of the rest
+    readonly property real every: root.settings.every > 0 ? root.settings.every : root.settings.autoMuda && root.muda.release ? 1 : 0
+
     function plan(): void {
         next.stop();
-        if (!(root.settings.every > 0))
+        if (!(root.every > 0))
             return;
-        const due = Math.max(((root.found.at ?? 0) + root.settings.every * 86400) * 1000, root.triedAt + 3600000, root.quietUntil(new Date()));
+        const due = Math.max(((root.found.at ?? 0) + root.every * 86400) * 1000, root.triedAt + 3600000, root.quietUntil(new Date()));
         // Five minutes after the start at the soonest; a timer cannot wait longer than 24 days
         next.interval = Math.min(Math.max(due - Date.now(), 300000), 86400000);
         next.start();
@@ -386,7 +450,7 @@ Scope {
 
     function byItself(): void {
         const now = new Date();
-        const due = ((root.found.at ?? 0) + root.settings.every * 86400) * 1000;
+        const due = ((root.found.at ?? 0) + root.every * 86400) * 1000;
         if (root.busy || due > now.getTime() || root.quietUntil(now) > now.getTime()) {
             root.plan();
             return;
@@ -399,10 +463,10 @@ Scope {
                     return;
                 root.state = said;
                 root.plan();
-                if (root.count > 0 && root.count !== before || root.warnings.length > 0)
+                if (root.settings.every > 0 && root.count > 0 && root.count !== before || root.warnings.length > 0)
                     notice.tell(root.headline, root.sentence, root.tr("Show"), "show");
                 if (root.settings.autoMuda && root.newMuda && root.newMuda.signed !== "no" && !said.low)
-                    root.updateMuda();
+                    root.askSlow(["muda"], () => notice.tell(root.tr("Muda was updated"), root.tr("The new version is used after the next sign in. You can go back to the one before."), root.tr("Show"), "show"));
             }, null);
         }, null);
     }
@@ -424,7 +488,22 @@ Scope {
         }, null)
     }
 
+    property string stateBefore: ""
+
     onRunChanged: {
+        // Only from `run`: what hangs on it may still have its old value here
+        const working = root.run.state === "working";
+        if (root.run.phase !== "download")
+            root.loadedFrom = null;
+        else if (!root.loadedFrom)
+            root.loadedFrom = [Date.now(), root.run.done];
+        // The desktop started again in the middle of it
+        if (working && root.stateBefore === "")
+            root.showing = true;
+        if (root.stateBefore === "working" && !working && !root.showing)
+            notice.tell(root.run.state === "done" ? root.tr("The update is done") : root.tr("That did not work"), "", root.tr("Show"), "show");
+        if (root.run.state)
+            root.stateBefore = root.run.state;
         if (root.run.state === "done" && root.run.broken?.length > 0 && !root.seen)
             root.broken = root.run.broken;
     }

@@ -241,6 +241,10 @@ return {
         render = {
             direct_scanout = 1,
         },
+        -- The pointer stays where the hand left it, and a window is in use when it is clicked, not when
+        -- the pointer passes over it; the wheel still turns what lies under the pointer
+        cursor = { no_warps = true },
+        input  = { follow_mouse = 2, float_switch_override_focus = 0 },
         general = {
             gaps_in                = 2,
             gaps_out               = 4,
@@ -360,6 +364,12 @@ return {
     },
 
     apply = function(ctx)
+        -- The window in use lies on top, however it was chosen
+        ctx.on("window.active", function(win)
+            if win and win.floating then
+                pcall(hl.dispatch, hl.dsp.window.alter_zorder({ mode = "top", window = win }))
+            end
+        end)
         ctx.state.bar_blur_rules = {
             on = ctx.add_layer_rule({
                 name         = "muda-profile-windows-bar-blur",

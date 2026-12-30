@@ -109,6 +109,12 @@ Page {
                 onClicked: root.updates.dismiss()
             }
             PushButton {
+                visible: Boolean(root.updates?.running && !root.updates.showing)
+                page: root
+                text: root.tr("Show progress")
+                onClicked: root.updates.showing = true
+            }
+            PushButton {
                 readonly property bool restart: root.level === "restart"
                 readonly property bool install: !restart && (root.updates?.count ?? 0) > 0
 

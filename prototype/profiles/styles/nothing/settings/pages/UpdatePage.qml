@@ -123,6 +123,12 @@ Column {
                     onClicked: root.updates.install()
                 }
                 Pill {
+                    visible: Boolean(root.updates?.running && !root.updates.showing)
+                    kit: root.kit
+                    text: root.tr("Show progress")
+                    onClicked: root.updates.showing = true
+                }
+                Pill {
                     visible: root.level === "restart"
                     kit: root.kit
                     text: root.tr("Restart now")

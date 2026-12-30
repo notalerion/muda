@@ -216,7 +216,7 @@ Singleton {
     function focusWindow(addr: string): void {
         const selector = windowAddress(addr);
         if (selector)
-            dispatch(`hl.dsp.focus({ window = ${luaString(selector)} })`);
+            extras.message(`eval hl.dispatch(hl.dsp.focus({ window = ${luaString(selector)} }))\nhl.dispatch(hl.dsp.window.alter_zorder({ mode = "top", window = ${luaString(selector)} }))`);
     }
 
     function minimizeWindow(addr = ""): void {

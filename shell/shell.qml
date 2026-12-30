@@ -17,6 +17,7 @@ import qs.modules.extras
 import qs.modules.firststart
 import qs.modules.lock
 import qs.modules.near
+import qs.modules.updating
 import qs.modules.signin
 import qs.profiles
 import qs.daemons
@@ -91,6 +92,7 @@ ShellRoot {
     FirstStartHost {}
     Extras {}
     NearHost {}
+    UpdateHost {}
 
     // Daemons
     Shortcuts {}

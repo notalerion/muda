@@ -83,8 +83,15 @@ PageBase {
 
                 Flow {
                     Layout.fillWidth: true
-                    visible: !root.updates?.running
+                    visible: !root.updates?.running || !root.updates.showing
                     spacing: Tokens.spacing.small
+
+                    TextButton {
+                        visible: Boolean(root.updates?.running)
+                        type: TextButton.Tonal
+                        text: Tr.tr("Show progress")
+                        onClicked: root.updates.showing = true
+                    }
 
                     TextButton {
                         visible: (root.updates?.count ?? 0) > 0 && !root.updates.running && root.level !== "restart"

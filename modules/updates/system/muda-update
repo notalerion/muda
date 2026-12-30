@@ -25,6 +25,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -38,6 +39,7 @@ NEVER = {"passwd", "shadow", "group", "gshadow", "subuid", "subgid", "fstab", "c
 NEVER_IN = ("/etc/sudoers.d", "/etc/pam.d", "/etc/security", "/etc/mkinitcpio.d")
 ENV = {"PATH": "/usr/bin:/usr/sbin:/bin:/sbin", "LC_ALL": "C.UTF-8", "HOME": "/root"}
 said = {}
+CACHES = []
 
 
 class Problem(Exception):
@@ -299,9 +301,32 @@ def undo_plan():
     return {"at": last["at"], "count": len(files) + len(missing), "files": files, "missing": missing}
 
 
+def loaded(since):
+    """Bytes that pacman fetched since then, also of files that are not complete"""
+    total = 0
+    for folder in [p for c in CACHES for p in (c, *glob.glob(f"{glob.escape(c)}/download-*"))]:
+        try:
+            for f in os.scandir(folder):
+                if f.is_file(follow_symlinks=False) and ".pkg.tar" in f.name and not f.name.endswith(".sig"):
+                    s = f.stat(follow_symlinks=False)
+                    total += s.st_size if s.st_ctime >= since else 0
+        except OSError:
+            pass # a folder that pacman just removed
+    return total
+
+
 def pacman(*args, env=None):
     """Runs it and tells every step. Returns (code, output)"""
-    lines, count = [], 0
+    lines, count, packages, since = [], 0, 0, time.time()
+    CACHES[:] = run("pacman-conf", "CacheDir")[1].splitlines() or ["/var/cache/pacman/pkg/"]
+    fetched = threading.Event()
+
+    def watch():
+        while not fetched.wait(1.5):
+            if said.get("step") == "download":
+                tell(done=min(loaded(since), said.get("total", 0)))
+
+    threading.Thread(target=watch, daemon=True).start()
     proc = subprocess.Popen(["pacman", "--noconfirm", *args], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                             text=True, errors="replace", env={**ENV, **(env or {})})
     with open(LOG, "a") as log:
@@ -311,14 +336,20 @@ def pacman(*args, env=None):
             line = line.strip()
             lines.append(line)
             if m := re.match(r"Packages \((\d+)\)", line):
-                tell(total=int(m[1]), done=0)
+                packages = int(m[1])
+            elif m := re.match(r"Total Download Size:\s+([\d.,]+) (B|KiB|MiB|GiB)", line):
+                tell(step="download", name="", done=0, total=int(float(m[1].replace(",", "")) * 1024 ** ("B", "KiB", "MiB", "GiB").index(m[2])))
             elif line.endswith(" downloading..."):
-                tell(step="download", name=line.split()[0])
+                tell(name=line.split()[0])
             elif m := re.match(r"(?:\(\d+/\d+\) )?(?:upgrading|installing|reinstalling|downgrading|removing) (\S+?)\.\.\.", line):
+                fetched.set()
                 count += 1
-                tell(step="install", name=m[1], done=count)
+                tell(step="install", name=m[1], done=min(count, packages), total=packages)
             elif "Running post-transaction hooks" in line:
-                tell(step="finish", name="")
+                tell(step="finish", name="", done=0, total=0)
+            elif said.get("step") == "finish" and (m := re.match(r"\((\d+)/(\d+)\) (.+?)\.\.\.", line)):
+                tell(name=m[3], done=int(m[1]) - 1, total=int(m[2]))
+    fetched.set()
     return proc.wait(), "\n".join(lines[-60:])
 
 
