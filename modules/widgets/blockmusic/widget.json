@@ -1,0 +1,10 @@
+{
+  "name": "Block jukebox",
+  "description": "The music that plays, as a disc of the game",
+  "symbol": "album",
+  "free": true,
+  "width": 160,
+  "height": 32,
+  "grid": 3,
+  "settings": []
+}

@@ -1,0 +1,10 @@
+{
+  "name": "Hextech music",
+  "description": "What plays, in a golden frame. The bars need cava",
+  "symbol": "music_note",
+  "free": true,
+  "effect": "glow",
+  "width": 440,
+  "height": 120,
+  "settings": []
+}

@@ -1,3 +1,5 @@
+https://github.com/hackernoon/pixel-icon-library (coloured; cloud.svg is cloud-rain.svg without the rain)
+
 MIT License
 
 Copyright (c) 2023 HackerNoon

@@ -19,8 +19,6 @@ Rectangle {
     property bool looking: false
 
     signal done()
-    // Where it goes instead of on the board
-    property var put: null
 
     color: root.look.board
 
@@ -59,7 +57,7 @@ Rectangle {
         height: parent.height - y
         visible: root.wide || !root.looking
         spacing: 2
-        model: [...root.engine.catalog.filter(w => !w.free), ...(root.put ? root.engine.catalog.filter(w => w.free) : [])]
+        model: root.engine.catalog.filter(w => !w.free)
 
         delegate: Tile {
             id: line
@@ -170,8 +168,8 @@ Rectangle {
                     z: -1
                     visible: sample.free
                     anchors.fill: parent
-                    anchors.margins: -8 / sample.zoom
-                    radius: 8 / sample.zoom
+                    anchors.margins: -8 / sample.scale
+                    radius: 8 / sample.scale
                     color: "#3b4252"
                 }
                 engine: root.engine
@@ -183,18 +181,17 @@ Rectangle {
         }
 
         Btn {
+            readonly property size measured: root.engine.measure(root.chosen, root.size)
+
             anchors.horizontalCenter: parent.horizontalCenter
-            y: 40 + (root.info?.free ? root.info.height * Math.min(1, root.look.cardWidth / root.info.width) + 12 : root.look.heightOf(root.size)) + 16
+            y: 40 + (root.info?.free ? measured.height * Math.min(1, root.look.cardWidth / measured.width) + 12 : root.look.heightOf(root.size)) + 16
             width: root.look.cardWidth
             implicitHeight: 32
             main: true
             text: root.engine.tr("Pin")
             icon: "push_pin"
             onClicked: {
-                if (root.put)
-                    root.put(root.chosen, root.size);
-                else
-                    root.engine.add(root.chosen, root.size, null);
+                root.engine.add(root.chosen, root.size, null);
                 root.done();
             }
         }

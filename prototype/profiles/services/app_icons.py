@@ -22,6 +22,9 @@ import json
 import os
 import re
 import shlex
+import shutil
+import struct
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -155,6 +158,107 @@ def program(command: str) -> str:
     return ""
 
 
+def program_file(command: str) -> Path | None:
+    """The file an Exec line starts."""
+    try:
+        words = shlex.split(command)
+    except ValueError:
+        return None
+    for word in words:
+        if word.startswith("-") or os.path.basename(word).lower() in BEFORE or "=" in word and not word.startswith("/"):
+            continue
+        found = shutil.which(word)
+        return Path(os.path.realpath(found)) if found and os.path.basename(word).lower() not in WRAPPERS else None
+    return None
+
+
+def from_appimage(file: Path, wanted: list[str], out: Path) -> bool:
+    """Its own picture, read out of the file. Nothing of it is run."""
+    seven = shutil.which("7z") or shutil.which("7zz")
+    with file.open("rb") as image:
+        head = image.read(64)
+        if head[8:10] != b"AI" or not seven:
+            return False
+        with tempfile.TemporaryDirectory(dir=out.parent) as temp:
+            disk = file
+            if head[10] == 2:  # behind the program lies a squashfs
+                wide = head[4] == 2
+                start = struct.unpack_from("<Q" if wide else "<I", head, 40 if wide else 32)[0]
+                size, count = struct.unpack_from("<HH", head, 58 if wide else 46)
+                image.seek(start + size * count)
+                disk = Path(temp) / "disk"
+                with disk.open("wb") as part:
+                    shutil.copyfileobj(image, part, 1 << 22)
+            listed = subprocess.run([seven, "l", "-ba", "-slt", disk], capture_output=True, text=True, timeout=30).stdout
+            best = (0, "")
+            for block in listed.split("\n\n"):
+                path = (re.search(r"^Path = (.+)$", block, re.M) or ["", ""])[1]
+                kind = os.path.splitext(path)[1].lower()
+                size = int((re.search(r"^Size = (\d+)$", block, re.M) or ["", "0"])[1])
+                if kind not in (".png", ".svg") or size < 200 or re.search(r"^Symbolic Link = .", block, re.M):
+                    continue  # a link is a few bytes
+                named = os.path.splitext(os.path.basename(path))[0].lower() in wanted
+                score = size_of(os.path.dirname(path)) + (2000 if named else 0) + (1000 if "/icons/" in path else 0) + (500 if "/" not in path else 0)
+                if (named or "/icons/" in path or "/" not in path) and score > best[0]:
+                    best = (score, path)
+            if not best[1]:
+                return False
+            picture = subprocess.run([seven, "x", "-so", disk, best[1]], capture_output=True, timeout=30).stdout
+    return keep(picture, out)
+
+
+def from_folder(file: Path, wanted: list[str], out: Path) -> bool:
+    """A picture that lies beside the program, as those in /opt or in the home have."""
+    folder = file.parent.parent if file.parent.name in ("bin", "lib") else file.parent
+    if str(folder) in ("/", "/usr", "/usr/local", "/usr/bin", "/usr/lib", str(Path.home()), str(Path.home() / ".local"), str(Path.home() / ".local/share")):
+        return False
+    best, seen = (0, Path()), 0
+    for base, inside, files in os.walk(folder):
+        if len(Path(base).relative_to(folder).parts) >= 4:
+            inside.clear()
+        for name in files:
+            seen += 1
+            stem, kind = os.path.splitext(name.lower())
+            if kind not in (".png", ".svg") or stem not in wanted and stem not in ("icon", "logo", "app", "appicon"):
+                continue
+            path = Path(base) / name
+            score = min(path.stat().st_size, 200000) + (1000000 if stem in wanted else 0)
+            if score > best[0]:
+                best = (score, path)
+        if seen > 5000:
+            break
+    return best[0] > 0 and keep(best[1].read_bytes(), out)
+
+
+def keep(picture: bytes, out: Path) -> bool:
+    vector = b"<svg" in picture[:4000]
+    if not vector and not picture.startswith(b"\x89PNG"):
+        return False
+    out.with_suffix(".svg" if vector else ".png").write_bytes(picture)
+    return True
+
+
+def rescue(ident: str, entry: dict[str, str]) -> str:
+    """The picture of a program that no theme has: some never install theirs. Looked for once for each version of the program."""
+    file = program_file(entry.get("Exec", ""))
+    if not file:
+        return ""
+    folder = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "muda/own-icons"
+    try:
+        out = folder / f"{re.sub(r'[^A-Za-z0-9_-]', '_', ident)}-{int(file.stat().st_mtime)}.none"  # .none: there is not one
+        hit = next((str(p) for k in (".png", ".svg") if (p := out.with_suffix(k)).exists()), "")
+        if hit or out.exists():
+            return hit
+        folder.mkdir(parents=True, exist_ok=True)
+        wanted = [*names_of(entry.get("Icon", "")), *names_of(ident), program(entry.get("Exec", "")).lower()]
+        if from_appimage(file, wanted, out) or from_folder(file, wanted, out):
+            return next((str(p) for k in (".png", ".svg") if (p := out.with_suffix(k)).exists()), "")
+        out.touch()
+    except (OSError, subprocess.SubprocessError, struct.error, ValueError) as e:
+        print(f"{ident}: {e}", file=sys.stderr)
+    return ""
+
+
 def names_of(icon: str) -> list[str]:
     """The name as written, without extension, without folder, the last part of org.example.App."""
     low = icon.strip().lower()
@@ -213,6 +317,16 @@ def build(theme: str, style: str = "", roles: dict[str, dict] | None = None) -> 
             for key in names_of(entry.get("Icon", "")):
                 if key in shipped and key not in styled and "/muda/private/" not in icons.get(key, ""):
                     icons[key] = shipped[key]
+
+    # A picture that nobody installed: the one inside the program or beside it, before those of other themes, which take long
+    for ident, entry in entries:
+        icon = entry.get("Icon", "").strip()
+        if not entry.get("Exec") or entry.get("NoDisplay", "").lower() == "true" or icon.startswith("/") and os.path.exists(icon):
+            continue
+        if not any(n in icons for n in (*names_of(icon), *names_of(ident), program(entry["Exec"]).lower())):
+            if file := rescue(ident, entry):
+                for name in names_of(icon) or names_of(ident):
+                    icons.setdefault(name, file)
 
     wanted = {icon for _, e in entries if (icon := e.get("Icon", "").strip()) and not icon.startswith("/")
               and not any(n in icons for n in names_of(icon))}

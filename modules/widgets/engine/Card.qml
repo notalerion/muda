@@ -4,7 +4,6 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtQuick.Effects
 import "../kit"
 
 Item {
@@ -22,18 +21,26 @@ Item {
     property string page: "" // "", "menu" or "settings"
     property alias grip: grip
     property string dress: "card" // or "glass" (lets the wallpaper through) or "bare" (no ground, no title)
+    property var wears: undefined // the effect chosen (kit/Effect.qml); without a choice, the one of the widget
+    readonly property string effect: root.page !== "" ? "" : root.wears ?? context.info?.effect ?? ""
     property real zoom: 1
     // The same in every style: neither ground nor title, and measures of its own
     readonly property bool free: context.info?.free === true
     readonly property bool bare: (root.free || root.dress === "bare") && root.page === ""
-    readonly property size full: root.engine.measure(context.id, context.size)
-    readonly property real shownWidth: Math.round(root.width * root.zoom)
-    readonly property real shownHeight: Math.round(root.height * root.zoom)
+    readonly property size full: root.grid > 0 ? Qt.size(context.info.width * root.unit, context.info.height * root.unit) : root.engine.measure(context.id, context.size)
+    // Pixel art ("grid" in widget.json): one pixel of the drawing is a whole number of pixels of the screen, at any size
+    readonly property int grid: context.info?.grid ?? 0
+    readonly property real unit: {
+        const wanted = root.grid * root.zoom * Screen.devicePixelRatio;
+        return Math.max(1, root.trial ? Math.floor(wanted) : Math.round(wanted)) / Screen.devicePixelRatio;
+    }
+    readonly property real shownWidth: Math.round(root.width * root.scale)
+    readonly property real shownHeight: Math.round(root.height * root.scale)
 
     width: root.free && root.page !== "" ? Math.max(300, root.full.width) : root.full.width
     height: root.free && root.page !== "" ? Math.max(304, root.full.height) : root.full.height
     transformOrigin: Item.TopLeft
-    scale: root.zoom
+    scale: root.grid > 0 ? 1 : root.zoom
 
     Context {
         id: context
@@ -42,6 +49,7 @@ Item {
         key: root.key
         trial: root.trial
         live: root.live && root.page === ""
+        unit: root.unit
         screen: root.screen
     }
 
@@ -146,20 +154,25 @@ Item {
         anchors.topMargin: root.free && root.bare ? 0 : root.bare ? root.look.margin : 40
         visible: root.page !== "settings"
         // Without a ground the letters need an edge on any wallpaper
-        layer.enabled: root.bare
-        layer.textureSize: Qt.size(Math.ceil(width * root.zoom), Math.ceil(height * root.zoom))
-        layer.effect: MultiEffect {
-            shadowEnabled: true
-            shadowColor: (root.free ? context.settings.tone !== "black" : root.look.fg.hslLightness > 0.5) ? "#000000" : "#ffffff"
-            shadowOpacity: 0.7
-            shadowBlur: 0.5
-            shadowVerticalOffset: 1
+        layer.enabled: (root.bare && root.grid === 0) || root.effect !== ""
+        layer.smooth: root.grid === 0
+        layer.textureSize: Qt.size(Math.ceil(width * root.scale), Math.ceil(height * root.scale))
+        layer.effect: Effect {
+            kind: root.effect
+            live: root.live
+            calm: Number(root.engine.services?.system?.motionScale ?? 1)
+            shadow: root.bare && root.grid === 0 ? 0.55 : 0
+            shade: (root.free ? context.settings.tone !== "black" : root.look.fg.hslLightness > 0.5) ? "#000000" : "#ffffff"
+            size: Qt.vector2d(Math.max(1, width * root.scale), Math.max(1, height * root.scale))
         }
 
         Loader {
             id: loader
 
-            anchors.fill: parent
+            width: root.grid > 0 ? context.info.width : parent.width
+            height: root.grid > 0 ? context.info.height : parent.height
+            transformOrigin: Item.TopLeft
+            scale: root.grid > 0 ? root.unit : 1
             onStatusChanged: {
                 if (status === Loader.Error)
                     console.warn(`widgets: ${context.id} does not load`);

@@ -1,0 +1,30 @@
+{
+  "name": "Night city weather",
+  "description": "Now and the next days",
+  "symbol": "partly_cloudy_day",
+  "free": true,
+  "width": 340,
+  "height": 150,
+  "settings": [
+    {
+      "key": "tone",
+      "type": "choice",
+      "default": "red",
+      "label": "Colour",
+      "choices": [
+        {
+          "value": "yellow",
+          "label": "Yellow"
+        },
+        {
+          "value": "red",
+          "label": "Red"
+        },
+        {
+          "value": "cyan",
+          "label": "Cyan"
+        }
+      ]
+    }
+  ]
+}

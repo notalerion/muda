@@ -1,0 +1,35 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Icons of Microsoft's own programs as its Store shows them today, for those with "store" in mapping.json (an ISO has older ones,
+or none). Into the private icon theme that `import` made; never part of Muda. Needs ImageMagick."""
+import json, os, subprocess, tempfile, urllib.request
+from pathlib import Path
+
+URL = "https://storeedgefd.dsx.mp.microsoft.com/v9.0/products/%s?market=US&locale=en-us&deviceFamily=Windows.Desktop"
+data = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
+themes = [t for t in (data / "muda/private/windows-icons/icons").glob("Muda-Windows-Private*") if t.is_dir()]
+if not themes:
+    raise SystemExit("Run `import` first")
+icons = json.loads((Path(__file__).resolve().parent / "mapping.json").read_text())["entries"]
+for name, icon in icons.items():
+    if not isinstance(icon, dict) or "store" not in icon:
+        continue
+    with urllib.request.urlopen(URL % icon["store"], timeout=20) as r:
+        said = json.load(r)["Payload"]
+    if said["PublisherName"] != "Microsoft Corporation":
+        raise SystemExit(f"{name}: not of Microsoft")
+    tile = max((i for i in said["Images"] if i["ImageType"] == "tile" and i["Width"] == i["Height"]), key=lambda i: i["Width"])
+    with tempfile.TemporaryDirectory() as d, urllib.request.urlopen(tile["Url"], timeout=20) as r:
+        big = Path(d) / "big.png"
+        big.write_bytes(r.read())
+        for folder in (f for t in themes for f in t.glob("*x*/apps")):
+            size = int(folder.parent.name.split("x")[0])
+            first = folder / f"{icon['xdgNames'][0]}.png"
+            first.unlink(missing_ok=True)
+            subprocess.run(["magick", big, "-trim", "+repage", "-filter", "Lanczos", "-resize", f"{size}x{size}", "-background", "none", "-gravity", "center", "-extent", f"{size}x{size}", first], check=True)
+            for other in icon["xdgNames"][1:]:
+                (folder / f"{other}.png").unlink(missing_ok=True)
+                (folder / f"{other}.png").symlink_to(first.name)
+    print(name, tile["Width"])
+for theme in themes:
+    subprocess.run(["gtk-update-icon-cache", "-qf", theme], check=False)

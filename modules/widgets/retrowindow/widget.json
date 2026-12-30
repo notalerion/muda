@@ -1,0 +1,10 @@
+{
+  "name": "Retro window",
+  "description": "The computer as a window of 1995",
+  "symbol": "desktop_windows",
+  "free": true,
+  "width": 180,
+  "height": 112,
+  "grid": 2,
+  "settings": []
+}

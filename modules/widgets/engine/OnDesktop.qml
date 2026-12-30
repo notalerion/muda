@@ -33,12 +33,15 @@ Variants {
         }
 
         function settle(): void {
-            win.x = Math.max(0, Math.min(win.spot.x, (win.own?.width ?? 1920) - card.shownWidth));
-            win.y = Math.max(0, Math.min(win.spot.y, (win.own?.height ?? 1080) - card.shownHeight));
+            const at = root.engine.spot(win.spot, card.shownWidth, card.shownHeight, Qt.size(win.own?.width ?? 1920, win.own?.height ?? 1080));
+            win.x = at.x;
+            win.y = at.y;
         }
 
         onSpotChanged: win.settle()
         onOwnChanged: win.settle()
+        onImplicitWidthChanged: win.settle()
+        onImplicitHeightChanged: win.settle()
         Component.onCompleted: win.settle()
 
         screen: win.own
@@ -94,6 +97,7 @@ Variants {
                     onDesktop: true
                     live: true
                     dress: card.dress
+                    wears: card.wears
                     zoom: card.zoom
                 }
             }
@@ -113,6 +117,7 @@ Variants {
             onDesktop: true
             live: !win.hidden
             dress: win.spot.dress ?? "card"
+            wears: win.spot.effect
             zoom: win.spot.zoom ?? 1
 
             Connections {
@@ -127,7 +132,7 @@ Variants {
                 function onPositionChanged(event: var): void {
                     if (!card.grip.pressed || !(event.buttons & Qt.LeftButton))
                         return;
-                    const dx = (event.x - card.from.x) * card.zoom, dy = (event.y - card.from.y) * card.zoom;
+                    const dx = (event.x - card.from.x) * card.scale, dy = (event.y - card.from.y) * card.scale;
                     if (!card.held && Math.hypot(dx, dy) < 8)
                         return;
                     card.held = true;

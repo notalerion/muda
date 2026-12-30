@@ -1,0 +1,4 @@
+Pictures of VoxeLibre (https://github.com/VoxeLibre/VoxeLibre), based on "Pixel Perfection" by XSSheep,
+https://www.planetminecraft.com/texture_pack/131pixel-perfection/
+Licence: Creative Commons Attribution-ShareAlike 4.0, https://creativecommons.org/licenses/by-sa/4.0/
+Changed: the bars are turned by 90 degrees, the 64 clocks are joined in one picture, files have other names.

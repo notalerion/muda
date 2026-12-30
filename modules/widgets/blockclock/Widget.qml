@@ -2,7 +2,7 @@
 import QtQuick
 import "../kit"
 
-Column {
+Item {
     id: root
 
     property var w
@@ -12,23 +12,34 @@ Column {
 
         live: root.w.live
     }
+    Ink {
+        id: tint
 
-    Ink {
-        width: parent.width
-        horizontalAlignment: Text.AlignHCenter
-        face: "pixel"
-        px: 96
-        style: Text.Raised
-        styleColor: "#80000000"
+        visible: false
         tone: root.w.settings.tone ?? "white"
-        text: Qt.formatTime(now.date, root.w.settings.twelve ? "h:mm AP" : "HH:mm")
     }
-    Ink {
-        width: parent.width
-        horizontalAlignment: Text.AlignHCenter
-        face: "pixel"
-        px: 24
-        tone: root.w.settings.tone ?? "white"
-        text: root.w.locale.toString(now.date, "dddd, d MMMM yyyy")
+
+    // The sun is at the top at noon
+    PixArt {
+        x: 83
+        width: 16
+        height: 16
+        name: "clock"
+        sourceClipRect: Qt.rect((Math.floor((now.date.getHours() * 60 + now.date.getMinutes()) / 1440 * 64) + 32) % 64 * 16, 0, 16, 16)
+    }
+    Pix {
+        x: Math.round((root.width - width) / 2) + 1
+        y: 20
+        w: root.w
+        n: 4
+        tone: tint.color
+        text: Qt.formatTime(now.date, root.w.settings.twelve ? "h:mm" : "HH:mm")
+    }
+    Pix {
+        x: Math.round((root.width - width) / 2)
+        y: 54
+        w: root.w
+        tone: tint.color
+        text: root.w.locale.toString(now.date, "dddd, d MMMM")
     }
 }

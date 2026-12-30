@@ -1,0 +1,42 @@
+{
+  "name": "Visualizer",
+  "description": "The sound that plays over its cover and title. Needs cava",
+  "symbol": "graphic_eq",
+  "free": true, "effect": "glow",
+  "width": 760,
+  "height": 250,
+  "settings": [
+    {
+      "key": "tone",
+      "type": "choice",
+      "default": "white",
+      "label": "Colour",
+      "choices": [
+        {
+          "value": "white",
+          "label": "White"
+        },
+        {
+          "value": "black",
+          "label": "Black"
+        },
+        {
+          "value": "rose",
+          "label": "Rose"
+        },
+        {
+          "value": "sky",
+          "label": "Sky"
+        },
+        {
+          "value": "gold",
+          "label": "Gold"
+        },
+        {
+          "value": "lime",
+          "label": "Lime"
+        }
+      ]
+    }
+  ]
+}

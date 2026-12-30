@@ -71,11 +71,26 @@ Start the shell again, open the widgets, "Add widgets", Water.
 ## A free widget: the same in every style
 
 `"free": true`, with a `width` and `height` in pixels instead of `sizes`. No card, no title, no style: it stands on the
-wallpaper as you draw it. Letters come from `Ink` (`face`: `wide`, `thin`, `tall`, `pixel`; `tone`: a colour), the time
+wallpaper as you draw it. Letters come from `Ink` (`face`: `wide`, `thin`, `tall`, `tech`, `pixel`; `tone`: a colour), the time
 from `Now`. Give it a setting `tone`, so that it can be read on any wallpaper. Examples: `horizon`, `elegance`, `bars`,
-`playing`, `rings`, `blockclock`, `blockhud`.
+`playing`, `rings`, `cyberclock`, `cyberstats`.
+
+Pixel art: add `"grid": 3`. Then `width`, `height` and everything inside are pixels of the drawing, each 3 x 3 on the screen,
+and other sizes are whole numbers too, so nothing is ever blurred. Letters come from `Pix`, pictures of `kit/blocks` from
+`PixArt`, a window from `PixPanel`, a program from `PixSlot`. Examples: `blockclock`, `blockhud`, `blockmusic`.
+
+More for any of them: `Stats` (processor, memory, disk, network), `Levels` (the sound that plays), `Programs` (the user's),
+`Cut` (a plate with cut corners), `Night` (its colours).
+
+## Effects
+
+Any widget on the desktop can wear one, chosen in "Edit desktop widgets": Glow, Old screen, Shine, Glitch. `"effect": "glow"`
+in `widget.json` is the one it starts with. They are one shader, `kit/shaders/widget.frag`; the build line is in it.
 
 ## On the desktop
+
+The anchor in the bar of a chosen widget fixes it to a corner, a side or the middle: it stays there when its size or the screen
+changes, until it is dragged. "Add widgets" shows every one alive before it is put.
 
 Right click on the desktop, "Edit desktop widgets" (or `ipc call widgets arrange`). Drag; the corner or the wheel changes
 the size; the small bar changes the ground (Card, Glass, Clear). "Layouts" has whole desktops ready: they are the list

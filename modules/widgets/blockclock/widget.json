@@ -1,5 +1,49 @@
-{ "name": "Block clock", "description": "The time in pixels", "symbol": "grid_view", "free": true, "width": 420, "height": 150,
+{
+  "name": "Block clock",
+  "description": "The time in pixels, with the clock of the game",
+  "symbol": "grid_view",
+  "free": true, "effect": "shine",
+  "width": 182,
+  "height": 66,
+  "grid": 3,
   "settings": [
-    { "key": "tone", "type": "choice", "default": "white", "label": "Colour", "choices": [{ "value": "white", "label": "White" }, { "value": "black", "label": "Black" }, { "value": "rose", "label": "Rose" }, { "value": "sky", "label": "Sky" }, { "value": "gold", "label": "Gold" }, { "value": "lime", "label": "Lime" }] },
-    { "key": "twelve", "type": "bool", "default": false, "label": "12 hours" }
-  ] }
+    {
+      "key": "tone",
+      "type": "choice",
+      "default": "white",
+      "label": "Colour",
+      "choices": [
+        {
+          "value": "white",
+          "label": "White"
+        },
+        {
+          "value": "black",
+          "label": "Black"
+        },
+        {
+          "value": "rose",
+          "label": "Rose"
+        },
+        {
+          "value": "sky",
+          "label": "Sky"
+        },
+        {
+          "value": "gold",
+          "label": "Gold"
+        },
+        {
+          "value": "lime",
+          "label": "Lime"
+        }
+      ]
+    },
+    {
+      "key": "twelve",
+      "type": "bool",
+      "default": false,
+      "label": "12 hours"
+    }
+  ]
+}

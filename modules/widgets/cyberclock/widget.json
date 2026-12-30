@@ -1,0 +1,36 @@
+{
+  "name": "Night city clock",
+  "description": "The time on a cut plate",
+  "symbol": "schedule",
+  "free": true, "effect": "glitch",
+  "width": 430,
+  "height": 150,
+  "settings": [
+    {
+      "key": "tone",
+      "type": "choice",
+      "default": "yellow",
+      "label": "Colour",
+      "choices": [
+        {
+          "value": "yellow",
+          "label": "Yellow"
+        },
+        {
+          "value": "red",
+          "label": "Red"
+        },
+        {
+          "value": "cyan",
+          "label": "Cyan"
+        }
+      ]
+    },
+    {
+      "key": "twelve",
+      "type": "bool",
+      "default": false,
+      "label": "12 hours"
+    }
+  ]
+}

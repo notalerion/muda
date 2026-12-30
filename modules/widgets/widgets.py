@@ -74,14 +74,15 @@ def widgets(shipped, own):
                 name = str(w["name"])
                 sizes = [s for s in SIZES if s in w.get("sizes", SIZES)] or ["medium"]
                 free = w.get("free") is True
-                measure = [max(40, min(1600, int(w.get(k, 300)))) for k in ("width", "height")]
+                measure = [max(16, min(1600, int(w.get(k, 300)))) for k in ("width", "height")]
+                grid = max(0, min(8, int(w.get("grid", 0)))) if free else 0
                 settings = [s for s in w.get("settings", []) if isinstance(s, dict) and s.get("key")]
             except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
                 print(f"widgets: {file}: {e}", file=sys.stderr)
                 continue
             icon = next((str(file.parent / i) for i in ("icon.svg", "icon.png") if (file.parent / i).is_file()), "")
             found[ident] = {"id": ident, "name": name, "description": str(w.get("description", "")), "sizes": ["medium"] if free else sizes, "symbol": str(w.get("symbol", "widgets")),
-                            "group": str(w.get("group", "")), "free": free, "width": measure[0], "height": measure[1], "settings": settings, "icon": icon, "folder": str(file.parent), "user": user}
+                            "group": str(w.get("group", "")), "free": free, "width": measure[0], "height": measure[1], "grid": grid, "effect": str(w.get("effect", "")), "settings": settings, "icon": icon, "folder": str(file.parent), "user": user}
     # The user's widgets reach the kit as ../kit, like the shipped ones
     link, kit = Path(own) / "kit", Path(shipped) / "kit"
     if Path(own).is_dir() and (link.is_symlink() or not link.exists()) and (not link.is_symlink() or os.readlink(link) != str(kit)):

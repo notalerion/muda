@@ -24,7 +24,14 @@ Variants {
         // Free ones: the same in every style
         { name: "Horizon", items: [["horizon", "", 0.5, 0.36, "bare", 1.2], ["bars", "", 0.5, 1, "bare", 1]] },
         { name: "Elegance", items: [["elegance", "", 60, 60, "bare", 1.2], ["playing", "", 60, 1, "bare", 0.9], ["rings", "", -60, 1, "bare", 0.9]] },
-        { name: "Blocks", items: [["blockclock", "", 0.5, 0.18, "bare", 1.5], ["blockhud", "", 0.5, 1, "bare", 1.2]] }
+        { name: "Blocks", items: [["blockclock", "", 0.5, 0.08, "bare", 1], ["blockhud", "", 0.5, 1, "bare", 1], ["blockweather", "", -32, 32, "bare", 1], ["blockbars", "", -32, 216, "bare", 0.67], ["blockmusic", "", -32, 356, "bare", 0.67]] },
+        { name: "Night city", items: [["cyberclock", "", 48, 48, "bare", 1.2], ["cyberstats", "", -48, 48, "bare", 1], ["cybermusic", "", 48, -32, "bare", 1.1], ["cyberweather", "", -48, -32, "bare", 1]] },
+        { name: "Hextech", items: [["hexclock", "", 0.5, 0.1, "bare", 1.3], ["hexstats", "", -40, 1, "bare", 1.1], ["hexmusic", "", 40, 1, "bare", 1.1]] },
+        { name: "Undercity", items: [["undercity", "", 48, 48, "bare", 1.3], ["visualizer", "", 0.5, 1, "bare", 0.9]] },
+        { name: "Flip clock", items: [["flipclock", "", 0.5, 0.3, "bare", 1.5], ["visualizer", "", 0.5, 1, "bare", 0.9]] },
+        { name: "Reactor", items: [["reactor", "", -64, 0.4, "bare", 1.4], ["horizon", "", 64, 64, "bare", 0.8], ["playing", "", 64, -32, "bare", 0.8]] },
+        { name: "Phantom", items: [["phantom", "", 40, 40, "bare", 1.4], ["visualizer", "", 40, 1, "bare", 0.8]] },
+        { name: "Retro", items: [["retrowindow", "", 0.5, 0.35, "bare", 1.5]] }
     ]
 
     model: Quickshell.screens
@@ -42,6 +49,7 @@ Variants {
         readonly property string mine: win.keys.includes(root.chosen) ? root.chosen : ""
         property bool adding: false
         property bool choosing: false
+        property bool placing: false
         property var guides: ({ x: -1, y: -1 })
 
         screen: win.modelData
@@ -95,6 +103,13 @@ Variants {
             root.chosen = root.engine.addToDesktop(id, size, win.name, { x: spot.x, y: spot.y });
         }
 
+        // Pixel art grows by whole pixels
+        function fit(info: var, zoom: real): real {
+            if (info?.grid)
+                return Math.max(1, Math.min(9, Math.round(zoom * info.grid))) / info.grid;
+            return Math.max(0.6, Math.min(3, Math.round(zoom * 20) / 20));
+        }
+
         function at(place: real, room: real, length: real): int {
             return Math.round(place < 0 ? room - length + place : place <= 1 ? (room - length) * place : place);
         }
@@ -105,7 +120,7 @@ Variants {
             for (const [id, size, fx, fy, dress, zoom] of layout.items) {
                 // A narrow or low screen gets them smaller
                 const own = root.engine.measure(id, size);
-                const z = Math.max(0.6, Math.min(zoom, win.width * 0.8 / own.width));
+                const z = win.fit(root.engine.info(id), Math.min(zoom, win.width * 0.86 / own.width));
                 const w = own.width * z, h = own.height * z;
                 root.engine.addToDesktop(id, size, win.name, { x: win.at(fx, win.width, w), y: win.at(fy, win.height - 72, h), dress, zoom: z });
             }
@@ -154,7 +169,7 @@ Variants {
                     root.engine.unpin(win.mine);
                 } else if (d && by) {
                     root.engine.remember();
-                    root.engine.place(win.mine, d.x + by[0], d.y + by[1]);
+                    root.engine.place(win.mine, tools.holder.x + by[0], tools.holder.y + by[1]);
                 } else {
                     return;
                 }
@@ -182,8 +197,9 @@ Variants {
                 function settle(): void {
                     if (holder.held)
                         return;
-                    holder.x = Math.max(0, Math.min(holder.spot.x, win.width - holder.width));
-                    holder.y = Math.max(0, Math.min(holder.spot.y, win.height - holder.height));
+                    const at = root.engine.spot(holder.spot, holder.width, holder.height, Qt.size(win.width, win.height));
+                    holder.x = at.x;
+                    holder.y = at.y;
                 }
 
                 width: card.shownWidth
@@ -214,6 +230,7 @@ Variants {
                     onDesktop: true
                     live: true
                     dress: holder.spot.dress ?? "card"
+                    wears: holder.spot.effect
                     zoom: holder.sizing ? holder.grown : holder.spot.zoom ?? 1
                 }
 
@@ -297,7 +314,7 @@ Variants {
                             if (!pressed)
                                 return;
                             const p = mapToItem(holder, event.x, event.y);
-                            holder.grown = Math.max(0.6, Math.min(3, Math.round(Math.max(p.x / card.width, p.y / card.height) * 20) / 20));
+                            holder.grown = win.fit(card.context.info, Math.max(p.x / card.width, p.y / card.height) * (card.grid > 0 ? card.unit / card.grid : 1));
                         }
                         onReleased: {
                             root.engine.remember();
@@ -378,7 +395,7 @@ Variants {
             function grow(by: real): void {
                 const now = tools.item?.desktop?.zoom ?? 1;
                 root.engine.remember();
-                root.engine.wear(win.mine, { zoom: Math.max(0.6, Math.min(3, Math.round((now + by) * 20) / 20)) });
+                root.engine.wear(win.mine, { zoom: win.fit(tools.info, now + (tools.info?.grid ? Math.sign(by) / tools.info.grid : by)) });
             }
 
             visible: win.mine !== "" && tools.holder !== null && !tools.holder.held && !win.adding
@@ -426,6 +443,21 @@ Variants {
             }
 
             Btn {
+                readonly property var kinds: [["", "No effect"], ["glow", "Glow"], ["screen", "Old screen"], ["shine", "Shine"], ["glitch", "Glitch"]]
+                readonly property int at: Math.max(0, kinds.findIndex(k => k[0] === (tools.item?.desktop?.effect ?? tools.info?.effect ?? "")))
+
+                icon: "auto_awesome"
+                hint: root.engine.tr("Change the effect")
+                text: root.engine.tr(kinds[at][1])
+                onClicked: {
+                    root.engine.remember();
+                    root.engine.wear(win.mine, { effect: kinds[(at + 1) % kinds.length][0] });
+                }
+            }
+
+            Split {}
+
+            Btn {
                 icon: "remove"
                 hint: root.engine.tr("Smaller")
                 onClicked: tools.grow(-0.1)
@@ -445,6 +477,13 @@ Variants {
             }
 
             Split {}
+
+            Btn {
+                icon: "anchor"
+                hint: root.engine.tr("Fix to a side, a corner or the middle")
+                on: win.placing || Boolean(tools.item?.desktop?.fixed)
+                onClicked: win.placing = !win.placing
+            }
 
             Btn {
                 visible: (tools.info?.settings ?? []).length > 0
@@ -473,6 +512,72 @@ Variants {
                 onClicked: {
                     root.engine.remember();
                     root.engine.unpin(win.mine);
+                }
+            }
+        }
+
+        // Nine places to fix it to; the same one again, or dragging it, lets it go
+        Rectangle {
+            z: 6
+            visible: win.placing && tools.visible
+            x: Math.max(8, Math.min(tools.x + (tools.width - width) / 2, win.width - width - 8))
+            y: tools.y + 50 + height > win.height - 8 ? tools.y - height - 6 : tools.y + 50
+            width: 132
+            height: 96
+            radius: win.look.windows ? 8 : 16
+            color: win.look.over
+            border.width: 1
+            border.color: win.look.line
+
+            MouseArea {
+                anchors.fill: parent
+            }
+            Grid {
+                anchors.centerIn: parent
+                columns: 3
+                spacing: 4
+
+                Repeater {
+                    model: 9
+
+                    delegate: Rectangle {
+                        id: spot
+
+                        required property int index
+                        readonly property int column: spot.index % 3
+                        readonly property int row: Math.floor(spot.index / 3)
+                        readonly property bool on: {
+                            const f = tools.item?.desktop?.fixed;
+                            return Boolean(f) && f[0] * 2 === spot.column && f[1] * 2 === spot.row;
+                        }
+
+                        width: 36
+                        height: 24
+                        radius: 4
+                        color: spot.on || there.containsMouse ? win.look.accent : win.look.tile
+                        Accessible.role: Accessible.Button
+                        Accessible.name: root.engine.tr(["Top", "Middle", "Bottom"][spot.row]) + " " + root.engine.tr(["Left", "Center", "Right"][spot.column])
+
+                        // A small picture of where it goes
+                        Rectangle {
+                            x: 4 + spot.column * 9
+                            y: 4 + spot.row * 5
+                            width: 10
+                            height: 6
+                            radius: 1
+                            color: spot.on || there.containsMouse ? win.look.accentInk : win.look.sub
+                        }
+                        MouseArea {
+                            id: there
+
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            onClicked: {
+                                root.engine.remember();
+                                root.engine.wear(win.mine, { fixed: spot.on ? undefined : [spot.column / 2, spot.row / 2] });
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -561,8 +666,8 @@ Variants {
         Loader {
             z: 6
             anchors.centerIn: parent
-            width: Math.min(700, win.width - 32)
-            height: Math.min(640, win.height - 120)
+            width: Math.min(980, win.width - 32)
+            height: Math.min(780, win.height - 120)
             active: win.adding
             sourceComponent: Rectangle {
                 radius: win.look.radius
@@ -570,7 +675,7 @@ Variants {
                 border.width: 1
                 border.color: win.look.line
 
-                Gallery {
+                Shelf {
                     anchors.fill: parent
                     anchors.margins: 16
                     engine: root.engine

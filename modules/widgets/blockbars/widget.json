@@ -1,0 +1,10 @@
+{
+  "name": "Block bosses",
+  "description": "Processor, memory and disk as the life of three bosses",
+  "symbol": "monitor_heart",
+  "free": true,
+  "width": 182,
+  "height": 57,
+  "grid": 3,
+  "settings": []
+}

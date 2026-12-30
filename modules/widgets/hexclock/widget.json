@@ -1,0 +1,17 @@
+{
+  "name": "Hextech clock",
+  "description": "The time in gold, over a crystal",
+  "symbol": "diamond",
+  "free": true,
+  "effect": "shine",
+  "width": 520,
+  "height": 190,
+  "settings": [
+    {
+      "key": "twelve",
+      "type": "bool",
+      "default": false,
+      "label": "12 hours"
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "name": "Block weather",
+  "description": "The weather in pixels",
+  "symbol": "partly_cloudy_day",
+  "free": true,
+  "width": 116,
+  "height": 52,
+  "grid": 3,
+  "settings": []
+}

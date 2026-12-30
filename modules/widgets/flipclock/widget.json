@@ -1,0 +1,32 @@
+{
+  "name": "Flip clock",
+  "description": "Plates that turn over with the time",
+  "symbol": "flip",
+  "free": true, "effect": "shine",
+  "width": 430,
+  "height": 210,
+  "settings": [
+    {
+      "key": "plate",
+      "type": "choice",
+      "default": "dark",
+      "label": "Plates",
+      "choices": [
+        {
+          "value": "dark",
+          "label": "Dark"
+        },
+        {
+          "value": "light",
+          "label": "Light"
+        }
+      ]
+    },
+    {
+      "key": "twelve",
+      "type": "bool",
+      "default": false,
+      "label": "12 hours"
+    }
+  ]
+}

@@ -1,5 +1,60 @@
-{ "name": "Block bar", "description": "Your programs in a game bar, with hearts and experience", "symbol": "sports_esports", "free": true, "width": 520, "height": 132,
+{
+  "name": "Block bar",
+  "description": "Your programs in a game bar, with hearts, food and experience",
+  "symbol": "sports_esports",
+  "free": true,
+  "width": 182,
+  "height": 41,
+  "grid": 3,
   "settings": [
-    { "key": "tone", "type": "choice", "default": "white", "label": "Colour", "choices": [{ "value": "white", "label": "White" }, { "value": "black", "label": "Black" }, { "value": "rose", "label": "Rose" }, { "value": "sky", "label": "Sky" }, { "value": "gold", "label": "Gold" }, { "value": "lime", "label": "Lime" }] },
-    { "key": "hearts", "type": "choice", "default": "memory", "label": "Hearts", "choices": [{ "value": "memory", "label": "Free memory" }, { "value": "battery", "label": "Battery" }, { "value": "disk", "label": "Free disk" }] }
-  ] }
+    {
+      "key": "hearts",
+      "type": "choice",
+      "default": "memory",
+      "label": "Hearts",
+      "choices": [
+        {
+          "value": "memory",
+          "label": "Free memory"
+        },
+        {
+          "value": "battery",
+          "label": "Battery"
+        },
+        {
+          "value": "disk",
+          "label": "Free disk"
+        },
+        {
+          "value": "day",
+          "label": "Rest of the day"
+        }
+      ]
+    },
+    {
+      "key": "food",
+      "type": "choice",
+      "default": "battery",
+      "label": "Food",
+      "hint": "Without a battery: free disk",
+      "choices": [
+        {
+          "value": "memory",
+          "label": "Free memory"
+        },
+        {
+          "value": "battery",
+          "label": "Battery"
+        },
+        {
+          "value": "disk",
+          "label": "Free disk"
+        },
+        {
+          "value": "day",
+          "label": "Rest of the day"
+        }
+      ]
+    }
+  ]
+}

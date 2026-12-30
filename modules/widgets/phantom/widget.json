@@ -1,0 +1,16 @@
+{
+  "name": "Phantom date",
+  "description": "Day, date and weather in cut-out letters",
+  "symbol": "theater_comedy",
+  "free": true,
+  "width": 440,
+  "height": 250,
+  "settings": [
+    {
+      "key": "twelve",
+      "type": "bool",
+      "default": false,
+      "label": "12 hours"
+    }
+  ]
+}

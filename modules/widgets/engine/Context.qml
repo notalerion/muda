@@ -12,6 +12,8 @@ QtObject {
     // Seen right now. Work only while it is true
     property bool live: false
     property string screen: ""
+    // Pixels of the screen for one of the drawing, in pixel art
+    property real unit: 1
     property var trialSettings: ({})
 
     readonly property var item: root.trial ?? root.engine.item(root.key)

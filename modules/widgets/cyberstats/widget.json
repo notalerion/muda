@@ -1,0 +1,30 @@
+{
+  "name": "Night city system",
+  "description": "Processor, graphics, memory, disk and network",
+  "symbol": "memory",
+  "free": true, "effect": "glitch",
+  "width": 340,
+  "height": 250,
+  "settings": [
+    {
+      "key": "tone",
+      "type": "choice",
+      "default": "red",
+      "label": "Colour",
+      "choices": [
+        {
+          "value": "yellow",
+          "label": "Yellow"
+        },
+        {
+          "value": "red",
+          "label": "Red"
+        },
+        {
+          "value": "cyan",
+          "label": "Cyan"
+        }
+      ]
+    }
+  ]
+}

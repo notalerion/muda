@@ -51,7 +51,7 @@ Scope {
     // Free ones have measures of their own
     function measure(id: string, size: string): size {
         const w = root.info(id);
-        return w?.free ? Qt.size(w.width, w.height) : Qt.size(root.look.cardWidth, root.look.heightOf(size));
+        return w?.free ? Qt.size(w.width * (w.grid || 1), w.height * (w.grid || 1)) : Qt.size(root.look.cardWidth, root.look.heightOf(size));
     }
 
     function item(key: string): var {
@@ -183,7 +183,16 @@ Scope {
     function place(key: string, x: real, y: real): void {
         const i = root.item(key);
         if (i?.desktop)
-            root.change(key, { desktop: Object.assign({}, i.desktop, { x: Math.round(x), y: Math.round(y) }) });
+            root.change(key, { desktop: Object.assign({}, i.desktop, { x: Math.round(x), y: Math.round(y), fixed: undefined }) });
+    }
+
+    // Where one of this size is: `fixed` [0, 0.5 or 1 across, the same down] keeps it at a side or in the middle, whatever its size
+    // or the screen; else its own x and y
+    function spot(desktop: var, width: real, height: real, room: size): point {
+        const f = desktop.fixed;
+        const x = f ? 32 + (room.width - 64 - width) * f[0] : desktop.x;
+        const y = f ? (f[1] === 0.5 ? (room.height - height) / 2 : f[1] === 0 ? 32 : room.height - 80 - height) : desktop.y;
+        return Qt.point(Math.round(Math.max(0, Math.min(x, room.width - width))), Math.round(Math.max(0, Math.min(y, room.height - height))));
     }
 
     // What all widgets of one kind share: alarms, tasks

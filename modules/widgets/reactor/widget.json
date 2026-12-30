@@ -1,0 +1,38 @@
+{
+  "name": "Reactor",
+  "description": "Time, processor, memory and disk as rings of light",
+  "symbol": "radar",
+  "free": true, "effect": "glow",
+  "width": 360,
+  "height": 360,
+  "settings": [
+    {
+      "key": "tone",
+      "type": "choice",
+      "default": "sky",
+      "label": "Colour",
+      "choices": [
+        {
+          "value": "sky",
+          "label": "Sky"
+        },
+        {
+          "value": "gold",
+          "label": "Gold"
+        },
+        {
+          "value": "rose",
+          "label": "Rose"
+        },
+        {
+          "value": "lime",
+          "label": "Lime"
+        },
+        {
+          "value": "white",
+          "label": "White"
+        }
+      ]
+    }
+  ]
+}

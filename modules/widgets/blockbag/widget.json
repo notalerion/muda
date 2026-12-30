@@ -1,0 +1,10 @@
+{
+  "name": "Block inventory",
+  "description": "Your programs in the inventory of a game",
+  "symbol": "inventory_2",
+  "free": true,
+  "width": 176,
+  "height": 166,
+  "grid": 3,
+  "settings": []
+}
