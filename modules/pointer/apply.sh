@@ -75,7 +75,7 @@ if sig:
         "pcall(hl.config, { plugin = { dynamic_cursors = { mode = \"none\", shake = { "
         f"enabled = true, threshold = {threshold}, base = {base}, speed = {speed}, "
         f"limit = {limit}, timeout = {timeout_ms} "
-        "} } } })"
+        "}, hyprcursor = { nearest = 0, resolution = 256, fallback = \"left_ptr\" } } } })"
     )
     subprocess.run(["hyprctl", "eval", lua], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 '

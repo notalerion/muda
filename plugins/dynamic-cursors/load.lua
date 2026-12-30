@@ -76,6 +76,9 @@ local ok, err = pcall(function()
             limit = setting("limit", 8),      -- largest size
             timeout = setting("timeout", 600),  -- ms until it shrinks after the shaking ends
         },
+        -- Drawn anew from its lines when it grows (modules/pointer/pointers.py); a pointer without lines grows soft, not in squares.
+        -- Programs that bring their own picture get the arrow while it is large
+        hyprcursor = { nearest = 0, resolution = 256, fallback = "left_ptr" },
     } } })
 end)
 if not ok then

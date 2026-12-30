@@ -1,0 +1,42 @@
+diff --git a/src/highres.cpp b/src/highres.cpp
+index 0eea38d..541047f 100644
+--- a/src/highres.cpp
++++ b/src/highres.cpp
+@@ -73,7 +73,7 @@ void CHighresHandler::update() {
+ 
+     auto options                 = Hyprcursor::SManagerOptions();
+     options.logFn                = hcLogger;
+-    options.allowDefaultFallback = true;
++    options.allowDefaultFallback = false; // no other theme in its place
+ 
+     // we need to create the manager on the main thread because it's not thread safe
+     // see the `currentMeta` pointer in `meta.cpp` in the hyprcursor source code
+@@ -82,6 +82,8 @@ void CHighresHandler::update() {
+     if (!tempManager->valid()) {
+         LOG(Log::ERR, "Hyprcursor for dynamic cursors failed reading theme '{}', falling back to pixelated trash", name);
+         manager = nullptr;
++        texture = nullptr;
++        buffer  = nullptr;
+         return;
+     }
+ 
+@@ -107,6 +109,8 @@ void CHighresHandler::update() {
+ }
+ 
+ void CHighresHandler::loadShape(const std::string& name) {
++    shape = name;
++
+     if (!manager) {
+         // don't show old, potentially outdated shapes
+         texture = nullptr;
+@@ -151,6 +155,10 @@ void CHighresHandler::loadShape(const std::string& name) {
+ }
+ 
+ SP<Render::ITexture> CHighresHandler::getTexture() {
++    // a new theme is ready and the pointer kept its shape since
++    if (managerFuture && managerFuture->wait_for(std::chrono::seconds(0)) == std::future_status::ready)
++        loadShape(std::string{shape});
++
+     return texture;
+ }
+ 

@@ -9,7 +9,7 @@
 The choice is in access.json: {"pointers": {style: {"theme", "size"}}, "pointerTheme", "pointerSize"}; the last two are what is worn
 now, for the next login (hypr/variables.lua) and for themes/apply.py.
 """
-import hashlib, io, json, os, struct, subprocess, sys, tarfile, tempfile, urllib.request
+import hashlib, io, json, os, re, shutil, struct, subprocess, sys, tarfile, tempfile, urllib.request, zipfile
 from pathlib import Path
 
 HOME = Path.home()
@@ -28,6 +28,15 @@ FETCH = {
     "Bibata-Modern-Amber": "58b7ac00ed3cb45acb6b917cb9807a553873f1cca5c91348c4abaebe638e5884",
     "Bibata-Original-Ice": "c96ec7515179cadcefa30f7aefd449830e4e0ab878ee13afbc96aa5906692916",
     "Bibata-Original-Classic": "158b2e7e1b7f6d0eec1af80a93172960dd083b652fef7589575ee984673cc468",
+}
+# The same ones drawn in lines (hyprcursor, SVG): Hyprland uses these, and they stay sharp when the pointer grows
+LINES = "https://github.com/LOSEARDES77/Bibata-Cursor-hyprcursor/releases/download/v1.1/hypr_%s.tar.gz"
+LINES_SUM = {
+    "Bibata-Modern-Ice": "d5f8124479cd3ab67ab68547aa2313a67cd8da56a8660495f5f547bba3d2d102",
+    "Bibata-Modern-Classic": "eb64ccdf80ef6b4db5a5a3e904b2eb7c03975c265933477b2052b319eb704f6e",
+    "Bibata-Modern-Amber": "f18dce83675bd92d4e52a2e3550f5794edb15a37f6516491b833a3c3cd0714c9",
+    "Bibata-Original-Ice": "71bda135b2c83f519ce7d1a8574c8562f9aa4d9cad551d823539830e9f2407c4",
+    "Bibata-Original-Classic": "31802b21b71ced916a63e16b3857a624bd8d32d42a114187799e575f66c2a213",
 }
 NAMES = {SMOOTH: "Windows 11", "Bibata-Modern-Ice": "Round, white", "Bibata-Modern-Classic": "Round, black", "Bibata-Modern-Amber": "Round, amber",
          "Bibata-Original-Ice": "Sharp, white", "Bibata-Original-Classic": "Sharp, black", "Muda-Windows-Private": "Windows 11, small pixels",
@@ -115,6 +124,98 @@ def make(folder, name, big, drawn, Image, ImageFilter):
     write(folder / "cursors" / name, out)
 
 
+def traced(frame, outline):
+    """SVG of one picture: a line round every flat colour of it"""
+    from PIL import Image, ImageChops, ImageFilter
+    k, pad = 1024 // frame[0], frame[0] // 16  # room around it: some touch the edge
+    im = Image.new("RGBa", (frame[0] + 2 * pad, frame[1] + 2 * pad))
+    im.paste(picture(frame), (pad, pad))
+    colours = {px[1] for px in im.convert("RGBA").getcolors(1 << 16) if px[1][3] > 200 and max(px[1][:3]) - min(px[1][:3]) > 100}
+    im = im.resize((im.width * k, im.height * k), Image.LANCZOS).convert("RGBA")
+    alpha = im.getchannel("A").point(lambda v: 255 * (v > 127))
+    inks = {"#000000": (0, 0, 0), "#ffffff": (255, 255, 255), "#c42b1c": (196, 10, 10), "#0078d7": (32, 128, 224), "#26c6ee": (32, 200, 235)}
+    if not colours:
+        inks = dict(list(inks.items())[:2])
+    table = Image.new("P", (1, 1))
+    table.putpalette([v for ink in inks.values() for v in ink] + [0] * (768 - 3 * len(inks)))
+    flat = im.convert("RGB").quantize(palette=table, dither=Image.Dither.NONE)
+
+    def path(mask):
+        bits = mask.point(lambda v: 0 if v else 255).convert("1")
+        svg = subprocess.run(["potrace", "-s", "-t", "500", "-a", "1.1", "-O", "0.6", "-o", "-", "-"], timeout=10, check=True, capture_output=True,
+                             input=b"P4 %d %d\n" % bits.size + bits.point(lambda v: 255 - v).tobytes()).stdout.decode()
+        return " ".join(re.findall(r'<path d="([^"]*)"', svg))
+
+    parts = {ink: ImageChops.multiply(flat.point([255 * (i == n) for i in range(256)], "L").convert("L"), alpha) for n, ink in enumerate(inks)}
+    under = max((ink for ink in ("#000000", "#0078d7") if ink in parts), key=lambda ink: parts[ink].histogram()[255])
+    if colours and under != "#000000":  # the ring, perhaps beside an arrow: between black and white there is no blue
+        ring = ImageChops.lighter(parts["#0078d7"], parts["#26c6ee"]).filter(ImageFilter.BoxBlur(9)).point(lambda v: 255 * (v > 127))
+        parts["#0078d7"], parts["#26c6ee"] = ring, ImageChops.multiply(parts["#26c6ee"], ring)
+        alpha, under = ImageChops.subtract(alpha, ring), "#000000"
+    # potrace counts in tenths from the bottom left; the picture is 128 on a sheet of 144, seen from 6
+    unit = 128 / 10240
+    body = f'<path fill="{under}" stroke="{under}" stroke-width="{outline / unit if under == "#000000" else 0:.0f}" stroke-linejoin="round" d="{path(alpha)}"/>'
+    for ink, mask in parts.items():
+        if ink != under and mask.histogram()[255] > 400:
+            body += f'<path fill="{ink}" fill-rule="evenodd" d="{path(mask)}"/>'
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="6 6 128 128">'
+            f'<g transform="translate(0 144) scale({unit} {-unit})">{body}</g></svg>'), [(frame[i] * 128 / frame[0] + 2) / 128 for i in (2, 3)]
+
+
+def lines(folder):
+    """Windows' own pointers as lines, for Hyprland"""
+    (folder / "hyprcursors").mkdir()
+    also = {}
+    for file in PRIVATE.iterdir():
+        if file.is_symlink():
+            also.setdefault(os.readlink(file), []).append(file.name)
+    drawings = [(f.name, read(f)) for f in sorted(PRIVATE.iterdir()) if not f.is_symlink()]
+    if not (PRIVATE / "text").exists():
+        drawings.append(("text", dict([beam()])))
+    for name, sizes in drawings:
+        if not sizes:
+            continue
+        drawn = sizes[max(sizes)]
+        meta = ""
+        with zipfile.ZipFile(folder / "hyprcursors" / f"{name}.hlc", "w", zipfile.ZIP_DEFLATED) as pack:
+            for i, frame in enumerate(drawn):
+                svg, hot = traced(frame, 0 if name == "text" else 3)
+                pack.writestr(f"{i:02}.svg", svg)
+                meta += f"define_size = 0, {i:02}.svg" + (f", {frame[4]}" if len(drawn) > 1 else "") + "\n"
+            for other in also.get(name, ["xterm", "ibeam"] if name == "text" else []):
+                meta += f"define_override = {other}\n"
+            pack.writestr("meta.hl", f"resize_algorithm = none\nhotspot_x = {hot[0]:.4f}\nhotspot_y = {hot[1]:.4f}\n\n" + meta)
+    (folder / "manifest.hl").write_text(f"name = {folder.name}\ndescription = Made on this computer from its own Windows files\nversion = 1\ncursors_directory = hyprcursors\n")
+
+
+def sharpen(theme, folder):
+    """The drawing in lines beside the pictures, where there is one"""
+    if (folder / "manifest.hl").exists() or folder.parent != ROOTS[0] or theme not in (SMOOTH, *LINES_SUM):
+        return
+    try:
+        with tempfile.TemporaryDirectory(dir=folder.parent, prefix=".pointer-") as temp:
+            new = Path(temp) / theme
+            new.mkdir()
+            if theme == SMOOTH:
+                lines(new)
+            else:
+                unpack(LINES % theme, LINES_SUM[theme], new)
+            shutil.rmtree(folder / "hyprcursors", ignore_errors=True)
+            (new / "hyprcursors").rename(folder / "hyprcursors")
+            (new / "manifest.hl").rename(folder / "manifest.hl")
+    except (OSError, ValueError, ImportError, tarfile.TarError, subprocess.SubprocessError) as e:
+        print(f"{theme}: {e}", file=sys.stderr)
+
+
+def unpack(url, right, folder):
+    with urllib.request.urlopen(url, timeout=30) as answer:
+        packed = answer.read(20_000_000)
+    if hashlib.sha256(packed).hexdigest() != right:
+        raise ValueError("not the file it should be")
+    with tarfile.open(fileobj=io.BytesIO(packed)) as tar:
+        tar.extractall(folder, filter="data")
+
+
 def find(theme):
     return next((r / theme for r in ROOTS if (r / theme / "cursors").is_dir()), None) if theme and "/" not in theme else None
 
@@ -122,6 +223,7 @@ def find(theme):
 def get(theme):
     """Its folder; made or fetched when it is not here"""
     if there := find(theme):
+        sharpen(theme, there)
         return there
     home = ROOTS[0]
     try:
@@ -132,15 +234,11 @@ def get(theme):
                 smooth(new)
                 (new / "index.theme").write_text("[Icon Theme]\nName=Windows 11\nComment=Made on this computer from its own Windows files\n")
             elif theme in FETCH:
-                with urllib.request.urlopen(URL % theme, timeout=30) as answer:
-                    packed = answer.read(20_000_000)
-                if hashlib.sha256(packed).hexdigest() != FETCH[theme]:
-                    raise ValueError("not the file it should be")
-                with tarfile.open(fileobj=io.BytesIO(packed)) as tar:
-                    tar.extractall(temp, filter="data")
+                unpack(URL % theme, FETCH[theme], temp)
             else:
                 return None
             new.rename(home / theme)
+        sharpen(theme, home / theme)
         return home / theme
     except (OSError, ValueError, ImportError, tarfile.TarError) as e:
         print(f"{theme}: {e}", file=sys.stderr)
