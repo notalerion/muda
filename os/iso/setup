@@ -9,7 +9,7 @@ locale-gen
 ln -sf /usr/share/zoneinfo/UTC /etc/localtime
 passwd -l root
 sed -i 's|^SHELL=.*|SHELL=/usr/bin/zsh|' /etc/default/useradd
-chmod 755 /usr/local/bin/muda /etc/NetworkManager/dispatcher.d/50-muda-finish
+chmod 755 /usr/local/bin/muda /etc/NetworkManager/dispatcher.d/50-muda-finish /etc/systemd/system-generators/*
 chmod 440 /etc/sudoers.d/wheel
 chmod -f 755 /usr/local/lib/muda/* || true
 memory=systemd-oomd # one of them only: it ends programs before the memory is full

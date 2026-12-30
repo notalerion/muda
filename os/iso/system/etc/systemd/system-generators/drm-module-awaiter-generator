@@ -1,0 +1,8 @@
+#!/usr/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# New: cachyos-drm-awaiter has no setting for this. Its unit waits for the graphics driver and ends in emergency mode without
+# one, where nobody can sign in. After a power cut in an update the kernel of before has no drivers left, and has to come up to mend
+original=/usr/lib/systemd/system-generators/drm-module-awaiter-generator
+[[ -x $original && -d /usr/lib/modules/$(uname -r)/kernel ]] || exit 0
+"$original" "$@"
+[[ ! -f $1/drm-module-load.target ]] || sed -i '/^OnFailure/d' "$1/drm-module-load.target"
