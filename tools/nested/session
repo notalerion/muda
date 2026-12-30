@@ -70,6 +70,9 @@ done
 limit=${MUDA_SESSION_LIMIT:-0}
 dir=$PWD; [[ $dir/ == "$root"/* ]] || dir=$root # called from elsewhere, as by `muda update`: that folder is not in there
 [[ $limit =~ ^[0-9]+$ ]] || { echo "session: MUDA_SESSION_LIMIT is not a number" >&2; exit 2; }
+# A Quickshell only for Muda lies in the home folder, which is not in there (docs/LTS.md)
+own_qs=() qs_path='' qs=$(realpath "$(command -v qs)")
+if [[ $qs != /usr/* ]]; then own_qs=(--ro-bind "$(dirname "$(dirname "$qs")")" "$(dirname "$(dirname "$qs")")") qs_path=$(dirname "$qs"):; fi
 exec timeout --kill-after=5 "$limit" bwrap \
     --unshare-user --unshare-pid --unshare-net --unshare-ipc --unshare-uts \
     --die-with-parent --new-session --hostname nested \
@@ -80,7 +83,7 @@ exec timeout --kill-after=5 "$limit" bwrap \
     --ro-bind "$root" "$root" --bind "$root/build" "$root/build" \
     --chdir "$dir" \
     --clearenv --setenv LIBGL_ALWAYS_SOFTWARE 1 --setenv VK_LOADER_DRIVERS_SELECT '*lvp*' \
-    --setenv PATH "$here/bin:/usr/bin" --setenv HOME /home/user --setenv USER user --setenv SHELL /bin/bash \
+    "${own_qs[@]}" --setenv PATH "$here/bin:$qs_path/usr/bin" --setenv HOME /home/user --setenv USER user --setenv SHELL /bin/bash \
     --setenv LANG C.UTF-8 --setenv XDG_RUNTIME_DIR /run/nested --setenv MUDA_NESTED 1 \
     --setenv XDG_CURRENT_DESKTOP Hyprland --setenv XDG_SESSION_TYPE wayland \
     dbus-run-session --config-file="$here/bus.conf" -- \

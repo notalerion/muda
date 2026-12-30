@@ -46,6 +46,8 @@ Newer versions are not refused: they count as supported on a machine once the bu
 ## Beside another desktop
 `muda install --beside` leaves `~/.config/hypr` alone. Hyprland is started with `~/.local/share/muda/start.lua`, and "Muda" becomes a choice of the login screen with one command as root, which install prints. Its own files for Hyprland, such as `machine.local.lua`, go in `~/.config/muda/hypr`. The look of GTK and Qt programs is shared by both desktops, so it stays as it is until `~/.config/muda/app-themes` exists.
 
+A computer whose own desktop needs another Quickshell (such as noctalia-qs) keeps it: put the original one in `~/.local/share/muda/quickshell/bin` (`quickshell`, and `qs` as a link to it), with libraries the system lacks in `../lib`. Muda and its sandbox then use that one, nothing else does. It is yours to replace when Qt changes; `muda doctor` tells when it no longer runs.
+
 ## Outside our own folders
 Only two places, shown first and changed only with `--yes`:
 - `~/.config/hypr`: what is there is moved whole to `~/.config/hypr.before-muda`, and a folder with one small start file takes its place. `uninstall` moves it back.

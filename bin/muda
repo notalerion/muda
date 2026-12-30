@@ -42,6 +42,8 @@ command_link=$HOME/.local/bin/muda
 entry=/usr/share/wayland-sessions/muda.desktop # only with --beside, and only root can write it
 runtime=${XDG_RUNTIME_DIR:-/run/user/$UID}
 keep=3 # current and the two before it
+# A Quickshell only for Muda, for a computer whose own is another one (docs/LTS.md)
+[[ ! -x $share/quickshell/bin/qs ]] || export PATH=$share/quickshell/bin:$PATH
 need_gb=6
 
 say() { echo "muda: $*"; }
@@ -122,6 +124,8 @@ hyprland hyprland
 Qt6Multimedia qt6-multimedia
 Qt6ShaderTools qt6-shadertools
 LIST
+    name=$(qs --version 2>/dev/null | head -n1)
+    [[ $name == Quickshell\ * ]] || echo "  MISSING  quickshell: this is ${name:-not there}; Muda needs the original. On Arch: sudo pacman -S quickshell, or one only for Muda: docs/LTS.md"
     for name in bwrap jq dbus-run-session hyprctl; do
         command -v "$name" >/dev/null || echo "  MISSING  $name: the sandbox checks before an update"
     done
@@ -213,7 +217,9 @@ end
 
 hl.env("MUDA_SHARE", share)
 hl.env("MUDA_RELEASE", release)
-prepend("PATH", release .. "/bin", "/usr/local/bin:/usr/bin:/bin")
+local own = io.open(share .. "/quickshell/bin/qs")
+if own then own:close() end
+prepend("PATH", (own and share .. "/quickshell/bin:" or "") .. release .. "/bin", "/usr/local/bin:/usr/bin:/bin")
 prepend("XDG_CONFIG_DIRS", release .. "/build/prefix/etc/xdg", "/etc/xdg")
 
 _G.MUDA_PLUGINS = plugins == "yes"
