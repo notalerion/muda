@@ -10,6 +10,12 @@
   widgets.py football LEAGUE            matches of the week from openligadb.de
   widgets.py github USER                a year of contributions; "" is whoever is signed in to gh
   widgets.py tune LEVELS                plays that year as a music box
+  widgets.py reviews                    pull requests that wait for a review
+  widgets.py agents                     sessions of Claude Code: works, waits, rests
+  widgets.py show PID PANE              brings the terminal of one to the front
+  widgets.py unsaved FOLDER             repositories with changes not committed or not pushed
+  widgets.py commits FOLDER DAYS        own commits by day and hour
+  widgets.py failed                     broken services
 
 One line of JSON: {"ok": true, ...} or {"ok": false, "error": "words"}.
 Only http and https are fetched, at most 5 MB, and XML with a document type is refused.

@@ -142,5 +142,10 @@ vec4 paint(vec2 at_) {
 
 void main() {
     vec2 p = qt_TexCoord0 * size, one = vec2(length(dFdx(p)), length(dFdy(p)));
-    fragColor = 0.25 * qt_Opacity * (paint(p + one * vec2(-0.375, -0.125)) + paint(p + one * vec2(0.125, -0.375)) + paint(p + one * vec2(0.375, 0.125)) + paint(p + one * vec2(-0.125, 0.375)));
+    fragColor = vec4(0.0);
+    // A loop, not four calls: the driver compiles the painting once instead of four times, and the desktop waits for that
+    for (int i = 0; i < 4; i++) {
+        vec2 at = i == 0 ? vec2(-0.375, -0.125) : i == 1 ? vec2(0.125, -0.375) : i == 2 ? vec2(0.375, 0.125) : vec2(-0.125, 0.375);
+        fragColor += 0.25 * qt_Opacity * paint(p + one * at);
+    }
 }

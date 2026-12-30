@@ -162,6 +162,8 @@ vec4 paint(vec2 p) {
 
 void main() {
     vec2 p = qt_TexCoord0 * size, one = vec2(length(dFdx(p)), length(dFdy(p)));
-    vec4 c = 0.5 * (paint(p + one * 0.25) + paint(p - one * 0.25));
+    vec4 c = vec4(0.0);
+    for (int i = 0; i < 2; i++) // a loop, not two calls: compiled once
+        c += 0.5 * paint(p + one * (float(i) - 0.5) * 0.5);
     fragColor = vec4(min(c.rgb, vec3(c.a)), c.a) * qt_Opacity;
 }
