@@ -34,6 +34,13 @@ void CUtils::dependency(const QVariant& value) {
     Q_UNUSED(value);
 }
 
+void CUtils::tidy() {
+    if (auto* const engine = qmlEngine(this)) {
+        engine->collectGarbage();
+        engine->trimComponentCache();
+    }
+}
+
 bool CUtils::matchesGlob(const QString& text, const QString& pattern, bool caseSensitive) {
     const auto re = QRegularExpression::fromWildcard(pattern, caseSensitive ? Qt::CaseSensitive : Qt::CaseInsensitive);
     return re.match(text).hasMatch();

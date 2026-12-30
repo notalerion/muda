@@ -24,6 +24,9 @@ public:
     // No-op for declaring variable/expression dependencies in QML bindings
     Q_INVOKABLE static void dependency(const QVariant& value);
 
+    // Gives back what nobody uses any more: objects, and the code of components of another style
+    Q_INVOKABLE void tidy();
+
     Q_INVOKABLE static bool matchesGlob(const QString& text, const QString& pattern, bool caseSensitive = true);
 
     // Flattens markdown to a single line of rich text

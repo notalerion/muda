@@ -2,6 +2,7 @@ import QtQuick
 import Qt.labs.folderlistmodel
 import Quickshell
 import Quickshell.Io
+import Caelestia
 
 Scope {
     id: root
@@ -137,6 +138,27 @@ Scope {
                     root.listRevision += 1;
                 }
             }
+        }
+    }
+
+    // The engine does not clean by itself after a change: the style of before would stay in memory (100 MB and more).
+    // Twice: what the first round lets go of is only free in the second. Late enough not to disturb the picture
+    Timer {
+        id: broom
+
+        property int rounds: 0
+
+        function sweep(): void {
+            rounds = 2;
+            restart();
+        }
+
+        interval: 2500
+        onTriggered: {
+            CUtils.tidy();
+            rounds -= 1;
+            if (rounds > 0)
+                restart();
         }
     }
 
@@ -730,6 +752,7 @@ Scope {
         if (root.services && root.services.apps && typeof root.services.apps.loadIdentityMap === "function")
             root.services.apps.loadIdentityMap("", "", "");
         root.profileUnloaded();
+        broom.sweep();
         return { ok: true, profile: "", state: "idle", error: "" };
     }
 
@@ -1002,6 +1025,7 @@ Scope {
         }
 
         root.profileCommitted(currentProfile, currentSpec.parentName || "");
+        broom.sweep();
         switchState = "committing";
         checkCommittedReady();
     }
