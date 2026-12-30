@@ -17,6 +17,20 @@ local function installed_pointer(names)
     return names[#names]
 end
 
+-- What the style wore last (modules/pointer/pointers.py)
+local function worn_pointer()
+    local state = os.getenv("XDG_STATE_HOME")
+    local file = io.open((state and state ~= "" and state or (os.getenv("HOME") or "") .. "/.local/state") .. "/muda/access.json")
+    if file then
+        local ok, data = pcall(require("utils.json").decode, file:read("a"))
+        file:close()
+        if ok and type(data) == "table" and tostring(data.pointerTheme or ""):match("^[%w%._%-]+$") and tonumber(data.pointerSize) then
+            return installed_pointer({ data.pointerTheme, "breeze_cursors", "Adwaita" }), math.floor(data.pointerSize)
+        end
+    end
+end
+local pointer_theme, pointer_size = worn_pointer()
+
 return {
     ------------------
     ---- HYPRLAND ----
@@ -68,8 +82,8 @@ return {
     -- Misc
     volumeStep                 = 10,
     volumeMax                  = 100,
-    cursorTheme                = installed_pointer({ "sweet-cursors", "Win10OS-cursors", "breeze_cursors", "Adwaita" }),
-    cursorSize                 = 24,
+    cursorTheme                = pointer_theme or installed_pointer({ "Bibata-Modern-Ice", "breeze_cursors", "Adwaita" }),
+    cursorSize                 = pointer_size or 24,
     sleepGestureCmd            = "systemctl suspend-then-hibernate",
     specialWsCloseAny          = true,
 

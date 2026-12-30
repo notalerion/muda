@@ -8,6 +8,7 @@ import Caelestia.I18n
 import qs.components
 import qs.modules.nexus
 import qs.modules.nexus.common
+import Caelestia.Scheme
 
 PageBase {
     id: root
@@ -20,7 +21,10 @@ PageBase {
     title: Tr.tr("Mouse, touchpad, keyboard and pen")
     isSubPage: true
 
-    Component.onCompleted: root.inputs?.look()
+    Component.onCompleted: {
+        root.inputs?.look();
+        SettingsKit.services?.access?.load();
+    }
 
     component Speed: SliderRow {
         required property string key
@@ -91,6 +95,25 @@ PageBase {
             subtext: Tr.tr("Programs that are open take it when they start again")
             fallbackText: `${root.v.doubleClick} ms`
             choices: [{ text: Tr.tr("Slow"), value: 700 }, { text: Tr.tr("Medium"), value: 500 }, { text: Tr.tr("Normal"), value: 400 }, { text: Tr.tr("Fast"), value: 250 }]
+        }
+
+        SectionHeader {
+            text: Tr.tr("Mouse pointer")
+        }
+        Loader {
+            Layout.fillWidth: true
+            source: SettingsKit.services?.access?.pointerPicker ?? ""
+            onLoaded: {
+                item.access = SettingsKit.services.access;
+                item.tr = text => Tr.tr(text);
+                item.radius = 16;
+                item.fg = Qt.binding(() => Colours.palette.onSurface);
+                item.sub = Qt.binding(() => Colours.palette.onSurfaceVariant);
+                item.tile = Qt.binding(() => Colours.tPalette.surfaceContainer);
+                item.line = Qt.binding(() => Colours.palette.outlineVariant);
+                item.accent = Qt.binding(() => Colours.palette.primary);
+                item.face = Qt.binding(() => Tokens.font.body.small.family);
+            }
         }
 
         SectionHeader {

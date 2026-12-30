@@ -52,6 +52,28 @@ Column {
 
     Group {
         kit: root.kit
+        title: root.tr("Mouse pointer")
+
+        Loader {
+            x: 14
+            width: parent.width - 28
+            source: root.access?.pointerPicker ?? ""
+            onLoaded: {
+                item.access = root.access;
+                item.tr = text => root.tr(text);
+                item.radius = 14;
+                item.fg = Qt.binding(() => root.kit?.fg ?? "#f2f2f2");
+                item.sub = Qt.binding(() => root.kit?.subfg ?? "#9a9a9a");
+                item.tile = "transparent";
+                item.line = Qt.binding(() => root.kit?.cardBorderColor ?? "#262626");
+                item.accent = Qt.binding(() => root.kit?.accent ?? "#d71921");
+                item.face = Qt.binding(() => root.kit?.fontFamily ?? "");
+            }
+        }
+    }
+
+    Group {
+        kit: root.kit
         visible: Boolean(root.access?.fonts)
         title: root.tr("Fonts of programs")
 

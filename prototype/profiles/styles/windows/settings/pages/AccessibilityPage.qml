@@ -121,24 +121,12 @@ Page {
         ]
         onPicked: v => root.sys.setMotionSpeed(v)
     }
-    ComboRow {
+    LinkRow {
         page: root
         icon: "pointer"
-        title: root.tr("Mouse pointer size")
-        choices: [24, 32, 48, 64, 96].map(v => ({ text: `${v}`, value: v }))
-        value: root.access?.pointerSize
-        otherText: `${root.access?.pointerSize ?? ""}`
-        onPicked: v => root.access.setPointer(root.access.pointerTheme, v)
-    }
-    ComboRow {
-        page: root
-        icon: "palette"
-        title: root.tr("Mouse pointer style")
-        sub: root.tr("Colour and shape: the pointer themes that are installed")
-        choices: (root.access?.pointerThemes ?? []).map(t => ({ text: t, value: t }))
-        value: root.access?.pointerTheme
-        otherText: root.access?.pointerTheme ?? ""
-        onPicked: v => root.access.setPointer(v, root.access.pointerSize)
+        title: root.tr("Mouse pointer")
+        sub: root.tr("Shape, colour and size")
+        onOpened: root.go(1071, -1)
     }
     SwitchRow {
         page: root

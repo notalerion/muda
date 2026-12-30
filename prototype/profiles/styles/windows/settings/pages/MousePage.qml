@@ -9,6 +9,8 @@ Page {
     readonly property var inputs: root.services?.inputs ?? null
     readonly property var v: root.inputs?.values ?? ({})
 
+    Component.onCompleted: root.services?.access?.load()
+
     ComboRow {
         page: root
         icon: "mouse"
@@ -31,6 +33,25 @@ Page {
         sub: root.tr("The pointer goes further when the mouse moves fast")
         on: Boolean(root.v.precision)
         onMoved: on => root.inputs.set("precision", on)
+    }
+
+    Heading {
+        page: root
+        text: root.tr("Mouse pointer")
+    }
+    Loader {
+        width: root.width
+        source: root.services?.access?.pointerPicker ?? ""
+        onLoaded: {
+            item.access = root.services.access;
+            item.tr = text => root.tr(text);
+            item.fg = Qt.binding(() => root.kit?.fg ?? "#ffffff");
+            item.sub = Qt.binding(() => root.kit?.subfg ?? "#c8c8c8");
+            item.tile = Qt.binding(() => root.kit?.cardColor ?? "#2b2b2b");
+            item.line = Qt.binding(() => root.kit?.cardBorderColor ?? "#353535");
+            item.accent = Qt.binding(() => root.kit?.accent ?? "#4cc2ff");
+            item.face = Qt.binding(() => root.kit?.fontFamily ?? "");
+        }
     }
 
     Heading {

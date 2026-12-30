@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Accessibility: text size of programs, pointer, on-screen keyboard. Read when a settings page asks (load()).
-// The pointer is kept in access.json for the next login (hypr/hyprland/execs.lua).
+// Each style has its own pointer: modules/pointer/pointers.py, chosen with modules/pointer/PointerPicker.qml.
 // Same file in shell/profiles/services and prototype/profiles/services.
 pragma ComponentBehavior: Bound
 
@@ -14,8 +14,13 @@ Scope {
     property real textScale: 1
     property int pointerSize: 24
     property string pointerTheme: ""
-    // Names of the installed pointer themes: each is also a colour
-    property var pointerThemes: []
+    // [{ id, name, picture, here }], and whether the user chose one for this style
+    property var pointers: []
+    property bool pointerChanged: false
+    property string style: ""
+    readonly property bool pointerBusy: pointer.running
+    readonly property string pointerFolder: `${String(Quickshell.env("MUDA_MODULES_ROOT") || "") || Quickshell.shellPath("../modules")}/pointer`
+    readonly property string pointerPicker: `file://${root.pointerFolder}/PointerPicker.qml`
     // The program that draws the on-screen keyboard, "" when there is none
     property string keyboard: ""
     // Text of programs: { font, font_size, mono_font, mono_font_size }, and what of it the user chose
@@ -27,6 +32,22 @@ Scope {
 
     function load(): void {
         reader.running = true;
+        root.point(["list", root.style]);
+    }
+
+    // The style that is worn now. Its parent's pointer when it is made from another
+    function wear(name: string, parent: string): void {
+        const next = ["windows", "nothing", "default"].includes(name) ? name : parent || name;
+        if (next === root.style)
+            return;
+        root.style = next;
+        root.point(["wear", next]);
+    }
+
+    function point(words: var): void {
+        pointer.next = words;
+        if (!pointer.running)
+            pointer.go();
     }
 
     function setTextScale(value: real): void {
@@ -34,11 +55,11 @@ Scope {
         later.restart();
     }
 
+    // For this style; "" is its own again
     function setPointer(theme: string, size: int): void {
-        root.pointerTheme = theme;
+        root.pointerTheme = theme || root.pointerTheme;
         root.pointerSize = size;
-        file.setText(JSON.stringify({ pointerTheme: theme, pointerSize: size }));
-        Quickshell.execDetached(["sh", "-c", 'hyprctl setcursor "$1" "$2"; gsettings set org.gnome.desktop.interface cursor-theme "$1"; gsettings set org.gnome.desktop.interface cursor-size "$2"', "sh", theme, String(size)]);
+        root.point(["set", root.style, theme, String(size)]);
     }
 
     // Null: as the style has them
@@ -80,30 +101,49 @@ Scope {
     Process {
         id: reader
 
-        command: ["sh", "-c", 'g() { gsettings get org.gnome.desktop.interface "$1" 2>/dev/null | tr -d "\'"; }; echo "$(g text-scaling-factor)"; echo "$(g cursor-size)"; echo "$(g cursor-theme)"; echo "$(g font-name)"; echo "$(g monospace-font-name)"; for k in wvkbd-mobintl squeekboard; do command -v $k >/dev/null && { echo $k; break; }; done || true; echo --; for d in "$HOME/.icons" "${XDG_DATA_HOME:-$HOME/.local/share}/icons" /usr/share/icons; do for t in "$d"/*/cursors; do [ -d "$t" ] && basename "$(dirname "$t")"; done; done | sort -u']
+        command: ["sh", "-c", 'g() { gsettings get org.gnome.desktop.interface "$1" 2>/dev/null | tr -d "\'"; }; echo "$(g text-scaling-factor)"; echo "$(g font-name)"; echo "$(g monospace-font-name)"; for k in wvkbd-mobintl squeekboard; do command -v $k >/dev/null && { echo $k; break; }; done || true']
         stdout: StdioCollector {
             onStreamFinished: {
-                const [head, themes] = text.split("--\n");
-                const lines = head.split("\n");
+                const lines = text.split("\n");
                 root.textScale = Number(lines[0]) || 1;
-                root.pointerSize = Number(lines[1]) || 24;
-                root.pointerTheme = lines[2] ?? "";
-                const [font, size] = root.splitFont(lines[3] ?? "");
-                const [mono, monoSize] = root.splitFont(lines[4] ?? "");
+                const [font, size] = root.splitFont(lines[1] ?? "");
+                const [mono, monoSize] = root.splitFont(lines[2] ?? "");
                 root.fonts = { font: font, font_size: size, mono_font: mono, mono_font_size: monoSize };
-                root.keyboard = lines[5] ?? "";
-                root.pointerThemes = (themes ?? "").split("\n").filter(t => t && t !== "default");
+                root.keyboard = lines[3] ?? "";
             }
         }
     }
 
-    FileView {
-        id: file
+    Process {
+        id: pointer
 
-        path: `${Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state"}/muda/access.json`
-        preload: false
-        atomicWrites: true
-        printErrors: false
+        property var next: null
+
+        function go(): void {
+            pointer.command = ["python3", "-B", `${root.pointerFolder}/pointers.py`, ...pointer.next];
+            pointer.next = null;
+            pointer.running = true;
+        }
+
+        onExited: if (pointer.next)
+            pointer.go()
+        stdout: StdioCollector {
+            onStreamFinished: {
+                if (text.trim() === "")
+                    return;
+                const now = JSON.parse(text);
+                if (now.style !== root.style)
+                    return;
+                root.pointers = now.all;
+                root.pointerTheme = now.theme;
+                root.pointerSize = now.size;
+                root.pointerChanged = now.changed;
+            }
+        }
+        stderr: StdioCollector {
+            onStreamFinished: if (text.trim() !== "")
+                console.warn(`[pointer] ${text.trim().split("\n").pop()}`)
+        }
     }
 
     FileView {

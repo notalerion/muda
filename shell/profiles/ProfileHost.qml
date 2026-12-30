@@ -308,6 +308,18 @@ Scope {
         }
     }
 
+    // The pointer too, and "default" is no profile here but the lack of one. At the start both pass by in a moment
+    readonly property string wornStyle: manager.active ? manager.currentProfile : "default"
+    onWornStyleChanged: pointerSoon.restart()
+
+    Timer {
+        id: pointerSoon
+
+        interval: 700
+        running: true
+        onTriggered: shellServices.access.wear(root.wornStyle, manager.active ? manager.currentSpec?.parentName ?? "" : "")
+    }
+
     // The fonts of programs are part of their theme
     Connections {
         target: shellServices.access

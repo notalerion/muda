@@ -456,6 +456,15 @@ def load_profile_spec(
     return data, chosen
 
 
+def worn_pointer(style: str) -> tuple[str, int] | None:
+    state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "muda/access.json"
+    try:
+        mine = json.loads(state.read_text(encoding="utf-8"))["pointers"][style]
+        return str(mine["theme"]), int(mine["size"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
 def resolve_profile(
     spec: dict[str, Any],
     mode: str,
@@ -490,8 +499,9 @@ def resolve_profile(
         mode_cfg.get("icon_theme", ()),
         lambda n: find_icon_theme_dir(n, paths) is not None,
     )
+    worn = worn_pointer(str(spec.get("name") or ""))  # Muda's own choice for this style (modules/pointer/pointers.py)
     cursor_theme, cursor_found = pick_installed(
-        mode_cfg.get("cursor_theme", ()),
+        [worn[0], *mode_cfg.get("cursor_theme", ())] if worn else mode_cfg.get("cursor_theme", ()),
         lambda n: find_cursor_theme_dir(n, paths) is not None,
     )
     font, font_found = pick_installed(
@@ -524,7 +534,7 @@ def resolve_profile(
         "kde_color_scheme_file": str(kde_cs_file) if kde_cs_file else None,
         "icon_theme": icon_theme,
         "cursor_theme": cursor_theme,
-        "cursor_size": int(mode_cfg.get("cursor_size", 24)),
+        "cursor_size": worn[1] if worn else int(mode_cfg.get("cursor_size", 24)),
         "font": font,
         "font_size": int(mode_cfg.get("font_size", 10)),
         "mono_font": mono_font,
