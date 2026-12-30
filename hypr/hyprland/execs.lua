@@ -46,6 +46,11 @@ hl.on("hyprland.start", function()
     hl.exec_cmd("mpris-proxy")
 end)
 
+-- Not after a crash: this start did not fail (bin/muda, safe loading)
+hl.on("hyprland.shutdown", function()
+    if (os.getenv("MUDA_RELEASE") or "") ~= "" then os.execute("muda ended") end
+end)
+
 -- Resizer listeners. They run at every new title of every window: nothing is built before a rule fits
 local sized_tags = { float_60_70 = { 60, 70 }, float_70_80 = { 70, 80 }, float_50_60 = { 50, 60 } }
 local function yes() return true end

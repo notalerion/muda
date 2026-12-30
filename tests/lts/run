@@ -10,6 +10,8 @@ failed=0
 unset MUDA_USER_DIR MUDA_REPO_ROOT MUDA_MODULES_ROOT MUDA_STATE_DIR MUDA_SHARE MUDA_RELEASE HYPRLAND_INSTANCE_SIGNATURE XDG_CONFIG_DIRS QML_IMPORT_PATH QML2_IMPORT_PATH
 export HOME=$T/home XDG_DATA_HOME=$T/home/.local/share XDG_CONFIG_HOME=$T/home/.config
 export XDG_STATE_HOME=$T/home/.local/state XDG_RUNTIME_DIR=$T/run
+# Nothing answers there: with the bus of the session `muda shell run` ends the shell that holds its notifications
+export DBUS_SESSION_BUS_ADDRESS=unix:path=$T/run/no-bus DBUS_SYSTEM_BUS_ADDRESS=unix:path=$T/run/no-bus
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@localhost GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@localhost
 export PATH=$T/bin:/usr/bin
@@ -46,6 +48,7 @@ case \${3:-} in
     kill) kill "\$(cat $T/pid.\$name)" 2>/dev/null; exit ;;
 esac
 [[ \$name != bad ]] || exit 1
+[[ \$name != dying ]] || { echo "\$\$" >$T/pid.\$name; sleep 1; exit 1; }
 [[ \$name != styled || \${MUDA_PROFILE:-} == none ]] || exit 1
 echo "\$\$" >$T/pid.\$name
 env >$T/env.\$name
@@ -54,7 +57,7 @@ S
 cat >"$T/bin/hyprctl" <<S
 #!/bin/bash
 [[ \$1 != notify ]] || { echo "\$*" >>$T/notes; exit; }
-for f in $T/pid.*; do echo "\"pid\": \$(cat \$f)"; done
+printf '%s\n' "\$(for f in $T/pid.*; do echo "\"pid\": \$(cat \$f)"; done)" # at once, as the real one: grep -q closes the pipe
 S
 cat >"$T/bin/systemctl" <<S
 #!/bin/bash
@@ -109,6 +112,7 @@ J
     chmod +x "$1/$2"/*.sh
 }
 module "$src/modules" ours
+mkdir -p "$src/shell/rescue"; echo bar >"$src/shell/rescue/shell.qml"
 
 release one
 mkdir -p "$hypr"
@@ -193,16 +197,54 @@ says "after a start that did not finish there are no plugins" no muda session
 says "doctor says why" "the last start did not finish" muda doctor
 ok "that shell starts" muda shell start
 ok "and knows it" grep -qx MUDA_SAFE=1 "$T/env.four"
-for _ in {1..30}; do [[ -e $XDG_STATE_HOME/muda/starting ]] || break; sleep 0.1; done
-export HYPRLAND_INSTANCE_SIGNATURE=s5
-says "a good start does not go further" no muda session
-says "it is the same step" "SAFE 1" muda doctor
+st=$XDG_STATE_HOME/muda
+gone() { local _; for _ in {1..100}; do [[ -e $1 ]] || return 0; sleep 0.1; done; return 1; }
+login() { muda shell stop >/dev/null 2>&1; export HYPRLAND_INSTANCE_SIGNATURE=$1; muda session >/dev/null; }
+gone "$st/starting"
+login s5
+says "after a start that held the next tries everything" "starts with everything" muda doctor
+login s5b
+says "if that one fails there is less again" "SAFE 1" muda doctor
+muda shell start >/dev/null 2>&1; gone "$st/starting"
+login s5c
+says "and no second try by itself" "SAFE 1" muda doctor
 ok "everything again" muda shell retry
+gone "$st/starting"
+for i in 1 2; do login "quick$i"; muda ended; done
+login quick3; MUDA_SETTLE=20 muda shell start >/dev/null 2>&1
+kill "$(ps -o ppid= -p "$(cat "$T/pid.four")")"
+ok "a shutdown is an end in order" gone "$st/starting"
+login s5d
+says "three quick ends in order are no failed start" "starts with everything" muda doctor
+says "with the plugins" yes muda session
+touch -d "30 seconds ago" "$st/starting"; muda ended
+login black
+says "a desktop that never came and was switched off in order gets less" "SAFE 1" muda doctor
+muda ended; rm -f "$st/safe"; login s5e
+muda shell start >/dev/null 2>&1; gone "$st/starting"
 says "has the plugins" yes muda session
 first=$(cat "$T/pid.four"); kill "$first"
 for _ in {1..40}; do [[ $(cat "$T/pid.four") == "$first" ]] || break; sleep 0.1; done
 ok "a shell that ends starts again" bash -c '[[ $1 != "$2" ]] && kill -0 "$1"' _ "$(cat "$T/pid.four")" "$first"
 muda shell stop; unset MUDA_SETTLE
+
+export MUDA_SETTLE=3
+bar() { local _; for _ in {1..1200}; do ! grep -qx 3 <(head -n1 "$st/safe" 2>/dev/null) || ! kill -0 "$(cat "$T/pid.bar" 2>/dev/null)" 2>/dev/null || return 0; sleep 0.1; done; return 1; }
+release dying; muda update >/dev/null 2>&1; echo "$(basename "$(realpath "$share/current")")" >>"$st/good"
+login d1; muda shell start >/dev/null 2>&1
+ok "a shell that always dies ends in the bar" bar
+gone "$st/starting"; muda ended
+login d2
+says "the next login tries everything once" "starts with everything" muda doctor
+muda shell start >/dev/null 2>&1
+ok "and is in the bar again" bar
+gone "$st/starting"; muda ended
+for i in 3 4; do
+    login "d$i"
+    says "login $i stays in the bar" "SAFE 3" muda doctor
+    muda shell start >/dev/null 2>&1; bar; gone "$st/starting"; muda ended
+done
+muda shell stop; muda rollback >/dev/null 2>&1; rm -f "$st"/{safe,again,tried,good}; unset MUDA_SETTLE
 
 release bad; muda update >/dev/null 2>&1
 ok "a shell that does not start is replaced" muda shell start
