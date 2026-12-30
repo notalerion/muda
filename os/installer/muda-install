@@ -32,6 +32,7 @@ Ends with 0 when done, 1 when refused with nothing changed, 2 when it failed aft
 
 import contextlib
 import ctypes
+import errno
 import fcntl
 import hashlib
 import json
@@ -551,8 +552,10 @@ class Install:
             self.touched.append(f"New partitions were added in the free space of {disk['name']}. All others are as they were.")
             run("sfdisk", "--append", "--no-reread", "--no-tell-kernel", "--wipe", "never", "--wipe-partitions", "never", path, send="\n".join(script) + "\n")
         else:
+            self.reread(disk)
             self.touched.append(f"{title(disk)} was erased.")
             run("sfdisk", "--wipe", "always", "--wipe-partitions", "always", path, send="\n".join(script) + "\n")
+            self.reread(disk)
         after = json.loads(run("sfdisk", "--json", path))["partitiontable"]
         found = {p.get("uuid", "").upper(): p for p in after["partitions"]}
         new = [found.pop(u, None) for _, u, _, _ in rows]
@@ -574,6 +577,17 @@ class Install:
             paths[name] = node
         self.guard.look()
         return paths
+
+    def reread(self, disk):
+        """The kernel reads the table again, which it refuses while any program has a partition open, if only to look at it"""
+        with open(disk["path"], "rb") as handle:
+            for left in range(75, -1, -1):
+                try:
+                    return fcntl.ioctl(handle, 0x125F)  # BLKRRPART
+                except OSError as problem:
+                    if problem.errno != errno.EBUSY or not left:
+                        raise Refused(f"Another program is using {title(disk)}") from None
+                    time.sleep(.2)
 
     def ours(self, part):
         """Stops when a partition is not exactly one that was made here a moment ago"""
@@ -1025,7 +1039,11 @@ class Install:
                 run("umount", "-R", where, ok=(0, 1, 32))
                 time.sleep(.3)
         while self.opened:
-            run("cryptsetup", "close", self.opened.pop())
+            name = self.opened.pop()
+            try:
+                run("cryptsetup", "close", name)
+            except Refused:  # it closes when the last one lets go, at the latest with the end of this program
+                run("cryptsetup", "close", "--deferred", name)
 
     def put_back(self):
         """Beside: after an error the table is written back as it was, so the free space is free again"""
