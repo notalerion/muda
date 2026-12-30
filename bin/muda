@@ -6,6 +6,7 @@
 #   muda update [--channel stable|dev] [--yes] [--look]   --look: only what is new, as JSON
 #   muda rollback           use the release before this one
 #   muda doctor             what is installed, what is missing, what does not fit
+#   muda doctor --computer [--json]   what works on this computer, part by part; changes nothing
 #   muda uninstall [--yes]
 #   muda security [status|mode NAME|open APP|check]
 #   muda device new|check|share|list|use|job   add a device, see docs/DEVICES.md
@@ -1128,7 +1129,7 @@ awake() {
     [[ $what =~ ^(off|status|while|screen|lid)$ ]] || jq -e .awake <<<"$answer" >/dev/null
 }
 
-usage() { sed -n '4,15s/^# *//p' "${BASH_SOURCE[0]}"; }
+usage() { sed -n '4,16s/^# *//p' "${BASH_SOURCE[0]}"; }
 
 action=${1:-help}
 (($# == 0)) || shift
@@ -1140,7 +1141,11 @@ case $action in
         update
         ;;
     uninstall) options "$@"; uninstall ;;
-    rollback | rebuild | doctor | session | facts) "$action" ;;
+    doctor)
+        [[ ${1:-} != --computer ]] || exec python3 -B "$tree/modules/diagnostics/computer.py" "${@:2}"
+        doctor
+        ;;
+    rollback | rebuild | session | facts) "$action" ;;
     build-system) build_system "${1:?build-system needs a folder}" ;;
     finish) [[ ${1:-} == --root ]] || die "finish --root; muda-finish.service does it by itself"; exec python3 -I "$tree/modules/updates/system/muda-finish" ;;
     shell) shell "$@" ;;

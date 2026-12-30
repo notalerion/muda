@@ -6,4 +6,5 @@ run_latehook() {
     rm -f /new_root/etc/skel/.local/state/muda/first-start.json # its questions are for who installs
     chroot /new_root /usr/bin/useradd -m live
     chroot /new_root /usr/bin/passwd -d live
+    chroot /new_root /usr/bin/usermod -aG systemd-journal live
 }

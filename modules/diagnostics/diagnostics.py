@@ -135,7 +135,7 @@ def folder(match):
 
 def hide(text, more=(), sentence=False):
     """Paths, addresses, serial numbers and names. sentence: written by a person, a path ends at the next space"""
-    text = re.sub(rf"(?:file://)?{re.escape(RELEASES)}[^/\s]+/", "", text)
+    text = re.sub(rf"(?:file://)?{re.escape(RELEASES)}[^/\s]+/", "", text.replace("\\x2d", "-"))
     # A path may have spaces: it ends at a colon or with the line
     end = r"[^:\"'\s]*" if sentence else r"[^:\"'\n]*"
     text = re.sub(rf"(?:file://)?(?:{re.escape(HOME)}|/(?:home|root|run/media|run/user|media|mnt|tmp|var/tmp))/{end}", folder, text)
@@ -143,7 +143,9 @@ def hide(text, more=(), sentence=False):
         text = re.sub(r"~/[^:\"'\s]*", folder, text)
     text = re.sub(r"\b(?!file|qrc|qs)\w+://\S+|[\w.+-]+@[\w-]+\.[\w.]+|\b\d{1,3}(?:\.\d{1,3}){3}\b|\b(?:[0-9a-fA-F]{2}[:-]){5}[0-9a-fA-F]{2}\b"
                   r"|(?i:(?<![\w:])[0-9a-f]{1,4}(?:::?[0-9a-f]{1,4}){4,7}(?![\w:])|(?<![\w:])[0-9a-f]{0,4}::[0-9a-f:]{2,}(?!\w))|\+\d[\d ()-]{7,}\d", "(address)", text)
-    text = re.sub(r"\b(?:[0-9a-f]{16,}|[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}|(?=[A-Z]*\d)(?=\d*[A-Z])[A-Z\d]{8,})\b", "…", text)
+    text = re.sub(r"(?i)\b(b?ssid[=:] ?)(?![\"'\s])[^\n]+|(uuid[=:/] ?)[\w-]+|\b(serial ?(?:number|no)?\W{1,3})(?=\w*\d)\w+", lambda m: f"{m[1] or m[2] or m[3]}…", text)
+    text = re.sub(r"(?<![A-Za-z\d])(?:[0-9a-fA-F]{2}_){5}[0-9a-fA-F]{2}(?![A-Za-z\d])", "(address)", text)
+    text = re.sub(r"(?:(?<![A-Za-z\d])|(?<=enx)|(?<=wlx))(?:(?i:(?:0x)?[0-9a-f]{12,}|[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})|(?=[A-Z]*\d)(?=\d*[A-Z])[A-Z\d]{8,})(?![A-Za-z\d])", "…", text)
     for name in (*NAMES, *more):
         text = name.sub("…", text)
     return text
