@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Wallpapers that follow the sun. A file NAME-day.EXT with a NAME-night.EXT beside it is one wallpaper: whichever of the two
-// was chosen, the one of the hour is shown. NAME-day-tall.EXT and NAME-night-tall.EXT, if there, go to screens turned upright.
+// was chosen, the one of the hour is shown; NAME-dusk.EXT, if there, around sunrise and sunset. NAME-day-tall.EXT and NAME-night-tall.EXT, if there, go to screens turned upright.
 pragma Singleton
 
 import QtQuick
@@ -12,16 +12,21 @@ Singleton {
     id: root
 
     // Sun times of the place of the weather; from 7 to 19 without them
-    readonly property bool day: {
+    readonly property string hour: {
         const now = clock.date;
         const at = (text, hour) => {
             const time = new Date(text ?? "");
             return isNaN(time) ? hour * 60 : time.getHours() * 60 + time.getMinutes();
         };
         const minute = now.getHours() * 60 + now.getMinutes();
-        return minute >= at(Weather.cc?.sunrise, 7) && minute < at(Weather.cc?.sunset, 19);
+        const rise = at(Weather.cc?.sunrise, 7);
+        const set = at(Weather.cc?.sunset, 19);
+        if (Math.abs(minute - rise) <= 40 || Math.abs(minute - set) <= 40)
+            return "dusk";
+        return minute > rise && minute < set ? "day" : "night";
     }
-    readonly property var pattern: /^(.*)-(day|night)(-tall)?(\.\w+)$/
+    readonly property bool day: hour === "day"
+    readonly property var pattern: /^(.*)-(day|dusk|night)(-tall)?(\.\w+)$/
     // Files of the pairs in use that are really there
     property list<string> there: []
     readonly property var chosen: [Wallpapers.current, ...Object.values(Wallpapers.screenWallpapers)].filter(p => root.pattern.test(p))
@@ -30,12 +35,18 @@ Singleton {
         const parts = root.pattern.exec(path);
         if (!parts)
             return path;
-        const base = `${parts[1]}-${root.day ? "day" : "night"}`;
-        return [tall ? `${base}-tall${parts[4]}` : "", `${base}${parts[4]}`].find(p => root.there.includes(p)) ?? path;
+        // Without a dusk of its own the night stands for it
+        const names = root.hour === "dusk" ? ["dusk", "night"] : [root.hour];
+        for (const name of names) {
+            const found = [tall ? "-tall" : "", ""].map(shape => `${parts[1]}-${name}${shape}${parts[4]}`).find(p => root.there.includes(p));
+            if (found)
+                return found;
+        }
+        return path;
     }
 
     function look(): void {
-        const files = root.chosen.map(p => root.pattern.exec(p)).reduce((all, m) => all.concat(["day", "night", "day-tall", "night-tall"].map(k => `${m[1]}-${k}${m[4]}`)), []);
+        const files = root.chosen.map(p => root.pattern.exec(p)).reduce((all, m) => all.concat(["day", "dusk", "night", "day-tall", "dusk-tall", "night-tall"].map(k => `${m[1]}-${k}${m[4]}`)), []);
         if (!files.length)
             return;
         finder.exec(["find", ...files, "-maxdepth", "0", "-print0"]);

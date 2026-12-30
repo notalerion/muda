@@ -117,8 +117,8 @@ vec4 part(float n, int k) {
         return k == 0 ? vec4(0.17, -0.53, -0.28, 0.08) : k == 1 ? vec4(-0.29, -0.02, -0.17, 0.46) : k == 2 ? vec4(-0.22, 0.45, 0.27, 0.40) : k == 3 ? vec4(0.24, 0.45, 0.26, 0.00) : k == 4 ? vec4(0.32, 0.03, -0.24, -0.02) : vec4(9.0);
     if (n < 7.5)
         return k == 0 ? vec4(-0.32, -0.43, 0.32, -0.48) : k == 1 ? vec4(0.29, -0.52, -0.10, 0.52) : k == 2 ? vec4(-0.19, 0.05, 0.25, -0.01) : vec4(9.0);
-    if (n < 8.5)
-        return k == 0 ? vec4(0.29, -0.40, -0.25, 0.42) : k == 1 ? vec4(-0.29, 0.40, 0.31, 0.46) : k == 2 ? vec4(0.28, 0.48, -0.25, -0.42) : k == 3 ? vec4(-0.31, -0.42, 0.32, -0.47) : vec4(9.0);
+    if (n < 8.5) // two boxes with a waist: crossed strokes read as an X
+        return k == 0 ? vec4(0.24, -0.44, 0.17, -0.04) : k == 1 ? vec4(-0.20, -0.50, -0.17, -0.02) : k == 2 ? vec4(-0.24, -0.46, 0.27, -0.49) : k == 3 ? vec4(-0.27, 0.00, -0.25, 0.44) : k == 4 ? vec4(0.29, -0.02, 0.26, 0.48) : k == 5 ? vec4(-0.26, -0.02, 0.28, -0.05) : k == 6 ? vec4(-0.30, 0.45, 0.30, 0.42) : vec4(9.0);
     return k == 0 ? vec4(0.28, -0.42, -0.26, -0.45) : k == 1 ? vec4(-0.25, -0.50, -0.27, -0.02) : k == 2 ? vec4(-0.31, -0.06, 0.26, 0.00) : k == 3 ? vec4(0.27, -0.50, 0.08, 0.52) : vec4(9.0);
 }
 
@@ -136,7 +136,7 @@ void numeral(inout vec4 c, vec2 p, vec2 at, float n, float done, float seed, flo
     if (n < 0.0 || abs(p.x - at.x) > 75.0)
         return;
     vec2 q = p - at;
-    for (int k = 0; k < 5; k++) {
+    for (int k = 0; k < 7; k++) {
         vec4 s = part(n, k) * TALL;
         if (s.x > TALL * 5.0)
             break;
@@ -246,7 +246,7 @@ vec4 paint(vec2 p) {
         float new_ = i == 0 ? fresh.x : i == 1 ? fresh.y : i == 2 ? fresh.z : fresh.w;
         if (n < 0.0 || abs(p.x - at[i].x) > 75.0 || (new_ > 0.5 && grow < 1.0))
             continue;
-        for (int k = 0; k < 5; k++) {
+        for (int k = 0; k < 7; k++) {
             vec4 s = part(n, k) * TALL;
             if (s.x > TALL * 5.0)
                 break;
