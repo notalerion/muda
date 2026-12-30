@@ -80,6 +80,7 @@ mount --bind /out/cache "$work/x86_64/airootfs/var/cache/muda"
 echo "== image"
 mkarchiso -v -w "$work" -o "$work/out" "$profile"
 bash "$here/bios-words" "$work"/out/muda-*.iso
+(($(stat -c %s "$work"/out/muda-*.iso) < 4294967296)) || { echo "the image is 4 GiB or more, a stick with FAT32 cannot hold it as a file" >&2; exit 1; }
 rm -f /out/muda-*.iso
 mv "$work"/out/muda-*.iso /out
 cp "$work/iso/muda/pkglist.x86_64.txt" /out/packages.txt
