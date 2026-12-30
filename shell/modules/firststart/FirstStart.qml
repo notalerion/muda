@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
+import Quickshell.Widgets
 import Caelestia.I18n
 import Caelestia.Scheme
 import qs.modules.look
@@ -18,16 +19,16 @@ Item {
     readonly property var all: SettingsKit.services
 
     readonly property var steps: [
-        { id: "language", icon: "globe", title: Tr.tr("Hello"), sub: Tr.tr("Which language do you want to use?"), there: root.all.timelang.localeService },
-        { id: "keyboard", icon: "keyboard", title: Tr.tr("Keyboard"), sub: Tr.tr("Is this the right layout? Try it in the box below."), there: true },
-        { id: "network", icon: "wifi", title: Tr.tr("Internet"), sub: Tr.tr("Choose a network. A cable needs nothing."), there: root.all.network.running },
-        { id: "you", icon: "person", title: Tr.tr("You"), sub: Tr.tr("The name and picture on the sign-in screen and in Start."), there: root.all.accounts.state !== "missing" },
-        { id: "style", icon: "palette", title: Tr.tr("Style"), sub: Tr.tr("How everything looks. The change is real, so look around."), there: true },
-        { id: "colour", icon: "palette", title: Tr.tr("Colour"), sub: Tr.tr("Dark or light, and one colour for what matters."), there: true },
-        { id: "screens", icon: "monitor", title: Tr.tr("Screens"), sub: Tr.tr("Size of everything, and how desktops work with several screens."), there: root.all.displays.list.length > 0 },
-        { id: "programs", icon: "apps", title: Tr.tr("Programs"), sub: Tr.tr("Tick what you need. More can come later."), there: root.service.groups.length > 0 },
-        { id: "privacy", icon: "shield", title: Tr.tr("Privacy"), sub: Tr.tr("How much this computer remembers and what programs may use."), there: true },
-        { id: "ready", icon: "check", title: Tr.tr("Ready"), sub: Tr.tr("All of this can be changed later in Settings."), there: true }
+        { id: "language", title: Tr.tr("Choose your language"), sub: Tr.tr("For menus, dates and numbers."), there: root.all.timelang.localeService },
+        { id: "keyboard", title: Tr.tr("Is this the right keyboard layout?"), sub: Tr.tr("Try it in the box, or add another one."), there: true },
+        { id: "network", title: Tr.tr("Let's connect you to a network"), sub: Tr.tr("With a cable there is nothing to do."), there: root.all.network.running },
+        { id: "you", title: Tr.tr("Who is using this PC?"), sub: Tr.tr("Your name and picture on the sign-in screen and in Start."), there: root.all.accounts.state !== "missing" },
+        { id: "style", title: Tr.tr("Choose your style"), sub: Tr.tr("It changes at once, so look around."), there: true },
+        { id: "colour", title: Tr.tr("Pick your colors"), sub: Tr.tr("Dark or light, and one color for what matters."), there: true },
+        { id: "screens", title: Tr.tr("Set up your screens"), sub: Tr.tr("The size of everything, and which screen is the main one."), there: root.all.displays.list.length > 0 },
+        { id: "programs", title: Tr.tr("Add the programs you need"), sub: Tr.tr("More can come later."), there: root.service.groups.length > 0 },
+        { id: "privacy", title: Tr.tr("Choose your privacy level"), sub: Tr.tr("What this computer remembers and what programs may use."), there: true },
+        { id: "ready", title: Tr.tr("You're all set"), sub: Tr.tr("All of this can be changed later in Settings."), there: true }
     ].filter(s => s.there)
     property string at: root.service.stored.step || "language"
     readonly property int number: Math.max(0, root.steps.findIndex(s => s.id === root.at))
@@ -53,100 +54,56 @@ Item {
         id: styles
     }
 
-    // Where we are: a rail with names in the default style, a picture in windows, a number in nothing
-    Item {
+    // Your desktop, and how far we are
+    ClippingRectangle {
         id: side
 
-        width: 340
-        height: parent.height
+        readonly property string wall: String(root.all.wallpaper?.currentStill || root.all.wallpaper?.stillOf(Wallpapers.current) || "").replace(/^file:\/\//, "")
 
-        Rectangle {
-            visible: Look.style === "default"
+        x: 16
+        y: 16
+        width: 316
+        height: parent.height - 32
+        radius: 8
+        color: Look.card
+
+        Image {
             anchors.fill: parent
-            anchors.margins: 16
-            radius: 28
-            color: Look.card
+            source: side.wall !== "" ? `file://${side.wall.split("/").map(encodeURIComponent).join("/")}` : Quickshell.shellPath("assets/wallpaper.webp")
+            sourceSize.height: side.height
+            fillMode: Image.PreserveAspectCrop
+            asynchronous: true
         }
         Rectangle {
-            visible: Look.windows
-            anchors.centerIn: parent
-            width: 220
-            height: 220
-            radius: 110
-            color: Qt.alpha(Look.accent, 0.12)
-        }
-        LookIcon {
-            visible: Look.windows
-            anchors.centerIn: parent
-            name: root.step.icon
-            color: Look.accent
-            size: 110
-        }
-        Text {
-            visible: Look.nothing
-            x: 48
-            y: 40
-            text: String(root.number + 1).padStart(2, "0")
-            color: Look.fg
-            font.family: Look.titleFont
-            font.pixelSize: 150
-            font.weight: Font.Black
-        }
-        LookIcon {
-            visible: Look.nothing
-            x: 52
-            y: 240
-            name: root.step.icon
-            size: 66
-        }
-        Column {
-            visible: Look.style === "default"
-            x: 32
-            y: 44
-            width: parent.width - 64
-            spacing: 4
-
-            Repeater {
-                model: root.steps
-
-                Rectangle {
-                    id: stop
-
-                    required property var modelData
-                    required property int index
-                    readonly property bool here: stop.index === root.number
-
-                    width: parent.width
-                    height: 48
-                    radius: 24
-                    color: stop.here ? Look.accent : "transparent"
-
-                    LookIcon {
-                        x: 18
-                        anchors.verticalCenter: parent.verticalCenter
-                        name: stop.index < root.number ? "check" : stop.modelData.icon
-                        color: stop.here ? Look.accentFg : Look.subfg
-                    }
-                    LookText {
-                        x: 54
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: stop.modelData.id === "language" ? Tr.tr("Language") : stop.modelData.title
-                        color: stop.here ? Look.accentFg : Look.fg
-                    }
-                    MouseArea {
-                        anchors.fill: parent
-                        onClicked: root.at = stop.modelData.id
-                    }
+            anchors.bottom: parent.bottom
+            width: parent.width
+            height: 140
+            gradient: Gradient {
+                GradientStop {
+                    position: 0
+                    color: "transparent"
+                }
+                GradientStop {
+                    position: 1
+                    color: "#b3000000"
                 }
             }
         }
-        // Dots of nothing, one for each question
+        LookText {
+            x: 24
+            anchors.bottom: bars.top
+            anchors.bottomMargin: 10
+            color: "#ffffff"
+            font.pixelSize: 12
+            text: Tr.tr("Step %1 of %2").arg(root.number + 1).arg(root.steps.length)
+        }
         Row {
-            visible: Look.nothing
-            x: 52
+            id: bars
+
+            x: 24
             anchors.bottom: parent.bottom
-            anchors.bottomMargin: 48
-            spacing: 7
+            anchors.bottomMargin: 24
+            spacing: 4
 
             Repeater {
                 model: root.steps.length
@@ -154,10 +111,10 @@ Item {
                 Rectangle {
                     required property int index
 
-                    width: 9
-                    height: 9
-                    radius: 5
-                    color: index === root.number ? Look.accent : index < root.number ? Look.fg : Look.fieldLine
+                    width: (side.width - 48 - 4 * (root.steps.length - 1)) / root.steps.length
+                    height: 3
+                    radius: 1.5
+                    color: index <= root.number ? "#ffffff" : "#4dffffff"
                 }
             }
         }
@@ -166,9 +123,9 @@ Item {
     Item {
         anchors {
             left: side.right
-            leftMargin: 28
+            leftMargin: 44
             right: parent.right
-            rightMargin: 48
+            rightMargin: 44
             top: parent.top
             topMargin: 48
             bottom: parent.bottom
@@ -186,7 +143,7 @@ Item {
                 text: root.step.title
                 font.family: Look.titleFont
                 font.pixelSize: Look.title
-                font.weight: Look.nothing ? Font.Black : Look.windows ? Font.DemiBold : Font.Medium
+                font.weight: Font.DemiBold
             }
             LookText {
                 width: parent.width
@@ -350,7 +307,6 @@ Item {
                         required property int index
 
                         width: parent.width
-                        icon: "keyboard"
                         title: modelData.name
                         sub: index === 0 ? Tr.tr("In use after signing in") : ""
                         chosen: index === 0
@@ -432,7 +388,6 @@ Item {
                     readonly property bool failed: page.net.connectErrorSsid === near.modelData.ssid && page.net.connectError !== ""
 
                     width: ListView.view.width
-                    icon: near.modelData.secured ? "lock" : "wifi"
                     marks: near.modelData.active
                     chosen: near.modelData.active
                     title: near.modelData.ssid
@@ -517,11 +472,24 @@ Item {
                             size: 96
                         }
                     }
+                    ClippingRectangle {
+                        anchors.fill: parent
+                        visible: page.picture === "" && UserPicture.source !== ""
+                        radius: width / 2
+                        color: "transparent"
+
+                        Image {
+                            anchors.fill: parent
+                            source: UserPicture.source
+                            sourceSize: Qt.size(440, 440)
+                            fillMode: Image.PreserveAspectCrop
+                            asynchronous: true
+                        }
+                    }
                     Loader {
                         id: crop
 
-                        // Without a new picture it shows the one in use
-                        readonly property string wanted: page.picture || UserPicture.source
+                        readonly property string wanted: page.picture
 
                         anchors.fill: parent
                         active: wanted !== ""
@@ -620,7 +588,7 @@ Item {
 
             Repeater {
                 model: [
-                    { name: "none", file: "default", title: "Caelestia", sub: Tr.tr("Soft and round, takes its colours from your wallpaper") },
+                    { name: "none", file: "default", title: "Caelestia", sub: Tr.tr("Soft and round, takes its colors from your wallpaper") },
                     { name: "nothing", file: "nothing", title: "Nothing", sub: Tr.tr("Black, white, dots and one red") },
                     { name: "windows", file: "windows", title: "Windows", sub: Tr.tr("Taskbar, Start and windows where you know them") }
                 ]
@@ -713,7 +681,6 @@ Item {
 
                         width: (parent.width - 14) / 2
                         title: modelData.text
-                        icon: modelData.mode === "dark" ? "night_light" : "brightness"
                         chosen: (modelData.mode === "dark") === Look.dark
                         onClicked: page.styled ? styles.setMode(modelData.mode) : Colours.setMode(modelData.mode === "light" ? ColoursImpl.Light : ColoursImpl.Dark)
                     }
@@ -722,14 +689,13 @@ Item {
             LookRow {
                 visible: !page.styled
                 width: parent.width
-                title: Tr.tr("Colours from the wallpaper")
-                sub: Tr.tr("This style makes its colours from your picture")
-                icon: "photo_library"
+                title: Tr.tr("Colors from the wallpaper")
+                sub: Tr.tr("This style makes its colors from your picture")
                 chosen: true
             }
             LookText {
                 visible: page.styled
-                text: Tr.tr("Colour")
+                text: Tr.tr("Accent color")
             }
             Flow {
                 visible: page.styled
@@ -737,7 +703,7 @@ Item {
                 spacing: 10
 
                 Repeater {
-                    model: Look.kit?.accentColors ?? []
+                    model: SettingsKit.kit?.accentColors ?? []
 
                     Rectangle {
                         id: dot
@@ -817,18 +783,13 @@ Item {
                         border.width: 1
                         border.color: Look.line
 
-                        LookIcon {
-                            x: 16
-                            y: 18
-                            name: "monitor"
-                        }
                         LookText {
-                            x: 50
+                            x: 16
                             y: 10
                             text: screen.modelData.model || screen.modelData.name
                         }
                         LookText {
-                            x: 50
+                            x: 16
                             y: 30
                             soft: true
                             font.pixelSize: 12
@@ -844,7 +805,7 @@ Item {
                             onClicked: page.displays.setMain(screen.modelData.name)
                         }
                         Row {
-                            x: 50
+                            x: 16
                             y: 60
                             spacing: 6
 
@@ -880,7 +841,7 @@ Item {
                     Binding {
                         target: ways.item
                         property: "kit"
-                        value: Look.kit ?? ({ fg: Look.fg, subfg: Look.subfg, accent: Look.accent, cardRadius: Look.small, cardHover: Look.cardHover, cardBorderColor: Look.subfg, fontFamily: Look.font, tr: text => Tr.tr(text) })
+                        value: Look.kit ?? ({ fg: Look.fg, subfg: Look.subfg, accent: Look.accent, cardRadius: Look.small, cardHover: Look.cardHover, cardBorderColor: Look.fieldLine, fontFamily: Look.font, tr: text => Tr.tr(text) })
                     }
                     Binding {
                         target: ways.item
@@ -921,18 +882,10 @@ Item {
                             width: parent.width
                             spacing: 6
 
-                            Row {
+                            LookText {
                                 topPadding: 8
-                                spacing: 8
-
-                                LookIcon {
-                                    name: group.modelData.icon
-                                    size: 16
-                                    color: Look.subfg
-                                }
-                                LookText {
-                                    text: Tr.tr(group.modelData.name)
-                                }
+                                text: Tr.tr(group.modelData.name)
+                                font.weight: Font.DemiBold
                             }
                             Grid {
                                 width: parent.width
@@ -1010,9 +963,9 @@ Item {
 
             Repeater {
                 model: [
-                    { id: "open", icon: "history", title: Tr.tr("Comfortable"), sub: Tr.tr("Files you opened are remembered. Programs ask for the camera and the microphone") },
-                    { id: "balanced", icon: "shield", title: Tr.tr("Balanced"), sub: Tr.tr("Files you opened are forgotten after 30 days. Programs ask for the camera and the microphone") },
-                    { id: "strict", icon: "lock", title: Tr.tr("Strict"), sub: Tr.tr("Nothing you open is remembered. No camera or microphone for programs that ask the desktop") }
+                    { id: "open", title: Tr.tr("Comfortable"), sub: Tr.tr("Files you opened are remembered. Programs ask for the camera and the microphone") },
+                    { id: "balanced", title: Tr.tr("Balanced"), sub: Tr.tr("Files you opened are forgotten after 30 days. Programs ask for the camera and the microphone") },
+                    { id: "strict", title: Tr.tr("Strict"), sub: Tr.tr("Nothing you open is remembered. No camera or microphone for programs that ask the desktop") }
                 ]
 
                 LookRow {
@@ -1020,7 +973,6 @@ Item {
 
                     width: parent.width
                     implicitHeight: 76
-                    icon: modelData.icon
                     title: modelData.title
                     sub: modelData.sub
                     chosen: page.now === modelData.id
@@ -1045,9 +997,9 @@ Item {
 
             Repeater {
                 model: [
-                    { icon: "search", title: Tr.tr("Find anything"), sub: Tr.tr("Press the Super key and write") },
-                    { icon: "keyboard", title: Tr.tr("All shortcuts"), sub: Tr.tr("A list to look up and to change"), run: () => root.all.shortcuts.show() },
-                    { icon: "settings", title: Tr.tr("Settings"), sub: Tr.tr("Everything from here, and more"), run: () => root.all.session.openSettings("") }
+                    { title: Tr.tr("Find anything"), sub: Tr.tr("Press the Super key and write") },
+                    { title: Tr.tr("All shortcuts"), sub: Tr.tr("A list to look up and to change"), run: () => root.all.shortcuts.show() },
+                    { title: Tr.tr("Settings"), sub: Tr.tr("Everything from here, and more"), run: () => root.all.session.openSettings("") }
                 ]
 
                 LookRow {
@@ -1055,7 +1007,6 @@ Item {
 
                     width: parent.width
                     marks: false
-                    icon: modelData.icon
                     title: modelData.title
                     sub: modelData.sub
                     onClicked: modelData.run?.()

@@ -12,31 +12,38 @@ import qs.modules.nexus
 Singleton {
     id: root
 
-    readonly property var kit: SettingsKit.kit
+    // Set while the first start is open: plain grays and the shapes of Windows in every style, as no
+    // style is chosen yet. Only the accent is the real one
+    property bool neutral: false
+    readonly property var kit: root.neutral ? null : SettingsKit.kit
     // "default", "nothing" or "windows"; a style of the user looks like the one it is made from
-    readonly property string style: !root.kit ? "default" : root.kit.dotFont !== undefined ? "nothing" : "windows"
+    readonly property string style: root.neutral ? "windows" : !root.kit ? "default" : root.kit.dotFont !== undefined ? "nothing" : "windows"
     readonly property bool nothing: root.style === "nothing"
     readonly property bool windows: root.style === "windows"
-    readonly property bool dark: root.kit?.dark ?? !Colours.light
+    readonly property bool dark: SettingsKit.kit?.dark ?? !Colours.light
 
-    readonly property color bg: root.kit?.bg ?? Colours.palette.surface
-    readonly property color windowBg: root.kit?.windowBg ?? root.bg
-    readonly property color card: root.kit?.cardColor ?? Colours.palette.surfaceContainer
-    readonly property color cardHover: root.kit?.cardHover ?? Colours.palette.surfaceContainerHigh
-    readonly property color line: root.kit?.cardBorderColor ?? "transparent"
-    readonly property color fg: root.kit?.fg ?? Colours.palette.onSurface
-    readonly property color subfg: root.kit?.subfg ?? Colours.palette.onSurfaceVariant
-    readonly property color accent: root.kit?.accent ?? Colours.palette.primary
-    readonly property color accentFg: root.kit?.accentFg ?? Colours.palette.onPrimary
-    readonly property color field: root.kit?.inputBg ?? Colours.palette.surfaceContainerHighest
-    readonly property color fieldLine: root.kit?.inputBorder ?? "transparent"
+    function plain(dark: string, light: string, other: color): color {
+        return root.neutral ? (root.dark ? dark : light) : other;
+    }
+
+    readonly property color bg: root.plain("#202020", "#f3f3f3", root.kit?.bg ?? Colours.palette.surface)
+    readonly property color windowBg: SettingsKit.kit?.windowBg !== undefined && root.windows ? SettingsKit.kit.windowBg : root.bg
+    readonly property color card: root.plain("#0dffffff", "#b3ffffff", root.kit?.cardColor ?? Colours.palette.surfaceContainer)
+    readonly property color cardHover: root.plain("#17ffffff", "#ffffff", root.kit?.cardHover ?? Colours.palette.surfaceContainerHigh)
+    readonly property color line: root.plain("#19000000", "#0f000000", root.kit?.cardBorderColor ?? "transparent")
+    readonly property color fg: root.plain("#ffffff", "#1a1a1a", root.kit?.fg ?? Colours.palette.onSurface)
+    readonly property color subfg: root.plain("#c5c5c5", "#5f5f5f", root.kit?.subfg ?? Colours.palette.onSurfaceVariant)
+    readonly property color accent: root.neutral && SettingsKit.kit?.dotFont !== undefined ? root.fg : SettingsKit.kit?.accent ?? Colours.palette.primary
+    readonly property color accentFg: root.neutral && SettingsKit.kit?.dotFont !== undefined ? root.bg : SettingsKit.kit?.accentFg ?? Colours.palette.onPrimary
+    readonly property color field: root.plain("#0fffffff", "#b3ffffff", root.kit?.inputBg ?? Colours.palette.surfaceContainerHighest)
+    readonly property color fieldLine: root.plain("#24ffffff", "#24000000", root.kit?.inputBorder ?? "transparent")
     readonly property color bad: root.kit?.danger ?? (root.windows ? (root.dark ? "#ff99a4" : "#c42b1c") : Colours.palette.error)
     // The main button: white on black in nothing
     readonly property color button: root.nothing ? root.fg : root.accent
     readonly property color buttonFg: root.nothing ? root.bg : root.accentFg
 
-    readonly property string font: root.kit?.fontFamily ?? Tokens.font.body.medium.family
-    readonly property string titleFont: root.nothing ? root.kit.dotFont : root.kit?.fontFamily ?? Tokens.font.title.large.family
+    readonly property string font: (root.neutral && SettingsKit.kit?.dotFont !== undefined ? undefined : SettingsKit.kit?.fontFamily) ?? Tokens.font.body.medium.family
+    readonly property string titleFont: root.nothing ? root.kit.dotFont : root.windows ? root.font : Tokens.font.title.large.family
     readonly property string smallFont: root.nothing ? root.kit.monoFont ?? root.font : root.font
     readonly property int text: 14
     readonly property int title: root.nothing ? 40 : root.windows ? 28 : 32

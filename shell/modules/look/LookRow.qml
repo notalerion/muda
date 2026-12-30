@@ -16,13 +16,15 @@ Rectangle {
     property bool toggle: false
     default property alias ending: extra.data
 
+    readonly property bool picked: root.chosen && !root.box && !root.toggle
+
     signal clicked
 
     implicitHeight: Math.max(root.sub !== "" ? 56 : 44, words.implicitHeight + 16)
     radius: Look.small
-    color: root.chosen && !root.box && !root.toggle ? Qt.alpha(Look.nothing ? Look.fg : Look.accent, 0.14) : area.containsMouse ? Look.cardHover : Look.card
+    color: root.picked && Look.neutral ? Look.cardHover : root.picked ? Qt.alpha(Look.nothing ? Look.fg : Look.accent, 0.14) : area.containsMouse ? Look.cardHover : Look.card
     border.width: 1
-    border.color: root.chosen && !root.box && !root.toggle ? Look.button : Look.line
+    border.color: root.picked && !Look.neutral ? Look.button : Look.line
     activeFocusOnTab: true
     Keys.onSpacePressed: root.clicked()
 
@@ -32,6 +34,15 @@ Rectangle {
         anchors.fill: parent
         hoverEnabled: true
         onClicked: root.clicked()
+    }
+    // Windows marks the chosen line of a list so
+    Rectangle {
+        visible: root.picked && Look.neutral
+        anchors.verticalCenter: parent.verticalCenter
+        width: 3
+        height: 16
+        radius: 1.5
+        color: Look.accent
     }
     LookIcon {
         id: picture
@@ -75,14 +86,14 @@ Rectangle {
     Rectangle {
         id: mark
 
-        visible: root.marks && extra.children.length === 0
+        visible: root.marks && extra.children.length === 0 && (root.chosen || root.box || root.toggle || !Look.neutral)
         anchors.right: parent.right
         anchors.rightMargin: 16
         anchors.verticalCenter: parent.verticalCenter
         width: root.toggle ? 40 : 20
         height: 20
         radius: root.toggle ? 10 : root.box ? (Look.windows ? 4 : 6) : 10
-        color: root.chosen ? Look.button : "transparent"
+        color: root.chosen && !(root.picked && Look.neutral) ? Look.button : "transparent"
         border.width: root.chosen ? 0 : 1
         border.color: Look.subfg
 
@@ -90,8 +101,8 @@ Rectangle {
             anchors.centerIn: parent
             visible: root.chosen && !root.toggle
             name: "check"
-            color: Look.buttonFg
-            size: 12
+            color: root.picked && Look.neutral ? Look.accent : Look.buttonFg
+            size: root.picked && Look.neutral ? 18 : 12
         }
         Rectangle {
             visible: root.toggle

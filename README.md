@@ -1,40 +1,81 @@
-# Muda
+<h1 align="center">Muda</h1>
 
-One Hyprland desktop, several looks. Change the whole desktop live, from a menu: bar, Start or launcher, notifications, lock screen, settings, window frames, icons and programs.
+<p align="center"><b>One Hyprland desktop, several looks.</b><br>
+Change the whole desktop live: bar, Start or launcher, notifications, lock screen, settings, window frames, icons and programs.</p>
 
-| Style | What it is |
-|---|---|
-| `default` | Caelestia, as its authors ship it |
-| `nothing` | Black, white and dots |
-| `windows` | Works and looks like Windows 11 |
+<p align="center">
+<a href="#styles">Styles</a> · <a href="#what-is-in-it">What is in it</a> · <a href="#install">Install</a> · <a href="#make-it-yours">Make it yours</a>
+</p>
 
-You can also mix parts of them into a style of your own.
-
-| `windows` | `nothing` |
-|---|---|
-| ![The windows style with Start open](pictures/windows.jpg) | ![The nothing style with its quick settings open](pictures/nothing.jpg) |
+![The windows style, with widgets on the desktop](pictures/windows.jpg)
 
 > **In development.** It runs as the daily session of one PC with two screens. On a laptop (ASUS ROG G513) it builds, passes its checks and reaches the lights, fans, power modes and charge limit, but nobody has worked in it there yet, so keep another session to log in to.
 
+## Styles
+The system below stays the same, only its look changes. Each style keeps its own widgets, wallpaper, colors and pointer. You can also mix parts of them into a style of your own.
+
+| `windows` | `default` | `nothing` |
+|---|---|---|
+| ![The windows style](pictures/windows.jpg) | ![The default style](pictures/default.jpg) | ![The nothing style](pictures/nothing.jpg) |
+| Works and looks like Windows 11 | Caelestia, as its authors ship it | Black, white and dots |
+
 ## What is in it
-- Minimise, snap, Alt+Tab, Task View, a taskbar with previews, a desktop with icons and a bin.
-- Settings with real pages: display, sound, network, Bluetooth, power, apps, colours, taskbar.
-- Several screens, also upright ones.
-- Parts that do not depend on each other: a new part is a new folder (`docs/SLOTS.md`), a new function is a module you can switch off (`docs/MODULES.md`).
-- The system and its looks are two things: make a whole theme of your own (`docs/THEMES.md`), or a widget (`docs/WIDGETS.md`).
-- Updates that can be taken back (`docs/LTS.md`).
+| | |
+|---|---|
+| **Windows** | Minimise, snap, Alt+Tab, Task View, a taskbar with previews, a desktop with icons and a bin |
+| **Settings** | Real pages for display, sound, network, Bluetooth, power, apps, colors and the taskbar |
+| **Widgets** | Clocks, weather, music, system and more, painted or plain, placed by hand on the desktop |
+| **Screens** | Several of them, also upright ones, each with its own desktops or all together |
+| **Laptop** | Lights, fans, power modes and a charge limit, through a layer that others can add devices to |
+| **Updates** | Built and checked in the background, and they can be taken back |
+
+### Blur instead of gray
+See the desktop through every window, choose how much, and the shape of windows with it: Settings > Personalization > Colors.
+
+| Windows | The options |
+|---|---|
+| ![Notepad and the calculator with the desktop blurred behind them](pictures/blur.jpg) | ![Personalization, Colors](pictures/colors.jpg) |
+
+### A dashboard in the default style
+![The dashboard with calendar, weather and system](pictures/dashboard.jpg)
 
 ## A wallpaper that follows the sun
 ![The same city by day, at sunset, at night and in the last light](pictures/wallpaper.jpg)
 
 Eight loops, day, dusk, night and last light, wide and upright: [download them](https://github.com/notalerion/muda/releases/tag/wallpapers) into `~/Pictures/Wallpapers` and choose any of them, Muda shows the one of the hour. Fan art of the world of Arcane, not from its makers. The city is drawn by `modules/wallpapers/arcane-city`. Your own can do the same: name them `NAME-sun-day.mp4`, `NAME-sun-night.mp4` and so on.
 
-## Try it
-Needs Arch Linux, Hyprland 0.57 and Quickshell. `bin/muda install` only shows what it would do; `bin/muda install --yes` does it. `bin/muda doctor` says what is missing, `bin/muda uninstall` takes it away.
+## Install
+Needs Arch Linux, Hyprland 0.57 and Quickshell.
 
-It keeps itself new: once a day it looks for a new version, builds and checks it in the background, and uses it after the next sign in. The one before stays (`muda rollback`). Settings > Updates switches this off.
+```sh
+git clone https://github.com/notalerion/muda
+cd muda
+bin/muda install         # only shows what it would do
+bin/muda install --yes   # does it
+```
+
+The first start asks a few questions, and every answer counts at once.
+
+![The first start, choosing a style](pictures/first-start.jpg)
+
+| Command | What it does |
+|---|---|
+| `bin/muda doctor` | Says what is missing |
+| `muda rollback` | Goes back to the version before |
+| `bin/muda uninstall` | Takes it away |
+
+It keeps itself new: once a day it looks for a new version, builds and checks it in the background, and uses it after the next sign in. Settings > Updates switches this off.
 
 A complete system on an ISO, with this desktop, is planned. The desktop will stay usable without it.
+
+## Make it yours
+| To make | Read |
+|---|---|
+| A whole theme | [`docs/THEMES.md`](docs/THEMES.md) |
+| A widget | [`docs/WIDGETS.md`](docs/WIDGETS.md) |
+| A part of a style, such as a bar | [`docs/SLOTS.md`](docs/SLOTS.md) |
+| A function that can be switched off | [`docs/MODULES.md`](docs/MODULES.md) |
+| Sure an update can be undone | [`docs/LTS.md`](docs/LTS.md) |
 
 ## Icons and names
 No file of Microsoft or Nothing is in here. The icons are free ones; genuine Windows icons can be imported from your own Windows ISO (`modules/windows-icons/import`) and stay on your PC. Windows is a trademark of Microsoft, Nothing of Nothing Technology. This project belongs to neither.

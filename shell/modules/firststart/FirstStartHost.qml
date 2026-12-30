@@ -13,6 +13,12 @@ Scope {
 
     readonly property var service: SettingsKit.services?.firstStart ?? null
 
+    Binding {
+        target: Look
+        property: "neutral"
+        value: root.service?.open ?? false
+    }
+
     LazyLoader {
         active: root.service?.open ?? false
 
