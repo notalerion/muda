@@ -5,15 +5,24 @@
 
   computer.py [--json]   { format, made, version, lines: [{ part, name, state, text }] }
                          state: fact, works, fault (does not work), unknown (cannot say)
+  computer.py keep       the same list, and it stays for the ones below
+  computer.py heard yes|no   what the person says of the test sound goes into the list
+  computer.py sound      the test sound: left, then right
+  computer.py sticks     [{ path, name, size }] of the USB sticks a file can go to, never a disk inside or the Muda USB
+  computer.py save home|PATH   the list as a text file there; { ok, path }
+  computer.py send       the list to the address of the reports; { ok, id }
   computer.py drawing    the name of the driver that draws, on its own because a broken driver ends the program that asks
 """
+import array
 import contextlib
 import ctypes
 import json
+import math
 import os
 import re
 import sys
 import time
+import wave
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -30,6 +39,10 @@ RUNS_WITHOUT = ("05", "06", "08", "0b", "0c05", "11", "13")
 ERRORS = 5000
 KERNEL_TELLS = r"error, dev \w+|remapped NVMe devices|Direct firmware load for"
 SHOWN = 12
+KEPT = d.STORE / "computer.json"
+TONE = d.RUNTIME / "muda-test-sound.wav"
+RATE = 48000
+STICK_FORMATS = ("vfat", "exfat", "ntfs", "ext4", "btrfs")
 
 
 def line(part, state, text, name=""):
@@ -294,7 +307,9 @@ def disk_kind(path):
 
 
 def disks(seen):
-    broken = Counter(re.findall(r"(?:I/O|medium|target) error, dev (\w+)", seen["kernel"]))
+    broken = {}
+    for when, name in re.findall(r"^(\S+) .*error, dev (\w+)", seen["kernel"], re.M):
+        broken.setdefault(name, []).append(when[:16].replace("T", " "))
     own = 0
     for path in sorted((SYS / "block").glob("*")):
         room = (number(path / "size") or 0) * 512
@@ -302,9 +317,9 @@ def disks(seen):
             continue
         kind = disk_kind(path)
         own += kind != "USB"
-        faults = broken[path.name]
+        faults = broken.get(path.name, [])
         was_read = not value(path / "stat").startswith("0 ")
-        state, text = ("fault", f"{several(faults, 'error')} while reading or writing since the start: save what is on it") if faults else ("works", "is read") if was_read else ("unknown", "nothing was read from it yet")
+        state, text = ("fault", f"{several(len(faults), 'error')} while reading or writing, the first {min(faults)}, the last {max(faults)}: save what is on it") if faults else ("works", "is read") if was_read else ("unknown", "nothing was read from it yet")
         yield line("Disk", state, f"{size(room)}, {text}", f"{kind}, {path.name}")
     hidden = re.search(r"Found (\d+) remapped NVMe devices", seen["kernel"])
     raid = [card for card in seen["pci"] if card["class"].startswith("0104")]
@@ -379,7 +394,7 @@ PARTS = (machine, graphics, network, bluetooth, sound, inputs, cooling, power, d
 
 def look():
     with ThreadPoolExecutor() as pool:
-        asked = {"pci": pool.submit(pci_devices), "private": pool.submit(d.private), "kernel": pool.submit(journal, "-k", "-o", "cat", "-g", KERNEL_TELLS), "readable": pool.submit(journal, "-k", "-o", "cat", "-n", "1"),
+        asked = {"pci": pool.submit(pci_devices), "private": pool.submit(d.private), "kernel": pool.submit(journal, "-k", "-o", "short-iso", "-g", KERNEL_TELLS), "readable": pool.submit(journal, "-k", "-o", "cat", "-n", "1"),
                  "errors": pool.submit(journal, "-p", "3", "-o", "json", "--output-fields=MESSAGE,SYSLOG_IDENTIFIER")}
         names = {kind: pool.submit(catalogue, kind) for kind in ("pci", "usb")}
         seen = {**{key: job.result() for key, job in asked.items()}, "names": {kind: job.result() for kind, job in names.items()}}
@@ -394,17 +409,116 @@ def as_text(told):
     return "\n".join(head + [f"{SIGNS[e['state']]} {e['part']:<18}{': '.join(filter(None, (e['name'], e['text'])))}" for e in lines])
 
 
+def keep(told):
+    d.write(KEPT, told)
+    return told
+
+
+def kept():
+    return d.load(KEPT, {}) or keep(look())
+
+
+def heard(yes):
+    told = kept()
+    answer = line("Test sound", "works" if yes else "fault", "a person heard it" if yes else "a person did not hear it")
+    return keep({**told, "lines": [entry for entry in told["lines"] if entry["part"] != "Test sound"] + [answer]})
+
+
+def play():
+    side = [int(9000 * math.sin(2 * math.pi * 523 * i / RATE) * min(1, i / 2400, (RATE - i) / 2400)) for i in range(RATE)]
+    frames = array.array("h", [value for tone in side for value in (tone, 0)] + [value for tone in side for value in (0, tone)])
+    with wave.open(str(TONE), "wb") as file:
+        file.setparams((2, 2, RATE, 0, "NONE", ""))
+        file.writeframes(frames.tobytes())
+    done = d.subprocess.run(["pw-play", str(TONE)], capture_output=True, timeout=10, check=False).returncode
+    TONE.unlink()
+    if done:
+        raise OSError(0, "The sound could not be played")
+    return {}
+
+
+def partitions():
+    """Asks what udev knows; no disk is read"""
+    asked = json.loads(d.run("lsblk", "-J", "-b", "-o", "NAME,PATH,TRAN,FSTYPE,LABEL,SIZE,MOUNTPOINTS,RO") or "{}")
+    for disk in asked.get("blockdevices", []):
+        inside = [disk, *disk.get("children", [])]
+        if disk.get("tran") == "usb" and not any(part["fstype"] == "iso9660" for part in inside):
+            yield from (part for part in inside if part["fstype"] in STICK_FORMATS and not part["ro"])
+
+
+def sticks():
+    return [{"path": part["path"], "name": part["label"] or "USB", "size": size(part["size"])} for part in partitions()]
+
+
+def mounted(path):
+    return next((place for part in partitions() if part["path"] == path for place in part["mountpoints"] if place), "")
+
+
+def new_file(folder, text):
+    name = f"muda-computer-{time.strftime('%Y-%m-%d-%H%M%S')}.txt"
+    with open(Path(folder) / name, "x", encoding="utf-8") as file:
+        file.write(text)
+        file.flush()
+        os.fsync(file.fileno())
+    return str(Path(folder) / name)
+
+
+def save(where, text):
+    if where == "home":
+        return {"path": new_file(d.HOME, text)}
+    if where not in [stick["path"] for stick in sticks()]:
+        raise OSError(0, "This USB stick is not there any more")
+    there = mounted(where)
+    if not there:
+        d.run("udisksctl", "mount", "--no-user-interaction", "-b", where)
+    place = mounted(where)
+    if not place:
+        raise OSError(0, "This USB stick cannot be opened")
+    try:
+        return {"path": new_file(place, text)}
+    finally:
+        if not there:
+            d.run("udisksctl", "unmount", "--no-user-interaction", "-b", where)
+
+
+def send(text):
+    ident = os.urandom(4).hex()
+    body = json.dumps({"format": 1, "number": ident, "made": time.strftime("%Y-%m-%d %H:%M"), "kind": "computer", "text": text}, ensure_ascii=False, indent=2)
+    d.send({"id": ident, "body": body})
+    return {"id": ident}
+
+
+ACTIONS = {
+    ("keep",): lambda: keep(look()),
+    ("heard", "yes"): lambda: heard(True),
+    ("heard", "no"): lambda: heard(False),
+    ("sound",): play,
+    ("sticks",): lambda: {"sticks": sticks()},
+    ("send",): lambda: send(as_text(kept())),
+}
+
+
 def main(args):
     if args == ["drawing"]:
         print(drawing())
         return 0
-    if args not in ([], ["--json"]):
+    os.environ["LC_ALL"] = "C.UTF-8"
+    if args == []:
+        print(as_text(look()))
+        return 0
+    if args == ["--json"]:
+        print(json.dumps(look(), ensure_ascii=False))
+        return 0
+    action = ACTIONS.get(tuple(args)) or (len(args) == 2 and args[0] == "save" and (lambda: save(args[1], as_text(kept()) + "\n")))
+    if not action:
         print(__doc__, file=sys.stderr)
         return 2
-    os.environ["LC_ALL"] = "C.UTF-8"
-    told = look()
-    print(json.dumps(told, ensure_ascii=False) if args else as_text(told))
-    return 0
+    try:
+        print(json.dumps({"ok": True, **action()}, ensure_ascii=False))
+        return 0
+    except OSError as problem:
+        print(json.dumps({"ok": False, "error": problem.strerror or "It did not work"}))
+        return 1
 
 
 if __name__ == "__main__":
