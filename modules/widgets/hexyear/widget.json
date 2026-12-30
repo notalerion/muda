@@ -1,0 +1,23 @@
+{
+  "name": "Hextech year",
+  "description": "Your contributions on GitHub as the drum of a music box",
+  "symbol": "calendar_view_month",
+  "free": true,
+  "width": 640,
+  "height": 246,
+  "settings": [
+    {
+      "key": "user",
+      "type": "text",
+      "default": "",
+      "label": "User",
+      "hint": "Empty: whoever is signed in to gh"
+    },
+    {
+      "key": "sound",
+      "type": "bool",
+      "default": true,
+      "label": "Play the year on click"
+    }
+  ]
+}

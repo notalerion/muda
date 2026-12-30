@@ -8,16 +8,25 @@
   widgets.py ics PLACE FROM TO          events of a calendar file or address between two days (YYYY-MM-DD)
   widgets.py zones NAMES                "Tokyo, New York": minutes from UTC now
   widgets.py football LEAGUE            matches of the week from openligadb.de
+  widgets.py github USER                a year of contributions; "" is whoever is signed in to gh
+  widgets.py tune LEVELS                plays that year as a music box
 
 One line of JSON: {"ok": true, ...} or {"ok": false, "error": "words"}.
 Only http and https are fetched, at most 5 MB, and XML with a document type is refused.
 """
 
+import sys
+
+import local
+
+# What this computer knows is asked often: it does not wait for the parts that read the web
+if __name__ == "__main__" and sys.argv[1:] and sys.argv[1] in local.WAYS:
+    local.main(sys.argv[1:])
+
 import html
 import json
 import os
 import re
-import sys
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
