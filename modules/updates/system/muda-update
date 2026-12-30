@@ -469,6 +469,18 @@ def protect():
         deleting.symlink_to("/dev/null")
 
 
+def held():
+    """Whether somebody installs just now: pacman keeps its lock open as long as it works. One that nobody has open was left by a cut"""
+    for file in glob.glob("/proc/[0-9]*/fd/*"):
+        try:
+            # The name first: it asks no file system, so a network folder that does not answer holds nothing up
+            if os.readlink(file) == str(LOCK) and os.path.samestat(os.stat(file), LOCK.stat()):
+                return True
+        except OSError:
+            continue
+    return False
+
+
 def mend():
     """An installation that was cut off, by a power cut or the end of its service, leaves the lock of pacman behind, packages whose
     hooks never ran (so /boot may have the kernel of before) and maybe one that is half there: files, but no description.
@@ -476,12 +488,8 @@ def mend():
     Returns whether there was something to do"""
     cut = json.loads(CUT.read_text()) if CUT.exists() else {"names": [], "half": []}
     if LOCK.exists():
-        for maps in glob.glob("/proc/[0-9]*/maps"):
-            try:
-                if "libalpm" in Path(maps).read_text():
-                    raise Problem("locked")
-            except OSError:
-                continue
+        if held():  # asked only after the lock was seen: a lock that comes later is not ours to take away
+            raise Problem("locked")
         began = LOCK.stat().st_mtime
         touched = [d for d in Path("/var/lib/pacman/local").iterdir() if d.is_dir() and (d.stat().st_mtime >= began or not (d / "desc").exists())]
         half = [d for d in touched if not (d / "desc").exists()]
