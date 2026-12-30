@@ -43,6 +43,7 @@ BarButton {
     rightPadding: 8
     checked: root.openSlot === "notifications"
 
+    onHoveredChanged: root.bus.emit("slot.soon", root.screenName, { slot: "notifications", soon: root.hovered })
     onClicked: root.bus.toggle("notifications", root.screenName)
 
     contentItem: Item {

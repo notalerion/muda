@@ -189,7 +189,7 @@ class Restic:
         word = word if word is not None else secret("backup")
         if not word:
             raise Problem("secret")
-        self.env = {**os.environ, **more, "RESTIC_REPOSITORY": place, "RESTIC_PASSWORD": word, "RESTIC_PROGRESS_FPS": "1", "LC_ALL": "C.UTF-8"}
+        self.env = {**os.environ, **more, "RESTIC_REPOSITORY": place, "RESTIC_PASSWORD": word, "RESTIC_PROGRESS_FPS": "1", "LC_ALL": "C.UTF-8", "LANGUAGE": ""}
 
     def start(self, *args, **more):
         return subprocess.Popen(["nice", "-n", "15", "restic", "--retry-lock", "5m", *self.options, *args], env=self.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -206,12 +206,21 @@ class Restic:
         """Answers as they come, for lists that can be long."""
         with tempfile.TemporaryFile() as bad:
             proc = subprocess.Popen(["restic", "--retry-lock", "5m", *self.options, *args], env=self.env, stdout=subprocess.PIPE, stderr=bad, stdin=subprocess.DEVNULL)
-            for line in proc.stdout:
-                with contextlib.suppress(ValueError):
-                    yield json.loads(line)
-            if proc.wait():
-                bad.seek(0)
-                raise Problem(reason(proc.returncode, bad.read().decode(errors="replace")))
+            try:
+                for line in proc.stdout:
+                    with contextlib.suppress(ValueError):
+                        yield json.loads(line)
+                if proc.wait():
+                    bad.seek(0)
+                    raise Problem(reason(proc.returncode, bad.read().decode(errors="replace")))
+            finally:
+                if proc.poll() is None:
+                    proc.terminate()
+                    try:
+                        proc.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        proc.kill()
+                        proc.wait()
 
 
 def reason(status, text):
@@ -289,11 +298,11 @@ def run():
         proc = None
 
         def end(*_):
-            if proc:
+            if proc and proc.poll() is None:
                 proc.send_signal(signal.SIGINT)
             raise Problem("stopped")
 
-        signal.signal(signal.SIGTERM, end)
+        prev_sigterm = signal.signal(signal.SIGTERM, end)
         write(PROGRESS, {"running": True, "pid": os.getpid(), "started": began, "part": 0})
         before = read(LAST, {})
         try:
@@ -308,30 +317,41 @@ def run():
                 leave.flush()
                 proc = subprocess.Popen(["nice", "-n", "15", "restic", "--retry-lock", "5m", *tool.options, "backup", "--json", "--tag", TAG, "--host", HOST, "--exclude-caches",
                                          "--exclude-file", leave.name, "--", *folders], env=tool.env, stdout=subprocess.PIPE, stderr=bad, stdin=subprocess.DEVNULL)
-                total = {}
-                for line in proc.stdout:
-                    said = json.loads(line) if line.startswith(b"{") else {}
-                    if said.get("message_type") == "status":
-                        write(PROGRESS, {"running": True, "pid": os.getpid(), "started": began, "part": said.get("percent_done", 0), "left": said.get("seconds_remaining", 0),
-                                         "files": said.get("files_done", 0), "size": said.get("bytes_done", 0)})
-                    elif said.get("message_type") == "summary":
-                        total = said
-                status = proc.wait()
-                proc = None
+                try:
+                    total = {}
+                    for line in proc.stdout:
+                        said = json.loads(line) if line.startswith(b"{") else {}
+                        if said.get("message_type") == "status":
+                            write(PROGRESS, {"running": True, "pid": os.getpid(), "started": began, "part": said.get("percent_done", 0), "left": said.get("seconds_remaining", 0),
+                                             "files": said.get("files_done", 0), "size": said.get("bytes_done", 0)})
+                        elif said.get("message_type") == "summary":
+                            total = said
+                    status = proc.wait()
+                    proc = None
+                finally:
+                    if proc and proc.poll() is None:
+                        with contextlib.suppress(OSError):
+                            proc.send_signal(signal.SIGINT)
+                        try:
+                            proc.wait(timeout=10)
+                        except subprocess.TimeoutExpired:
+                            proc.kill()
+                            proc.wait()
                 bad.seek(0)
                 errors = bad.read().decode(errors="replace")
             # 3: a copy was made, some files could not be read
             if status not in (0, 3):
                 raise Problem(reason(status, errors))
             skipped = len(re.findall(r'"message_type":"error"', errors)) if status == 3 else 0
-            write(LAST, {"time": time.time(), "tried": time.time(), "error": "", "files": total.get("total_files_processed", 0), "size": total.get("total_bytes_processed", 0),
-                         "added": total.get("data_added_packed", 0), "skipped": skipped, "pruned": before.get("pruned", began)})
+            write(LAST, {"time": time.time(), "tried": time.time(), "first": before.get("first", began), "error": "", "files": total.get("total_files_processed", 0),
+                         "size": total.get("total_bytes_processed", 0), "added": total.get("data_added_packed", 0), "skipped": skipped, "pruned": before.get("pruned", began)})
             tidy(tool, plan)
         except Problem as error:
             stopped = str(error) == "stopped"
             write(LAST, {**before, "tried": time.time(), "error": before.get("error", "") if stopped else str(error)})
             raise
         finally:
+            signal.signal(signal.SIGTERM, prev_sigterm)
             PROGRESS.unlink(missing_ok=True)
     return {"ok": True}
 

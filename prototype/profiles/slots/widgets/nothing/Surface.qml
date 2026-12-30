@@ -7,11 +7,10 @@ import Quickshell
 import Quickshell.Wayland
 import "../../../styles/nothing"
 
-// qmllint disable uncreatable-type
-PanelWindow {
-    // qmllint enable uncreatable-type
+Scope {
     id: root
 
+    property ShellScreen screen: null
     required property var tokens
     required property var services
     required property var bus
@@ -23,25 +22,22 @@ PanelWindow {
 
     readonly property bool surfaceReady: true
     readonly property bool mustMap: false
-    readonly property string surfaceNamespace: WlrLayershell.namespace
+    readonly property string surfaceNamespace: "muda-proto-widgets-nothing"
     readonly property int reportedExclusiveZone: 0
     readonly property string myScreenName: root.screen ? root.screen.name : ""
     readonly property bool barAtBottom: root.tokens?.barAtBottom !== undefined ? Boolean(root.tokens.barAtBottom) : false
+    readonly property bool visible: Boolean((winLoader.item as PanelWindow)?.visible)
+    readonly property bool backingWindowVisible: Boolean((winLoader.item as PanelWindow)?.backingWindowVisible)
 
     function closeSlot(): void {
         if (root.bus && root.bus.isOpen("widgets", root.myScreenName))
             root.bus.close("widgets", root.myScreenName);
         else if (root.bus && root.bus.isOpen("widgets", ""))
             root.bus.close("widgets", "");
-        else if (contentLoader.item) {
-            const view = contentLoader.item as WidgetsContent;
-            if (view)
-                view.close();
-            else
-                root.panelActive = false;
-        } else {
+        else if (winLoader.item)
+            (winLoader.item as WidgetsWindow)?.requestClose();
+        else
             root.panelActive = false;
-        }
     }
 
     onCommittedChanged: {
@@ -62,22 +58,6 @@ PanelWindow {
         onRelease: root.warmed = false
     }
 
-    visible: root.committed && root.panelActive
-    color: "transparent"
-    exclusiveZone: 0
-
-    WlrLayershell.namespace: "muda-proto-widgets-nothing"
-    WlrLayershell.layer: WlrLayer.Overlay
-    WlrLayershell.exclusionMode: ExclusionMode.Normal
-    WlrLayershell.keyboardFocus: root.committed && root.open ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
-
-    anchors {
-        top: true
-        bottom: true
-        left: true
-        right: true
-    }
-
     GlyphTheme {
         id: glyphTheme
 
@@ -96,20 +76,16 @@ PanelWindow {
 
             root.open = isOpen;
             if (isOpen) {
-                if (!root.warmed || contentLoader.status !== Loader.Ready) {
-                    contentLoader.asynchronous = false;
+                const wasReady = winLoader.status === Loader.Ready;
+                if (!root.warmed || !wasReady) {
+                    winLoader.asynchronous = false;
                     root.warmed = true;
                 }
                 root.panelActive = true;
-                const view = contentLoader.item as WidgetsContent;
-                if (view)
-                    view.open();
-            } else if (contentLoader.item) {
-                const view = contentLoader.item as WidgetsContent;
-                if (view)
-                    view.close();
-                else
-                    root.panelActive = false;
+                if (wasReady)
+                    (winLoader.item as WidgetsWindow)?.requestOpen();
+            } else if (winLoader.item) {
+                (winLoader.item as WidgetsWindow)?.requestClose();
             } else {
                 root.panelActive = false;
             }
@@ -129,39 +105,73 @@ PanelWindow {
         }
     }
 
-    Item {
-        id: hostArea
+    Loader {
+        id: winLoader
 
-        anchors.fill: parent
-        focus: root.visible
-        Keys.onEscapePressed: root.closeSlot()
+        asynchronous: !root.panelActive
+        active: root.committed && (root.warmed || root.panelActive)
+        sourceComponent: WidgetsWindow {}
+    }
 
-        MouseArea {
-            anchors.fill: parent
-            onClicked: root.closeSlot()
+    // qmllint disable uncreatable-type
+    component WidgetsWindow: PanelWindow {
+        // qmllint enable uncreatable-type
+        id: win
+
+        function requestOpen(): void {
+            widgetsView.open();
         }
 
-        Loader {
-            id: contentLoader
+        function requestClose(): void {
+            widgetsView.close();
+        }
 
-            anchors {
-                left: parent.left
-                top: root.barAtBottom ? undefined : parent.top
-                bottom: root.barAtBottom ? parent.bottom : undefined
-                margins: 12
+        screen: root.screen
+        visible: root.committed && root.panelActive
+        color: "transparent"
+        exclusiveZone: 0
+
+        WlrLayershell.namespace: root.surfaceNamespace
+        WlrLayershell.layer: WlrLayer.Overlay
+        WlrLayershell.exclusionMode: ExclusionMode.Normal
+        WlrLayershell.keyboardFocus: root.committed && root.open ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
+
+        anchors {
+            top: true
+            bottom: true
+            left: true
+            right: true
+        }
+
+        Item {
+            id: hostArea
+
+            anchors.fill: parent
+            focus: win.visible
+            Keys.onEscapePressed: root.closeSlot()
+
+            MouseArea {
+                anchors.fill: parent
+                onClicked: root.closeSlot()
             }
-            asynchronous: !root.panelActive
-            active: root.committed && (root.warmed || root.panelActive)
-            visible: root.panelActive
 
-            sourceComponent: WidgetsContent {
+            WidgetsContent {
+                id: widgetsView
+
+                anchors {
+                    left: parent.left
+                    top: root.barAtBottom ? undefined : parent.top
+                    bottom: root.barAtBottom ? parent.bottom : undefined
+                    margins: 12
+                }
+                visible: root.panelActive
                 services: root.services
                 theme: glyphTheme
                 bus: root.bus
                 screenName: root.myScreenName
                 startOpen: root.panelActive
-                availableWidth: hostArea.width - 24
-                availableHeight: hostArea.height - 24
+                availableWidth: (hostArea.width > 0 ? hostArea.width : (root.screen?.width ?? 1920)) - 24
+                availableHeight: (hostArea.height > 0 ? hostArea.height : (root.screen?.height ?? 1080)) - 24
 
                 onCloseRequested: root.closeSlot()
                 onClosed: {

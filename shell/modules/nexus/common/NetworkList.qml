@@ -177,8 +177,9 @@ ItemList {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.margins: 1
+        visible: implicitHeight > 0
         implicitHeight: Nmcli.scanning ? Tokens.rounding.extraSmall : 0
-        indeterminate: true
+        indeterminate: Nmcli.scanning && visible
 
         Behavior on implicitHeight {
             Anim {

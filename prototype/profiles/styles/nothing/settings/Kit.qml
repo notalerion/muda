@@ -72,8 +72,10 @@ QtObject {
 
     // Typography: Doto (dot-matrix headings), Space Grotesk (UI), Space Mono (metadata/readouts)
     // Loaded process-wide by styles/nothing/GlyphFonts.qml; clean fallbacks if absent.
+    readonly property var fontFamilies: Qt.fontFamilies()
+
     readonly property string dotFont: {
-        const families = Qt.fontFamilies();
+        const families = root.fontFamilies;
         const preferred = ["Doto", "Space Mono", "JetBrainsMono Nerd Font", "Noto Sans Mono"];
         for (let i = 0; i < preferred.length; i++) {
             if (families.includes(preferred[i]))
@@ -83,7 +85,7 @@ QtObject {
     }
 
     readonly property string fontFamily: {
-        const families = Qt.fontFamilies();
+        const families = root.fontFamilies;
         const preferred = [
             "Space Grotesk",
             String(root.tokens?.fontFamily ?? "").trim(),
@@ -97,7 +99,7 @@ QtObject {
     }
 
     readonly property string monoFont: {
-        const families = Qt.fontFamilies();
+        const families = root.fontFamilies;
         const preferred = ["Space Mono", "JetBrainsMono Nerd Font", "Noto Sans Mono"];
         for (let i = 0; i < preferred.length; i++) {
             if (families.includes(preferred[i]))

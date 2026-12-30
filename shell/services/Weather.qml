@@ -6,6 +6,7 @@ import Quickshell.Io
 import Caelestia
 import Caelestia.Config
 import Caelestia.I18n
+import qs.services
 import qs.utils
 
 Singleton {
@@ -21,6 +22,9 @@ Singleton {
     property double ipApiBlockedUntil: 0
     property bool citiesLoaded: false
     property string pendingCoords
+    // Somebody shows the weather, and when it was last read
+    property bool asked: false
+    property double readAt: 0
 
     readonly property string icon: cc ? Icons.getWeatherIcon(cc.weatherCode) : "cloud_alert"
     readonly property string description: cc ? getWeatherCondition(cc.weatherCode) : Tr.tr("No weather")
@@ -39,7 +43,16 @@ Singleton {
         return Units.formatTemp(value, unit, compact);
     }
 
+    // Without a network at login there is no place yet: ask for that first
+    function refresh(): void {
+        if (loc)
+            fetchWeatherData();
+        else if (asked)
+            reload();
+    }
+
     function reload(): void {
+        asked = true;
         const configLocation = GlobalConfig.services.weatherLocation;
 
         if (configLocation) {
@@ -237,6 +250,7 @@ Singleton {
             if (!json.current || !json.daily)
                 return;
 
+            readAt = Date.now();
             cc = {
                 weatherCode: json.current.weather_code,
                 tempC: json.current.temperature_2m,
@@ -347,7 +361,24 @@ Singleton {
         interval: 3600000 // 1 hour
         running: true
         repeat: true
-        onTriggered: fetchWeatherData()
+        onTriggered: root.refresh()
+    }
+
+    // The network came later than the desktop, or the computer slept
+    Connections {
+        function onIsConnectedChanged(): void {
+            if (Nmcli.isConnected && root.asked && Date.now() - root.readAt > 3600000)
+                connected.restart();
+        }
+
+        target: Nmcli
+    }
+
+    Timer {
+        id: connected
+
+        interval: 3000
+        onTriggered: root.refresh()
     }
 
     Timer {

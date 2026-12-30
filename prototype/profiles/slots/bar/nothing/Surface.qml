@@ -238,7 +238,7 @@ PanelWindow {
     SystemClock {
         id: secondClock
 
-        enabled: root.seconds && root.shown
+        enabled: root.seconds && root.shown && root.committed && !Boolean(root.services?.session?.locked)
         precision: SystemClock.Seconds
     }
 
@@ -407,6 +407,7 @@ PanelWindow {
                 }
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
+                onContainsMouseChanged: root.bus.emit("slot.soon", root.screenNameKey, { slot: "launcher", soon: containsMouse })
                 onClicked: root.bus.toggle("launcher", root.screenNameKey)
             }
         }
@@ -451,6 +452,7 @@ PanelWindow {
                 }
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
+                onContainsMouseChanged: root.bus.emit("slot.soon", root.screenNameKey, { slot: "widgets", soon: containsMouse })
                 onClicked: root.bus.toggle("widgets", root.screenNameKey)
             }
         }
@@ -700,6 +702,10 @@ PanelWindow {
 
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: Math.max(8, Math.round(statusTray.itemGap * 0.85))
+
+                    HoverHandler {
+                        onHoveredChanged: root.bus.emit("slot.soon", root.screenNameKey, { slot: "quickSettings", soon: hovered })
+                    }
 
                     // Dot-matrix 6-dot Wi-Fi fan (1 bottom + 2 mid + 3 top arc)
                     Item {
@@ -1049,6 +1055,7 @@ PanelWindow {
                         anchors { fill: parent; margins: -3 }
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
+                        onContainsMouseChanged: root.bus.emit("slot.soon", root.screenNameKey, { slot: "power", soon: containsMouse })
                         onClicked: root.bus.toggle("power", root.screenNameKey)
                     }
                 }
@@ -1075,6 +1082,8 @@ PanelWindow {
 
                     HoverHandler {
                         id: vQuickHover
+
+                        onHoveredChanged: root.bus.emit("slot.soon", root.screenNameKey, { slot: "quickSettings", soon: hovered })
                     }
 
                     WheelHandler {
@@ -1175,7 +1184,9 @@ PanelWindow {
 
                     MouseArea {
                         anchors { fill: parent; margins: -4 }
+                        hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
+                        onContainsMouseChanged: root.bus.emit("slot.soon", root.screenNameKey, { slot: "power", soon: containsMouse })
                         onClicked: root.bus.toggle("power", root.screenNameKey)
                     }
                 }

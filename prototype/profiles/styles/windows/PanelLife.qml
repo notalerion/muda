@@ -24,6 +24,7 @@ Scope {
     property string lastScreen: ""
     readonly property bool home: root.screenName === (root.lastScreen || root.firstScreen)
     property string firstScreen: ""
+    property bool soon: false
 
     signal build()
     signal release()
@@ -40,6 +41,18 @@ Scope {
             if (isOpen && slot === root.slot && screenName !== "")
                 root.lastScreen = screenName;
         }
+
+        // The pointer rests on the button of this panel: built before the click comes
+        function onEvent(topic: string, screenName: string, payload: var): void {
+            if (topic === "slot.soon" && payload?.slot === root.slot && screenName === root.screenName)
+                root.soon = Boolean(payload.soon);
+        }
+    }
+
+    Timer {
+        interval: 60 // not for a pointer that only passes by
+        running: root.soon && root.committed && !root.built
+        onTriggered: root.build()
     }
 
     Timer {

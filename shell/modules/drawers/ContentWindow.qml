@@ -153,6 +153,7 @@ StyledWindow {
             id: blobs
 
             anchors.fill: parent
+            visible: root.hasVisibleBlobs
             panels: panels
             bar: bar
             color: root.surfaceColour

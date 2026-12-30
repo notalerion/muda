@@ -164,7 +164,9 @@ def open_wall():
     if wall() == "firewalld":
         route = subprocess.run(["ip", "-j", "route", "show", "default"], capture_output=True, text=True, check=False).stdout
         card = (json.loads(route or "[]") or [{}])[0].get("dev", "")
-        zone = subprocess.run(["firewall-cmd", f"--get-zone-of-interface={card}"], capture_output=True, text=True, check=False).stdout.strip()
+        zone = subprocess.run(["firewall-cmd", f"--get-zone-of-interface={card}"], capture_output=True, text=True, check=False).stdout.strip() if card else ""
+        if not re.fullmatch(r"[A-Za-z0-9_-]+", zone):
+            zone = subprocess.run(["firewall-cmd", "--get-default-zone"], capture_output=True, text=True, check=False).stdout.strip()
         if not re.fullmatch(r"[A-Za-z0-9_-]+", zone):
             raise Problem("wall")
         line = 'firewall-cmd --zone="$1" --add-service=kdeconnect && firewall-cmd --permanent --zone="$1" --add-service=kdeconnect'
@@ -230,7 +232,7 @@ def watch(bus):
     tell()
     loop = GLib.MainLoop()
     # The shell has gone
-    GLib.io_add_watch(sys.stdin.fileno(), GLib.PRIORITY_DEFAULT, GLib.IOCondition.HUP | GLib.IOCondition.ERR, lambda *_: loop.quit())
+    GLib.io_add_watch(sys.stdin.fileno(), GLib.PRIORITY_DEFAULT, GLib.IOCondition.HUP | GLib.IOCondition.ERR, lambda *_: bool(loop.quit()))
     loop.run()
 
 

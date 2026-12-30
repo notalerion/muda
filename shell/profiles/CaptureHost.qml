@@ -262,7 +262,7 @@ Scope {
                 root.capture.copyText(colour);
                 root.capture.colorPicked(colour);
                 root.picking = false;
-                Quickshell.execDetached(["notify-send", "-a", Tr.tr("Color picker"), Tr.tr("Color copied"), colour]);
+                Quickshell.execDetached(["notify-send", "-a", Tr.tr("Color picker"), "-i", "color-picker", Tr.tr("Color copied"), colour]);
             }
         }
     }

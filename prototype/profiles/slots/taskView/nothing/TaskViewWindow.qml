@@ -84,7 +84,8 @@ Item {
                     winCard.closeWindow();
                     event.accepted = true;
                 } else if (event.button === Qt.RightButton) {
-                    contextMenu.popup(event.x, event.y);
+                    contextMenuLoader.active = true;
+                    (contextMenuLoader.item as Menu)?.popup(event.x, event.y);
                 }
             }
         }
@@ -255,103 +256,107 @@ Item {
         }
     }
 
-    Menu {
-        id: contextMenu
+    Loader {
+        id: contextMenuLoader
 
-        padding: 6
-        background: Rectangle {
-            implicitWidth: 210
-            radius: 16
-            color: winCard.theme.s1
-            border {
-                width: 1
-                color: winCard.theme.s3
-            }
-        }
+        active: false
 
-        MenuItem {
-            id: pinItem
-
-            text: winCard.isPinned ? winCard.tr("Unpin window") : winCard.tr("Pin on all workspaces")
-            onTriggered: {
-                if (winCard.address !== "" && winCard.services?.wm?.pinWindow)
-                    winCard.services.wm.pinWindow(winCard.address);
-            }
+        sourceComponent: Menu {
+            padding: 6
             background: Rectangle {
-                radius: 10
-                color: pinItem.highlighted ? winCard.theme.s2 : "transparent"
+                implicitWidth: 210
+                radius: 16
+                color: winCard.theme.s1
+                border {
+                    width: 1
+                    color: winCard.theme.s3
+                }
             }
-            contentItem: GlyphLabel {
-                text: pinItem.text
-                px: 10
-                color: pinItem.enabled ? winCard.theme.fg : winCard.theme.mute
-                verticalAlignment: Text.AlignVCenter
-                leftPadding: 8
-                rightPadding: 8
-            }
-        }
 
-        MenuItem {
-            id: programItem
+            MenuItem {
+                id: pinItem
 
-            text: winCard.services?.wm?.isProgramPinned?.(winCard.appId) ? winCard.tr("Unpin program") : winCard.tr("Pin program on all workspaces")
-            onTriggered: winCard.services.wm.pinProgram(winCard.address)
-            background: Rectangle {
-                radius: 10
-                color: programItem.highlighted ? winCard.theme.s2 : "transparent"
+                text: winCard.isPinned ? winCard.tr("Unpin window") : winCard.tr("Pin on all workspaces")
+                onTriggered: {
+                    if (winCard.address !== "" && winCard.services?.wm?.pinWindow)
+                        winCard.services.wm.pinWindow(winCard.address);
+                }
+                background: Rectangle {
+                    radius: 10
+                    color: pinItem.highlighted ? winCard.theme.s2 : "transparent"
+                }
+                contentItem: GlyphLabel {
+                    text: pinItem.text
+                    px: 10
+                    color: pinItem.enabled ? winCard.theme.fg : winCard.theme.mute
+                    verticalAlignment: Text.AlignVCenter
+                    leftPadding: 8
+                    rightPadding: 8
+                }
             }
-            contentItem: GlyphLabel {
-                text: programItem.text
-                px: 10
-                color: winCard.theme.fg
-                verticalAlignment: Text.AlignVCenter
-                leftPadding: 8
-                rightPadding: 8
-            }
-        }
 
-        MenuItem {
-            id: minItem
+            MenuItem {
+                id: programItem
 
-            text: winCard.isMinimized ? winCard.tr("Restore") : winCard.tr("Minimize")
-            onTriggered: {
-                if (winCard.address === "")
-                    return;
-                if (winCard.isMinimized && winCard.services?.wm?.restoreWindow)
-                    winCard.services.wm.restoreWindow(winCard.address);
-                else if (winCard.services?.wm?.minimizeWindow)
-                    winCard.services.wm.minimizeWindow(winCard.address);
+                text: winCard.services?.wm?.isProgramPinned?.(winCard.appId) ? winCard.tr("Unpin program") : winCard.tr("Pin program on all workspaces")
+                onTriggered: winCard.services.wm.pinProgram(winCard.address)
+                background: Rectangle {
+                    radius: 10
+                    color: programItem.highlighted ? winCard.theme.s2 : "transparent"
+                }
+                contentItem: GlyphLabel {
+                    text: programItem.text
+                    px: 10
+                    color: winCard.theme.fg
+                    verticalAlignment: Text.AlignVCenter
+                    leftPadding: 8
+                    rightPadding: 8
+                }
             }
-            background: Rectangle {
-                radius: 10
-                color: minItem.highlighted ? winCard.theme.s2 : "transparent"
-            }
-            contentItem: GlyphLabel {
-                text: minItem.text
-                px: 10
-                color: winCard.theme.fg
-                verticalAlignment: Text.AlignVCenter
-                leftPadding: 8
-                rightPadding: 8
-            }
-        }
 
-        MenuItem {
-            id: closeItem
+            MenuItem {
+                id: minItem
 
-            text: winCard.tr("Close")
-            onTriggered: winCard.closeWindow()
-            background: Rectangle {
-                radius: 10
-                color: closeItem.highlighted ? winCard.theme.s2 : "transparent"
+                text: winCard.isMinimized ? winCard.tr("Restore") : winCard.tr("Minimize")
+                onTriggered: {
+                    if (winCard.address === "")
+                        return;
+                    if (winCard.isMinimized && winCard.services?.wm?.restoreWindow)
+                        winCard.services.wm.restoreWindow(winCard.address);
+                    else if (winCard.services?.wm?.minimizeWindow)
+                        winCard.services.wm.minimizeWindow(winCard.address);
+                }
+                background: Rectangle {
+                    radius: 10
+                    color: minItem.highlighted ? winCard.theme.s2 : "transparent"
+                }
+                contentItem: GlyphLabel {
+                    text: minItem.text
+                    px: 10
+                    color: winCard.theme.fg
+                    verticalAlignment: Text.AlignVCenter
+                    leftPadding: 8
+                    rightPadding: 8
+                }
             }
-            contentItem: GlyphLabel {
-                text: closeItem.text
-                px: 10
-                color: winCard.theme.danger
-                verticalAlignment: Text.AlignVCenter
-                leftPadding: 8
-                rightPadding: 8
+
+            MenuItem {
+                id: closeItem
+
+                text: winCard.tr("Close")
+                onTriggered: winCard.closeWindow()
+                background: Rectangle {
+                    radius: 10
+                    color: closeItem.highlighted ? winCard.theme.s2 : "transparent"
+                }
+                contentItem: GlyphLabel {
+                    text: closeItem.text
+                    px: 10
+                    color: winCard.theme.danger
+                    verticalAlignment: Text.AlignVCenter
+                    leftPadding: 8
+                    rightPadding: 8
+                }
             }
         }
     }

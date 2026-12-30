@@ -598,70 +598,63 @@ Item {
                 }
             }
 
-            // Window rows viewport
-            Flickable {
+            // Window rows viewport (virtualized ListView so off-screen rows are not built eagerly)
+            ListView {
                 id: rowsView
 
                 visible: switcherCard.hasWindows
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                contentWidth: width
-                contentHeight: rowsColumn.implicitHeight
                 topMargin: 8
                 bottomMargin: 8
+                spacing: contentRoot.tileSpacing
                 interactive: contentHeight + topMargin + bottomMargin > height
                 clip: true
                 boundsBehavior: Flickable.StopAtBounds
+                model: contentRoot.arrangedRows.length
 
-                Column {
-                    id: rowsColumn
+                delegate: Item {
+                    id: rowWrap
+
+                    required property int index
+                    readonly property var rowEntries: contentRoot.arrangedRows[rowWrap.index] ?? []
 
                     width: rowsView.width
-                    spacing: contentRoot.tileSpacing
+                    height: contentRoot.headerHeight + contentRoot.previewHeight
 
-                    Repeater {
-                        model: contentRoot.arrangedRows.length
+                    Row {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        spacing: contentRoot.tileSpacing
 
-                        delegate: Row {
-                            id: rowItem
+                        Repeater {
+                            model: ScriptModel {
+                                objectProp: "address"
+                                values: rowWrap.rowEntries
+                            }
 
-                            required property int index
+                            delegate: AltTabCard {
+                                id: tileCard
 
-                            readonly property var rowEntries: contentRoot.arrangedRows[rowItem.index] ?? []
+                                required property var modelData
 
-                            anchors.horizontalCenter: parent ? parent.horizontalCenter : undefined
-                            spacing: contentRoot.tileSpacing
+                                services: contentRoot.services
+                                theme: contentRoot.theme
+                                toplevel: tileCard.modelData.win
+                                panelVisible: contentRoot.panelVisible
+                                pointerEnabled: contentRoot.pointerMovedSinceOpen
+                                selected: (contentRoot.selectedAddress !== "" && tileCard.address !== "")
+                                    ? (contentRoot.selectedAddress === tileCard.address)
+                                    : (contentRoot.selectedIndex === Number(tileCard.modelData.flatIndex))
+                                cardWidth: Number(tileCard.modelData.cardWidth) || 220
+                                cardHeight: Number(tileCard.modelData.cardHeight) || 176
+                                headerHeight: contentRoot.headerHeight
 
-                            Repeater {
-                                model: ScriptModel {
-                                    objectProp: "address"
-                                    values: rowItem.rowEntries
+                                onHoveredChanged: {
+                                    if (tileCard.hovered && contentRoot.pointerMovedSinceOpen)
+                                        contentRoot.selectAtIndex(Number(tileCard.modelData.flatIndex), true);
                                 }
-
-                                delegate: AltTabCard {
-                                    id: tileCard
-
-                                    required property var modelData
-
-                                    services: contentRoot.services
-                                    theme: contentRoot.theme
-                                    toplevel: tileCard.modelData.win
-                                    panelVisible: contentRoot.panelVisible
-                                    pointerEnabled: contentRoot.pointerMovedSinceOpen
-                                    selected: (contentRoot.selectedAddress !== "" && tileCard.address !== "")
-                                        ? (contentRoot.selectedAddress === tileCard.address)
-                                        : (contentRoot.selectedIndex === Number(tileCard.modelData.flatIndex))
-                                    cardWidth: Number(tileCard.modelData.cardWidth) || 220
-                                    cardHeight: Number(tileCard.modelData.cardHeight) || 176
-                                    headerHeight: contentRoot.headerHeight
-
-                                    onHoveredChanged: {
-                                        if (tileCard.hovered && contentRoot.pointerMovedSinceOpen)
-                                            contentRoot.selectAtIndex(Number(tileCard.modelData.flatIndex), true);
-                                    }
-                                    onActivateRequested: contentRoot.activateWindowByAddress(tileCard.address, Number(tileCard.modelData.flatIndex))
-                                    onCloseWindowRequested: contentRoot.closeWindowByAddress(tileCard.address, Number(tileCard.modelData.flatIndex))
-                                }
+                                onActivateRequested: contentRoot.activateWindowByAddress(tileCard.address, Number(tileCard.modelData.flatIndex))
+                                onCloseWindowRequested: contentRoot.closeWindowByAddress(tileCard.address, Number(tileCard.modelData.flatIndex))
                             }
                         }
                     }

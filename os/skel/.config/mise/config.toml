@@ -1,0 +1,8 @@
+# One place for the versions of every language. In a project: mise use java@17, mise use node@22
+[tools]
+java = "temurin-21"
+node = "lts"
+pnpm = "latest"
+
+[settings]
+idiomatic_version_file_enable_tools = ["java", "node", "python"]

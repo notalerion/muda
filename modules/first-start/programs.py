@@ -17,7 +17,7 @@ TABLE = pathlib.Path(__file__).resolve().parent / "programs.json"
 
 
 def ask(*argv):
-    return subprocess.run(argv, capture_output=True, text=True, env={"LC_ALL": "C", "PATH": "/usr/bin"}).stdout
+    return subprocess.run(argv, capture_output=True, text=True, env={"LC_ALL": "C", "LANGUAGE": "", "PATH": "/usr/bin"}).stdout
 
 
 def say(**what):
@@ -41,11 +41,23 @@ def main(args):
     if args[:1] == ["list"]:
         return say(ok=True, groups=table())
     if args[:1] == ["install"] and args[1:]:
+        if not shutil.which("pkexec"):
+            return say(ok=False, error="pkexec is not installed")
         ours = {p["package"] for g in table() for p in g["programs"]}
         wanted = [p for p in args[1:] if p in ours]
         if len(wanted) != len(args) - 1:
             return say(ok=False, error="Not in the list")
-        run = subprocess.Popen(["pkexec", "/usr/bin/pacman", "-Syu", "--needed", "--noconfirm", "--noprogressbar", "--", *wanted],
+        script = (
+            'export LC_ALL=C LANGUAGE=; '
+            '/usr/bin/pacman -Syu --noconfirm --noprogressbar || exit $?; '
+            'have=(); gone=(); '
+            'for p in "$@"; do '
+            '  if /usr/bin/pacman -Si -- "$p" >/dev/null 2>&1 || /usr/bin/pacman -Qi -- "$p" >/dev/null 2>&1; then have+=("$p"); else gone+=("$p"); fi; '
+            'done; '
+            '((${#have[@]} == 0)) || /usr/bin/pacman -S --needed --noconfirm --noprogressbar -- "${have[@]}" || exit $?; '
+            'if ((${#gone[@]})); then echo "Unavailable packages skipped: ${gone[*]}"; fi'
+        )
+        run = subprocess.Popen(["pkexec", "/usr/bin/bash", "-c", script, "muda-programs", *wanted],
                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         last = ""
         for line in run.stdout:

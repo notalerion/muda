@@ -129,6 +129,7 @@ Item {
                 width: 26
                 height: 26
                 sourceSize: Qt.size(52, 52)
+                cache: false
                 asynchronous: true
                 source: root.services.apps.iconForAny(root.finder?.icons(row.file) ?? [])
             }

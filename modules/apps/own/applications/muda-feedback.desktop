@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Report a problem
+Comment=Something does not work, looks wrong or is slow, or an idea
+Icon=tools-report-bug
+Exec=muda feedback
+TryExec=muda
+Terminal=false
+Categories=System;
+Keywords=feedback;bug;error;problem;report;idea;fault;help;problema;erro;fallo;informe;

@@ -57,7 +57,10 @@ def old_thumbnails(before):
     for folder, _names, files in os.walk(storage.CACHE / "thumbnails"):
         for name in files:
             path = os.path.join(folder, name)
-            info = os.lstat(path)
+            try:
+                info = os.lstat(path)
+            except OSError:
+                continue
             if max(info.st_atime, info.st_mtime) < before:
                 found.append((path, info.st_size, name))
     return found
@@ -72,6 +75,9 @@ def old_caches(before):
 
 def old_bin(before):
     trash = storage.trash()
+    real = os.path.realpath(trash)
+    if any(m.startswith(f"{real}/") for m in storage.mounts()):
+        return []
     found = []
     for info in (trash / "info").glob("*.trashinfo"):
         try:
@@ -81,12 +87,9 @@ def old_bin(before):
                 continue
             path = trash / "files" / info.stem
             info_name = urllib.parse.unquote(re.search(r"^Path=(.+)$", text, re.M)[1])
+            size = sum(storage.sizes(path).values()) if path.is_dir() and not path.is_symlink() else os.lstat(path).st_size if os.path.lexists(path) else 0
         except (OSError, ValueError, TypeError):
             continue
-        real = os.path.realpath(trash)
-        if any(m.startswith(f"{real}/") for m in storage.mounts()):
-            return []
-        size = sum(storage.sizes(path).values()) if path.is_dir() and not path.is_symlink() else os.lstat(path).st_size if os.path.lexists(path) else 0
         found.append((str(path), size, os.path.basename(info_name)))
     return found
 
@@ -94,13 +97,16 @@ def old_bin(before):
 def old_downloads(before):
     folder = storage.user_folders().get("downloads")
     found = []
-    if folder and shutil.which("gio"):
+    if folder and os.path.isdir(folder) and shutil.which("gio"):
         with os.scandir(folder) as entries:
             for e in entries:
-                info = e.stat(follow_symlinks=False)
-                # Moved here or renamed counts as touched too
-                if e.is_file(follow_symlinks=False) and not e.name.startswith(".") and max(info.st_mtime, info.st_atime, info.st_ctime) < before:
-                    found.append((e.path, info.st_size, e.name))
+                try:
+                    info = e.stat(follow_symlinks=False)
+                    # Moved here or renamed counts as touched too
+                    if e.is_file(follow_symlinks=False) and not e.name.startswith(".") and max(info.st_mtime, info.st_atime, info.st_ctime) < before:
+                        found.append((e.path, info.st_size, e.name))
+                except OSError:
+                    continue
     return found
 
 
@@ -161,7 +167,7 @@ def due():
 
 
 def journal():
-    text = subprocess.run(["journalctl", "--disk-usage"], capture_output=True, text=True, env={**os.environ, "LC_ALL": "C"}).stdout if shutil.which("journalctl") else ""
+    text = subprocess.run(["journalctl", "--disk-usage"], capture_output=True, text=True, env={**os.environ, "LC_ALL": "C.UTF-8", "LANGUAGE": ""}).stdout if shutil.which("journalctl") else ""
     size = re.search(r"take up ([\d.]+)([BKMGT])", text)
     return int(float(size[1]) * 1024 ** "BKMGT".index(size[2])) if size else 0
 
@@ -197,10 +203,16 @@ def status():
     return {"ok": True, "wishes": wishes()["clean"], "last": read(STATE / "clean.json", {}), "packagesAlone": packages(), "logs": journal()}
 
 
+def toggle_packages(how):
+    if how not in ("on", "off"):
+        raise Problem("value")
+    return ask("systemctl", "enable" if how == "on" else "disable", "--now", "paccache.timer")
+
+
 if __name__ == "__main__":
     try:
         said = {"status": status, "preview": preview, "run": run, "set": change, "logs": lambda: ask("pkexec", "/usr/bin/journalctl", "--rotate", "--vacuum-time=4weeks"),
-                "packages": lambda how: ask("systemctl", "enable" if how == "on" else "disable", "--now", "paccache.timer")}[sys.argv[1]](*sys.argv[2:])
+                "packages": toggle_packages}[sys.argv[1]](*sys.argv[2:])
     except (Problem, OSError, ValueError, KeyError, TypeError, IndexError) as error:
         said = {"ok": False, "error": str(error)}
     print(json.dumps(said))

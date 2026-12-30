@@ -162,7 +162,8 @@ if (( $+commands[bat] )); then
     alias batp='bat --paging=auto'
 fi
 
-# Profile-aware fastfetch wrapper (original remains available as `command fastfetch`)
+# Profile-aware fastfetch wrapper (original remains available as `command fastfetch`).
+# When the generated fetch config is already cached and fresh, invoke `fastfetch` directly (1 fork instead of 7).
 typeset -g _MUDA_FETCH_RUN=""
 if [[ -r "$_MUDA_CFG_DIR/fetch/run.sh" ]]; then
     _MUDA_FETCH_RUN="$_MUDA_CFG_DIR/fetch/run.sh"
@@ -172,6 +173,24 @@ fi
 if [[ -n "$_MUDA_FETCH_RUN" ]]; then
     fastfetch() {
         if [[ -r "$_MUDA_FETCH_RUN" ]]; then
+            local fdir="${_MUDA_FETCH_RUN:h}" prof="${MUDA_PROFILE:-}"
+            if [[ -z "$prof" && -r "$_MUDA_CFG_DIR/active-profile" ]]; then
+                IFS= read -r prof < "$_MUDA_CFG_DIR/active-profile" 2>/dev/null || prof=""
+            fi
+            [[ -n "$prof" && -z "${prof//[a-z0-9_-]/}" && -f "$fdir/configs/$prof.json" ]] || prof="default"
+            local base="$fdir/configs/$prof.json" sfile="$_MUDA_CFG_DIR/fetch/settings.json"
+            local ccfg="$_MUDA_CACHE_DIR/fetch/$prof.json" smark="$_MUDA_CACHE_DIR/fetch/.$prof.has-settings"
+            if [[ -r "$ccfg" && ! "$base" -nt "$ccfg" && ! "$_MUDA_FETCH_RUN" -nt "$ccfg" ]]; then
+                if [[ -f "$sfile" ]]; then
+                    if [[ -e "$smark" && ! "$sfile" -nt "$ccfg" ]]; then
+                        command fastfetch --config "$ccfg" "$@"
+                        return
+                    fi
+                elif [[ ! -e "$smark" ]]; then
+                    command fastfetch --config "$ccfg" "$@"
+                    return
+                fi
+            fi
             bash "$_MUDA_FETCH_RUN" "$@"
         else
             command fastfetch "$@"
@@ -249,13 +268,33 @@ _muda_read_git_branch() {
     fi
 }
 
+typeset -g _MUDA_CACHED_PROFILE=""
+typeset -gi _MUDA_PROFILE_MTIME=-2
+
 _muda_detect_profile() {
     local p="${MUDA_PROFILE:-}"
-    if [[ -z "$p" && -r "$_MUDA_CFG_DIR/active-profile" ]]; then
-        IFS= read -r p < "$_MUDA_CFG_DIR/active-profile" 2>/dev/null || p=""
+    if [[ -z "$p" ]]; then
+        local ap="$_MUDA_CFG_DIR/active-profile"
+        if (( $+builtins[zstat] )); then
+            local -i mt=-1
+            [[ -r "$ap" ]] && { zstat -A mt +mtime "$ap" 2>/dev/null || mt=-1; }
+            if (( mt == _MUDA_PROFILE_MTIME )) && [[ -n "$_MUDA_CACHED_PROFILE" ]]; then
+                REPLY="$_MUDA_CACHED_PROFILE"
+                return
+            fi
+            _MUDA_PROFILE_MTIME=$mt
+        fi
+        [[ -r "$ap" ]] && { IFS= read -r p < "$ap" 2>/dev/null || p=""; }
+        if [[ -n "$p" && -z "${p//[a-z0-9_-]/}" && -r "$_MUDA_ZSH_DIR/prompts/$p.zsh" ]]; then
+            REPLY="$p"
+        else
+            REPLY="default"
+        fi
+        _MUDA_CACHED_PROFILE="$REPLY"
+        return
     fi
     # A style is known by its file in prompts/
-    if [[ "$p" =~ '^[a-z0-9_-]+$' && -r "$_MUDA_ZSH_DIR/prompts/$p.zsh" ]]; then REPLY="$p"; else REPLY="default"; fi
+    if [[ -n "$p" && -z "${p//[a-z0-9_-]/}" && -r "$_MUDA_ZSH_DIR/prompts/$p.zsh" ]]; then REPLY="$p"; else REPLY="default"; fi
 }
 
 _muda_preexec() {

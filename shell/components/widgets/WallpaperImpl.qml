@@ -22,30 +22,31 @@ Item {
     property string screenName
     property bool playing: true
     property ShaderEffectSource currentCapture: capture1
+    property Item transitionFrom: null
     property real transitionProgress: 1
 
     onSourceChanged: {
         transitionAnim.stop();
 
-        if (transitionProgress < 1) {
+        if (transitionProgress < 1 && transitionLoader.item) {
             currentCapture = currentCapture === capture1 ? capture2 : capture1;
-            currentCapture.sourceItem = transition;
+            currentCapture.sourceItem = transitionLoader.item;
         } else {
             currentCapture.sourceItem = live;
         }
 
+        currentCapture.textureSize = Qt.size(0, 0);
         currentCapture.visible = true;
         currentCapture.scheduleUpdate();
     }
 
     onTransitionProgressChanged: {
-        if (transitionProgress < 1) {
-            live.layer.enabled = true;
-            transition.to = live;
-        } else {
-            transition.to = null;
-            transition.from = null;
-            live.layer.enabled = false;
+        if (transitionProgress >= 1) {
+            transitionFrom = null;
+            capture1.sourceItem = null;
+            capture1.textureSize = Qt.size(1, 1);
+            capture2.sourceItem = null;
+            capture2.textureSize = Qt.size(1, 1);
         }
     }
 
@@ -64,12 +65,13 @@ Item {
         id: capture1
 
         anchors.fill: parent
+        textureSize: Qt.size(1, 1)
         live: false
         visible: false
 
         onScheduledUpdateCompleted: {
             visible = false;
-            transition.from = this;
+            root.transitionFrom = this;
             root.transitionProgress = 0;
             live.source = root.source;
             if (live.ready)
@@ -81,12 +83,13 @@ Item {
         id: capture2
 
         anchors.fill: parent
+        textureSize: Qt.size(1, 1)
         live: false
         visible: false
 
         onScheduledUpdateCompleted: {
             visible = false;
-            transition.from = this;
+            root.transitionFrom = this;
             root.transitionProgress = 0;
             live.source = root.source;
             if (live.ready)
@@ -102,6 +105,7 @@ Item {
         playing: PersistentState.wallpaperPlaying && root.playing
         unloadDelay: 10000
         animate: false
+        layer.enabled: root.transitionProgress < 1
 
         onReadyChanged: {
             if (ready && source === root.source)
@@ -109,16 +113,20 @@ Item {
         }
     }
 
-    ShaderEffect {
-        id: transition
-
-        property Item from
-        property Item to
-        property real progress: root.transitionProgress
+    Loader {
+        id: transitionLoader
 
         anchors.fill: parent
-        visible: root.transitionProgress < 1
-        vertexShader: Shaders.passthrough
-        fragmentShader: root.shader.url
+        active: root.transitionProgress < 1
+
+        sourceComponent: ShaderEffect {
+            property Item from: root.transitionFrom
+            property Item to: live
+            property real progress: root.transitionProgress
+
+            anchors.fill: parent
+            vertexShader: Shaders.passthrough
+            fragmentShader: root.shader.url
+        }
     }
 }

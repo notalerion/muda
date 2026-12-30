@@ -5,20 +5,31 @@
 # System takes the tab: app:name, app:hardware, app:advanced or app:remote.
 # A program that is already open takes the files itself (calculator and properties open again, as in Windows).
 set -euo pipefail
-here=$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)
+src=${BASH_SOURCE[0]}
+while [[ -L $src ]]; do
+    dir=$(cd -P "${src%/*}" && pwd)
+    src=$(readlink "$src")
+    [[ $src == /* ]] || src=$dir/$src
+done
+here=$(cd -P "${src%/*}" && pwd)
 app=${1:?usage: open calculator|notepad|properties|system [FILES...]}
 shift
 [[ $app =~ ^[a-z]+$ && -f $here/$app.qml ]] || { echo "open: no program $app" >&2; exit 2; }
 if [[ $app == properties && ${1:-} == pc: ]]; then
     exec hyprctl eval 'hl.dispatch(hl.dsp.event("muda-shell>>settings>>about"))' >/dev/null
 fi
-MUDA_TWIN_FILES=$(python3 -c 'import json, os, sys; print(json.dumps([f if f.startswith("app:") else os.path.abspath(f) for f in sys.argv[1:]]))' "$@")
+if (($# == 0)); then
+    MUDA_TWIN_FILES='[]'
+else
+    MUDA_TWIN_FILES=$(python3 -c 'import json, os, sys; print(json.dumps([f if f.startswith("app:") else os.path.abspath(f) for f in sys.argv[1:]]))' "$@")
+fi
 export MUDA_TWIN_FILES
-# "files:" because qs takes an argument that starts with [ apart
-if [[ $app == notepad ]] && qs -p "$here/$app.qml" ipc call twin open "files:$MUDA_TWIN_FILES" >/dev/null 2>&1; then
+# "files:" because qs takes an argument that starts with [ apart. Only probe IPC when notepad is running.
+if [[ $app == notepad ]] && pgrep -u "${UID:-$(id -u)}" -f "qs .*$here/$app.qml" >/dev/null 2>&1 \
+    && qs -p "$here/$app.qml" ipc call twin open "files:$MUDA_TWIN_FILES" >/dev/null 2>&1; then
     # It may be minimized; then it is on the hidden workspace of hyprland.minimize
     address=$(hyprctl -j clients 2>/dev/null | python3 -c 'import json, sys
-print(next((w["address"] for w in json.load(sys.stdin) if w["class"] == sys.argv[1]), ""))' "muda-$app" 2>/dev/null || true)
+print(next((w["address"] for w in json.load(sys.stdin) if w.get("class") == sys.argv[1]), ""))' "muda-$app" 2>/dev/null || true)
     [[ ! $address ]] || hyprctl eval "local ok, m = pcall(require, 'hyprland.minimize')
         if ok and type(m.restore) == 'function' then pcall(m.restore, '$address') end
         hl.dispatch(hl.dsp.focus({ window = 'address:$address' }))" >/dev/null
@@ -26,7 +37,16 @@ print(next((w["address"] for w in json.load(sys.stdin) if w["class"] == sys.argv
 fi
 # The owner's own Windows font for the icons, if it was imported (modules/windows-icons)
 if [[ ! ${MUDA_ICON_FONT:-} ]]; then
-    MUDA_ICON_FONT=$(find -L "${XDG_DATA_HOME:-$HOME/.local/share}/muda/private" -name SegoeIcons.ttf -print -quit 2>/dev/null || true)
+    priv=${XDG_DATA_HOME:-$HOME/.local/share}/muda/private
+    for cand in "$priv/windows-icons/fonts/SegoeIcons.ttf" "$priv/SegoeIcons.ttf"; do
+        if [[ -f $cand ]]; then
+            MUDA_ICON_FONT=$cand
+            break
+        fi
+    done
+    if [[ ! ${MUDA_ICON_FONT:-} && -d $priv ]]; then
+        MUDA_ICON_FONT=$(find -L "$priv" -name SegoeIcons.ttf -print -quit 2>/dev/null || true)
+    fi
     export MUDA_ICON_FONT
 fi
 export QT_QUICK_CONTROLS_STYLE=Basic

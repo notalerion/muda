@@ -17,6 +17,7 @@ PageBase {
 
     readonly property var diag: SettingsKit.services?.diagnostics ?? null
     readonly property var errors: (root.diag?.errors ?? []).slice(0, root.shown)
+    readonly property var reports: root.diag?.reports ?? []
     property string opened: ""
     property int shown: 15
 
@@ -29,6 +30,67 @@ PageBase {
         anchors.top: parent.top
         width: root.cappedWidth
         spacing: Tokens.spacing.extraSmall / 2
+
+        RowButton {
+            first: true
+            last: root.reports.length === 0
+            icon: "bug_report"
+            text: Tr.tr("Report a problem")
+            subtext: Tr.tr("Something does not work, looks wrong or is slow, or an idea")
+            disabled: !root.diag?.available
+            onClicked: root.diag.ask()
+        }
+
+        Repeater {
+            model: root.reports
+
+            ColumnLayout {
+                id: report
+
+                required property var modelData
+                required property int index
+                property string words: ""
+                readonly property bool open: root.opened === report.modelData.id
+
+                Layout.fillWidth: true
+                spacing: Tokens.spacing.extraSmall / 2
+                onOpenChanged: {
+                    if (report.open && report.words === "")
+                        root.diag.showOne(report.modelData.id, said => report.words = said.shown);
+                }
+
+                RowButton {
+                    last: report.index === root.reports.length - 1 && !report.open
+                    icon: report.modelData.state === "sent" ? "outgoing_mail" : "draft"
+                    text: root.diag.reportTitle(report.modelData)
+                    subtext: root.diag.reportState(report.modelData)
+                    trailingIcon: report.open ? "expand_less" : "expand_more"
+                    onClicked: root.opened = report.open ? "" : report.modelData.id
+                }
+                NoteText {
+                    visible: report.open
+                    text: report.words
+                    textFormat: Text.PlainText
+                }
+                RowButton {
+                    visible: report.open && Boolean(root.diag?.canSend) && report.modelData.state !== "sent"
+                    icon: "send"
+                    text: Tr.tr("Send")
+                    onClicked: root.diag.send(report.modelData.id)
+                }
+                RowButton {
+                    visible: report.open
+                    last: true
+                    icon: "delete"
+                    text: Tr.tr("Delete")
+                    onClicked: root.diag.remove(report.modelData.id)
+                }
+            }
+        }
+
+        SectionHeader {
+            text: Tr.tr("Errors and performance")
+        }
 
         ToggleRow {
             first: true

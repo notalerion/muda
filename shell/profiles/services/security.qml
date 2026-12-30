@@ -333,7 +333,10 @@ Scope {
 
     function count(): void {
         root.left = Math.max(0, Math.round((root.net.until ?? 0) - Date.now() / 1000));
-        if (root.left > 0 && !question.running)
+        // Its message may lie in the centre for long: the next change needs its own
+        if (root.left === 0)
+            question.running = false;
+        else if (!question.running)
             question.ask();
     }
 
@@ -418,7 +421,7 @@ Scope {
             helper.call(["network"], said => {
                 if (said.raised)
                     root.load();
-                if (said.ok && said.unknown && !stranger.running)
+                if (said.ok && said.unknown)
                     stranger.ask(said.name);
             }, null);
     }
@@ -428,6 +431,7 @@ Scope {
 
         function ask(name: string): void {
             const clean = name.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+            running = false;
             command = ["notify-send", "-a", root.tr("Security"), "-i", "network-wireless", "-A", `home=${root.tr("Yes, home")}`, "-A", `other=${root.tr("No")}`, "--", root.tr("Is this a home network?"), root.tr("%1. In a home network your phone and your other computers may reach this one.").arg(clean)];
             running = true;
         }

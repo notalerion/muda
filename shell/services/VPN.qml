@@ -213,6 +213,7 @@ Singleton {
 
     function reportDisconnectFailure(reason: string): void {
         disconnectPending = false;
+        pendingSwitchProvider = "";
         connectedChanged(); // Force bindings to reeval (mainly for switches)
         if (GlobalConfig.utilities.toasts.vpnChanged)
             Toaster.toast(Tr.tr("VPN disconnection failed"), reason, "vpn_key_alert");
@@ -736,8 +737,11 @@ Singleton {
             }
         }
 
-        onExited: {
+        onExited: exitCode => {
             root.disconnectExited = true;
+            // Still connected: the other one is not to start at some later end
+            if (exitCode !== 0)
+                root.pendingSwitchProvider = "";
             statusCheckTimer.start();
         }
         stderr: StdioCollector {

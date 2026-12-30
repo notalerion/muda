@@ -1,4 +1,3 @@
-//@ pragma UseQApplication
 //@ pragma AppId muda-notepad
 //@ pragma ShellId muda-notepad
 // SPDX-License-Identifier: GPL-3.0-or-later
@@ -38,12 +37,44 @@ ShellRoot {
         readonly property var tab: tabs[current] ?? null
         readonly property var area: tab?.area ?? null
         readonly property real zoom: tab?.zoom ?? 1
-        readonly property string mono: ["Consolas", "Cascadia Mono", "Cascadia Mono NF", "Noto Sans Mono"].find(f => Qt.fontFamilies().includes(f)) ?? "monospace"
+        readonly property string mono: Glyphs.monoFont
         readonly property color paper: Qt.alpha(dark ? "#272727" : "#fdfdfd", clear > 0 ? 0.35 : 1)
         readonly property color strip: Qt.alpha(dark ? "#2d2d2d" : "#f9f9f9", clear > 0 ? 0.35 : 1)
         readonly property alias options: options
-        readonly property alias finder: finder
-        readonly property alias question: question
+        readonly property alias finder: finderProxy
+        readonly property alias question: questionProxy
+
+        QtObject {
+            id: finderProxy
+
+            readonly property string what: finderLoader.item?.what ?? ""
+            function show(replace: bool): void {
+                finderLoader.active = true;
+                finderLoader.item.show(replace);
+            }
+            function next(step: int): bool {
+                return finderLoader.item ? finderLoader.item.next(step) : false;
+            }
+        }
+
+        QtObject {
+            id: questionProxy
+
+            readonly property var asked: questionLoader.item?.asked ?? null
+            function ask(what: var): void {
+                questionLoader.active = true;
+                questionLoader.item.ask(what);
+            }
+        }
+
+        function plainUrl(url: url): string {
+            return decodeURIComponent(url.toString().replace(/^file:\/\//, ""));
+        }
+
+        function showSettings(): void {
+            settingsLoader.active = true;
+            settingsLoader.item.visible = true;
+        }
 
         function newTab(): var {
             const t = page.createObject(pages, { ui: window });
@@ -106,11 +137,13 @@ ShellRoot {
         }
 
         function askOpen(): void {
-            files.pick({ title: window.tr("Open"), many: true, filters: [window.tr("Text documents (*.txt)"), window.tr("All files (*)")], done: list => list.forEach(f => window.openFile(f)) });
+            filesLoader.active = true;
+            filesLoader.item.pick({ title: window.tr("Open"), many: true, filters: [window.tr("Text documents (*.txt)"), window.tr("All files (*)")], done: list => list.forEach(f => window.openFile(f)) });
         }
 
         function askPlace(t: var, then: var): void {
-            files.pick({ title: window.tr("Save As"), save: true, filters: [window.tr("Text documents (*.txt)"), window.tr("All files (*)")], done: list => t.saveAs(list[0], then) });
+            filesLoader.active = true;
+            filesLoader.item.pick({ title: window.tr("Save As"), save: true, filters: [window.tr("Text documents (*.txt)"), window.tr("All files (*)")], done: list => t.saveAs(list[0], then) });
         }
 
         function refuse(what: string): void {
@@ -181,8 +214,11 @@ ShellRoot {
             }
         }
 
-        Files {
-            id: files
+        Loader {
+            id: filesLoader
+
+            active: false
+            source: "kit/Files.qml"
         }
 
         // The print dialog, in a program of its own
@@ -422,16 +458,16 @@ ShellRoot {
                             { text: window.tr("Paste"), key: "Ctrl+V", off: !window.area?.canPaste, act: () => window.area.paste() },
                             { text: window.tr("Delete"), key: "Del", off: !some, act: () => window.area.remove(window.area.selectionStart, window.area.selectionEnd) },
                             null,
-                            { text: window.tr("Find"), key: "Ctrl+F", act: () => finder.show(false) },
-                            { text: window.tr("Find next"), key: "F3", off: !finder.what, act: () => finder.next(1) },
-                            { text: window.tr("Find previous"), key: "Shift+F3", off: !finder.what, act: () => finder.next(-1) },
-                            { text: window.tr("Replace"), key: "Ctrl+H", act: () => finder.show(true) },
+                            { text: window.tr("Find"), key: "Ctrl+F", act: () => window.finder.show(false) },
+                            { text: window.tr("Find next"), key: "F3", off: !window.finder.what, act: () => window.finder.next(1) },
+                            { text: window.tr("Find previous"), key: "Shift+F3", off: !window.finder.what, act: () => window.finder.next(-1) },
+                            { text: window.tr("Replace"), key: "Ctrl+H", act: () => window.finder.show(true) },
                             { text: window.tr("Go to"), key: "Ctrl+G", act: () => window.goTo() },
                             null,
                             { text: window.tr("Select all"), key: "Ctrl+A", act: () => window.area.selectAll() },
                             { text: window.tr("Time/Date"), key: "F5", act: () => window.stamp() },
                             null,
-                            { text: window.tr("Font"), act: () => settings.visible = true }
+                            { text: window.tr("Font"), act: () => window.showSettings() }
                         ]
                     }
                 }
@@ -467,7 +503,7 @@ ShellRoot {
                 ui: window
                 iconName: "settings"
                 hint: window.tr("Settings")
-                onClicked: settings.visible = true
+                onClicked: window.showSettings()
             }
 
             Rectangle {
@@ -508,18 +544,21 @@ ShellRoot {
             onDropped: event => {
                 if (!event.hasUrls)
                     return;
-                event.urls.forEach(u => window.openFile(files.plain(u)));
+                event.urls.forEach(u => window.openFile(window.plainUrl(u)));
                 event.accept();
             }
         }
 
-        Finder {
-            id: finder
+        Loader {
+            id: finderLoader
 
-            ui: window
+            active: false
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.top: menuRow.bottom
             anchors.topMargin: 8
+            sourceComponent: Finder {
+                ui: window
+            }
         }
 
         // --- Status bar ---
@@ -629,25 +668,32 @@ ShellRoot {
             }
         }
 
-        Settings {
-            id: settings
+        Loader {
+            id: settingsLoader
 
-            ui: window
+            active: false
             anchors.fill: parent
+            sourceComponent: Settings {
+                ui: window
+            }
         }
 
-        Question {
-            id: question
+        Loader {
+            id: questionLoader
 
-            ui: window
-            onAskedChanged: {
-                if (!asked)
-                    window.area?.forceActiveFocus();
+            active: false
+            anchors.fill: parent
+            sourceComponent: Question {
+                ui: window
+                onAskedChanged: {
+                    if (!asked)
+                        window.area?.forceActiveFocus();
+                }
             }
         }
 
         component Keys2: Shortcut {
-            enabled: question.asked === null
+            enabled: (questionLoader.item?.asked ?? null) === null
         }
 
         Keys2 { sequences: ["Ctrl+N", "Ctrl+T"]; onActivated: window.newTab() }
@@ -660,10 +706,10 @@ ShellRoot {
         Keys2 { sequence: "Ctrl+Shift+W"; onActivated: window.closeAll() }
         Keys2 { sequence: "Ctrl+Tab"; onActivated: window.show((window.current + 1) % window.tabs.length) }
         Keys2 { sequence: "Ctrl+Shift+Tab"; onActivated: window.show((window.current + window.tabs.length - 1) % window.tabs.length) }
-        Keys2 { sequence: "Ctrl+F"; onActivated: finder.show(false) }
-        Keys2 { sequence: "Ctrl+H"; onActivated: finder.show(true) }
-        Keys2 { sequence: "F3"; onActivated: finder.what ? finder.next(1) : finder.show(false) }
-        Keys2 { sequence: "Shift+F3"; onActivated: finder.next(-1) }
+        Keys2 { sequence: "Ctrl+F"; onActivated: window.finder.show(false) }
+        Keys2 { sequence: "Ctrl+H"; onActivated: window.finder.show(true) }
+        Keys2 { sequence: "F3"; onActivated: window.finder.what ? window.finder.next(1) : window.finder.show(false) }
+        Keys2 { sequence: "Shift+F3"; onActivated: window.finder.next(-1) }
         Keys2 { sequence: "Ctrl+G"; onActivated: window.goTo() }
         Keys2 { sequence: "Ctrl+P"; onActivated: window.printText() }
         Keys2 { sequence: "F5"; onActivated: window.stamp() }

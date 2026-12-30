@@ -21,7 +21,7 @@ if("plugin" IN_LIST ENABLE_MODULES)
 endif()
 
 if("shell" IN_LIST ENABLE_MODULES)
-    foreach(dir assets components daemons modules profiles services utils)
+    foreach(dir assets components daemons modules profiles services start utils)
         install(DIRECTORY ${dir} DESTINATION "${INSTALL_QSCONFDIR}" USE_SOURCE_PERMISSIONS)
     endforeach()
 

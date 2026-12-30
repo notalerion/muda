@@ -37,7 +37,7 @@ Popup {
 
     contentItem: Column {
         Repeater {
-            model: root.entries
+            model: root.visible ? root.entries : []
 
             Item {
                 id: entry

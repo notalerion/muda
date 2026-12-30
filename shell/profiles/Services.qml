@@ -323,6 +323,8 @@ Scope {
         id: taskbarService
 
         displays: displaysService
+        wm: wmService
+        wallpaper: wallpaperService
         onChanged: root.saveTaskbar()
     }
 

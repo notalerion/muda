@@ -36,9 +36,11 @@ Scope {
         interval: 5000
         running: true
         onTriggered: helper.call([""], said => {
-            if (!said.ok || said.new.length === 0 || notice.running)
+            if (!said.ok || said.new.length === 0)
                 return;
             const names = said.new.slice(0, 3).map(n => n.name).join(", ").replace(/&/g, "&amp;").replace(/</g, "&lt;");
+            // It runs as long as its message lies in the centre
+            notice.running = false;
             notice.command = ["notify-send", "-a", root.tr("Default apps"), "-i", "preferences-desktop-default-applications", "-A", `default=${root.tr("Choose")}`, "--", root.tr("You have new apps that can open this type of file"), names];
             notice.running = true;
         }, null)

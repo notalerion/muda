@@ -123,14 +123,17 @@ ShellRoot {
             Converter {
                 ui: window
                 kind: window.mode
-                rates: rates
+                rates: ratesLoader.item
             }
         }
 
-        Rates {
-            id: rates
+        Loader {
+            id: ratesLoader
 
-            wanted: window.mode === "currency"
+            active: window.mode === "currency"
+            sourceComponent: Rates {
+                wanted: window.mode === "currency"
+            }
         }
 
         Component {
@@ -150,17 +153,20 @@ ShellRoot {
         }
 
         // --- History and memory: beside the keys in a wide window, else over them ---
-        Records {
+        Loader {
             id: side
 
-            visible: window.keypad && parent.width >= 560
+            active: window.keypad && parent.width >= 560
+            visible: active
             anchors.right: parent.right
             y: 0
             width: Math.min(320, parent.width * 0.4)
             height: parent.height
-            ui: window
-            pad: keys
-            tabs: true
+            sourceComponent: Records {
+                ui: window
+                pad: keys
+                tabs: true
+            }
         }
 
         MouseArea {
@@ -182,13 +188,16 @@ ShellRoot {
             color: window.menu
             border.color: window.stroke
 
-            Records {
+            Loader {
                 anchors.fill: parent
                 anchors.bottomMargin: 8
-                ui: window
-                pad: keys
-                page: sheet.page || "history"
-                onPicked: sheet.page = ""
+                active: sheet.visible
+                sourceComponent: Records {
+                    ui: window
+                    pad: keys
+                    page: sheet.page || "history"
+                    onPicked: sheet.page = ""
+                }
             }
         }
 
@@ -226,7 +235,7 @@ ShellRoot {
                 anchors.fill: parent
                 anchors.topMargin: 44
                 clip: true
-                model: window.modes
+                model: nav.visible ? window.modes : []
                 boundsBehavior: Flickable.StopAtBounds
 
                 delegate: Item {

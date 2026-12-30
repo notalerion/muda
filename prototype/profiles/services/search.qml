@@ -37,7 +37,7 @@ Scope {
     property int textId: 0
     property int users: 0
 
-    readonly property string program: `${Quickshell.env("MUDA_MODULES_ROOT") || Qt.resolvedUrl("../../../modules").toString().replace(/^file:\/\//, "")}/../build/plugins/muda-find`
+    readonly property string program: `${Quickshell.env("MUDA_MODULES_ROOT") || Quickshell.shellPath("../modules")}/../build/plugins/muda-find`
     readonly property string home: Quickshell.env("HOME")
 
     // One call for each panel that opens, end() when it closes

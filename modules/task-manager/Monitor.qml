@@ -10,7 +10,8 @@ Scope {
 
     property bool awake: true
     property string ownName: root.tr("Task Manager")
-    property string page: options.startPage
+    readonly property string askedPage: Quickshell.env("MUDA_TASK_PAGE") || ""
+    property string page: pages.includes(askedPage) ? askedPage : options.startPage
     readonly property var pages: ["processes", "performance", "startup", "services"]
 
     property var facts: ({ model: "", sockets: 1, cores: 1, threads: 1, base: 0, caches: ({}), virtual: false })
@@ -34,8 +35,9 @@ Scope {
 
     // --- Performance ---
     property string device: "cpu"
-    readonly property var devices: root.machine ? root.describe(root.machine) : []
+    readonly property var devices: root.page === "performance" && root.machine?.full ? root.describe(root.machine) : []
     readonly property var current: root.devices.find(d => d.id === root.device) ?? root.devices[0] ?? null
+    onDeviceChanged: if (root.page === "performance") root.tellPage()
 
     // --- Startup and services ---
     property string selectedStartup: ""
@@ -64,7 +66,7 @@ Scope {
     }
 
     function tellPage(): void {
-        root.send({ do: "view", page: root.awake && options.interval > 0 ? root.page : "", interval: options.interval || 1 });
+        root.send({ do: "view", page: root.awake && options.interval > 0 ? root.page : "", device: root.device, interval: options.interval || 1 });
     }
 
     onPageChanged: {
@@ -99,7 +101,7 @@ Scope {
 
         id: optionsFile
         onLoaded: Qt.callLater(() => {
-            if (root.pages.includes(options.startPage))
+            if (!root.pages.includes(root.askedPage) && root.pages.includes(options.startPage))
                 root.page = options.startPage;
             options.ready = true;
         })
@@ -110,7 +112,7 @@ Scope {
         id: source
 
         running: true
-        command: ["python3", "-I", Qt.resolvedUrl("monitor.py").toString().replace("file://", "")]
+        command: ["python3", "-I", Quickshell.shellPath("monitor.py")]
         stdinEnabled: true
         onStarted: root.tellPage()
         stdout: SplitParser {
@@ -125,9 +127,11 @@ Scope {
             root.facts = message;
             break;
         case "machine":
-            root.remember(message);
+            if (message.full)
+                root.remember(message);
             root.machine = message;
-            root.ticks += 1;
+            if (message.full)
+                root.ticks += 1;
             break;
         case "tasks":
             root.tasks = message.items;
@@ -289,7 +293,6 @@ Scope {
 
     FileView {
         path: `${Quickshell.env("XDG_CACHE_HOME") || `${Quickshell.env("HOME")}/.cache`}/muda/app-icons.json`
-        blockLoading: true
         watchChanges: true
         printErrors: false
         onFileChanged: reload()
@@ -305,7 +308,6 @@ Scope {
     component RoleFile: FileView {
         property var roles: ({})
 
-        blockLoading: true
         printErrors: false
         onPathChanged: roles = {}
         onLoaded: {
@@ -489,13 +491,13 @@ Scope {
     function openLocation(row: var): void {
         const folder = String(row?.exe ?? "").replace(/\/[^/]*$/, "");
         if (folder)
-            Quickshell.execDetached([Qt.resolvedUrl("../files/open").toString().replace("file://", ""), folder]);
+            Quickshell.execDetached([Quickshell.shellPath("../files/open"), folder]);
     }
 
     // The program that also has open ports, logs and who starts by itself
     function openServices(): void {
         const id = root.selectedService.split("|");
-        Quickshell.execDetached([Qt.resolvedUrl("../services/open").toString().replace("file://", ""), id.length > 1 ? `${id[0]}:${id[1]}` : ""]);
+        Quickshell.execDetached([Quickshell.shellPath("../services/open"), id.length > 1 ? `${id[0]}:${id[1]}` : ""]);
     }
 
     function runNew(command: string): void {

@@ -216,6 +216,17 @@ PanelWindow {
     }
 
     readonly property var layoutData: {
+        if (!root.committed || (!root.warmed && !root.open)) {
+            return {
+                rows: [],
+                flat: [],
+                allItems: [],
+                allStartModelIdx: -1,
+                allTopY: 0,
+                rowToModel: ({}),
+                totalH: 0
+            };
+        }
         const q = root.trimmedQuery;
         const cols = root.columnCount;
         let blocks = [];
@@ -790,7 +801,8 @@ PanelWindow {
     Component.onCompleted: {
         if (root.bus && typeof root.bus.isOpen === "function")
             root.open = Boolean(root.bus.isOpen("launcher", root.screenNameKey));
-        root.syncRowsModel();
+        if (root.warmed || root.open)
+            root.syncRowsModel();
     }
 
     onOpenChanged: {

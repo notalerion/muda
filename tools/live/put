@@ -10,6 +10,7 @@ for r in "$HOME"/.local/share/muda/releases/*/; do
         [[ -x $f ]] || chmod 644 "$r$f"
         [[ $f != shell/* ]] || { mkdir -p "$r$q/$(dirname "${f#shell/}")"; cp "$f" "$r$q/${f#shell/}"; [[ ! -x $f ]] || chmod +x "$r$q/${f#shell/}"; }
     done
+    python3 tools/build/local-qml.py "$r/build/prefix" # new files need their line in a qmldir
     e=$r/build/plugins/muda-explorer.so
     cmp -s build/plugins/muda-explorer.so "$e" || { cp build/plugins/muda-explorer.so "$e.new" && mv "$e.new" "$e"; } # an open Dolphin has it in use
 done

@@ -100,6 +100,7 @@ Item {
                     Layout.preferredHeight: Layout.preferredWidth * implicitHeight / Math.max(1, implicitWidth)
 
                     asynchronous: true
+                    cache: false
                     source: Paths.absolutePath(Config.paths.noNotifsPic)
                     fillMode: Image.PreserveAspectFit
                     sourceSize.width: clipRect.width * 0.8 * ((QsWindow.window as QsWindow)?.devicePixelRatio ?? 1)

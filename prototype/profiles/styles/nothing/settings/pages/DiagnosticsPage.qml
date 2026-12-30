@@ -27,6 +27,52 @@ Column {
 
     Group {
         kit: root.kit
+        title: root.tr("Feedback")
+
+        Line {
+            kit: root.kit
+            title: root.tr("Report a problem")
+            sub: root.tr("Something does not work, looks wrong or is slow, or an idea")
+            actions: [{ text: root.tr("Report"), off: !root.diag?.available, run: () => root.diag.ask() }]
+        }
+        Repeater {
+            model: root.diag?.reports ?? []
+
+            Column {
+                id: report
+
+                required property var modelData
+                property string words: ""
+                readonly property bool open: root.opened === report.modelData.id
+
+                width: parent?.width ?? 0
+                onOpenChanged: {
+                    if (report.open && report.words === "")
+                        root.diag.showOne(report.modelData.id, said => report.words = said.shown);
+                }
+
+                Line {
+                    kit: root.kit
+                    clickable: true
+                    title: root.diag.reportTitle(report.modelData)
+                    sub: root.diag.reportState(report.modelData)
+                    actions: [
+                        ...(root.diag?.canSend && report.modelData.state !== "sent" ? [{ text: root.tr("Send"), run: () => root.diag.send(report.modelData.id) }] : []),
+                        { text: root.tr("Delete"), bad: true, run: () => root.diag.remove(report.modelData.id) }
+                    ]
+                    onClicked: root.opened = report.open ? "" : report.modelData.id
+                }
+                Words {
+                    kit: root.kit
+                    visible: report.open
+                    text: report.open ? report.words : ""
+                }
+            }
+        }
+    }
+
+    Group {
+        kit: root.kit
         title: root.tr("Diagnostics")
 
         Toggle {

@@ -8,8 +8,10 @@
   "match": [
     {
       "dbus": "session:org.razer"
-    }
+    },
+    { "usb": "1532:*" }
   ],
+  "system": { "packages": ["openrazer-daemon", "openrazer-driver-dkms"], "groups": ["openrazer"] },
   "light": [
     {
       "id": "razer",

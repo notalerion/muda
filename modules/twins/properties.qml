@@ -764,7 +764,7 @@ ShellRoot {
                 PushButton {
                     ui: window
                     text: window.tr("Open File Location")
-                    onClicked: Quickshell.execDetached([Qt.resolvedUrl("../files/open").toString().replace("file://", ""), "--select", window.item.app.file])
+                    onClicked: Quickshell.execDetached([Quickshell.shellPath("../files/open"), "--select", window.item.app.file])
                 }
             }
 

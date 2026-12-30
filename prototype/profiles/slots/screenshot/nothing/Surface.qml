@@ -8,11 +8,10 @@ import Quickshell
 import Quickshell.Wayland
 import "../../../styles/nothing"
 
-// qmllint disable uncreatable-type
-PanelWindow {
-    // qmllint enable uncreatable-type
+Scope {
     id: root
 
+    property ShellScreen screen: null
     required property var tokens
     required property var services
     required property var bus
@@ -24,9 +23,11 @@ PanelWindow {
 
     readonly property bool surfaceReady: true
     readonly property bool mustMap: false
-    readonly property string surfaceNamespace: WlrLayershell.namespace
+    readonly property string surfaceNamespace: "muda-proto-screenshot-nothing"
     readonly property int reportedExclusiveZone: 0
     readonly property string screenName: root.screen ? root.screen.name : ""
+    readonly property bool visible: Boolean((winLoader.item as PanelWindow)?.visible)
+    readonly property bool backingWindowVisible: Boolean((winLoader.item as PanelWindow)?.backingWindowVisible)
 
     function runPendingAction(): void {
         const fn = root.pendingAction;
@@ -87,21 +88,6 @@ PanelWindow {
         onTriggered: root.runPendingAction()
     }
 
-    visible: root.committed && root.open
-    color: "transparent"
-
-    anchors {
-        top: true
-        bottom: true
-        left: true
-        right: true
-    }
-
-    WlrLayershell.namespace: "muda-proto-screenshot-nothing"
-    WlrLayershell.layer: WlrLayer.Overlay
-    WlrLayershell.exclusionMode: ExclusionMode.Ignore
-    WlrLayershell.keyboardFocus: root.visible ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
-
     GlyphTheme {
         id: glyphTheme
 
@@ -140,17 +126,39 @@ PanelWindow {
     }
 
     Loader {
-        id: panelLoader
+        id: winLoader
 
-        anchors.fill: parent
-        active: root.visible
+        active: root.committed && root.open
 
-        sourceComponent: NothingRegionSelection {
-            services: root.services
-            theme: glyphTheme
-            targetScreen: root.screen
-            onCloseRequested: root.closeAllMonitors()
-            onDeferredActionRequested: fn => root.closeAndRun(fn)
+        // qmllint disable uncreatable-type
+        sourceComponent: PanelWindow {
+            // qmllint enable uncreatable-type
+            id: win
+
+            screen: root.screen
+            visible: root.committed && root.open
+            color: "transparent"
+
+            anchors {
+                top: true
+                bottom: true
+                left: true
+                right: true
+            }
+
+            WlrLayershell.namespace: root.surfaceNamespace
+            WlrLayershell.layer: WlrLayer.Overlay
+            WlrLayershell.exclusionMode: ExclusionMode.Ignore
+            WlrLayershell.keyboardFocus: win.visible ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
+
+            NothingRegionSelection {
+                anchors.fill: parent
+                services: root.services
+                theme: glyphTheme
+                targetScreen: root.screen
+                onCloseRequested: root.closeAllMonitors()
+                onDeferredActionRequested: fn => root.closeAndRun(fn)
+            }
         }
     }
 }

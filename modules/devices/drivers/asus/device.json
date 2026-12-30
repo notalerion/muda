@@ -17,6 +17,7 @@
       "path": "/sys/class/firmware-attributes/asus-armoury"
     }
   ],
+  "system": { "packages": ["asusctl"] },
   "light": [
     {
       "id": "keyboard",

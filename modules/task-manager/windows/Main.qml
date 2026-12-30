@@ -244,11 +244,14 @@ FocusScope {
                 onClicked: button.clicked()
             }
 
-            Hint {
-                ui: main
-                text: button.label
-                shown: navMouse.containsMouse && !main.wide
-                side: true
+            Loader {
+                active: navMouse.containsMouse && !main.wide && button.label !== ""
+                sourceComponent: Hint {
+                    ui: main
+                    text: button.label
+                    shown: true
+                    side: true
+                }
             }
         }
 
@@ -321,7 +324,7 @@ FocusScope {
                     iconName: "new-task"
                     text: main.monitor?.tr("Run new task") ?? ""
                     visible: main.monitor?.page !== "settings"
-                    onClicked: runDialog.show()
+                    onClicked: main.askingRun = true
                 }
 
                 Rectangle {
@@ -420,45 +423,59 @@ FocusScope {
         }
 
         // Dialogs and refusals
-        Notice {
-            ui: main
+        Loader {
+            active: (main.monitor?.notice ?? "") !== ""
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.bottom: parent.bottom
             anchors.bottomMargin: 16
+            sourceComponent: Notice {
+                ui: main
+            }
         }
     }
 
-    Question {
-        id: endDialog
+    property bool askingRun: false
 
-        readonly property var asked: main.monitor?.asking ?? null
+    Loader {
+        anchors.fill: parent
+        active: (main.monitor?.asking ?? null) !== null
+        sourceComponent: Question {
+            readonly property var asked: main.monitor?.asking ?? null
 
-        ui: main
-        shown: asked !== null
-        title: main.monitor?.tr("Do you want to end %1?").arg(asked?.name ?? "") ?? ""
-        body: asked?.system ? main.monitor.tr("It belongs to the system. Ending it can make the computer unstable or shut it down.") : main.monitor?.tr("Your session needs it. Ending it can close the desktop, and you lose what is not saved.") ?? ""
-        accept: asked?.accept ?? ""
-        onAccepted: main.monitor.end(asked)
-        onCancelled: main.monitor.asking = null
+            ui: main
+            shown: asked !== null
+            title: main.monitor?.tr("Do you want to end %1?").arg(asked?.name ?? "") ?? ""
+            body: asked?.system ? main.monitor.tr("It belongs to the system. Ending it can make the computer unstable or shut it down.") : main.monitor?.tr("Your session needs it. Ending it can close the desktop, and you lose what is not saved.") ?? ""
+            accept: asked?.accept ?? ""
+            onAccepted: main.monitor.end(asked)
+            onCancelled: main.monitor.asking = null
+        }
     }
 
-    Question {
-        id: runDialog
+    Loader {
+        anchors.fill: parent
+        active: main.askingRun
+        onLoaded: item.show()
+        sourceComponent: Question {
+            function show(): void {
+                shown = true;
+                input = "";
+            }
 
-        function show(): void {
-            shown = true;
-            input = "";
+            ui: main
+            title: main.monitor?.tr("Create new task") ?? ""
+            body: main.monitor?.tr("Type the name of a program or a command, and it opens for you.") ?? ""
+            prompt: main.monitor?.tr("Open:") ?? ""
+            accept: main.monitor?.tr("OK") ?? ""
+            onAccepted: {
+                main.monitor.runNew(input);
+                shown = false;
+                main.askingRun = false;
+            }
+            onCancelled: {
+                shown = false;
+                main.askingRun = false;
+            }
         }
-
-        ui: main
-        title: main.monitor?.tr("Create new task") ?? ""
-        body: main.monitor?.tr("Type the name of a program or a command, and it opens for you.") ?? ""
-        prompt: main.monitor?.tr("Open:") ?? ""
-        accept: main.monitor?.tr("OK") ?? ""
-        onAccepted: {
-            main.monitor.runNew(input);
-            shown = false;
-        }
-        onCancelled: shown = false
     }
 }

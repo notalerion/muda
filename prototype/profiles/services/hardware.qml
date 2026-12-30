@@ -727,7 +727,7 @@ Scope {
         Quickshell.execDetached(["notify-send", "-e", "-u", "low", "-t", "1800", "-a", root.tr("Devices"), "-i", icon, "-h", "string:x-canonical-private-synchronous:muda-hardware", "--", title, text.replace(/&/g, "&amp;").replace(/</g, "&lt;")]);
     }
 
-    readonly property string engine: `${Quickshell.env("MUDA_MODULES_ROOT") || Qt.resolvedUrl("../../../modules").toString().replace(/^file:\/\//, "")}/devices/devices.py`
+    readonly property string engine: `${Quickshell.env("MUDA_MODULES_ROOT") || Quickshell.shellPath("../modules")}/devices/devices.py`
 
     HelperProcess {
         id: helper

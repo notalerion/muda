@@ -3,13 +3,14 @@
 """Data source of the task manager window. Reads /proc and /sys, standard library only.
 
 Writes one JSON object per line. Reads commands from stdin, one JSON object per line:
-  {"do": "view", "page": "processes"|"performance"|"startup"|"services"|"", "interval": 1.0}
-                                          what to sample; "" (window hidden) samples nothing
+  {"do": "view", "page": "processes"|"performance"|"startup"|"services"|"settings"|"", "device": "cpu", "interval": 1.0}
+                                          what to sample; "" or unseen window samples nothing
   {"do": "end", "tasks": [[pid, start], ...]}   end these processes, never a reused pid
   {"do": "startup", "id": "x.desktop", "on": true}
   {"do": "service", "name": "x.service", "user": true, "verb": "start"|"stop"|"restart"}
 Ends when stdin closes, so nothing stays behind when the window is gone.
 """
+import fcntl
 import json
 import os
 import pwd
@@ -24,6 +25,7 @@ import time
 from pathlib import Path
 
 ME = os.getuid()
+OWN_PID = os.getppid()
 TICK = os.sysconf("SC_CLK_TCK")
 PAGE = os.sysconf("SC_PAGE_SIZE")
 CPUS = os.cpu_count() or 1
@@ -36,12 +38,28 @@ CRITICAL = {"hyprland", "start-hyprland", "quickshell", "qs", "xwayland", "syste
 
 CRITICAL_SERVICES = re.compile(r"(dbus|pipewire|wireplumber|systemd-|user@|session-|xdg-desktop-portal|polkit|sddm|greetd|"
                                r"gdm|lightdm|hypr|muda|wayland-|uwsm|quickshell|graphical-session)")
+RE_NUM_VER = re.compile(r"[\d.]+")
+RE_INTERP = re.compile(r"(python|perl|ruby|node|bash|sh|zsh|electron)[\d.]*")
+RE_SCRIPT = re.compile(r"\S*/[^/\s]+")
+RE_IO = re.compile(r"^(?:read|write)_bytes: (\d+)", re.M)
+RE_DRM_CLIENT = re.compile(r"^drm-client-id:\s*(\d+)", re.M)
+RE_DRM_ENGINE = re.compile(r"^drm-engine-(?!capacity)\S+:\s*(\d+) ns", re.M)
+RE_MEMINFO = re.compile(r"^(\S+):\s+(\d+)", re.M)
+RE_SKIP_BLOCK = re.compile(r"(loop|ram|zram|dm-|md|sr|fd)")
 
 
 def read(path):
     try:
         with open(path, encoding="utf-8", errors="replace") as f:
             return f.read()
+    except OSError:
+        return ""
+
+
+def read_first_line(path):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            return f.readline()
     except OSError:
         return ""
 
@@ -70,11 +88,135 @@ def user_name(uid, seen={}):
     return seen[uid]
 
 
+class Hypr:
+    """Direct UNIX-socket link to Hyprland: tracks windows and whether Task Manager is actually seen."""
+
+    VIS_EVENTS = ("openwindow>>", "closewindow>>", "movewindow>>", "movewindowv2>>",
+                  "workspace>>", "workspacev2>>", "activespecial>>", "activespecialv2>>",
+                  "focusedmon>>", "focusedmonv2>>", "monitoradded>>", "monitorremoved>>", "pin>>")
+    TITLE_EVENTS = ("windowtitle>>", "windowtitlev2>>")
+
+    def __init__(self):
+        sig = os.environ.get("HYPRLAND_INSTANCE_SIGNATURE", "")
+        xdg = os.environ.get("XDG_RUNTIME_DIR", "")
+        base = f"{xdg}/hypr/{sig}" if sig and xdg else ""
+        self.cmd_path = f"{base}/.socket.sock" if base and os.path.exists(f"{base}/.socket.sock") else ""
+        self.evt_path = f"{base}/.socket2.sock" if base and os.path.exists(f"{base}/.socket2.sock") else ""
+        self.sock = None
+        self.buf = ""
+        self.dirty = True
+        self.clients = []
+        self.seen = True
+        self.connect()
+        if self.cmd_path:
+            self.refresh()
+
+    def connect(self):
+        if not self.evt_path or self.sock is not None:
+            return
+        try:
+            s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            s.settimeout(0.5)
+            s.connect(self.evt_path)
+            s.setblocking(False)
+            self.sock = s
+        except OSError:
+            self.sock = None
+
+    def query(self, payload):
+        if not self.cmd_path:
+            return None
+        try:
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+                s.settimeout(0.5)
+                s.connect(self.cmd_path)
+                s.sendall(payload)
+                parts = []
+                while True:
+                    chunk = s.recv(65536)
+                    if not chunk:
+                        break
+                    parts.append(chunk)
+            return json.loads(b"".join(parts).decode("utf-8", "replace"))
+        except (OSError, ValueError):
+            return None
+
+    def refresh(self):
+        if not self.cmd_path:
+            self.dirty = False
+            return
+        found = self.query(b"j/clients")
+        if not isinstance(found, list):
+            return
+        self.clients = [{"pid": w.get("pid", 0), "class": w.get("class", ""), "title": w.get("title", "")} for w in found]
+        mine = [w for w in found if w.get("pid") == OWN_PID or w.get("class") == "muda-task-manager"]
+        if mine:
+            monitors = self.query(b"j/monitors")
+            active_ws, active_special = set(), set()
+            if isinstance(monitors, list):
+                for m in monitors:
+                    if m.get("disabled"):
+                        continue
+                    ws_id = (m.get("activeWorkspace") or {}).get("id")
+                    if ws_id is not None:
+                        active_ws.add(ws_id)
+                    sp_name = (m.get("specialWorkspace") or {}).get("name")
+                    if sp_name:
+                        active_special.add(sp_name)
+
+            def window_seen(w):
+                if not w.get("mapped", True) or w.get("hidden", False) or not w.get("visible", True):
+                    return False
+                ws = w.get("workspace") or {}
+                name = ws.get("name") or ""
+                if name == "special:minimized":
+                    return False
+                if w.get("pinned"):
+                    return True
+                if name.startswith("special:"):
+                    return name in active_special
+                return not active_ws or ws.get("id") in active_ws
+
+            self.seen = any(window_seen(w) for w in mine)
+        self.dirty = False
+
+    def windows(self):
+        if self.dirty or self.sock is None:
+            self.refresh()
+        return self.clients
+
+    def on_readable(self):
+        if self.sock is None:
+            return False
+        try:
+            raw = self.sock.recv(65536)
+        except BlockingIOError:
+            return False
+        except OSError:
+            raw = b""
+        if not raw:
+            try:
+                self.sock.close()
+            except OSError:
+                pass
+            self.sock = None
+            return False
+        *lines, self.buf = (self.buf + raw.decode("utf-8", "replace")).split("\n")
+        was_seen = self.seen
+        if any(line.startswith(self.VIS_EVENTS) for line in lines):
+            self.refresh()
+        elif any(line.startswith(self.TITLE_EVENTS) for line in lines):
+            self.dirty = True
+        return not was_seen and self.seen
+
+
 class Processes:
     def __init__(self):
         self.known = {}   # pid -> facts that never change while the start time is the same
-        self.before = {}  # pid -> (cpu ticks, disk bytes, gpu ns)
-        self.sockets = {}
+        self.before = {}  # pid -> (start, cpu ticks, disk bytes, gpu ns)
+        self.sockets = {}  # socket inode -> cumulative tcp bytes
+        self.inode_pid = {}  # socket inode -> pid
+        self.nl = None
         self.at = 0.0
         self.scan = 0
 
@@ -99,12 +241,12 @@ class Processes:
             exe = args[0] if args else ""
         name = os.path.basename(exe) or comm
         # Some programs are stored under their version number
-        if re.fullmatch(r"[\d.]+", name):
+        if RE_NUM_VER.fullmatch(name):
             name = os.path.basename(args[0]) if args else comm
         # An interpreter is not what the user started: show the script
-        if re.fullmatch(r"(python|perl|ruby|node|bash|sh|zsh|electron)[\d.]*", name):
+        if RE_INTERP.fullmatch(name):
             script = next((a for a in args[1:] if a), "")
-            if re.fullmatch(r"\S*/[^/\s]+", script):
+            if RE_SCRIPT.fullmatch(script):
                 name = os.path.basename(script)
         name = name[:60]
         try:
@@ -112,7 +254,7 @@ class Processes:
         except OSError:
             uid = -1
         new = {"start": start, "comm": comm, "name": name, "exe": exe, "uid": uid, "user": user_name(uid),
-               "gpu": None, "command": " ".join(args)[:300],
+               "gpu": None, "no_drm": set(), "command": " ".join(args)[:300],
                "critical": name.lower() in CRITICAL or comm.lower() in CRITICAL}
         self.known[pid] = new
         return new
@@ -121,47 +263,123 @@ class Processes:
         """Time on the graphics card. Which files belong to it is looked up now and then only"""
         if facts["uid"] != ME:
             return 0
-        if facts["gpu"] is None or self.scan % 8 == pid % 8:
+        if facts["gpu"] is None or self.scan % 16 == pid % 16:
             found = []
+            no_drm = facts["no_drm"]
             try:
                 for fd in os.scandir(f"/proc/{pid}/fd"):
-                    if os.readlink(fd.path).startswith("/dev/dri/"):
+                    if fd.name not in no_drm and os.readlink(fd.path).startswith("/dev/dri/"):
                         found.append(fd.name)
             except OSError:
                 pass
             facts["gpu"] = found
-        total, clients = 0, set()
+        total, clients, active_fds = 0, set(), []
         for fd in facts["gpu"]:
             text = read(f"/proc/{pid}/fdinfo/{fd}")
-            client = re.search(r"^drm-client-id:\s*(\d+)", text, re.M)
+            if "drm-engine-" not in text:
+                facts["no_drm"].add(fd)
+                continue
+            active_fds.append(fd)
+            client = RE_DRM_CLIENT.search(text)
             if not client or client[1] in clients:
                 continue
             clients.add(client[1])
-            total += sum(int(n) for n in re.findall(r"^drm-engine-(?!capacity)\S+:\s*(\d+) ns", text, re.M))
+            total += sum(int(n) for n in RE_DRM_ENGINE.findall(text))
+        facts["gpu"] = active_fds
         return total
 
+    def refresh_socket_owners(self, wanted_inodes):
+        for entry in os.listdir("/proc"):
+            if not entry.isdigit():
+                continue
+            pid = int(entry)
+            try:
+                for fd in os.scandir(f"/proc/{pid}/fd"):
+                    try:
+                        link = os.readlink(fd.path)
+                    except OSError:
+                        continue
+                    if link.startswith("socket:[") and link.endswith("]"):
+                        ino = int(link[8:-1])
+                        self.inode_pid[ino] = pid
+                        wanted_inodes.discard(ino)
+                        if not wanted_inodes:
+                            return
+            except OSError:
+                continue
+
     def network(self, seconds):
-        """Bytes of each process over TCP, from the kernel's own socket counters"""
-        code, out, _ = run("ss", "-tinpH", timeout=2)
-        if code:
+        """Bytes of each process over TCP, directly from kernel NETLINK_SOCK_DIAG (zero subprocesses)."""
+        if self.nl is None:
+            try:
+                self.nl = socket.socket(socket.AF_NETLINK, socket.SOCK_RAW, 4)
+                self.nl.settimeout(0.5)
+            except OSError:
+                return {}
+        now, deltas, unknown = {}, {}, set()
+        states = 0xFFF & ~((1 << 10) | (1 << 6))  # skip LISTEN and TIME_WAIT
+        try:
+            for seq, family in ((1, socket.AF_INET), (2, socket.AF_INET6)):
+                req = struct.pack("=BBBxIII48s", family, socket.IPPROTO_TCP, 2, states, 0, 0, b"\0" * 48)
+                self.nl.sendall(struct.pack("=IHHII", 72, 20, 0x301, seq, 0) + req)
+                done = False
+                while not done:
+                    data = self.nl.recv(65536)
+                    off, end = 0, len(data)
+                    while off + 16 <= end:
+                        nlen, ntype, _, _, _ = struct.unpack_from("=IHHII", data, off)
+                        if nlen < 16 or ntype in (2, 3):  # NLMSG_ERROR or NLMSG_DONE
+                            done = True
+                            break
+                        if ntype == 20 and off + nlen <= end and nlen >= 88:
+                            inode = struct.unpack_from("=I", data, off + 84)[0]
+                            if inode:
+                                count = 0
+                                aoff, aend = off + 88, off + nlen
+                                while aoff + 4 <= aend:
+                                    alen, atype = struct.unpack_from("=HH", data, aoff)
+                                    if alen < 4:
+                                        break
+                                    if (atype & 0x7FFF) == 2:  # INET_DIAG_INFO -> struct tcp_info
+                                        plen = alen - 4
+                                        if plen >= 232:
+                                            rx = struct.unpack_from("=Q", data, aoff + 4 + 128)[0]
+                                            tx = struct.unpack_from("=Q", data, aoff + 4 + 224)[0]
+                                            count = rx + tx
+                                        elif plen >= 136:
+                                            acked, rx = struct.unpack_from("=QQ", data, aoff + 4 + 120)
+                                            count = acked + rx
+                                        break
+                                    aoff += (alen + 3) & ~3
+                                now[inode] = count
+                                prev = self.sockets.get(inode)
+                                if prev is not None and count > prev:
+                                    deltas[inode] = count - prev
+                                    pid = self.inode_pid.get(inode)
+                                    if not pid or not os.path.exists(f"/proc/{pid}"):
+                                        unknown.add(inode)
+                        off += (nlen + 3) & ~3
+        except OSError:
+            try:
+                self.nl.close()
+            except OSError:
+                pass
+            self.nl = None
             return {}
-        now, rates, pid = {}, {}, None
-        for line in out.splitlines():
-            if not line[:1].isspace():
-                owner = re.search(r"pid=(\d+)", line)
-                pid = int(owner[1]) if owner else None
-                key = " ".join(line.split()[3:5])
-                continue
-            if pid is None:
-                continue
-            count = sum(int(n) for n in re.findall(r"bytes_(?:sent|received):(\d+)", line))
-            now[key] = count
-            if key in self.sockets:
-                rates[pid] = rates.get(pid, 0) + max(0, count - self.sockets[key]) / seconds
+
         self.sockets = now
+        if unknown:
+            self.refresh_socket_owners(unknown)
+        if len(self.inode_pid) > len(now) * 2 + 64:
+            self.inode_pid = {ino: p for ino, p in self.inode_pid.items() if ino in now}
+        rates = {}
+        for ino, diff in deltas.items():
+            pid = self.inode_pid.get(ino)
+            if pid:
+                rates[pid] = rates.get(pid, 0.0) + diff / seconds
         return rates
 
-    def sample(self):
+    def sample(self, want_gpu=False):
         now = time.monotonic()
         seconds = max(0.05, now - self.at) if self.at else 0
         self.at = now
@@ -185,15 +403,17 @@ class Processes:
             private = (int(memory[1]) - int(memory[2])) * PAGE if len(memory) > 2 else 0
             disk = 0
             if facts["uid"] == ME:
-                disk = sum(int(n) for n in re.findall(r"^(?:read|write)_bytes: (\d+)", read(f"/proc/{pid}/io"), re.M))
-            ticks, gpu = int(f[11]) + int(f[12]), self.gpu_ns(pid, facts)
+                disk = sum(int(n) for n in RE_IO.findall(read(f"/proc/{pid}/io")))
+            ticks = int(f[11]) + int(f[12])
+            gpu = self.gpu_ns(pid, facts) if want_gpu else 0
             before[pid] = (start, ticks, disk, gpu)
             old = self.before.get(pid)
             cpu_rate = disk_rate = gpu_rate = 0
             if old and old[0] == start and seconds:
                 cpu_rate = max(0, ticks - old[1]) / TICK / seconds / CPUS * 100
                 disk_rate = max(0, disk - old[2]) / seconds
-                gpu_rate = min(100, max(0, gpu - old[3]) / 1e9 / seconds * 100)
+                if want_gpu:
+                    gpu_rate = min(100, max(0, gpu - old[3]) / 1e9 / seconds * 100)
             rows.append({"pid": pid, "ppid": parent, "start": start, "name": facts["name"], "exe": facts["exe"],
                          "command": facts["command"], "user": facts["user"], "mine": facts["uid"] == ME,
                          "critical": facts["critical"], "stopped": f[0] in "Tt", "cpu": round(cpu_rate, 2),
@@ -202,16 +422,6 @@ class Processes:
         self.known = {pid: facts for pid, facts in self.known.items() if pid in before}
         self.before = before
         return rows
-
-
-def windows():
-    """Process id -> class and title of its windows: what has one is an app"""
-    code, out, _ = run("hyprctl", "-j", "clients", timeout=2)
-    try:
-        found = json.loads(out) if not code else []
-    except ValueError:
-        found = []
-    return [{"pid": w.get("pid", 0), "class": w.get("class", ""), "title": w.get("title", "")} for w in found]
 
 
 def grouped(rows, open_windows):
@@ -279,7 +489,6 @@ def grouped(rows, open_windows):
 
 def address(name):
     """IPv4 address of a network card"""
-    import fcntl
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
         try:
             return socket.inet_ntoa(fcntl.ioctl(s, 0x8915, struct.pack("256s", name.encode()[:15]))[20:24])
@@ -290,11 +499,28 @@ def address(name):
 class Machine:
     def __init__(self):
         self.cpu_before = []
+        self.cpu_total_before = None
         self.io_before = {}
         self.net_before = {}
+        self.net_speeds = {}
         self.at = 0.0
-        self.facts = self.look_up()
-        self.disks = self.find_disks()
+        self.facts = None
+        self.disks = None
+        self.disk_names = [
+            p.name for p in sorted(Path("/sys/block").iterdir())
+            if not RE_SKIP_BLOCK.match(p.name) and number(p / "size")
+        ] if Path("/sys/block").is_dir() else []
+        self.gpu_cards = [
+            card / "device" for card in sorted(Path("/sys/class/drm").glob("card[0-9]*"))
+            if "-" not in card.name and (card / "device/gpu_busy_percent").exists()
+        ] if Path("/sys/class/drm").is_dir() else []
+
+    def ensure_facts(self):
+        if self.facts is None:
+            self.facts = self.look_up()
+        if self.disks is None:
+            self.disks = self.find_disks()
+        return self.facts
 
     @staticmethod
     def look_up():
@@ -336,7 +562,7 @@ class Machine:
 
         disks = []
         for path in sorted(Path("/sys/block").iterdir()):
-            if re.match(r"(loop|ram|zram|dm-|md|sr|fd)", path.name) or not number(path / "size"):
+            if RE_SKIP_BLOCK.match(path.name) or not number(path / "size"):
                 continue
             where = sorted(set(places(path)), key=lambda p: (p != "/", len(p)))
             kind = "HDD" if number(path / "queue/rotational") else "SSD"
@@ -348,6 +574,17 @@ class Machine:
                           "size": number(path / "size") * 512, "mounts": where[:3], "system": "/" in where})
         return disks
 
+    def cpu_total_only(self):
+        line = read_first_line("/proc/stat")
+        if not line.startswith("cpu "):
+            return 0
+        n = [int(x) for x in line.split()[1:9]]
+        total, idle = sum(n), n[3] + n[4]
+        old = self.cpu_total_before or (total, idle)
+        self.cpu_total_before = (total, idle)
+        span = total - old[0]
+        return round(max(0, 100 * (1 - (idle - old[1]) / span)), 1) if span > 0 else 0
+
     def cpu(self):
         now = []
         for line in read("/proc/stat").splitlines():
@@ -355,6 +592,8 @@ class Machine:
                 break
             n = [int(x) for x in line.split()[1:9]]
             now.append((sum(n), n[3] + n[4]))
+        if now:
+            self.cpu_total_before = now[0]
         used = []
         for i, (total, idle) in enumerate(now):
             old = self.cpu_before[i] if i < len(self.cpu_before) else (total, idle)
@@ -364,22 +603,33 @@ class Machine:
         return used
 
     @staticmethod
-    def memory():
-        m = {k: int(v) * 1024 for k, v in re.findall(r"^(\S+):\s+(\d+)", read("/proc/meminfo"), re.M)}
+    def memory(full=True):
+        m = {k: int(v) * 1024 for k, v in RE_MEMINFO.findall(read("/proc/meminfo"))}
         total, free = m.get("MemTotal", 1), m.get("MemFree", 0)
         available = m.get("MemAvailable", free)
+        if not full:
+            return {"total": total, "used": total - available}
         return {"total": total, "used": total - available, "available": available, "free": free,
                 "cached": max(0, available - free), "modified": m.get("Dirty", 0),
                 "committed": m.get("Committed_AS", 0), "limit": total + m.get("SwapTotal", 0),
                 "slab": m.get("SReclaimable", 0), "fixed": m.get("SUnreclaim", 0),
                 "swapTotal": m.get("SwapTotal", 0), "swapUsed": m.get("SwapTotal", 0) - m.get("SwapFree", 0)}
 
-    def disk(self, seconds):
+    def disk(self, seconds, full=True):
         now, out = {}, []
         for line in read("/proc/diskstats").splitlines():
             f = line.split()
             now[f[2]] = [int(x) for x in f[3:14]]
-        for d in self.disks:
+        if not full:
+            for name in self.disk_names:
+                new = now.get(name)
+                if not new:
+                    continue
+                old = self.io_before.get(name, new)
+                out.append({"active": round(min(100, (new[9] - old[9]) / 10 / seconds), 1)})
+            self.io_before = now
+            return out
+        for d in self.disks or []:
             new = now.get(d["name"])
             if not new:
                 continue
@@ -392,23 +642,40 @@ class Machine:
         self.io_before = now
         return out
 
-    def network(self, seconds):
+    def network(self, seconds, full=True, detail_device=""):
         out, now = [], {}
+        wireless_text = None
         for card in sorted(Path("/sys/class/net").iterdir()):
             if not (card / "device").exists():
                 continue
-            wifi = (card / "wireless").exists()
             up = read(card / "operstate").strip() == "up"
             now[card.name] = (number(card / "statistics/rx_bytes"), number(card / "statistics/tx_bytes"))
             if not up:
+                self.net_speeds.pop(card.name, None)
                 continue
             old = self.net_before.get(card.name, now[card.name])
-            signal_line = re.search(rf"^\s*{re.escape(card.name)}:\s+\S+\s+([\d.]+)", read("/proc/net/wireless"), re.M)
-            out.append({"name": card.name, "wifi": wifi, "speed": max(0, number(card / "speed")),
-                        "receive": round(max(0, now[card.name][0] - old[0]) / seconds),
-                        "send": round(max(0, now[card.name][1] - old[1]) / seconds),
-                        "address": address(card.name), "adapter": self.device_name(card / "device"),
-                        "signal": round(float(signal_line[1]) / 70 * 100) if signal_line else -1})
+            rx = round(max(0, now[card.name][0] - old[0]) / seconds)
+            tx = round(max(0, now[card.name][1] - old[1]) / seconds)
+            if card.name not in self.net_speeds:
+                self.net_speeds[card.name] = max(0, number(card / "speed"))
+            speed = self.net_speeds[card.name]
+            if not full:
+                out.append({"receive": rx, "send": tx, "speed": speed})
+                continue
+            wifi = (card / "wireless").exists()
+            want_detail = detail_device == f"net-{card.name}"
+            sig = -1
+            if wifi and want_detail:
+                if wireless_text is None:
+                    wireless_text = read("/proc/net/wireless")
+                m = re.search(rf"^\s*{re.escape(card.name)}:\s+\S+\s+([\d.]+)", wireless_text, re.M)
+                if m:
+                    sig = round(float(m[1]) / 70 * 100)
+            out.append({"name": card.name, "wifi": wifi, "speed": speed,
+                        "receive": rx, "send": tx,
+                        "address": address(card.name) if want_detail else "",
+                        "adapter": self.device_name(card / "device"),
+                        "signal": sig})
         self.net_before = now
         return out
 
@@ -433,12 +700,11 @@ class Machine:
         seen[real] = name
         return name
 
-    def gpus(self):
+    def gpus(self, full=True):
+        if not full:
+            return [{"busy": number(dev / "gpu_busy_percent")} for dev in self.gpu_cards]
         out = []
-        for card in sorted(Path("/sys/class/drm").glob("card[0-9]*")):
-            dev = card / "device"
-            if "-" in card.name or not (dev / "gpu_busy_percent").exists():
-                continue
+        for dev in self.gpu_cards:
             heat = next(iter(dev.glob("hwmon/hwmon*/temp1_input")), None)
             driver = os.path.basename(os.path.realpath(dev / "driver"))
             out.append({"name": self.device_name(dev), "busy": number(dev / "gpu_busy_percent"), "driver": driver,
@@ -447,21 +713,34 @@ class Machine:
                         "temp": round(number(heat) / 1000) if heat else 0})
         return out
 
-    def sample(self):
+    def totals(self):
+        """Lightweight column-header totals for the Processes page (only what is shown there)."""
+        now = time.monotonic()
+        seconds = max(0.05, now - self.at) if self.at else 1
+        self.at = now
+        return {"full": False, "cpu": self.cpu_total_only(), "memory": self.memory(False),
+                "disks": self.disk(seconds, False), "nets": self.network(seconds, False),
+                "gpus": self.gpus(False)}
+
+    def sample(self, device="cpu"):
+        self.ensure_facts()
         now = time.monotonic()
         seconds = max(0.05, now - self.at) if self.at else 1
         self.at = now
         used = self.cpu()
         speeds = [number(p) for p in Path("/sys/devices/system/cpu").glob("cpu[0-9]*/cpufreq/scaling_cur_freq")]
-        load = read("/proc/loadavg").split()
-        counts = load[3].split("/")[1] if len(load) > 3 else "0"
-        return {"cpu": used[0] if used else 0, "cores": used[1:],
+        procs = threads = handles = uptime = 0
+        if device == "cpu":
+            load = read_first_line("/proc/loadavg").split()
+            threads = int(load[3].split("/")[1]) if len(load) > 3 and "/" in load[3] else 0
+            procs = sum(1 for p in os.listdir("/proc") if p.isdigit())
+            handles = int((read_first_line("/proc/sys/fs/file-nr").split() or ["0"])[0])
+            uptime = int(float((read_first_line("/proc/uptime").split() or ["0"])[0]))
+        return {"full": True, "cpu": used[0] if used else 0, "cores": used[1:],
                 "speed": round(sum(speeds) / len(speeds) * 1000) if speeds else 0,
-                "processes": sum(1 for p in os.listdir("/proc") if p.isdigit()), "threads": int(counts),
-                "handles": int((read("/proc/sys/fs/file-nr").split() or ["0"])[0]),
-                "uptime": int(float((read("/proc/uptime").split() or ["0"])[0])),
-                "memory": self.memory(), "disks": self.disk(seconds), "nets": self.network(seconds),
-                "gpus": self.gpus()}
+                "processes": procs, "threads": threads, "handles": handles, "uptime": uptime,
+                "memory": self.memory(True), "disks": self.disk(seconds, True),
+                "nets": self.network(seconds, True, device), "gpus": self.gpus(True)}
 
 
 # --- Startup apps: the autostart folders every desktop uses ---
@@ -590,14 +869,24 @@ def force(tasks):
 
 class Program:
     def __init__(self):
-        self.page, self.interval = "processes", 1.0
+        self.page, self.device, self.interval = "processes", "cpu", 1.0
         self.processes, self.machine = Processes(), Machine()
+        self.hypr = Hypr()
+        self.facts_sent = False
         self.services_at = 0.0
 
     @staticmethod
     def say(**message):
         sys.stdout.write(json.dumps(message, separators=(",", ":")) + "\n")
         sys.stdout.flush()
+
+    def active_page(self):
+        if not self.hypr.seen or self.page in ("", "startup", "settings"):
+            return ""
+        return self.page
+
+    def next_step(self):
+        return 5.0 if self.page == "services" else self.interval
 
     def end(self, tasks):
         refused, asked = [], []
@@ -625,6 +914,7 @@ class Program:
         do = message.get("do")
         if do == "view":
             self.page = message.get("page", "")
+            self.device = str(message.get("device") or self.device or "cpu")
             self.interval = min(10.0, max(0.5, float(message.get("interval", 1.0))))
             self.services_at = 0.0
             if self.page == "startup":
@@ -648,41 +938,56 @@ class Program:
             self.services_at = time.monotonic() - 4
 
     def show(self):
-        if self.page == "":
-            return
-        self.say(kind="machine", **self.machine.sample())
-        if self.page == "processes":
-            self.say(kind="tasks", items=grouped(self.processes.sample(), windows()))
-        elif self.page == "services" and time.monotonic() - self.services_at > 5:
+        page = self.active_page()
+        if page == "processes":
+            want_gpu = bool(self.machine.gpu_cards)
+            self.say(kind="machine", **self.machine.totals())
+            self.say(kind="tasks", items=grouped(self.processes.sample(want_gpu), self.hypr.windows()))
+        elif page == "performance":
+            if not self.facts_sent:
+                self.say(kind="facts", **self.machine.ensure_facts())
+                self.facts_sent = True
+            self.say(kind="machine", **self.machine.sample(self.device))
+        elif page == "services" and time.monotonic() - self.services_at > 5:
             self.services_at = time.monotonic()
             self.say(kind="services", items=services())
 
     def loop(self):
-        self.say(kind="facts", **self.machine.facts)
-        self.machine.sample()
+        want_gpu = bool(self.machine.gpu_cards)
         if self.page == "processes":
-            self.processes.sample()
-        due = time.monotonic() + 0.25  # the first numbers need two looks
+            self.machine.totals()
+            self.processes.sample(want_gpu)
+        elif self.page == "performance":
+            self.say(kind="facts", **self.machine.ensure_facts())
+            self.facts_sent = True
+            self.machine.sample(self.device)
+        due = time.monotonic() + 0.06  # short gap so the first rates have two looks without delaying startup
         rest = b""
         while True:
-            waits = [due - time.monotonic()] if self.page else []
-            ready, _, _ = select.select([0], [], [], max(0.0, min(waits)) if waits else None)
-            if ready:
+            page = self.active_page()
+            fds = [0] + ([self.hypr.sock] if self.hypr.sock is not None else [])
+            timeout = max(0.0, due - time.monotonic()) if page else None
+            ready, _, _ = select.select(fds, [], [], timeout)
+            if self.hypr.sock in ready:
+                if self.hypr.on_readable() and self.active_page():
+                    due = time.monotonic() + 0.02
+            if 0 in ready:
                 data = os.read(0, 65536)
                 if not data:
                     return
                 *lines, rest = (rest + data).split(b"\n")
                 for line in lines:
+                    if not line:
+                        continue
                     try:
                         self.command(json.loads(line))
                     except (ValueError, KeyError, TypeError) as error:
                         print(f"monitor: bad command: {error}", file=sys.stderr)
-                due = min(due, time.monotonic() + 0.05)
-                if self.page and self.page != "startup":
-                    due = time.monotonic() + 0.05 if any(b'"view"' in x for x in lines) else due
-            if self.page and time.monotonic() >= due:
+                if self.active_page():
+                    due = time.monotonic() + 0.05 if any(b'"view"' in x for x in lines) else min(due, time.monotonic() + 0.05)
+            if self.active_page() and time.monotonic() >= due:
                 self.show()
-                due = time.monotonic() + self.interval
+                due = time.monotonic() + self.next_step()
 
 
 if __name__ == "__main__":

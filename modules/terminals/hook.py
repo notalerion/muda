@@ -8,6 +8,7 @@ USER/terminals/. The program's own config gets one marked line that reads that f
 for installed programs and only for the files the user agreed to; undo takes the line away.
 `default` empties our files, so the programs look as the user left them.
 """
+import contextlib
 import json
 import os
 import re
@@ -41,7 +42,8 @@ def write(path, text):
         os.chmod(name, path.stat().st_mode & 0o777 if path.exists() else 0o644)
         os.replace(name, path)
     except BaseException:
-        os.unlink(name)
+        with contextlib.suppress(OSError):
+            os.unlink(name)
         raise
 
 
@@ -257,13 +259,15 @@ def undo(folder, state):
         if not facts["existed"] and not clean.strip() and not user.is_symlink():
             user.unlink(missing_ok=True)
             if user.parent.is_dir() and not any(user.parent.iterdir()):
-                user.parent.rmdir()
+                with contextlib.suppress(OSError):
+                    user.parent.rmdir()
         elif clean != text:
             write(user, clean)
     for name in [p[0] for p in PROGRAMS.values()] + ["state.json"]:
         (folder / name).unlink(missing_ok=True)
     if folder.is_dir() and not any(folder.iterdir()):
-        folder.rmdir()
+        with contextlib.suppress(OSError):
+            folder.rmdir()
 
 
 def main(action):

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Errors and numbers of the desktop, kept on this computer only. modules/diagnostics/diagnostics.py does the work: one short
-// run every five minutes; this has the clock, and the words and lines for the pages.
+// run every five minutes; this has the clock, the words and lines for the pages, the last things done in the shell, and
+// what the user reports (its window is shell/modules/feedback).
 // Same file in shell/profiles/services and prototype/profiles/services.
 pragma ComponentBehavior: Bound
 
@@ -57,6 +58,8 @@ Scope {
             root.week = said.week;
             root.now = said.now;
             root.ready = said.ready;
+            root.reports = said.reports;
+            root.canSend = said.canSend;
         }, null);
     }
 
@@ -77,6 +80,181 @@ Scope {
 
     function showReport(): void {
         Quickshell.execDetached([`${root.folder}/../files/open`, root.file]);
+    }
+
+    // --- The last things done in the shell, so that an error leads to its cause ---
+    // Only names of ours: never what was typed, titles or files. In memory until the user logs out
+
+    readonly property var panels: ({
+            launcher: "Start",
+            quickSettings: "quick settings",
+            notifications: "notifications",
+            power: "power menu",
+            altTab: "Alt+Tab",
+            taskView: "task view",
+            widgets: "widgets",
+            clipboard: "clipboard",
+            emoji: "emoji",
+            layouts: "keyboard layouts",
+            screenshot: "screenshot",
+            recorder: "screen recorder"
+        })
+    property var trail: []
+    property var opened: []
+    property bool begun: false
+
+    // did("opened" or "closed", slot), or any other verb with a name of ours
+    function did(what: string, name: string): void {
+        if (!root.begun || !root.on)
+            return;
+        const called = Object.prototype.hasOwnProperty.call(root.panels, name) ? root.panels[name] : name;
+        if (what === "opened")
+            root.opened = [...root.opened.filter(p => p !== called), called];
+        else if (what === "closed" && !root.opened.includes(called))
+            return; // closed twice
+        else if (what === "closed")
+            root.opened = root.opened.filter(p => p !== called);
+        root.trail = [...root.trail.slice(-59), { t: Date.now() / 1000, did: `${what} ${called}`, style: root.style, open: root.opened }];
+        trailFile.setText(JSON.stringify(root.trail));
+    }
+
+    onStyleChanged: {
+        if (root.style !== "") // for a moment, while the shell starts
+            root.did("changed the style to", root.style);
+    }
+    Component.onCompleted: {
+        if (!root.collects)
+            return;
+        try {
+            root.trail = JSON.parse(trailFile.text());
+        } catch (e) {}
+        root.begun = true;
+        root.did("started", "the shell");
+    }
+
+    FileView {
+        id: trailFile
+
+        path: `${Quickshell.env("XDG_RUNTIME_DIR")}/muda-trail.json`
+        blockLoading: true
+        printErrors: false
+    }
+
+    // --- What the user reports ---
+
+    // The window
+    property bool asking: false
+    // Kept ones, the newest first: [{ id, state, made, sent, kind, text }]
+    property var reports: []
+    // Only with an address in diagnostics.json, and nobody but the owner of the computer puts one there
+    property bool canSend: false
+
+    readonly property var kinds: [
+        { id: "broken", name: root.tr("Does not work") },
+        { id: "looks", name: root.tr("Looks wrong") },
+        { id: "slow", name: root.tr("Slow") },
+        { id: "idea", name: root.tr("Idea") }
+    ]
+
+    function ask(): void {
+        root.load(); // whether it can be sent
+        root.asking = true;
+    }
+
+    // done({ ok, shown, picture }): what would be sent, word for word. asked: { text, kind, recent, picture }
+    function draft(asked: var, done: var): void {
+        drafter.asked = JSON.stringify(asked);
+        drafter.done = done;
+        if (drafter.running)
+            drafter.again = true;
+        else
+            drafter.running = true;
+    }
+
+    // done({ ok, path }), of the screen with this name
+    function takePicture(screen: string, done: var): void {
+        helper.call(["feedback", "picture", screen], done, null);
+    }
+
+    // The draft as it was shown; done({ ok, id })
+    function keep(done: var): void {
+        helper.call(["feedback", "keep"], said => {
+            if (said.ok)
+                root.reports = said.reports;
+            done(said);
+        }, null);
+    }
+
+    function discard(): void {
+        helper.call(["feedback", "discard"], null, null);
+    }
+
+    function showOne(id: string, done: var): void {
+        root.call(["feedback", "show", id], done);
+    }
+
+    function send(id: string): void {
+        root.call(["feedback", "send", id], said => {
+            root.reports = said.reports;
+            root.message = root.tr("Sent");
+        });
+    }
+
+    function remove(id: string): void {
+        root.call(["feedback", "delete", id], said => root.reports = said.reports);
+    }
+
+    function reportTitle(report: var): string {
+        return report.text || root.kindName(report.kind);
+    }
+
+    function kindName(kind: string): string {
+        return ({ "does not work": root.tr("Does not work"), "looks wrong": root.tr("Looks wrong"), slow: root.tr("Slow"), idea: root.tr("Idea") })[kind] ?? kind;
+    }
+
+    function reportState(report: var): string {
+        const state = report.state === "sent" ? root.tr("Sent %1").arg(root.when(report.sent)) : root.tr("Kept on this computer");
+        return `${root.kindName(report.kind)}  ·  ${root.when(report.made)}  ·  ${state}`;
+    }
+
+    // The text goes through a pipe: the arguments of a program can be read by others
+    Process {
+        id: drafter
+
+        property string asked: ""
+        property var done: null
+        property bool again: false
+
+        command: ["python3", `${root.folder}/diagnostics.py`, "feedback", "draft"]
+        stdinEnabled: true
+        onStarted: {
+            drafter.write(drafter.asked);
+            drafter.stdinEnabled = false;
+        }
+        stdout: StdioCollector {
+            id: drafted
+        }
+        onExited: { // qmllint disable signal-handler-parameters
+            drafter.stdinEnabled = true;
+            if (drafter.again) {
+                drafter.again = false;
+                Qt.callLater(() => drafter.running = true);
+                return;
+            }
+            let said = { ok: false, error: "No answer" };
+            try {
+                said = JSON.parse(drafted.text);
+            } catch (e) {}
+            drafter.done?.(said);
+        }
+    }
+
+    IpcHandler {
+        target: "feedback"
+
+        function open(): void {
+            root.ask();
+        }
     }
 
     // --- Words ---
@@ -109,7 +287,10 @@ Scope {
             { title: root.tr("Details"), text: error.detail },
             { title: root.tr("First time"), text: root.when(error.first) },
             { title: root.tr("Last time"), text: root.when(error.last) },
-            { title: root.tr("Version"), text: error.versions.join(", ") }
+            { title: root.tr("Version"), text: error.versions.join(", ") },
+            { title: root.tr("Style"), text: error.context?.style ?? "" },
+            { title: root.tr("Open"), text: (error.context?.open ?? []).join(", ") },
+            { title: root.tr("Just before"), text: (error.context?.did ?? []).join("\n") }
         ].filter(d => d.text !== "");
     }
 

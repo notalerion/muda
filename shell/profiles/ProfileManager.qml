@@ -36,6 +36,12 @@ Scope {
     property var activeSurfaces: ({ perMonitor: ({}), global: ({}) })
     property var pendingTx: null
     property int txSeq: 0
+    property bool tokensMissed: false
+
+    onPendingTxChanged: {
+        if (!pendingTx && tokensMissed)
+            Qt.callLater(refreshTokens);
+    }
 
     // The user's own profiles, styles and slots. Found like ours, win over ours, never written by us.
     readonly property string userRoot: {
@@ -182,6 +188,8 @@ Scope {
         target: root.services ? root.services.session : null
 
         function onLockedChanged(): void {
+            if (!root.isSessionLocked() && root.tokensMissed)
+                Qt.callLater(root.refreshTokens);
             if (!root.isSessionLocked() && root.pendingRollbackOnUnlock) {
                 root.pendingRollbackOnUnlock = false;
                 root.runDeferredRollback();
@@ -1113,7 +1121,11 @@ Scope {
 
     // New tokens for the parts that are on screen, without building them again
     function refreshTokens() {
-        if (!currentSpec || pendingTx || isSessionLocked())
+        if (!currentSpec)
+            return;
+        // Light, dark or the accent changed at a moment when the parts may not be touched: made up for afterwards
+        tokensMissed = Boolean(pendingTx) || isSessionLocked();
+        if (tokensMissed)
             return;
         const loaded = loadProfileSpec(currentProfile);
         if (!loaded.ok)

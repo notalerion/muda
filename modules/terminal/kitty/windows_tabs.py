@@ -8,8 +8,9 @@ stays, and the window keeps the title bar of the desktop, because only a window 
 could be drawn asks Hyprland to leave that bar out (tag muda-own-frame).
 """
 import os
+import socket
 import subprocess
-from functools import wraps
+from functools import lru_cache, wraps
 
 from kitty import tab_bar as tb
 from kitty import tabs as tabs_module
@@ -32,8 +33,22 @@ def blend(a, b, part):
 
 
 def tell_hyprland(code):
-    if os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
-        subprocess.Popen(["hyprctl", "eval", code], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    sig = os.environ.get("HYPRLAND_INSTANCE_SIGNATURE")
+    if not sig:
+        return
+    xdg = os.environ.get("XDG_RUNTIME_DIR", "")
+    sock_path = f"{xdg}/hypr/{sig}/.socket.sock" if xdg else ""
+    if sock_path and os.path.exists(sock_path):
+        try:
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+                s.settimeout(0.5)
+                s.connect(sock_path)
+                s.sendall(f"eval {code}".encode("utf-8"))
+                s.recv(4096)
+            return
+        except OSError:
+            pass
+    subprocess.Popen(["hyprctl", "eval", code], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 def own_frame(on):
@@ -51,6 +66,8 @@ class Row:
         self.parts = {}         # name -> (left, right)
         self.tabs = []          # (tab id, left, right)
         self.broken = False
+        self._paint_key = None
+        self._paint_rects = ()
 
     def px(self, n):
         return max(1, round(pt_to_px(n * 0.75, self.id)))
@@ -98,6 +115,13 @@ class Row:
         bg = color_as_int(o.tab_bar_background or o.background)
         sheet = color_as_int(o.active_tab_background)
         ink = color_as_int(o.active_tab_foreground)
+        shown = {t.tab_id: t for t in bar.last_laid_out_tabs}
+        key = (self.width, self.height, bg, sheet, ink,
+               tuple((tid, a, b, shown[tid].is_active) for tid, a, b in self.tabs),
+               self.over, self.down)
+        if key == self._paint_key:
+            bar.blank_rects = self._paint_rects
+            return
         px, out = self.px, []
 
         def rect(l, t, r, b, c):
@@ -111,17 +135,12 @@ class Row:
 
         def line(points, colour, back, x, y):
             """Strokes one pixel wide with soft edges, inside a square of px(10)"""
-            size = px(10)
-            for j in range(size + 1):
-                for i in range(size + 1):
-                    near = min(distance(i, j, *(v * size for v in p)) for p in points)
-                    part = max(0.0, min(1.0, 0.5 + px(1) / 2 * 1.05 - near))
-                    if part > 0.03:
-                        rect(x + i, y + j, x + i + 1, y + j + 1, blend(back, colour, part))
+            for i, j, part in stroke_mask(points, px(10), px(1)):
+                rect(x + i, y + j, x + i + 1, y + j + 1, blend(back, colour, part))
 
         rect(0, 0, self.width, self.height, bg)
         radius = px(8)
-        shown = {t.tab_id: t for t in bar.last_laid_out_tabs}
+        arc = corner_arc(radius)
         top = px(8)
         for n, (tab_id, a, b) in enumerate(self.tabs):
             on = shown[tab_id].is_active
@@ -133,18 +152,14 @@ class Row:
                 continue
             c = sheet if on else blend(bg, ink, 0.06)
             rect(a, top + radius, b, self.height, c)
-            for y in range(radius):
-                # Rounded upper corners, the pixel on the edge mixed
-                dx = radius - (radius ** 2 - (radius - y - 0.5) ** 2) ** 0.5
-                whole = int(dx) + 1
+            for y, whole, frac in arc:
                 rect(a + whole, top + y, b - whole, top + y + 1, c)
-                edge = blend(bg, c, whole - dx)
+                edge = blend(bg, c, frac)
                 rect(a + whole - 1, top + y, a + whole, top + y + 1, edge)
                 rect(b - whole, top + y, b - whole + 1, top + y + 1, edge)
             if on:      # the feet that run out into the bar
                 foot = px(4)
-                for y in range(foot):
-                    w = round(foot - (foot ** 2 - (y + 0.5) ** 2) ** 0.5)
+                for y, w in foot_arc(foot):
                     rect(a - w, self.height - foot + y, a, self.height - foot + y + 1, c)
                     rect(b, self.height - foot + y, b + w, self.height - foot + y + 1, c)
 
@@ -155,7 +170,7 @@ class Row:
             back = tone(name, bg)
             if back != bg:
                 rect(a, middle - px(12), b, middle + px(12), back)
-            shape = [(0.5, 0, 0.5, 1), (0, 0.5, 1, 0.5)] if name == "new" else [(0, 0.28, 0.5, 0.78), (0.5, 0.78, 1, 0.28)]
+            shape = ((0.5, 0, 0.5, 1), (0, 0.5, 1, 0.5)) if name == "new" else ((0, 0.28, 0.5, 0.78), (0.5, 0.78, 1, 0.28))
             line(shape, ink, back, (a + b) // 2 - half, middle - half)
         for name in ("minimize", "maximize", "close"):
             a, b = self.parts[name]
@@ -174,8 +189,9 @@ class Row:
                 rect(x, y, x + w, y + size, colour)
                 rect(x + size - w, y, x + size, y + size, colour)
             else:
-                line([(0, 0, 1, 1), (0, 1, 1, 0)], colour, back, x, y)
-        bar.blank_rects = tuple(out)
+                line(((0, 0, 1, 1), (0, 1, 1, 0)), colour, back, x, y)
+        self._paint_key = key
+        self._paint_rects = bar.blank_rects = tuple(out)
 
     def write(self, bar):
         """The names and crosses: ordinary letters in the one line of the bar"""
@@ -216,6 +232,33 @@ class Row:
             s.cursor.bg = s.cursor.fg = 0
             extents.append(tb.TabExtent(tab_id=t.tab_id, x=tb.CellRange(start, start + self.columns)))
         bar.tab_extents = extents
+
+
+@lru_cache(maxsize=32)
+def stroke_mask(points, size, w):
+    out = []
+    for j in range(size + 1):
+        for i in range(size + 1):
+            near = min(distance(i, j, *(v * size for v in p)) for p in points)
+            part = max(0.0, min(1.0, 0.5 + w / 2 * 1.05 - near))
+            if part > 0.03:
+                out.append((i, j, part))
+    return tuple(out)
+
+
+@lru_cache(maxsize=16)
+def corner_arc(radius):
+    out = []
+    for y in range(radius):
+        dx = radius - (radius ** 2 - (radius - y - 0.5) ** 2) ** 0.5
+        whole = int(dx) + 1
+        out.append((y, whole, whole - dx))
+    return tuple(out)
+
+
+@lru_cache(maxsize=8)
+def foot_arc(foot):
+    return tuple((y, round(foot - (foot ** 2 - (y + 0.5) ** 2) ** 0.5)) for y in range(foot))
 
 
 def distance(px, py, ax, ay, bx, by):

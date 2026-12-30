@@ -57,7 +57,7 @@ trap 'rm -rf -- "$work"' EXIT
 
 fetch() { # url file algorithm sum(hex)
     [[ -f $2 && $(openssl dgst -"$3" -r "$2" | cut -d' ' -f1) == "$4" ]] && return
-    curl -sSfL --proto '=https' --retry 3 -o "$2.part" "$1"
+    curl -sSfL --proto '=https' --connect-timeout 15 --speed-time 30 --speed-limit 1024 --retry 3 -o "$2.part" "$1"
     [[ $(openssl dgst -"$3" -r "$2.part" | cut -d' ' -f1) == "$4" ]] || { rm -f "$2.part"; die "wrong checksum: $1"; }
     mv "$2.part" "$2"
 }

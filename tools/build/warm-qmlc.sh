@@ -17,6 +17,10 @@ shell_dir=$prefix/etc/xdg/quickshell/caelestia
 proto_dir=$base/prototype/profiles
 
 [[ -d $shell_dir ]] || exit 0
+if [[ -e $prefix/lib/qt6/qml-local/qs/start/Main.qml ]]; then # the path it is loaded by (local-qml.py)
+    shell_dir=$(realpath "$prefix/lib/qt6/qml-local")/qs
+    qml_dir=${shell_dir%/qs}:$qml_dir
+fi
 mkdir -p "$cache_home"
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/muda-qmlc.XXXXXX")

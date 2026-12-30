@@ -366,8 +366,23 @@ return {
     apply = function(ctx)
         -- The window in use lies on top, however it was chosen
         ctx.on("window.active", function(win)
-            if win and win.floating then
-                pcall(hl.dispatch, hl.dsp.window.alter_zorder({ mode = "top", window = win }))
+            if not win or not win.floating then
+                return
+            end
+            pcall(hl.dispatch, hl.dsp.window.alter_zorder({ mode = "top", window = win }))
+            if (tonumber(win.fullscreen) or 0) == 0 then
+                return
+            end
+            -- Hyprland draws loose windows over a maximised one even when it lies on top, and the clicks then go to
+            -- the one below the picture: lay them behind it. Small windows of the same program are its dialogs.
+            local all = hl.get_windows() or {}
+            for i = #all, 1, -1 do
+                local other = all[i]
+                if other.address ~= win.address and other.floating and not other.pinned and other.workspace and win.workspace
+                    and other.workspace.id == win.workspace.id then
+                    local dialog = other.pid == win.pid and other.size.x * other.size.y * 2 < win.size.x * win.size.y
+                    pcall(hl.dispatch, hl.dsp.window.alter_zorder({ mode = dialog and "top" or "bottom", window = other }))
+                end
             end
         end)
         ctx.state.bar_blur_rules = {

@@ -241,7 +241,7 @@ local function load_toggle_config()
         -- Invalid cli.json: notify and fall back to defaults.
         -- conf_or_error holds the parse error (string) or a non-table value on success.
         local reason = recognized and "Expected a JSON object" or tostring(conf_or_error):gsub("^.-:%d+: ", "")
-        hl.exec_cmd("notify-send " .. shell_join({ "cli.json cannot be read", reason }))
+        hl.exec_cmd("notify-send -a Muda -i dialog-error " .. shell_join({ "cli.json cannot be read", reason }))
     end
 
     return config

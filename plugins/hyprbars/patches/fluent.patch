@@ -282,7 +282,7 @@ index 218b809..3625317 100644
          m_bForcedBarColor = CHyprColor(Config::ParserUtils::parseColor(PWINDOW->m_ruleApplicator->m_otherProps.props.at(g_pGlobalState->barColorRuleIdx)->effect).value_or(0));
      if (PWINDOW->m_ruleApplicator->m_otherProps.props.contains(g_pGlobalState->titleColorRuleIdx))
 diff --git a/hyprbars/barDeco.hpp b/hyprbars/barDeco.hpp
-index 5b6a35e..65a1c33 100644
+index 5b6a35e..6a9f294 100644
 --- a/hyprbars/barDeco.hpp
 +++ b/hyprbars/barDeco.hpp
 @@ -49,8 +49,13 @@ class CHyprBar : public IHyprWindowDecoration {
@@ -299,7 +299,7 @@ index 5b6a35e..65a1c33 100644
  
      WP<CHyprBar>                       m_self;
  
-@@ -86,6 +91,24 @@ class CHyprBar : public IHyprWindowDecoration {
+@@ -86,6 +91,25 @@ class CHyprBar : public IHyprWindowDecoration {
      void renderBarButtonsText(Render::CRenderContext& ctx, CBox* barBox, const float scale, const float a);
      void damageOnButtonHover();
  
@@ -320,11 +320,12 @@ index 5b6a35e..65a1c33 100644
 +    bool        m_bFluentFocused = false;
 +    bool        m_bClosing       = false; // Hyprland still calls the window mapped then
 +    std::string m_szIcon, m_szFluentTitleKey;
++    int         m_iFluentTitleRoom = 0; // the width the title was made for
 +
      bool inputIsValid();
      void onMouseButton(Event::SCallbackInfo& info, IPointer::SButtonEvent e);
      void onTouchDown(Event::SCallbackInfo& info, ITouch::SDownEvent e);
-@@ -107,6 +130,8 @@ class CHyprBar : public IHyprWindowDecoration {
+@@ -107,6 +131,8 @@ class CHyprBar : public IHyprWindowDecoration {
  
      CHyprSignalListener m_pTouchMoveCallback;
      CHyprSignalListener m_pMouseMoveCallback;
@@ -333,7 +334,7 @@ index 5b6a35e..65a1c33 100644
  
      std::string         m_szLastTitle;
      int                 m_iLastScaledTextSize = 0;
-@@ -127,3 +152,61 @@ class CHyprBar : public IHyprWindowDecoration {
+@@ -127,3 +153,61 @@ class CHyprBar : public IHyprWindowDecoration {
  
      friend class CBarPassElement;
  };
@@ -397,10 +398,10 @@ index 5b6a35e..65a1c33 100644
 +};
 diff --git a/hyprbars/fluent.cpp b/hyprbars/fluent.cpp
 new file mode 100644
-index 0000000..d596368
+index 0000000..4cba54d
 --- /dev/null
 +++ b/hyprbars/fluent.cpp
-@@ -0,0 +1,550 @@
+@@ -0,0 +1,577 @@
 +// muda: caption buttons, app icon and focus colours like Windows 11.
 +// Everything here is only used while plugin:hyprbars:fluent is on.
 +#include "barDeco.hpp"
@@ -771,15 +772,27 @@ index 0000000..d596368
 +    const int  ROOM  = bar.w - x - WIDTH * COUNT - MARGIN - ICON_X * scale;
 +    if (!cfg.barTitleEnabled->value() || TITLE.empty() || ROOM < 1)
 +        return;
-+    const auto KEY = std::format("{}/{:08x}/{}/{}", TITLE, TEXT.getAsHex(), scale, ROOM);
-+    if (KEY != m_szFluentTitleKey || !m_pTextTex) {
++    // While the width moves, the text is made once, for the width it is going to, and cut at the
++    // room there is now. A text that fits stays right for every smaller room it still fits in.
++    using Desktop::View::IGeometric;
++    const auto   GROWS  = PWINDOW->size(IGeometric::GEOMETRIC_GOAL).x - PWINDOW->size(IGeometric::GEOMETRIC_CURRENT).x;
++    const bool   MOVES  = GROWS != 0;
++    const int    NEEDED = std::max(1, ROOM + sc<int>(std::ceil(GROWS * scale)));
++    const auto   KEY    = std::format("{}/{:08x}/{}", TITLE, TEXT.getAsHex(), scale);
++    if (KEY != m_szFluentTitleKey || !m_pTextTex || NEEDED > m_iFluentTitleRoom || (!MOVES && m_pTextTex->m_size.x > ROOM)) {
 +        m_szFluentTitleKey = KEY;
-+        m_pTextTex = g_pHyprRenderer->renderText(TITLE, TEXT, std::round(cfg.barTextSize->value() * scale), false, cfg.barTextFont->value(), ROOM, cfg.barTextWeight->value().m_value);
++        m_iFluentTitleRoom = NEEDED + (MOVES ? sc<int>(std::ceil(4 * scale)) : 0); // the steps of a movement are rounded
++        m_pTextTex         = g_pHyprRenderer->renderText(TITLE, TEXT, std::round(cfg.barTextSize->value() * scale), false, cfg.barTextFont->value(), m_iFluentTitleRoom,
++                                                         cfg.barTextWeight->value().m_value);
 +    }
 +    if (!m_pTextTex)
 +        return;
 +    CBox pos = {bar.x + x, CENTRED(m_pTextTex->m_size.y) + (dots() ? std::round(scale) : 0), m_pTextTex->m_size.x, m_pTextTex->m_size.y};
-+    g_pHyprOpenGL->renderTexture(ctx, m_pTextTex, pos.round(), {.a = a});
++    pos.round();
++    CRegion clip; // empty: all of it
++    if (pos.w > ROOM)
++        clip.add(CBox{pos.x, pos.y, sc<double>(ROOM), pos.h});
++    g_pHyprOpenGL->renderTexture(ctx, m_pTextTex, pos, {.a = a, .clipRegion = clip});
 +}
 +
 +// Hyprland rounds all four corners of the content, also the two under the bar, where the
@@ -858,7 +871,17 @@ index 0000000..d596368
 +    double range, y, inset;
 +};
 +static constexpr SShadowLayer SHADOW_NEAR = {40, 8, 0}, SHADOW_DEEP = {44, 60, 44}, SHADOW_UNFOCUSED = {22, 3, 0};
-+static constexpr double       SHADOW_EXTENT = 64;
++// How far they reach from the frame, the same with and without focus: what a change of focus
++// leaves behind is then always painted over. One pixel more for rounding.
++static constexpr double SHADOW_SIDE = 41, SHADOW_TOP = 33, SHADOW_BOTTOM = 61;
++static_assert([] {
++    for (const auto& l : {SHADOW_NEAR, SHADOW_DEEP, SHADOW_UNFOCUSED}) {
++        const double GROW = l.range - l.inset;
++        if (GROW >= SHADOW_SIDE || GROW - l.y >= SHADOW_TOP || GROW + l.y >= SHADOW_BOTTOM)
++            return false;
++    }
++    return true;
++}());
 +
 +class CFluentShadowPassElement : public IPassElement {
 +  public:
@@ -875,6 +898,9 @@ index 0000000..d596368
 +        const auto SCALE   = ctx.m_data.pMonitor->m_scale;
 +        const bool FOCUSED = Desktop::focusState()->window() == PWINDOW;
 +        const auto COL     = color(FOCUSED ? g_pGlobalState->config.shadowColor : g_pGlobalState->config.shadowColorInactive);
++
++        if (COL.a <= 0) // shadows switched off
++            return {};
 +
 +        ctx.m_data.currentWindow = window; // cuts the window out of its shadow
 +        const auto LAYER         = [&](const SShadowLayer& l) {
@@ -899,7 +925,7 @@ index 0000000..d596368
 +        return false;
 +    }
 +    std::optional<CBox> boundingBox(Render::CRenderContext&) override {
-+        return box.copy().expand(SHADOW_EXTENT);
++        return box.copy().addExtents({{SHADOW_SIDE, SHADOW_TOP}, {SHADOW_SIDE, SHADOW_BOTTOM}});
 +    }
 +    const char* passName() override {
 +        return "CFluentShadowPassElement";
@@ -921,8 +947,10 @@ index 0000000..d596368
 +    SDecorationPositioningInfo info;
 +    info.policy = DECORATION_POSITION_ABSOLUTE;
 +    info.edges  = DECORATION_EDGE_BOTTOM | DECORATION_EDGE_LEFT | DECORATION_EDGE_RIGHT | DECORATION_EDGE_TOP;
-+    if (drawsShadow()) // the bar lies above the content, and the shadow above the bar
-+        info.desiredExtents = {{SHADOW_EXTENT, SHADOW_EXTENT + g_pGlobalState->config.barHeight->value()}, {SHADOW_EXTENT, SHADOW_EXTENT}};
++    if (const auto WINDOW = m_window.lock(); WINDOW && drawsShadow()) { // around the border, and above the bar
++        const double BORDER = WINDOW->presentation().borderSize();
++        info.desiredExtents = {{SHADOW_SIDE + BORDER, SHADOW_TOP + BORDER + g_pGlobalState->config.barHeight->value()}, {SHADOW_SIDE + BORDER, SHADOW_BOTTOM + BORDER}};
++    }
 +    return info;
 +}
 +

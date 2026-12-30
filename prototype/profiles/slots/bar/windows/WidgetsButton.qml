@@ -33,6 +33,7 @@ AppButton {
     iconName: "widgets"
     checked: root.openSlot === "widgets"
 
+    onHoveredChanged: root.bus.emit("slot.soon", root.screenName, { slot: "widgets", soon: root.hovered })
     onClicked: root.bus.toggle("widgets", root.screenName)
 
     onDownChanged: {

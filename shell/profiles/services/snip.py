@@ -39,7 +39,7 @@ def spawn_editor(editor):
 
 
 def note(title, text, *more):
-    return subprocess.run(["notify-send", "-a", "Snipping Tool", *more, title, text], capture_output=True, text=True).stdout.strip()
+    return subprocess.run(["notify-send", "-a", "Snipping Tool", "-i", "camera-photo", *more, title, text], capture_output=True, text=True).stdout.strip()
 
 
 def folder():

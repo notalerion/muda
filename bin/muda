@@ -13,7 +13,8 @@
 #   muda phone              the window of the phone
 #   muda care [status|repair AREA|clean|backup|versions PATH]   repair, cleaning, backup
 #   muda updates [look|run|check|status]   system, programs and firmware, see modules/updates
-#   muda errors             what went wrong lately, how often, the newest last (modules/diagnostics)
+#   muda errors [--last]    what went wrong lately, how often, the newest last; --last: that one with all that is known
+#   muda feedback           the window to report a problem
 #   muda first-start        the questions of the first start again
 #   muda awake [on|off|status|90m|2h|until 18:30|while PROGRAM|screen on/off|lid on/off]
 #
@@ -58,15 +59,18 @@ tell() { # icon text: on the screen, even without a shell
 # --- Releases ---
 
 # What our compiled pieces depend on. One line each; an empty value means it does not run.
+hyprland_version() { # apart: at login the compositor waits for it, and the other two take twice as long
+    echo "hyprland $(Hyprland --version-json 2>/dev/null | sed -n 's/.*"abiHash": *"\([^"]*\)".*/\1/p' || true)"
+}
 versions() {
     local qs core=''
-    echo "hyprland $(Hyprland --version-json 2>/dev/null | sed -n 's/.*"abiHash": *"\([^"]*\)".*/\1/p')"
+    hyprland_version
     if qs=$(command -v qs); then
-        core=$(ldd "$qs" 2>/dev/null | sed -n 's/.*libQt6Core[^ ]* => \([^ ]*\).*/\1/p')
-        [[ ! $core ]] || core=$(basename "$(realpath "$core")")
+        core=$(LC_ALL=C LANGUAGE= ldd "$qs" 2>/dev/null | sed -n 's/.*libQt6Core[^ ]* => \([^ ]*\).*/\1/p' || true)
+        [[ ! $core ]] || core=$(basename "$(realpath "$core" 2>/dev/null || echo "$core")")
     fi
     echo "qt ${core#libQt6Core.so.}"
-    echo "quickshell $(qs --version 2>/dev/null | head -n1)"
+    echo "quickshell $(qs --version 2>/dev/null | head -n1 || true)"
 }
 
 built_for() { cat "$1/build/built-for" 2>/dev/null || true; }
@@ -76,8 +80,9 @@ commit_of() { git -C "$1" rev-parse HEAD; }
 
 # Libraries that went away in a system update
 missing_libs() { # release
-    find "$1/build/prefix" -name '*.so*' -type f -exec ldd {} + 2>/dev/null |
-        sed -n 's/^[[:space:]]*\([^ ]*\) => not found.*/\1/p' | sort -u
+    [[ -d $1/build/prefix ]] || return 0
+    LC_ALL=C LANGUAGE= find "$1/build/prefix" -name '*.so*' -type f -exec ldd {} + 2>/dev/null |
+        sed -n 's/^[[:space:]]*\([^ ]*\) => not found.*/\1/p' | sort -u || true
 }
 
 lock() {
@@ -125,7 +130,7 @@ hyprland hyprland
 Qt6Multimedia qt6-multimedia
 Qt6ShaderTools qt6-shadertools
 LIST
-    name=$(qs --version 2>/dev/null | head -n1)
+    name=$(qs --version 2>/dev/null | head -n1 || true)
     [[ $name == Quickshell\ * ]] || echo "  MISSING  quickshell: this is ${name:-not there}; Muda needs the original. On Arch: sudo pacman -S quickshell, or one only for Muda: docs/LTS.md"
     for name in bwrap jq dbus-run-session hyprctl; do
         command -v "$name" >/dev/null || echo "  MISSING  $name: the sandbox checks before an update"
@@ -245,36 +250,46 @@ hyprland_runs() { compgen -G "$runtime/hypr/*/.socket.sock" >/dev/null; }
 
 # Shows what has to change outside; does it when $yes is set
 outside() {
-    local move='' write='' link=''
+    local move='' write='' link='' beside_dir=''
     if [[ -e $share/beside ]]; then
-        mkdir -p "$user/hypr/scheme"
+        [[ -d $user/hypr/scheme ]] || beside_dir=1
         start_file "$share" >"$share/start.lua.new" && mv "$share/start.lua.new" "$share/start.lua"
-        printf '[Desktop Entry]\nName=Muda\nComment=Muda desktop on Hyprland\nExec=/usr/bin/start-hyprland -- --config %s\nType=Application\nDesktopNames=Hyprland\n' \
-            "$share/start.lua" >"$share/muda.desktop"
-        cmp -s "$share/muda.desktop" "$entry" || say "to choose Muda at login, once: sudo install -m644 $share/muda.desktop $entry"
+        printf '[Desktop Entry]\nName=Muda\nComment=Muda desktop on Hyprland\nExec=/usr/bin/start-hyprland -- --config "%s"\nType=Application\nDesktopNames=Hyprland\n' \
+            "${share//\"/\\\"}/start.lua" >"$share/muda.desktop.new" && mv "$share/muda.desktop.new" "$share/muda.desktop"
+        cmp -s "$share/muda.desktop" "$entry" 2>/dev/null || say "to choose Muda at login, once: sudo install -m644 \"$share/muda.desktop\" $entry"
     elif ! is_ours; then
         write=1
-        [[ ! -e $hypr && ! -L $hypr ]] || move=1
+        if [[ -e $hypr || -L $hypr ]] && ! [[ -d $hypr && ! -L $hypr && ( -e $hypr.before-muda || -L $hypr.before-muda ) && ! -e $hypr/hyprland.lua ]]; then
+            move=1
+        fi
     elif ! cmp -s "$hypr/hyprland.lua" <(start_file "$share"); then
         write=1
     fi
-    [[ $(readlink "$command_link" 2>/dev/null) == "$share/current/bin/muda" ]] || link=1
+    [[ $(readlink "$command_link" 2>/dev/null || true) == "$share/current/bin/muda" ]] || link=1
 
     if [[ $link && ( -e $command_link || -L $command_link ) ]]; then
         say "$command_link exists and is not ours: left alone"
         link=''
     fi
-    [[ $move$write$link ]] || return 0
+    [[ $beside_dir$move$write$link ]] || return 0
     [[ $yes ]] || say "outside our own folders this would change (do it with --yes):"
+    [[ ! $beside_dir ]] || echo "  mkdir  $user/hypr/scheme"
     [[ ! $move ]] || echo "  move   $hypr -> $hypr.before-muda"
     [[ ! $write ]] || echo "  write  $hypr/hyprland.lua"
     [[ ! $link ]] || echo "  link   $command_link -> $share/current/bin/muda"
     [[ $yes ]] || return 0
 
+    [[ ! $beside_dir ]] || mkdir -p "$user/hypr/scheme"
     if [[ $move ]]; then
         [[ ! -e $hypr.before-muda && ! -L $hypr.before-muda ]] || die "$hypr.before-muda already exists; move it away first"
         ! hyprland_runs || die "Hyprland is running and would load the change at once. Log out and run this from a text console (Ctrl+Alt+F3)"
+        local stage=$hypr.muda-new.$$
+        rm -rf "$stage"
+        mkdir -p "$stage/scheme"
+        start_file "$share" >"$stage/hyprland.lua"
         mv -T "$hypr" "$hypr.before-muda"
+        mv -T "$stage" "$hypr"
+        write=''
     fi
     if [[ $write ]]; then
         mkdir -p "$hypr/scheme"
@@ -306,18 +321,32 @@ options() {
 }
 
 fetch() { # sets `wanted` to the newest commit of the channel
-    local branch=stable
-    if [[ $from || ! -d $share/repo ]]; then
-        from=${from:-$(git -C "$tree" remote get-url origin 2>/dev/null || echo "$tree")}
-        rm -rf "$share/repo"
-        git init -q --bare "$share/repo"
-        git -C "$share/repo" config fetch.fsckObjects true # what arrives must match its checksums
-        git -C "$share/repo" remote add origin "$from"
-    fi
+    local branch=stable target=$share/repo tmp=''
     [[ $channel ]] || channel=$(cat "$share/channel" 2>/dev/null || echo stable)
     [[ $channel == stable ]] || branch=main
-    git -C "$share/repo" fetch -q origin '+refs/heads/*:refs/heads/*' || die "cannot fetch from $(git -C "$share/repo" remote get-url origin)"
-    wanted=$(git -C "$share/repo" rev-parse -q --verify "refs/heads/$branch") || die "the source has no '$branch' branch (channel $channel)"
+    if [[ $from || ! -d $share/repo ]] || ! git -C "$share/repo" remote get-url origin >/dev/null 2>&1; then
+        from=${from:-$(git -C "$tree" remote get-url origin 2>/dev/null || echo "$tree")}
+        tmp=$share/repo.new.$$
+        rm -rf "$tmp"
+        git init -q --bare "$tmp"
+        git -C "$tmp" config fetch.fsckObjects true # what arrives must match its checksums
+        git -C "$tmp" remote add origin "$from"
+        target=$tmp
+    fi
+    git -C "$target" fetch -q origin '+refs/heads/*:refs/heads/*' '+refs/tags/*:refs/tags/*' || {
+        [[ ! $tmp ]] || rm -rf "$tmp"
+        die "cannot fetch from $(git -C "$target" remote get-url origin 2>/dev/null || echo "$from")"
+    }
+    wanted=$(git -C "$target" rev-parse -q --verify "refs/heads/$branch") || {
+        [[ ! $tmp ]] || rm -rf "$tmp"
+        die "the source has no '$branch' branch (channel $channel)"
+    }
+    if [[ $tmp ]]; then
+        rm -rf "$share/repo.old"
+        [[ ! -e $share/repo ]] || mv "$share/repo" "$share/repo.old"
+        mv "$tmp" "$share/repo"
+        rm -rf "$share/repo.old"
+    fi
 }
 
 # Who may sign releases is said by the release that is installed, never by the new one.
@@ -355,7 +384,7 @@ facts() {
     local release previous='' stale=false
     release=$(current) || { echo '{"release": ""}'; return; }
     [[ $(built_for "$release") == "$(versions)" ]] || stale=true
-    previous=$(tac "$share/history" 2>/dev/null | tail -n +2 | while read -r id; do ! is_ok "$releases/$id" || echo "$id"; done)
+    previous=$( (tac "$share/history" 2>/dev/null || true) | tail -n +2 | while read -r id; do ! is_ok "$releases/$id" || echo "$id"; done)
     jq -cn --arg release "${release##*/}" --arg version "$(version_of "$(commit_of "$release")")" --arg channel "$(cat "$share/channel" 2>/dev/null)" \
         --arg previous "$previous" --arg libs "$(missing_libs "$release")" --argjson stale "$stale" --argjson safe "$(safe_level "$release")" \
         --arg reason "$(tail -n 1 "$state/safe" 2>/dev/null)" \
@@ -401,7 +430,8 @@ rollback() {
     for ((i = ${#ids[@]} - 2; i >= 0; i--)); do
         is_ok "$releases/${ids[i]}" || continue
         # The one we leave becomes the oldest, so a second rollback goes further back
-        printf '%s\n' "${ids[-1]}" "${ids[@]:0:${#ids[@]}-1}" >"$share/history"
+        printf '%s\n' "${ids[-1]}" "${ids[@]:0:${#ids[@]}-1}" >"$share/history.new"
+        mv "$share/history.new" "$share/history"
         activate "$releases/${ids[i]}"
         say "back to ${ids[i]}. It is used from the next login."
         [[ $(built_for "$releases/${ids[i]}") == "$(versions)" ]] ||
@@ -457,10 +487,11 @@ modules_off() {
 }
 
 near() { # FILES: the window of the running shell
-    local files
+    local pid files
+    pid=$(cat "$runtime/muda-shell.up" 2>/dev/null) || die "the shell is not running"
     files=$(python3 -c 'import json, os, sys; print(json.dumps([os.path.abspath(f) for f in sys.argv[1:]]))' "$@")
     # "files:" because qs takes an argument that starts with [ apart
-    qs ipc --pid "$(cat "$runtime/muda-shell.up" 2>/dev/null)" call near send "files:$files"
+    qs ipc --pid "$pid" call near send "files:$files"
 }
 
 uninstall() {
@@ -479,16 +510,19 @@ uninstall() {
             [[ ! $yes ]] || { mv -T "$hypr" "$hypr.after-muda"; mv -T "$hypr.before-muda" "$hypr"; }
         else
             echo "  remove $hypr/hyprland.lua"
-            [[ ! $yes ]] || rm "$hypr/hyprland.lua"
+            [[ ! $yes ]] || rm -f "$hypr/hyprland.lua"
         fi
+    elif [[ ! -e $hypr && ! -L $hypr && ( -e $hypr.before-muda || -L $hypr.before-muda ) ]]; then
+        echo "  move   $hypr.before-muda -> $hypr"
+        [[ ! $yes ]] || mv -T "$hypr.before-muda" "$hypr"
     fi
-    if [[ $(readlink "$command_link" 2>/dev/null) == "$share/current/bin/muda" ]]; then
+    if [[ $(readlink "$command_link" 2>/dev/null || true) == "$share/current/bin/muda" ]]; then
         echo "  remove $command_link"
-        [[ ! $yes ]] || rm "$command_link"
+        [[ ! $yes ]] || rm -f "$command_link"
     fi
-    if [[ $("$tree/modules/near/menu" status) == on ]]; then
+    if [[ -x $tree/modules/near/menu && $("$tree/modules/near/menu" status 2>/dev/null || true) == on ]]; then
         echo "  remove \"Send nearby\" from the menu of the file manager"
-        [[ ! $yes ]] || "$tree/modules/near/menu" off >/dev/null
+        [[ ! $yes ]] || "$tree/modules/near/menu" off >/dev/null || true
     fi
     # By name: other things may live there too, such as private icons
     [[ ! -e $share/beside || ! -e $entry ]] || echo "  left   $entry; remove it with: sudo rm $entry"
@@ -539,7 +573,7 @@ tell_safe() { # level
     esac
     if ! command -v notify-send >/dev/null; then tell 0 "$text. Everything again: muda shell retry"; return; fi
     # The shell shows it, and needs a moment before it can
-    setsid bash -c 'gdbus wait --session --timeout 20 org.freedesktop.Notifications; timeout 1h notify-send -e -p -a muda -u critical -A retry="Try again with everything" "Safe mode" "$1: $2." | { read -r id; echo "$id" >"$3"; read -r answer; [[ $answer != retry ]] || exec "$0" shell retry; }' \
+    setsid bash -c 'gdbus wait --session --timeout 20 org.freedesktop.Notifications; timeout 1h notify-send -e -p -a Muda -i dialog-warning -u critical -A retry="Try again with everything" "Safe mode" "$1: $2." | { read -r id; echo "$id" >"$3"; read -r answer; [[ $answer != retry ]] || exec "$0" shell retry; }' \
         "$tree/bin/muda" "$text" "$(tail -n 1 "$state/safe")" "$runtime/muda-safe.note" >/dev/null 2>&1 </dev/null &
 }
 
@@ -552,7 +586,7 @@ session() {
         return
     fi
     release=$(current) || die "nothing is installed"
-    [[ $(built_for "$release" | head -n1) != "$(versions | head -n1)" ]] || fits=yes
+    [[ $(built_for "$release" | head -n1) != "$(hyprland_version)" ]] || fits=yes
     if [[ $id ]]; then
         [[ $(cat "$state/starting" 2>/dev/null) != "$release" ]] || safer "$release" "the last start did not finish" || true
         { mkdir -p "$state" && echo "$release" >"$state/starting"; } 2>/dev/null || true
@@ -607,7 +641,8 @@ own_notices() { # process of the shell
 run_shell() { # folder release
     local pid up=$runtime/muda-shell.up ends=$runtime/muda-shell.ends now zone
     # With the system clock in UTC (security), the shell alone shows the local time
-    zone=$(jq -r '.zone // ""' /run/muda-net/status.json 2>/dev/null) || zone=''
+    zone=''
+    [[ ! -r /run/muda-net/status.json ]] || zone=$(jq -r '.zone // ""' /run/muda-net/status.json 2>/dev/null) || zone=''
     [[ ! $zone =~ ^[A-Za-z0-9_+/-]+$ ]] || export TZ=$zone MUDA_ZONE=$zone
     # Memory of closed panels goes back to the system also while nothing happens
     MALLOC_CONF=${MALLOC_CONF:-background_thread:true,narenas:2,dirty_decay_ms:2000,muzzy_decay_ms:0} qs -p "$1" &
@@ -654,6 +689,12 @@ start_shell() { # release; true once it shows
         qml=$r/build/prefix/lib/qt6/qml
         export QML_IMPORT_PATH=$qml${QML_IMPORT_PATH:+:$QML_IMPORT_PATH}
         export QML2_IMPORT_PATH=$QML_IMPORT_PATH
+        # The short way to the same files, see shell/shell.qml
+        unset MUDA_LOCAL_QML
+        if [[ ${MUDA_DEV:-} != 1 && ! ${plain:-} && -e $r/build/prefix/lib/qt6/qml-local/qs/start/Main.qml ]]; then
+            qml=$(realpath "$r/build/prefix/lib/qt6/qml-local") # as Qt writes it, or files load twice
+            export MUDA_LOCAL_QML=$qml/qs QML_IMPORT_PATH=$qml:$QML_IMPORT_PATH QML2_IMPORT_PATH=$qml:$QML_IMPORT_PATH
+        fi
         export MUDA_THEMES_SCRIPT=$r/themes/apply.py
         # Beside another desktop the look of GTK and Qt programs belongs to both: only when asked for
         [[ ! -e $share/beside || -e $user/app-themes ]] || export MUDA_THEMES_SCRIPT=$r/themes/keep.py
@@ -734,7 +775,7 @@ shell() {
             elif [[ $action == retry ]]; then
                 rm -f "$state/safe" "$runtime/muda-shell.ends"
                 echo "$release" >"$state/starting"
-                [[ $(built_for "$release" | head -n1) != "$(versions | head -n1)" ]] || plugins_now yes
+                [[ $(built_for "$release" | head -n1) != "$(hyprland_version)" ]] || plugins_now yes
             fi
             ;;
         *) die "shell start, stop, restart, safe or retry" ;;
@@ -747,6 +788,8 @@ shell() {
     done < <(tac "$share/history" 2>/dev/null)
     for r in "${tries[@]}"; do
         if start_shell "$r"; then started=$r; break; fi
+        # Quickshell finding the files itself, in case a qmldir is wrong (tools/build/local-qml.py)
+        if [[ -e $r/build/prefix/lib/qt6/qml-local/qs && ${MUDA_DEV:-} != 1 ]] && plain=1 start_shell "$r"; then started=$r; break; fi
         # The chosen style may be what breaks it
         if MUDA_PROFILE=none start_shell "$r"; then
             started=$r
@@ -793,6 +836,7 @@ app() { # terminal|audio|explorer|browser|editor
         *) die "app terminal, audio, explorer, browser or editor" ;;
     esac
     [[ $id ]] || die "no $1 is chosen; choose one in Settings > Apps > Default apps"
+    command -v gtk-launch >/dev/null || die "gtk-launch is missing (install gtk3)"
     exec gtk-launch "${id%.desktop}"
 }
 
@@ -854,7 +898,7 @@ LIST
         for name in minimize-request/minimize-request.so ../build/plugins/dynamic-cursors.so; do
             [[ -e $release/plugins/$name ]] || echo "  without plugin $(basename "$name" .so)"
         done
-        echo "  kept: $(tac "$share/history" | tail -n +2 | tr '\n' ' ')"
+        echo "  kept: $( (tac "$share/history" 2>/dev/null || true) | tail -n +2 | tr '\n' ' ')"
         [[ -e $share/beside ]] || is_ours || { echo "  NOT USED $hypr/hyprland.lua is not ours; run 'muda install'"; bad=1; }
         [[ ! -e $config/quickshell/caelestia ]] || echo "  $config/quickshell/caelestia hides our shell from the caelestia command"
     else
@@ -935,9 +979,13 @@ case $action in
     updates) exec python3 "$tree/modules/updates/updates.py" "${@:-status}" ;;
     security) exec python3 "$tree/modules/security/security.py" "$@" ;;
     near) near "$@" ;;
-    phone) qs ipc --pid "$(cat "$runtime/muda-shell.up" 2>/dev/null)" call near phone ;;
+    phone)
+        shell_pid=$(cat "$runtime/muda-shell.up" 2>/dev/null) || die "the shell is not running"
+        qs ipc --pid "$shell_pid" call near phone
+        ;;
     care) exec python3 -B "$tree/modules/care/care.py" "$@" ;;
-    errors) exec python3 -B "$tree/modules/diagnostics/diagnostics.py" errors ;;
+    errors) exec python3 -B "$tree/modules/diagnostics/diagnostics.py" errors "$@" ;;
+    feedback) qs ipc --pid "$(cat "$runtime/muda-shell.up" 2>/dev/null)" call feedback open || die "the desktop does not answer" ;;
     twindesk) twindesk "$@" ;;
     start-file) start_file "${1:-$share}" ;;
     help | -h | --help) usage ;;

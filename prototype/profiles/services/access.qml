@@ -32,7 +32,9 @@ Scope {
 
     function load(): void {
         reader.running = true;
-        root.point(["list", root.style]);
+        // A change that still waits answers with the list too
+        if (!pointer.next)
+            root.point(["list", root.style]);
     }
 
     // The style that is worn now. Its parent's pointer when it is made from another

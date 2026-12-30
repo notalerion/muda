@@ -296,7 +296,7 @@ Scope {
     function openFolder(id: string): void {
         const file = root.serviceById[id]?.file;
         if (file)
-            Quickshell.execDetached(["sh", "-c", `"$1" --select "$2" || xdg-open "\${2%/*}"`, "sh", Qt.resolvedUrl("../files/open").toString().replace("file://", ""), file]);
+            Quickshell.execDetached(["sh", "-c", `"$1" --select "$2" || xdg-open "\${2%/*}"`, "sh", Quickshell.shellPath("../files/open"), file]);
     }
 
     function goToService(id: string): void {

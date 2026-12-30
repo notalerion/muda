@@ -8,6 +8,11 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
 env=$("$root/tools/build/env.sh" "$@")
 eval "$env"
+local=${MUDA_SHELL%/etc/*}/lib/qt6/qml-local # as bin/muda starts it, see shell/shell.qml
+if [[ ${MUDA_DEV:-} != 1 && -e $local/qs/start/Main.qml ]]; then
+    local=$(realpath "$local")
+    export MUDA_LOCAL_QML=$local/qs QML_IMPORT_PATH=$local:$QML_IMPORT_PATH QML2_IMPORT_PATH=$local:$QML_IMPORT_PATH
+fi
 log=$root/build/nested/shell.log
 qs -p "$MUDA_SHELL" >"$log" 2>&1 &
 pid=$!

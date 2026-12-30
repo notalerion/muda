@@ -4,7 +4,6 @@ import QtQuick
 import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Io
-import Caelestia
 import Caelestia.Config
 import Caelestia.Scheme
 import qs.modules.nexus
@@ -389,25 +388,13 @@ Scope {
         }
     }
 
-    Timer {
-        id: panelTrimTimer
-
-        interval: 60500
-        repeat: false
-        onTriggered: CUtils.trimHeap()
-    }
-
     SlotBus {
         id: shellBus
 
         onSlotOpenChanged: (slot, screenName, isOpen) => {
-            if (isOpen) {
-                panelTrimTimer.stop();
-                if (manager.active && slot === "widgets")
-                    Qt.callLater(() => shellServices.weather.reload());
-            } else {
-                panelTrimTimer.restart();
-            }
+            shellServices.diagnostics.did(isOpen ? "opened" : "closed", slot);
+            if (isOpen && manager.active && slot === "widgets")
+                Qt.callLater(() => shellServices.weather.reload());
         }
     }
 

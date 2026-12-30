@@ -26,8 +26,13 @@ Scope {
     readonly property string screenName: root.screen ? root.screen.name : ""
     readonly property var capture: root.services.capture
     readonly property var obs: root.capture.obs
-    readonly property bool visible: panel.visible || overlay.visible
-    readonly property bool backingWindowVisible: panel.backingWindowVisible
+    readonly property bool mine: root.screenName === root.capture.recordScreen
+    readonly property bool counts: root.capture.counting > 0 && root.mine
+    // The pill of a whole screen goes to another one: it must not be in the video
+    readonly property bool records: root.capture.recording && (root.capture.area ? root.mine : !root.mine && root.capture.recordScreen !== "" && root.screenName === root.services.wm?.focusedMonitor)
+    readonly property bool overlayActive: root.committed && (root.counts || root.records)
+    readonly property bool visible: Boolean((panelLoader.item as PanelWindow)?.visible || (overlayLoader.item as PanelWindow)?.visible)
+    readonly property bool backingWindowVisible: Boolean((panelLoader.item as PanelWindow)?.backingWindowVisible)
 
     property bool open: false
 
@@ -78,37 +83,43 @@ Scope {
         }
     }
 
-    // qmllint disable uncreatable-type
-    PanelWindow {
-        // qmllint enable uncreatable-type
-        id: panel
+    Loader {
+        id: panelLoader
 
-        screen: root.screen
-        visible: root.committed && root.open
-        color: "transparent"
+        active: root.committed && root.open
 
-        WlrLayershell.namespace: "muda-proto-recorder-nothing"
-        WlrLayershell.layer: WlrLayer.Overlay
-        WlrLayershell.exclusionMode: ExclusionMode.Ignore
-        WlrLayershell.keyboardFocus: panel.visible ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+        // qmllint disable uncreatable-type
+        sourceComponent: PanelWindow {
+            // qmllint enable uncreatable-type
+            id: panel
 
-        anchors {
-            top: true
-            bottom: true
-            left: true
-            right: true
-        }
+            screen: root.screen
+            visible: root.committed && root.open
+            color: "transparent"
 
-        MouseArea {
-            anchors.fill: parent
-            onClicked: root.dismiss()
-        }
+            WlrLayershell.namespace: "muda-proto-recorder-nothing"
+            WlrLayershell.layer: WlrLayer.Overlay
+            WlrLayershell.exclusionMode: ExclusionMode.Ignore
+            WlrLayershell.keyboardFocus: panel.visible ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
 
-        Loader {
-            anchors.centerIn: parent
-            active: panel.visible
-            focus: true
-            sourceComponent: card
+            anchors {
+                top: true
+                bottom: true
+                left: true
+                right: true
+            }
+
+            MouseArea {
+                anchors.fill: parent
+                onClicked: root.dismiss()
+            }
+
+            Loader {
+                anchors.centerIn: parent
+                active: panel.visible
+                focus: true
+                sourceComponent: card
+            }
         }
     }
 
@@ -441,144 +452,146 @@ Scope {
         }
     }
 
-    // qmllint disable uncreatable-type
-    PanelWindow {
-        // qmllint enable uncreatable-type
-        id: overlay
+    Loader {
+        id: overlayLoader
 
-        readonly property bool mine: root.screenName === root.capture.recordScreen
-        readonly property bool counts: root.capture.counting > 0 && overlay.mine
-        // The pill of a whole screen goes to another one: it must not be in the video
-        readonly property bool records: root.capture.recording && (root.capture.area ? overlay.mine : !overlay.mine && root.capture.recordScreen !== "" && root.screenName === root.services.wm?.focusedMonitor)
-        readonly property rect area: root.capture.area ? Qt.rect(root.capture.area.x - root.screen.x, root.capture.area.y - root.screen.y, root.capture.area.width, root.capture.area.height) : Qt.rect(0, 0, overlay.width, overlay.height)
+        active: root.overlayActive
 
-        screen: root.screen
-        visible: root.committed && (overlay.counts || overlay.records)
-        color: "transparent"
+        // qmllint disable uncreatable-type
+        sourceComponent: PanelWindow {
+            // qmllint enable uncreatable-type
+            id: overlay
 
-        WlrLayershell.namespace: "muda-proto-recorder-strip-nothing"
-        WlrLayershell.layer: WlrLayer.Overlay
-        WlrLayershell.exclusionMode: ExclusionMode.Ignore
-        WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+            readonly property rect area: root.capture.area ? Qt.rect(root.capture.area.x - root.screen.x, root.capture.area.y - root.screen.y, root.capture.area.width, root.capture.area.height) : Qt.rect(0, 0, overlay.width, overlay.height)
 
-        anchors {
-            top: true
-            bottom: true
-            left: true
-            right: true
-        }
-
-        mask: Region {
-            item: pill
-        }
-
-        Rectangle {
-            visible: Boolean(root.capture.area)
-            x: overlay.area.x - 2
-            y: overlay.area.y - 2
-            width: overlay.area.width + 4
-            height: overlay.area.height + 4
+            screen: root.screen
+            visible: root.overlayActive
             color: "transparent"
-            border.width: 2
-            border.color: overlay.counts ? theme.fg : theme.danger
-        }
 
-        Rectangle {
-            visible: overlay.counts
-            x: overlay.area.x + (overlay.area.width - width) / 2
-            y: overlay.area.y + (overlay.area.height - height) / 2
-            width: 140
-            height: 140
-            radius: 70
-            color: theme.bg
+            WlrLayershell.namespace: "muda-proto-recorder-strip-nothing"
+            WlrLayershell.layer: WlrLayer.Overlay
+            WlrLayershell.exclusionMode: ExclusionMode.Ignore
+            WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
 
-            GlyphNum {
-                anchors.centerIn: parent
-                text: String(root.capture.counting)
-                px: 90
-                color: theme.fg
+            anchors {
+                top: true
+                bottom: true
+                left: true
+                right: true
             }
-        }
 
-        Rectangle {
-            id: pill
+            mask: Region {
+                item: pill
+            }
 
-            readonly property bool above: overlay.area.y >= 60
-            readonly property bool below: overlay.height - overlay.area.y - overlay.area.height >= 60
+            Rectangle {
+                visible: Boolean(root.capture.area)
+                x: overlay.area.x - 2
+                y: overlay.area.y - 2
+                width: overlay.area.width + 4
+                height: overlay.area.height + 4
+                color: "transparent"
+                border.width: 2
+                border.color: root.counts ? theme.fg : theme.danger
+            }
 
-            visible: !root.capture.area || pill.above || pill.below
-            x: Math.round(Math.max(8, Math.min(overlay.width - width - 8, overlay.area.x + (overlay.area.width - width) / 2)))
-            y: Math.round(!root.capture.area ? 48 : pill.above ? overlay.area.y - height - 12 : overlay.area.y + overlay.area.height + 12)
-            width: pillRow.implicitWidth + 32
-            height: 44
-            radius: 22
-            color: theme.bg
-            border.width: 1
-            border.color: theme.s3
+            Rectangle {
+                visible: root.counts
+                x: overlay.area.x + (overlay.area.width - width) / 2
+                y: overlay.area.y + (overlay.area.height - height) / 2
+                width: 140
+                height: 140
+                radius: 70
+                color: theme.bg
 
-            RowLayout {
-                id: pillRow
-
-                anchors.centerIn: parent
-                spacing: 16
-
-                Rectangle {
-                    implicitWidth: 12
-                    implicitHeight: 12
-                    radius: stopArea.containsMouse ? 2 : 6
-                    color: theme.danger
-
-                    MouseArea {
-                        id: stopArea
-
-                        anchors.fill: parent
-                        anchors.margins: -12
-                        hoverEnabled: true
-                        onClicked: root.capture.stopRecording()
-                    }
+                GlyphNum {
+                    anchors.centerIn: parent
+                    text: String(root.capture.counting)
+                    px: 90
+                    color: theme.fg
                 }
-                GlyphLabel {
-                    text: overlay.counts ? root.tr("Cancel") : root.capture.recordTime
-                    color: root.capture.paused ? theme.grey : theme.fg
-                    px: 13
+            }
 
-                    MouseArea {
-                        anchors.fill: parent
-                        enabled: overlay.counts
-                        onClicked: root.capture.cancelCountdown()
+            Rectangle {
+                id: pill
+
+                readonly property bool above: overlay.area.y >= 60
+                readonly property bool below: overlay.height - overlay.area.y - overlay.area.height >= 60
+
+                visible: !root.capture.area || pill.above || pill.below
+                x: Math.round(Math.max(8, Math.min(overlay.width - width - 8, overlay.area.x + (overlay.area.width - width) / 2)))
+                y: Math.round(!root.capture.area ? 48 : pill.above ? overlay.area.y - height - 12 : overlay.area.y + overlay.area.height + 12)
+                width: pillRow.implicitWidth + 32
+                height: 44
+                radius: 22
+                color: theme.bg
+                border.width: 1
+                border.color: theme.s3
+
+                RowLayout {
+                    id: pillRow
+
+                    anchors.centerIn: parent
+                    spacing: 16
+
+                    Rectangle {
+                        implicitWidth: 12
+                        implicitHeight: 12
+                        radius: stopArea.containsMouse ? 2 : 6
+                        color: theme.danger
+
+                        MouseArea {
+                            id: stopArea
+
+                            anchors.fill: parent
+                            anchors.margins: -12
+                            hoverEnabled: true
+                            onClicked: root.capture.stopRecording()
+                        }
                     }
-                }
-                PauseMark {
-                    visible: !overlay.counts && root.capture.canPause
+                    GlyphLabel {
+                        text: root.counts ? root.tr("Cancel") : root.capture.recordTime
+                        color: root.capture.paused ? theme.grey : theme.fg
+                        px: 13
 
-                    MouseArea {
-                        anchors.fill: parent
-                        anchors.margins: -10
-                        onClicked: root.capture.togglePause()
+                        MouseArea {
+                            anchors.fill: parent
+                            enabled: root.counts
+                            onClicked: root.capture.cancelCountdown()
+                        }
                     }
-                }
-                DotIcon {
-                    visible: !overlay.counts && !root.capture.useObs
-                    name: root.capture.mic ? "mic" : "mic_off"
-                    size: 18
-                    color: root.capture.mic ? theme.fg : theme.grey
+                    PauseMark {
+                        visible: !root.counts && root.capture.canPause
 
-                    MouseArea {
-                        anchors.fill: parent
-                        anchors.margins: -8
-                        onClicked: root.capture.set("mic", !root.capture.mic)
+                        MouseArea {
+                            anchors.fill: parent
+                            anchors.margins: -10
+                            onClicked: root.capture.togglePause()
+                        }
                     }
-                }
-                DotIcon {
-                    visible: !overlay.counts && !root.capture.useObs
-                    name: "delete"
-                    size: 18
-                    color: theme.grey
+                    DotIcon {
+                        visible: !root.counts && !root.capture.useObs
+                        name: root.capture.mic ? "mic" : "mic_off"
+                        size: 18
+                        color: root.capture.mic ? theme.fg : theme.grey
 
-                    MouseArea {
-                        anchors.fill: parent
-                        anchors.margins: -8
-                        onClicked: root.capture.discardRecording()
+                        MouseArea {
+                            anchors.fill: parent
+                            anchors.margins: -8
+                            onClicked: root.capture.set("mic", !root.capture.mic)
+                        }
+                    }
+                    DotIcon {
+                        visible: !root.counts && !root.capture.useObs
+                        name: "delete"
+                        size: 18
+                        color: theme.grey
+
+                        MouseArea {
+                            anchors.fill: parent
+                            anchors.margins: -8
+                            onClicked: root.capture.discardRecording()
+                        }
                     }
                 }
             }

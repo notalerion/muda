@@ -1,26 +1,44 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Opens the task manager, or brings the open one to the front.
-#   open [PAGE]    processes, performance, startup or services
+#   open [PAGE]    processes, performance, startup, services or settings
 set -euo pipefail
-here=$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)
+src=${BASH_SOURCE[0]}
+while [[ -L $src ]]; do
+    dir=$(cd -P "${src%/*}" && pwd)
+    src=$(readlink "$src")
+    [[ $src == /* ]] || src=$dir/$src
+done
+here=$(cd -P "${src%/*}" && pwd)
 page=${1:-}
 class=muda-task-manager
-address=$(hyprctl -j clients 2>/dev/null | python3 -c 'import json, sys
-print(next((w["address"] for w in json.load(sys.stdin) if w["class"] == sys.argv[1]), ""))' "$class" 2>/dev/null || true)
-if [[ $address ]]; then
-    # It may be minimized; then it is on the hidden workspace of hyprland.minimize
-    hyprctl eval "local ok, m = pcall(require, 'hyprland.minimize')
-        if ok and type(m.restore) == 'function' then pcall(m.restore, '$address') end
-        hl.dispatch(hl.dsp.focus({ window = 'address:$address' }))" >/dev/null
-    [[ ! $page ]] || qs -p "$here" ipc call taskManager page "$page" >/dev/null
-    exit 0
+if pgrep -u "${UID:-$(id -u)}" -f "qs .*$here" >/dev/null 2>&1; then
+    address=$(hyprctl -j clients 2>/dev/null | python3 -c 'import json, sys
+print(next((w["address"] for w in json.load(sys.stdin) if w.get("class") == sys.argv[1]), ""))' "$class" 2>/dev/null || true)
+    if [[ $address ]]; then
+        # It may be minimized; then it is on the hidden workspace of hyprland.minimize
+        hyprctl eval "local ok, m = pcall(require, 'hyprland.minimize')
+            if ok and type(m.restore) == 'function' then pcall(m.restore, '$address') end
+            hl.dispatch(hl.dsp.focus({ window = 'address:$address' }))" >/dev/null
+        [[ ! $page ]] || qs -p "$here" ipc call taskManager page "$page" >/dev/null
+        exit 0
+    fi
 fi
 # The owner's own Windows font for the icons of that style, if it was imported (modules/windows-icons)
 if [[ ! ${MUDA_ICON_FONT:-} ]]; then
-    MUDA_ICON_FONT=$(find -L "${XDG_DATA_HOME:-$HOME/.local/share}/muda/private" -name SegoeIcons.ttf -print -quit 2>/dev/null || true)
+    priv=${XDG_DATA_HOME:-$HOME/.local/share}/muda/private
+    for cand in "$priv/windows-icons/fonts/SegoeIcons.ttf" "$priv/SegoeIcons.ttf"; do
+        if [[ -f $cand ]]; then
+            MUDA_ICON_FONT=$cand
+            break
+        fi
+    done
+    if [[ ! ${MUDA_ICON_FONT:-} && -d $priv ]]; then
+        MUDA_ICON_FONT=$(find -L "$priv" -name SegoeIcons.ttf -print -quit 2>/dev/null || true)
+    fi
     export MUDA_ICON_FONT
 fi
+[[ ! $page ]] || export MUDA_TASK_PAGE=$page
 # The apps under the names of the style (modules/apps), also where the session did not set it
 apps=${XDG_DATA_HOME:-$HOME/.local/share}/muda/apps/current
 [[ ! -d $apps || :${XDG_DATA_DIRS:-}: == *:$apps:* ]] || export XDG_DATA_DIRS=$apps:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}

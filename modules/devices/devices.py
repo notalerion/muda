@@ -9,6 +9,7 @@ For people:
   devices.py share [ID]      one file without names or serial numbers, to send to others
   devices.py list            which devices match this computer
   devices.py use ID          this computer is that model, when it does not tell by itself
+  devices.py needs           what to install for this computer: packages, services, groups
   devices.py job [CODE]      let the lights tell that a job has ended: make; muda device job $?
 For the desktop, one line of JSON each:
   devices.py status          everything the pages show
@@ -24,6 +25,7 @@ Never asks for a password. MUDA_DEVICES_ROOT: a made-up /sys and /proc.
 """
 
 import contextlib
+import errno
 import fcntl
 import fnmatch
 import getpass
@@ -37,6 +39,7 @@ import signal
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -56,6 +59,7 @@ LEVELS = ("model", "family", "maker", "generic")
 BACKENDS = ("file", "dbus", "command", "openrgb")
 MODES = ("quiet", "balanced", "performance")
 PARTS = ("light", "fans", "charge", "keys")
+SYSTEM = ("packages", "services", "groups")
 DMI = ("sys_vendor", "product_name", "product_family", "board_vendor", "board_name", "chassis_type")  # no serial numbers
 ID = re.compile(r"[a-z0-9][a-z0-9-]{0,47}")
 # At least this much, in percent, from this temperature on. No device.json and no setting goes below it
@@ -241,6 +245,14 @@ class Facts:
         return True
 
 
+def needs():
+    """What the devices of this computer want installed. The installer asks this; graphics and Wi-Fi are the work of chwd"""
+    found = drivers()
+    return {"ok": True, "computer": computer(), "devices": [{"id": d["id"], "name": d["name"], "level": d["level"], "keys": len(d["data"].get("keys", [])),
+            "parts": [p for p in PARTS if d["data"].get(p)]} for d in found if d["level"] != "generic"],
+            **{part: sorted({str(v) for d in found for v in d["data"].get("system", {}).get(part, [])}) for part in SYSTEM}}
+
+
 def folders():
     """{ id: [our path or None, the user's or None] }"""
     found = {}
@@ -304,9 +316,15 @@ def user_device(create=False):
 
 def save(path, data):
     path.parent.mkdir(parents=True, exist_ok=True)
-    new = path.with_name(path.name + ".new")
-    new.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
-    os.replace(new, path)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
+        os.replace(tmp, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp)
+        raise
 
 
 def write_user(part, value):
@@ -672,11 +690,11 @@ def stay():
     def value(handle):
         try:
             handle.seek(0)
-            return handle.read(64).decode().strip()
-        except OSError:  # ENODATA: it has not changed yet
-            return None
+            return handle.read(64).decode().strip(), True
+        except OSError as problem:  # ENODATA: it has not changed yet
+            return None, problem.errno == errno.ENODATA
 
-    last = {fd: value(handle) for fd, (_, handle) in opened.items()}
+    last = {fd: value(handle)[0] for fd, (_, handle) in opened.items()}
     rest, burst, since = b"", 0, time.monotonic()
     try:
         tell(ok=True)
@@ -684,9 +702,14 @@ def stay():
             for fd, event in poller.poll():
                 if fd != 0:
                     name, handle = opened[fd]
-                    now = value(handle)
-                    if now is None and event & select.POLLNVAL:
+                    now, alive = value(handle)
+                    if not alive or event & select.POLLNVAL:
                         poller.unregister(fd)
+                        opened.pop(fd, None)
+                        last.pop(fd, None)
+                        with contextlib.suppress(OSError):
+                            handle.close()
+                        continue
                     # The light key at its end changes nothing and still was pressed
                     if now is not None and (now != last[fd] or name == "light"):
                         tell(what=name, value=now)
@@ -720,6 +743,9 @@ def stay():
         # Nothing may stop this part half way
         for number in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
             signal.signal(number, signal.SIG_IGN)
+        for _, handle in opened.values():
+            with contextlib.suppress(OSError):
+                handle.close()
         for mode in held:
             with contextlib.suppress(Failed):
                 automatic(spec, [mode])
@@ -869,7 +895,7 @@ def check(path):
     if data.get("level") not in LEVELS:
         wrong.append(f'"level" must be one of {", ".join(LEVELS)}')
     for key in data:
-        if key not in ("format", "id", "name", "through", "level", "tried", "note", "match", *PARTS):
+        if key not in ("format", "id", "name", "through", "level", "tried", "note", "match", "system", *PARTS):
             wrong.append(f'"{key}" is not known and does nothing')
     match = data.get("match")
     if not isinstance(match, list) or not match:
@@ -883,6 +909,9 @@ def check(path):
                     wrong += [f'"dmi" does not know "{k}"; it knows {", ".join(DMI)}' for k in entry[key] if k not in DMI]
         if not wrong and not any(Facts().fits(e) for e in match):
             notes.append("It does not match this computer, so the rest cannot be looked at here")
+    system = data.get("system", {})
+    if not isinstance(system, dict) or any(k not in SYSTEM or not isinstance(v, list) or not all(re.fullmatch(r"[a-z0-9][a-z0-9@._+-]*", str(n), re.I) for n in v) for k, v in system.items()):
+        wrong.append(f'"system" may have {", ".join(SYSTEM)}, each a list of names')
     if wrong:
         return wrong, notes
     here = any(Facts().fits(e) for e in match)
@@ -1027,6 +1056,8 @@ def main(args):
     try:
         if command == "status":
             said = status()
+        elif command == "needs":
+            said = needs()
         elif command == "fans":
             said = {"ok": True, **fan_speeds()}
         elif command == "curves":

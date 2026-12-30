@@ -21,6 +21,7 @@ A plugin must be loaded on every pass of the config, with no "is it loaded" guar
 
 ## Safe loading
 `bin/muda` marks a start in `~/.local/state/muda/starting` and takes the mark away when the shell has been up for 20 s. Still there at the next login (a crash, or a logout within those seconds): that start goes with less, and a notification says so with "Try again with everything". Each failure is one step further: 1 without compositor plugins and the user's own modules and styles; 2 the default style without modules; 3 only `shell/rescue`, a bar of plain Quickshell with a terminal, retry, `muda rollback` and log out. The step stays until `muda shell retry` or another release.
+The installed shell loads its QML by path, from the links in `lib/qt6/qml-local` (`tools/build/local-qml.py`), which halves the time until the bar shows. If that does not load it ends with an error at once, and `bin/muda` starts the same release the way Quickshell finds the files itself, then without the style, then an older release.
 A shell that ends by itself starts again; the fourth time within a minute is a failure too. Super+Shift+Escape (bound first in `hypr/hyprland.lua`, needs no shell) goes one step safer at once. `muda doctor` shows the step and why.
 
 ## To try once in the real session

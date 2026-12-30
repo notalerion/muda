@@ -1,0 +1,4 @@
+# Pictures and video
+gimp
+kdenlive
+obs-studio

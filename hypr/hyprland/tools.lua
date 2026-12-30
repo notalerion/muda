@@ -174,7 +174,7 @@ end
 function M.screen_keyboard()
     hl.dispatch(hl.dsp.exec_cmd(
         "pkill -x wvkbd-mobintl || pkill -x squeekboard || { command -v wvkbd-mobintl >/dev/null && exec wvkbd-mobintl -L 320; } "
-        .. "|| exec squeekboard || notify-send -a Keyboard 'On-screen keyboard' 'It needs the program wvkbd or squeekboard'"))
+        .. "|| exec squeekboard || notify-send -a Keyboard -i input-keyboard 'On-screen keyboard' 'It needs the program wvkbd or squeekboard'"))
 end
 
 --- Win + number: "apps" (the Nth of the taskbar) or "desktops", chosen in Settings > Multitasking

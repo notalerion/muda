@@ -122,14 +122,14 @@ Scope {
     onProgramPathChanged: {
         root.program = {};
         programReader.running = false;
+        // Set here: a bound command may still name the program before
         if (root.programPath !== "")
-            programReader.running = true;
+            programReader.exec(["python3", "-I", Qt.resolvedUrl("polkit_app.py").toString().replace(/^file:\/\//, ""), root.programPath, Qt.locale().name]);
     }
 
     Process {
         id: programReader
 
-        command: ["python3", "-I", Qt.resolvedUrl("polkit_app.py").toString().replace(/^file:\/\//, ""), root.programPath, Qt.locale().name]
         stdout: StdioCollector {
             onStreamFinished: {
                 try {

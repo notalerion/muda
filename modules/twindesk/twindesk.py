@@ -22,6 +22,7 @@ import signal
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -67,10 +68,18 @@ def read(name, default):
 def write(name, value):
     folder = data_dir()
     folder.mkdir(parents=True, exist_ok=True, mode=0o700)
-    part = folder / (name + ".part")
-    part.touch(mode=0o600)
-    part.write_text(json.dumps(value, indent=2), encoding="utf-8")
-    part.replace(folder / name)
+    fd, tmp = tempfile.mkstemp(dir=folder, prefix=f".{name}.")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(json.dumps(value, indent=2))
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, folder / name)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
 
 
 # --- settings ---

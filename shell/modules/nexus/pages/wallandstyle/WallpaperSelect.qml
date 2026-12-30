@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
+import Quickshell
 import Caelestia.Components
 import Caelestia.Config
 import Caelestia.I18n
@@ -85,18 +86,23 @@ PageBase {
             font: Tokens.font.title.small
         }
 
-        GridLayout {
+        LazyGridView {
+            id: localWalls
+
             Layout.fillWidth: true
-            visible: localWalls.count > 0
+            implicitHeight: contentHeight
+            visible: count > 0
 
             columns: Config.nexus.wallpapersPerRow
             rowSpacing: Tokens.spacing.medium
             columnSpacing: Tokens.spacing.large
+            estimatedItemHeight: Math.max(120, resolvedCellWidth + 34)
+            cacheBuffer: 320
+            useCustomViewport: true
+            viewport: Qt.rect(0, Math.max(0, root.flickable.contentY) - y, width, Math.max(200, root.flickable.height))
 
-            Repeater {
-                id: localWalls
-
-                model: {
+            model: ScriptModel {
+                values: {
                     const walls = Wallpapers.model.entries;
                     const baseDir = LibConfig.wallpapersDir;
                     const categories = {};
@@ -112,39 +118,38 @@ PageBase {
                     }
                     list.push(...Object.values(categories));
                     list.sort((a, b) => ((a.parentDir === baseDir) - (b.parentDir === baseDir)) || a.name.localeCompare(b.name));
-                    while (list.length < Config.nexus.wallpapersPerRow)
-                        list.push(null);
                     return list;
                 }
+            }
 
-                WallItem {
-                    required property FileSystemEntry modelData
+            delegate: WallItem {
+                required property FileSystemEntry modelData
 
-                    // Empty placeholders for sizing
-                    opacity: modelData ? 1 : 0
-                    enabled: modelData
+                source: String(modelData?.path ?? "")
+                text: {
+                    if (!modelData)
+                        return "";
 
-                    source: String(modelData?.path ?? "")
-                    text: {
-                        if (!modelData)
-                            return "";
-
-                        if (modelData.parentDir !== LibConfig.wallpapersDir) {
-                            const category = Wallpapers.categoryFor(modelData);
-                            return category.slice(0, 1).toUpperCase() + category.slice(1);
-                        }
-                        return modelData.name;
+                    if (modelData.parentDir !== LibConfig.wallpapersDir) {
+                        const category = Wallpapers.categoryFor(modelData);
+                        return category.slice(0, 1).toUpperCase() + category.slice(1);
                     }
-                    onClicked: {
-                        if (modelData.parentDir !== LibConfig.wallpapersDir) {
-                            root.nState.selectedWallpaperCategory = Wallpapers.categoryFor(modelData);
-                            root.nState.openSubPage(2); // Category page
-                        } else {
-                            Wallpapers.setWallpaper(modelData.path);
-                            root.nState.closeSubPage();
-                        }
+                    return modelData.name;
+                }
+                onClicked: {
+                    if (modelData.parentDir !== LibConfig.wallpapersDir) {
+                        root.nState.selectedWallpaperCategory = Wallpapers.categoryFor(modelData);
+                        root.nState.openSubPage(2); // Category page
+                    } else {
+                        Wallpapers.setWallpaper(modelData.path);
+                        root.nState.closeSubPage();
                     }
                 }
+            }
+
+            FrameAnimation {
+                running: localWalls.animating
+                onTriggered: localWalls.step(frameTime)
             }
         }
 

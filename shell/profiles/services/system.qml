@@ -136,10 +136,15 @@ Scope {
     }
 
     Process {
+        id: warm
+
         running: root.active && root.nightLight
         command: ["hyprsunset", "-t", "4000"]
-        // Another one is running or it cannot start: then it is not on
-        onExited: root.nightLight = false
+        // Another one is running or it cannot start: then it is not on. Asleep with the style it stays chosen
+        onExited: Qt.callLater(() => {
+            if (root.active && !warm.running)
+                root.nightLight = false;
+        })
     }
 
     FileView {
@@ -221,7 +226,21 @@ Scope {
             const wasOff = root.displayMode === "second" ? name === root.firstDisplay : name !== root.firstDisplay;
             if (!wasOff)
                 root.setDisplayMode("extend");
+            else
+                pulled.restart();
         }
+    }
+
+    // Switched off by us or pulled out? The compositor still lists the first kind
+    Timer {
+        id: pulled
+
+        interval: 500
+        onTriggered: Hypr.extras.batchRequest(["j/monitors all"], all => {
+            const here = [...(all ?? [])].map(o => o.name);
+            if (root.displayMode !== "extend" && here.length > 0 && root.arrangement.some(m => !here.includes(m.output)))
+                root.setDisplayMode("extend");
+        })
     }
 
     // Segoe Fluent Icons of the owner's own Windows files, "" without them. Never shipped

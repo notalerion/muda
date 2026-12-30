@@ -15,6 +15,7 @@ desktop's usual opener does it, and who chose another file manager in Settings g
 import json
 import os
 import shutil
+import socket
 import subprocess
 import sys
 import time
@@ -102,14 +103,29 @@ def start(command, env):
                 env[key] = str(value)
     except (ValueError, AttributeError):
         pass
-    # A group of its own: it lives on when the shell ends
-    if shutil.which("systemd-run") and subprocess.run(["systemctl", "--user", "show", "-P", "Version"], capture_output=True).returncode == 0:
+    # A group of its own: it lives on when the shell ends. Check systemd's socket directly (0 forks).
+    xdg_rt = os.environ.get("XDG_RUNTIME_DIR", "")
+    if xdg_rt and os.path.exists(f"{xdg_rt}/systemd/private") and shutil.which("systemd-run"):
         command = ["systemd-run", "--user", "--scope", "--quiet", "--collect", "--slice=app.slice", "--", *command]
     subprocess.Popen(command, env=env, cwd=Path.home(), start_new_session=True,
                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 def windows():
+    sig = os.environ.get("HYPRLAND_INSTANCE_SIGNATURE", "")
+    xdg = os.environ.get("XDG_RUNTIME_DIR", "")
+    if sig and xdg and os.path.exists(f"{xdg}/hypr/{sig}/.socket.sock"):
+        try:
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+                s.settimeout(1.0)
+                s.connect(f"{xdg}/hypr/{sig}/.socket.sock")
+                s.sendall(b"j/clients")
+                chunks = []
+                while chunk := s.recv(65536):
+                    chunks.append(chunk)
+            return [w for w in json.loads(b"".join(chunks).decode("utf-8", "replace")) if w.get("class") == "org.kde.dolphin"]
+        except (OSError, ValueError):
+            pass
     try:
         said = subprocess.run(["hyprctl", "clients", "-j"], capture_output=True, text=True, timeout=5).stdout
         return [w for w in json.loads(said) if w["class"] == "org.kde.dolphin"]
@@ -160,9 +176,10 @@ def main():
     if other:
         start([*other, "trash:///" if target == "trash" else str(Path.home()) if target in ("", "computer") else os.path.dirname(target) if select else target], env)
         return 0
-    refresh(style())
+    now = style()
+    refresh(now)
     launch = CONFIG / "muda" / "files" / "launch"
-    ours = style() != "default" and launch.is_file() and (CONFIG / "muda" / "files" / "current" / "config").is_dir()
+    ours = now != "default" and launch.is_file() and (CONFIG / "muda" / "files" / "current" / "config").is_dir()
     dolphin = shutil.which("dolphin")
     if not dolphin:
         start([usual, "trash:///" if target == "trash" else str(Path.home()) if target in ("", "computer") else os.path.dirname(target) if select else target], env)
@@ -180,7 +197,7 @@ def main():
         target = PC if page else str(Path.home())
     elif target == "trash":
         target = "trash:/"
-    start([*command, "--new-window", *(["--select"] if select else []), *([target] if target else [PC.replace("locations", "files")] if ours and style() == "windows" else [])], env)
+    start([*command, "--new-window", *(["--select"] if select else []), *([target] if target else [PC.replace("locations", "files")] if ours and now == "windows" else [])], env)
     return 0
 
 

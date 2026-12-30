@@ -40,10 +40,10 @@ ShellRoot {
 
     Process {
         running: true
-        command: ["sh", "-c", "hyprctl -j cursorpos; echo '|'; hyprctl -j monitors"]
+        command: ["hyprctl", "--batch", "-j", "cursorpos ; monitors"]
         stdout: StdioCollector {
             onStreamFinished: {
-                const parts = this.text.split("\n|\n");
+                const parts = this.text.trim().split(/\n{2,}/);
                 try {
                     const p = JSON.parse(parts[0]);
                     const m = JSON.parse(parts[1]).find(o => {

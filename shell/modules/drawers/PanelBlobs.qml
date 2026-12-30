@@ -63,6 +63,7 @@ Item {
         id: sessionBg
 
         panel: root.panels.sessionWrapper
+        active: root.panels.session.visible
         deformAmount: 0.2
         x: root.panels.sessionWrapper.x + root.panels.session.x + root.bar.implicitWidth
         implicitWidth: root.panels.session.width
@@ -82,6 +83,7 @@ Item {
         id: osdBg
 
         panel: root.panels.osdWrapper
+        active: root.panels.osd.visible
         deformAmount: 0.25
         x: root.panels.osdWrapper.x + root.panels.osd.x + root.bar.implicitWidth
         implicitWidth: root.panels.osd.width
@@ -120,9 +122,11 @@ Item {
 
     component PanelBg: BlobRect {
         required property Item panel
+        property bool active: panel.visible
         property real deformAmount: 0.15
 
-        group: blobGroup
+        visible: active && implicitWidth > 0 && implicitHeight > 0
+        group: visible ? blobGroup : null
         x: panel.x + root.bar.implicitWidth
         y: panel.y + root.borderThickness
         implicitWidth: panel.width

@@ -2,6 +2,8 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
+import Quickshell
+import Caelestia.Components
 import Caelestia.Config
 import Caelestia.Models
 import Caelestia.Scheme
@@ -16,41 +18,43 @@ PageBase {
     }
     isSubPage: true
 
-    GridLayout {
-        anchors.horizontalCenter: parent.horizontalCenter
-        anchors.top: parent.top
+    LazyGridView {
+        id: grid
+
+        anchors.horizontalCenter: parent?.horizontalCenter
+        anchors.top: parent?.top
         width: root.cappedWidth
+        implicitHeight: contentHeight
 
         columns: Config.nexus.wallpapersPerRow
         rowSpacing: Tokens.spacing.medium
         columnSpacing: Tokens.spacing.large
+        estimatedItemHeight: Math.max(120, resolvedCellWidth + 34)
+        cacheBuffer: 320
+        useCustomViewport: true
+        viewport: Qt.rect(0, Math.max(0, root.flickable.contentY), width, Math.max(200, root.flickable.height))
 
-        Repeater {
-            model: {
-                const walls = Wallpapers.model.entries.filter(w => {
-                    return Wallpapers.categoryFor(w) === root.nState.selectedWallpaperCategory;
-                }).sort((a, b) => a.name.localeCompare(b.name));
+        model: ScriptModel {
+            values: Wallpapers.model.entries.filter(w => {
+                return Wallpapers.categoryFor(w) === root.nState.selectedWallpaperCategory;
+            }).sort((a, b) => a.name.localeCompare(b.name))
+        }
 
-                while (walls.length < Config.nexus.wallpapersPerRow)
-                    walls.push(null);
-                return walls;
+        delegate: WallItem {
+            required property FileSystemEntry modelData
+
+            source: String(modelData?.path ?? "")
+            text: modelData?.name ?? ""
+            onClicked: {
+                Wallpapers.setWallpaper(modelData.path);
+                root.nState.closeSubPage();
+                root.nState.closeSubPage();
             }
+        }
 
-            WallItem {
-                required property FileSystemEntry modelData
-
-                // Empty placeholders for sizing
-                opacity: modelData ? 1 : 0
-                enabled: modelData
-
-                source: String(modelData?.path ?? "")
-                text: modelData?.name ?? ""
-                onClicked: {
-                    Wallpapers.setWallpaper(modelData.path);
-                    root.nState.closeSubPage();
-                    root.nState.closeSubPage();
-                }
-            }
+        FrameAnimation {
+            running: grid.animating
+            onTriggered: grid.step(frameTime)
         }
     }
 }

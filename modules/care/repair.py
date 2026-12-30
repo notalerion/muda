@@ -26,7 +26,7 @@ import time
 import urllib.parse
 from pathlib import Path
 
-ENV = {**os.environ, "LC_ALL": "C.UTF-8"}
+ENV = {**os.environ, "LC_ALL": "C.UTF-8", "LANGUAGE": ""}
 LOCK = "/var/lib/pacman/db.lck"
 SOUND = ("pipewire.service", "pipewire-pulse.service", "wireplumber.service")
 
@@ -150,7 +150,10 @@ def look_sound():
 
 def fix_sound(what):
     if what == "server":
-        done = run("systemctl", "--user", "restart", *[u for u in SOUND if exists(u, True)], wait=20)
+        units = [u for u in SOUND if exists(u, True)]
+        if not units:
+            return 1, "", ""
+        done = run("systemctl", "--user", "restart", *units, wait=20)
         time.sleep(2)
         return done
     if what == "plugged":
@@ -338,12 +341,16 @@ def fix_printer(what):
         return run("systemctl", "start", "cups.socket", "cups.service", wait=60)
     if what == "paused":
         names = [n for n, q in queues().items() if q[0]]
+        if not names:
+            return 0, "", ""
         # cupsenable for members of the group, pkexec for everybody else
-        done = run("cupsenable", *names)
-        return done if done[0] == 0 else run("pkexec", "/usr/bin/cupsenable", *names, wait=90)
+        done = run("cupsenable", "--", *names)
+        return done if done[0] == 0 else run("pkexec", "/usr/bin/cupsenable", "--", *names, wait=90)
     names = re.findall(r"^(\S+) not accepting", out("lpstat", "-a"), re.M)
-    done = run("cupsaccept", *names)
-    return done if done[0] == 0 else run("pkexec", "/usr/bin/cupsaccept", *names, wait=90)
+    if not names:
+        return 0, "", ""
+    done = run("cupsaccept", "--", *names)
+    return done if done[0] == 0 else run("pkexec", "/usr/bin/cupsaccept", "--", *names, wait=90)
 
 
 # --- Screen ---

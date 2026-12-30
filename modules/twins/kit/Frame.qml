@@ -44,7 +44,7 @@ FloatingWindow {
     readonly property color menu: root.dark ? "#2c2c2c" : "#f9f9f9"
     readonly property color stroke: root.dark ? "#454545" : "#d0d0d0"
     readonly property color control: root.dark ? "#2d2d2d" : "#fdfdfd"
-    readonly property string font: Qt.fontFamilies().includes("Selawik") ? "Selawik" : "Noto Sans"
+    readonly property string font: Glyphs.uiFont
     // Hyprland calls every window maximized; the size tells the truth
     readonly property bool filled: root.screen ? root.width >= root.screen.width - 24 : false
 

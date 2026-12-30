@@ -54,7 +54,7 @@ Scope {
         })[root.wifiProblem] ?? ""
     // The menu of the network picture: what is wrong, in one sentence
     function diagnose(): void {
-        Quickshell.execDetached(["notify-send", "-a", Tr.tr("Network"), Tr.tr("Network"), root.wifiProblemText || root.internetText]);
+        Quickshell.execDetached(["notify-send", "-a", Tr.tr("Network"), "-i", "network-wireless", Tr.tr("Network"), root.wifiProblemText || root.internetText]);
     }
 
     readonly property string internetText: {
@@ -153,6 +153,14 @@ Scope {
     // Then both radios return to what they were
     property var before: null
     readonly property bool airplane: root.active && root.before !== null && !Nmcli.wifiEnabled && !(Bluetooth.defaultAdapter?.enabled ?? false)
+
+    // Ended by a radio: switching both off by hand later is not airplane mode
+    onAirplaneChanged: {
+        if (root.active && !root.airplane && root.before !== null) {
+            root.before = null;
+            airplaneFile.setText("null");
+        }
+    }
 
     readonly property var ownVpns: root.active ? VPN.providers.map((p, i) => ({
                 index: i,
@@ -412,6 +420,10 @@ Scope {
     function setAirplane(on) {
         const adapter = Bluetooth.defaultAdapter;
         if (on) {
+            // Asked twice: the radios are going off already, that is not how they were
+            if (root.airplane || airplaneSoon.running)
+                return;
+            airplaneSoon.restart();
             root.before = {
                 wifi: Nmcli.wifiEnabled,
                 bluetooth: adapter?.enabled ?? false
@@ -421,6 +433,7 @@ Scope {
                 adapter.enabled = false;
         } else {
             const back = root.before ?? {};
+            airplaneSoon.stop();
             root.before = null;
             root.setWifi(back.wifi ?? true);
             if (adapter && back.bluetooth)
@@ -467,6 +480,12 @@ Scope {
 
     function refreshVpn() {
         VPN.checkStatus();
+    }
+
+    Timer {
+        id: airplaneSoon
+
+        interval: 3000
     }
 
     // Survives a restart of the shell and of the computer

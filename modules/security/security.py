@@ -64,7 +64,8 @@ class Problem(Exception):
 
 def run(*args, feed=None, wait=20, env=None):
     try:
-        done = subprocess.run(args, input=feed, capture_output=True, text=True, errors="replace", timeout=wait, env=env,
+        use_env = {**os.environ, "LC_ALL": "C.UTF-8", "LANGUAGE": ""} if env is None else env
+        done = subprocess.run(args, input=feed, capture_output=True, text=True, errors="replace", timeout=wait, env=use_env,
                               **({} if feed is not None else {"stdin": subprocess.DEVNULL}))
         return done.returncode, done.stdout.strip(), done.stderr.strip()
     except FileNotFoundError:
@@ -90,10 +91,18 @@ def mine():
 
 def save(c):
     MINE.parent.mkdir(parents=True, exist_ok=True)
-    new = MINE.with_name(".security.json.new")
-    new.write_text(json.dumps(c, indent=1))
-    new.chmod(0o600)
-    new.replace(MINE)
+    fd, tmp = tempfile.mkstemp(dir=MINE.parent, prefix=".security.json.")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(json.dumps(c, indent=1))
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, MINE)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
 
 
 def modes():
@@ -392,6 +401,13 @@ def option(key, value):
         entries(c)
 
 
+def muda_exec():
+    installed = Path(os.environ.get("XDG_DATA_HOME") or HOME / ".local/share") / "muda" / "current" / "bin" / "muda"
+    binary = installed if os.access(installed, os.X_OK) else (HERE.parents[1] / "bin" / "muda")
+    escaped = str(binary).replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%")
+    return f'"{escaped}"'
+
+
 def entries(c):
     """One entry in the menus of the desktop for each app here that is installed; those not wanted any more go."""
     PROGRAMS.mkdir(parents=True, exist_ok=True)
@@ -400,9 +416,10 @@ def entries(c):
         if old.name not in wanted:
             old.unlink()
     icons = {"browser": "web-browser", "mail": "mail-client", "chat": "internet-chat", "web": "internet-chat"}
+    cmd = muda_exec()
     for name, a in wanted.items():
         (PROGRAMS / name).write_text(f"[Desktop Entry]\nType=Application\nName={a['name']} (Security)\nIcon={icons.get(a['kind'], 'folder-download')}\n"
-                                     f"Exec={HOME}/.local/bin/muda security open {a['id']} %u\nCategories=Network;\nStartupWMClass=muda-{a['id']}\n")
+                                     f"Exec={cmd} security open {a['id']} %u\nCategories=Network;\nStartupWMClass=muda-{a['id']}\n")
 
 
 def own_links(c, on):
@@ -413,7 +430,7 @@ def own_links(c, on):
             c["browser"] = now
         PROGRAMS.mkdir(parents=True, exist_ok=True)
         entry.write_text("[Desktop Entry]\nType=Application\nName=Browser of the app\nNoDisplay=true\nIcon=web-browser\n"
-                         f"Exec={HOME}/.local/bin/muda security link %u\nMimeType=x-scheme-handler/http;x-scheme-handler/https;text/html;\n")
+                         f"Exec={muda_exec()} security link %u\nMimeType=x-scheme-handler/http;x-scheme-handler/https;text/html;\n")
         code, _, err = run("xdg-settings", "set", "default-web-browser", entry.name)
         if code:
             raise Problem(err or "missing:xdg-settings")
@@ -646,9 +663,12 @@ def vault(verb):
         raise Problem("missing:gocryptfs")
     if verb == "close":
         if os.path.ismount(OPENED):
-            code, _, err = run("fusermount3", "-u", str(OPENED))
+            unmount = shutil.which("fusermount3") or "fusermount"
+            code, _, err = run(unmount, "-u", str(OPENED))
             if code:
                 raise Problem("busy")
+        return
+    if verb == "open" and os.path.ismount(OPENED):
         return
     word = sys.stdin.readline().rstrip("\n")
     if len(word) < 8:

@@ -14,12 +14,14 @@ BOARD is "all", a USB number (0b05:19b6) or "name:...". CODE is a key name (XF86
 kernel's code + 8; both mean the same key. The choices are in STATE/muda/device-keys.json, what keys there
 are in the device.json files of modules/devices. keys.lua makes the binds. Nothing here reads a keyboard.
 """
+import contextlib
 import json
 import os
 import pathlib
 import re
 import subprocess
 import sys
+import tempfile
 
 HERE = pathlib.Path(__file__).resolve().parent
 STATE = pathlib.Path(os.environ.get("XDG_STATE_HOME") or pathlib.Path.home() / ".local/state") / "muda"
@@ -50,9 +52,15 @@ def read(path, usual):
 
 def write(path, data):
     path.parent.mkdir(parents=True, exist_ok=True)
-    new = path.with_suffix(".new")
-    new.write_text(json.dumps(data, indent=1, ensure_ascii=False) + "\n")
-    new.replace(path)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(json.dumps(data, indent=1, ensure_ascii=False) + "\n")
+        os.replace(tmp, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp)
+        raise
 
 
 def names():
@@ -274,12 +282,14 @@ def own_key(board, code, name):
     """Into the user's device.json, or out of it when there is no name"""
     if not devices:
         raise ValueError("the device layer is missing")
-    boards = plugged()
-    usb = "" if board.startswith("name:") or board == "all" else board
+    _, boards, _, _ = look()
+    usb = board.lower() if re.fullmatch(r"[0-9a-fA-F]{4}:[0-9a-fA-F]{4}", board) else ""
+    if not usb and board != "all" and not board.startswith("name:"):
+        raise ValueError("unknown keyboard")
     if usb:  # its own file, so that it can be given to others
         path = devices.THEIRS / ("keyboard-" + usb.replace(":", "-")) / "device.json"
         data = devices.load(path) if path.exists() else {
-            "format": 1, "id": path.parent.name, "name": boards[board]["name"], "level": "model", "tried": True, "match": [{"usb": usb}]}
+            "format": 1, "id": path.parent.name, "name": boards.get(board, {}).get("name", usb), "level": "model", "tried": True, "match": [{"usb": usb}]}
     else:
         path = devices.user_device(create=True)
         data = devices.load(path)

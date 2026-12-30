@@ -4,7 +4,13 @@
 #                         open now VERB FILES...     without a window, see filetools.py
 #                         open versions FILE         the page of `muda care`
 set -euo pipefail
-here=$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)
+src=${BASH_SOURCE[0]}
+while [[ -L $src ]]; do
+    dir=$(cd -P "${src%/*}" && pwd)
+    src=$(readlink "$src")
+    [[ $src == /* ]] || src=$dir/$src
+done
+here=$(cd -P "${src%/*}" && pwd)
 tool=${1:?usage: open TOOL FILES...}
 shift
 case $tool in
@@ -14,6 +20,24 @@ case $tool in
     *) echo "open: no tool $tool" >&2; exit 2 ;;
 esac
 MUDA_TOOL=$tool
-MUDA_TOOL_FILES=$(python3 -c 'import json, os, sys; print(json.dumps([os.path.abspath(f) for f in sys.argv[1:]]))' "$@")
+fast_json="["
+need_py=0
+for f in "$@"; do
+    if [[ $f == *$'\n'* || $f == *$'\r'* || $f == *$'\t'* ]]; then
+        need_py=1
+        break
+    fi
+    [[ $f == /* ]] && abs=$f || abs="$PWD/$f"
+    esc=${abs//\\/\\\\}
+    esc=${esc//\"/\\\"}
+    [[ $fast_json == "[" ]] || fast_json+=","
+    fast_json+="\"$esc\""
+done
+fast_json+="]"
+if ((need_py)); then
+    MUDA_TOOL_FILES=$(python3 -c 'import json, os, sys; print(json.dumps([os.path.abspath(f) for f in sys.argv[1:]]))' "$@")
+else
+    MUDA_TOOL_FILES=$fast_json
+fi
 export MUDA_TOOL MUDA_TOOL_FILES QT_QUICK_CONTROLS_STYLE=Basic
 exec setsid -f qs -p "$here/tools.qml" >/dev/null 2>&1

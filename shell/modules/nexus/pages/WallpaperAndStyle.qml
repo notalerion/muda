@@ -72,6 +72,7 @@ PageBase {
 
             WallpaperImpl {
                 anchors.fill: parent
+                playing: root.visible && Config.background.wallpaperEnabled
                 opacity: Config.background.wallpaperEnabled ? 1 : 0
 
                 Behavior on opacity {

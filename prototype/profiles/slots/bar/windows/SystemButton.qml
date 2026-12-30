@@ -27,6 +27,7 @@ BarButton {
 
     horizontalPadding: 4
     checked: root.openSlot === "quickSettings"
+    onHoveredChanged: root.bus.emit("slot.soon", root.screenName, { slot: "quickSettings", soon: root.hovered })
     onClicked: root.bus.toggle("quickSettings", root.screenName)
 
     contentItem: Item {

@@ -44,7 +44,11 @@ FocusScope {
         } else if (key.startsWith("const:")) {
             c.constant(key.slice(6));
         } else {
-            ({ ".": () => c.point(), "=": () => c.equals(), "%": () => c.percent(), "CE": () => c.clearEntry(), "C": () => c.reset(), "back": () => c.back(), "±": () => c.negate(), "(": () => c.open(), ")": () => c.close(), "e+": () => c.exponent() }[key] ?? (() => c.binary(key)))();
+            const act = ({ ".": () => c.point(), "=": () => c.equals(), "%": () => c.percent(), "CE": () => c.clearEntry(), "C": () => c.reset(), "back": () => c.back(), "±": () => c.negate(), "(": () => c.open(), ")": () => c.close(), "e+": () => c.exponent() })[key];
+            if (act)
+                act();
+            else
+                c.binary(key);
         }
         root.turn++;
     }
@@ -358,7 +362,7 @@ FocusScope {
             spacing: 2
 
             Repeater {
-                model: panel.keys
+                model: panel.visible ? panel.keys : []
 
                 Key {
                     required property var modelData
@@ -390,36 +394,40 @@ FocusScope {
     }
 
     // --- Keys ---
-    readonly property var standardKeys: [
-        { t: "%", key: "%" }, { t: "CE", key: "CE", size: 14 }, { t: "C", key: "C", size: 14 }, { i: "backspace", key: "back" },
-        { b: "1", t: "⁄x", serif: true, key: "fn:inverse" }, { t: "x", serif: true, sup: "2", key: "fn:sqr" }, { b: "2", t: "√x", serif: true, key: "fn:sqrt" }, { i: "divide", key: "÷" },
-        { n: "7" }, { n: "8" }, { n: "9" }, { i: "multiply", key: "×" },
-        { n: "4" }, { n: "5" }, { n: "6" }, { i: "subtract", key: "−" },
-        { n: "1" }, { n: "2" }, { n: "3" }, { i: "plus", key: "+" },
-        { t: "+/−", key: "±", num: true }, { n: "0" }, { t: point, key: ".", num: true }, { i: "equals", key: "=", main: true }
-    ]
-    readonly property var scientificKeys: [
-        { t: "2", sup: "nd", key: "2nd", on: second }, { t: "π", key: "const:pi" }, { t: "e", key: "const:e" }, { t: "C", key: "C", size: 14 }, { i: "backspace", key: "back" },
-        second ? { t: "x", serif: true, sup: "3", key: "fn:cube" } : { t: "x", serif: true, sup: "2", key: "fn:sqr" }, { b: "1", t: "⁄x", serif: true, key: "fn:inverse" }, { t: "|x|", key: "fn:abs" }, { t: "exp", key: "e+", size: 14 }, { t: "mod", key: "mod", size: 14 },
-        second ? { b: "3", t: "√x", serif: true, key: "fn:cbrt" } : { b: "2", t: "√x", serif: true, key: "fn:sqrt" }, { t: "(", key: "(" }, { t: ")", key: ")" }, { t: "n!", key: "fn:fact" }, { i: "divide", key: "÷" },
-        second ? { b: "y", t: "√x", serif: true, key: "root" } : { t: "x", serif: true, sup: "y", key: "^" }, { n: "7" }, { n: "8" }, { n: "9" }, { i: "multiply", key: "×" },
-        second ? { t: "2", sup: "x", key: "fn:2^" } : { t: "10", sup: "x", key: "fn:10^" }, { n: "4" }, { n: "5" }, { n: "6" }, { i: "subtract", key: "−" },
-        second ? { t: "logᵧx", key: "log", size: 14 } : { t: "log", key: "fn:log", size: 14 }, { n: "1" }, { n: "2" }, { n: "3" }, { i: "plus", key: "+" },
-        second ? { t: "e", sup: "x", key: "fn:e^" } : { t: "ln", key: "fn:ln", size: 14 }, { t: "+/−", key: "±", num: true }, { n: "0" }, { t: point, key: ".", num: true }, { i: "equals", key: "=", main: true }
-    ]
-    readonly property var programmerKeys: [
-        { n: "A" }, { t: "≪", key: "lsh" }, { t: "≫", key: "rsh" }, { t: "C", key: "C", size: 14 }, { i: "backspace", key: "back" },
-        { n: "B" }, { t: "(", key: "(" }, { t: ")", key: ")" }, { t: "%", key: "mod" }, { i: "divide", key: "÷" },
-        { n: "C" }, { n: "7" }, { n: "8" }, { n: "9" }, { i: "multiply", key: "×" },
-        { n: "D" }, { n: "4" }, { n: "5" }, { n: "6" }, { i: "subtract", key: "−" },
-        { n: "E" }, { n: "1" }, { n: "2" }, { n: "3" }, { i: "plus", key: "+" },
-        { n: "F" }, { t: "+/−", key: "±", num: true }, { n: "0" }, { t: point, key: ".", num: true, off: true }, { i: "equals", key: "=", main: true }
-    ]
+    function keysForMode(): var {
+        if (root.scientific)
+            return [
+                { t: "2", sup: "nd", key: "2nd", on: root.second }, { t: "π", key: "const:pi" }, { t: "e", key: "const:e" }, { t: "C", key: "C", size: 14 }, { i: "backspace", key: "back" },
+                root.second ? { t: "x", serif: true, sup: "3", key: "fn:cube" } : { t: "x", serif: true, sup: "2", key: "fn:sqr" }, { b: "1", t: "⁄x", serif: true, key: "fn:inverse" }, { t: "|x|", key: "fn:abs" }, { t: "exp", key: "e+", size: 14 }, { t: "mod", key: "mod", size: 14 },
+                root.second ? { b: "3", t: "√x", serif: true, key: "fn:cbrt" } : { b: "2", t: "√x", serif: true, key: "fn:sqrt" }, { t: "(", key: "(" }, { t: ")", key: ")" }, { t: "n!", key: "fn:fact" }, { i: "divide", key: "÷" },
+                root.second ? { b: "y", t: "√x", serif: true, key: "root" } : { t: "x", serif: true, sup: "y", key: "^" }, { n: "7" }, { n: "8" }, { n: "9" }, { i: "multiply", key: "×" },
+                root.second ? { t: "2", sup: "x", key: "fn:2^" } : { t: "10", sup: "x", key: "fn:10^" }, { n: "4" }, { n: "5" }, { n: "6" }, { i: "subtract", key: "−" },
+                root.second ? { t: "logᵧx", key: "log", size: 14 } : { t: "log", key: "fn:log", size: 14 }, { n: "1" }, { n: "2" }, { n: "3" }, { i: "plus", key: "+" },
+                root.second ? { t: "e", sup: "x", key: "fn:e^" } : { t: "ln", key: "fn:ln", size: 14 }, { t: "+/−", key: "±", num: true }, { n: "0" }, { t: root.point, key: ".", num: true }, { i: "equals", key: "=", main: true }
+            ];
+        if (root.programmer)
+            return [
+                { n: "A" }, { t: "≪", key: "lsh" }, { t: "≫", key: "rsh" }, { t: "C", key: "C", size: 14 }, { i: "backspace", key: "back" },
+                { n: "B" }, { t: "(", key: "(" }, { t: ")", key: ")" }, { t: "%", key: "mod" }, { i: "divide", key: "÷" },
+                { n: "C" }, { n: "7" }, { n: "8" }, { n: "9" }, { i: "multiply", key: "×" },
+                { n: "D" }, { n: "4" }, { n: "5" }, { n: "6" }, { i: "subtract", key: "−" },
+                { n: "E" }, { n: "1" }, { n: "2" }, { n: "3" }, { i: "plus", key: "+" },
+                { n: "F" }, { t: "+/−", key: "±", num: true }, { n: "0" }, { t: root.point, key: ".", num: true, off: true }, { i: "equals", key: "=", main: true }
+            ];
+        return [
+            { t: "%", key: "%" }, { t: "CE", key: "CE", size: 14 }, { t: "C", key: "C", size: 14 }, { i: "backspace", key: "back" },
+            { b: "1", t: "⁄x", serif: true, key: "fn:inverse" }, { t: "x", serif: true, sup: "2", key: "fn:sqr" }, { b: "2", t: "√x", serif: true, key: "fn:sqrt" }, { i: "divide", key: "÷" },
+            { n: "7" }, { n: "8" }, { n: "9" }, { i: "multiply", key: "×" },
+            { n: "4" }, { n: "5" }, { n: "6" }, { i: "subtract", key: "−" },
+            { n: "1" }, { n: "2" }, { n: "3" }, { i: "plus", key: "+" },
+            { t: "+/−", key: "±", num: true }, { n: "0" }, { t: root.point, key: ".", num: true }, { i: "equals", key: "=", main: true }
+        ];
+    }
 
     Grid {
         id: keyGrid
 
-        readonly property var layoutKeys: root.scientific ? root.scientificKeys : root.programmer ? root.programmerKeys : root.standardKeys
+        readonly property var layoutKeys: root.keysForMode()
         readonly property int rowCount: layoutKeys.length / columns
 
         x: 4

@@ -44,7 +44,7 @@ Rectangle {
         x: parent.width - 20
         anchors.verticalCenter: parent.verticalCenter
         size: 9
-        name: "chevron-down"
+        name: root.arrow ? "chevron-down" : ""
         color: root.enabled ? root.ui.dim : root.ui.off
     }
 
@@ -56,10 +56,13 @@ Rectangle {
         onClicked: root.clicked()
     }
 
-    Hint {
-        ui: root.ui
-        text: root.hint
-        shown: mouse.containsMouse
+    Loader {
+        active: root.hint !== "" && mouse.containsMouse
         y: root.height + 6
+        sourceComponent: Hint {
+            ui: root.ui
+            text: root.hint
+            shown: true
+        }
     }
 }

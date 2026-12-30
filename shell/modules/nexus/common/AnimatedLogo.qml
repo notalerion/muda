@@ -161,7 +161,7 @@ Item {
     }
 
     SequentialAnimation {
-        running: !root.skipIntroAnimation
+        running: !root.skipIntroAnimation && root.visible
         onFinished: root.animationCompleted()
 
         ParallelAnimation {
@@ -369,7 +369,7 @@ Item {
     }
 
     SequentialAnimation {
-        running: true
+        running: root.visible
         loops: Animation.Infinite
 
         PauseAnimation {

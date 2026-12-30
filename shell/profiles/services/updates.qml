@@ -308,7 +308,8 @@ Scope {
     }
 
     function start(args: var): void {
-        if (root.running)
+        // The run tells of itself a moment later: a second click would wait and then do it all again
+        if (root.running || starter.running)
             return;
         root.error = "";
         root.seen = false;
@@ -561,8 +562,8 @@ Scope {
         id: notice
 
         function tell(title: string, text: string, action: string, name: string): void {
-            if (notice.running)
-                return;
+            // It runs as long as its message lies in the centre: the new one takes its place
+            running = false;
             command = ["notify-send", "-a", root.tr("Updates"), "-i", "system-software-update", "-A", `${name}=${action}`, "--", title, text.replace(/&/g, "&amp;").replace(/</g, "&lt;")];
             running = true;
         }

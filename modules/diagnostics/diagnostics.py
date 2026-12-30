@@ -1,23 +1,33 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Errors and numbers of the desktop, kept on this computer. Nothing here goes to the network.
+"""Errors and numbers of the desktop, kept on this computer. Only `feedback send` goes to the network: one report, to the one
+address in diagnostics.json ("address", https, not there by default), when the user presses Send.
 
   diagnostics.py sample [STYLE]   one short run, every 5 minutes, from services/diagnostics.qml: new errors, one line of numbers
   diagnostics.py read             { ok, on, errors, day, week, now, ready } for the settings pages
   diagnostics.py switch on|off
   diagnostics.py clear
   diagnostics.py report           a text file in Documents; { ok, path }
-  diagnostics.py errors           the list for people: `muda errors`
+  diagnostics.py errors [--last]  the list for people: `muda errors`; --last: the newest one with all that is known, to hand on
+  diagnostics.py feedback ...     what the user reports, `muda feedback`:
+      draft            stdin { text, kind, recent, picture }: writes what would be sent; { ok, shown, picture }
+      picture [SCREEN] a picture of the screen for the draft
+      keep             the draft becomes a report; { ok, id }
+      discard          the draft and its picture go
+      show|send|delete ID
 
 STATE/muda/diagnostics/2026-12-30.jsonl   one record in each line, `k` says what it is:
   sample                       t, version, style, shell and hyprland: { mem: MB (Pss), cpu: % of one core since the sample before }
   start                        t, version, ready: seconds from start to ready
-  qml crash safe gpu module    id, first, last, n, version, what, where, detail
+  qml crash safe gpu module    id, first, last, n, version, what, where, detail, and context: the style, what was open and the last
+                               things done in the shell before it, by name (services/diagnostics.qml writes them to TRAIL)
+STATE/muda/feedback/ID.json    { format, id, state: kept or sent, made, sent, kind, body }; body is what is sent, word for word
 A new source of errors is one more function in SOURCES that gives such records.
 
 Never kept: window titles, names of files, networks and people, the arguments of programs. scrub() is the one place for that.
 """
 
+import base64
 import contextlib
 import datetime
 import fcntl
@@ -27,20 +37,28 @@ import hashlib
 import json
 import os
 import platform
+import pwd
 import re
+import secrets
 import socket
 import subprocess
 import sys
 import time
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 HOME = str(Path.home())
 STATE = Path(os.environ.get("XDG_STATE_HOME") or HOME + "/.local/state") / "muda"
 STORE = STATE / "diagnostics"
+REPORTS = STATE / "feedback"
+DRAFT = REPORTS / ".draft"
 CONFIG = Path(os.environ.get("MUDA_USER_DIR") or Path(os.environ.get("XDG_CONFIG_HOME") or HOME + "/.config") / "muda") / "diagnostics.json"
 CACHE = Path(os.environ.get("XDG_CACHE_HOME") or HOME + "/.cache")
 RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
+TRAIL = RUNTIME / "muda-trail.json"
+PICTURE = RUNTIME / "muda-feedback.jpg"
 SHARE = os.environ.get("MUDA_SHARE") or (os.environ.get("XDG_DATA_HOME") or HOME + "/.local/share") + "/muda"
 RELEASES = SHARE + "/releases/"
 VERSION = HERE.parents[1].name if HERE.parents[2].name == "releases" else "dev"
@@ -86,7 +104,28 @@ def switched_on():
 
 # --- Nothing personal ---
 
-NAMES = [re.compile(rf"\b{re.escape(name)}\b") for name in {getpass.getuser(), socket.gethostname()} if len(name) > 1]
+def words(names):
+    return [re.compile(rf"(?<!\w){re.escape(name)}(?!\w)", re.I) for name in sorted({n.strip() for n in names}, key=len, reverse=True) if len(name) > 1]
+
+
+def full_name():
+    try:
+        name = pwd.getpwuid(os.getuid()).pw_gecos.split(",")[0]
+    except KeyError:
+        return []
+    return [name, *(part for part in name.split() if len(part) > 3)]
+
+
+NAMES = words([getpass.getuser(), socket.gethostname(), *full_name()])
+
+
+def private():
+    """Networks and serial numbers of this computer. They need programs, so only a report of the user asks for them"""
+    found = [re.sub(r"\\(.)", r"\1", line) for line in run("nmcli", "-g", "NAME", "connection", "show").splitlines()]
+    with contextlib.suppress(ValueError, TypeError):
+        found += [str(m.get("serial") or "") for m in json.loads(run("hyprctl", "-j", "monitors", "all"))]
+    found += [read(path).strip() for path in glob.glob("/sys/class/dmi/id/*_serial") + glob.glob("/sys/class/power_supply/*/serial_number")]
+    return words(n for n in found if len(n.strip()) > 2 and n != "lo")
 
 
 def folder(match):
@@ -97,23 +136,43 @@ def folder(match):
     return f"{own[0] if own else '~/'}…{kind[0] if kind else ''}"
 
 
-def scrub(text):
+def hide(text, more=(), sentence=False):
+    """Paths, addresses, serial numbers and names. sentence: written by a person, a path ends at the next space"""
     text = re.sub(rf"(?:file://)?{re.escape(RELEASES)}[^/\s]+/", "", text)
-    text = re.sub(r"(?i)\b(property) (['\"])(\w+)\2", r"\1 \3", text)
     # A path may have spaces: it ends at a colon or with the line
-    text = re.sub(rf"(?:file://)?(?:{re.escape(HOME)}|/(?:home|root|run/media|run/user|media|mnt|tmp|var/tmp))/[^:\"'\n]*", folder, text)
-    text = re.sub(r"\"[^\n]*\"|(?<!\w)'[^\n]*'(?!\w)", "\"…\"", text)
-    text = re.sub(r"\b(?!file|qrc|qs)\w+://\S+|\b[\w.+-]+@[\w-]+\.[\w.]+|\b\d{1,3}(?:\.\d{1,3}){3}\b|\b(?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}\b", "(address)", text)
-    text = re.sub(r"\b[0-9a-f]{16,}\b", "…", text)
-    for name in NAMES:
+    end = r"[^:\"'\s]*" if sentence else r"[^:\"'\n]*"
+    text = re.sub(rf"(?:file://)?(?:{re.escape(HOME)}|/(?:home|root|run/media|run/user|media|mnt|tmp|var/tmp))/{end}", folder, text)
+    if sentence:
+        text = re.sub(r"~/[^:\"'\s]*", folder, text)
+    text = re.sub(r"\b(?!file|qrc|qs)\w+://\S+|[\w.+-]+@[\w-]+\.[\w.]+|\b\d{1,3}(?:\.\d{1,3}){3}\b|\b(?:[0-9a-fA-F]{2}[:-]){5}[0-9a-fA-F]{2}\b"
+                  r"|(?i:(?<![\w:])[0-9a-f]{1,4}(?:::?[0-9a-f]{1,4}){4,7}(?![\w:])|(?<![\w:])[0-9a-f]{0,4}::[0-9a-f:]{2,}(?!\w))|\+\d[\d ()-]{7,}\d", "(address)", text)
+    text = re.sub(r"\b(?:[0-9a-f]{16,}|[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}|(?=[A-Z]*\d)(?=\d*[A-Z])[A-Z\d]{8,})\b", "…", text)
+    for name in (*NAMES, *more):
         text = name.sub("…", text)
+    return text
+
+
+def scrub(text):
+    """What a program wrote: also without anything between quotes, on one line"""
+    text = re.sub(r"(?i)\b(property) (['\"])(\w+)\2", r"\1 \3", text)
+    text = re.sub(r"\"[^\n]*\"|(?<!\w)'[^\n]*'(?!\w)", "\"…\"", hide(text))
     return " ".join(text.split())[:300]
 
 
 def record(kind, when, what, where="", detail="", version="", count=1):
     same = re.sub(r"0x[0-9a-fA-F]+|\d+", "", what if kind == "qml" else f"{what} {' < '.join(detail.split(' < ')[:2])}")
-    return {"k": kind, "id": hashlib.sha1(f"{kind} {where} {same}".encode()).hexdigest()[:10], "first": int(when), "last": int(when), "n": count,
+    return {"k": kind, "id": hashlib.sha1(f"{kind} {where} {same}".encode()).hexdigest()[:10], "first": int(when), "last": int(when), "at": when, "n": count,
             "version": version or VERSION, "what": what, "where": where, "detail": detail}
+
+
+# --- What was going on ---
+
+def before(trail, when):
+    """The style, the open panels and the last five things done until then; None when nobody wrote it down"""
+    steps = [s for s in trail if s["t"] <= when + 0.3]  # the first complaint of a panel can be older than the word that it opened
+    if not steps:
+        return None
+    return {"style": steps[-1]["style"], "open": steps[-1]["open"], "did": [f"{time.strftime('%H:%M:%S', time.localtime(s['t']))} {s['did']}" for s in steps[-5:]]}
 
 
 # --- Where errors come from: each gives records newer than what `state` says, and moves it on ---
@@ -195,7 +254,7 @@ def shell_logs(state):
             old = found.setdefault(new["id"], new)
             if old is not new:
                 old["n"] += 1
-                old["last"] = new["last"]
+                old["last"], old["at"] = new["last"], new["at"]
         out += found.values()
         if fresh and "/quickshell/caelestia/" in config[1]:
             state["started"] = True  # for modules()
@@ -365,6 +424,10 @@ def collect(style=None, keep=True):
                 records += source(state)
             except Exception as error:  # one source that changed its format does not stop the others
                 print(f"{source.__name__}: {type(error).__name__}", file=sys.stderr)
+        trail = load(TRAIL, [])
+        for r in records:
+            if "at" in r and (context := before(trail, r.pop("at"))):
+                r["context"] = context
         if style is not None:
             records.append(numbers(style, state))
         if keep:
@@ -388,6 +451,8 @@ def gathered():
             continue
         e = errors.setdefault(r["id"], {**r, "n": 0, "versions": []})
         e["n"] += r["n"]
+        if r["last"] >= e["last"] and "context" in r:
+            e["context"] = r["context"]
         e["first"], e["last"] = min(e["first"], r["first"]), max(e["last"], r["last"])
         if r["version"] not in e["versions"]:
             e["versions"].append(r["version"])
@@ -434,12 +499,34 @@ def as_text(errors):
     return "\n".join(out) or "No errors."
 
 
+def facts(style):
+    cards = {f"{read(c + '/vendor').strip()}:{read(c + '/device').strip()} {os.path.basename(os.path.realpath(c + '/driver'))}" for c in glob.glob("/sys/class/drm/card?/device") if read(c + "/vendor")}
+    return {"Version": VERSION, "Style": style, "Hyprland": (run("Hyprland", "--version").splitlines() or ["unknown"])[0][:60],
+            "Shell": (run("qs", "--version").splitlines() or ["unknown"])[0][:80], "Kernel": platform.release(), "Graphics": ", ".join(sorted(cards)) or "unknown"}
+
+
+def last_error():
+    """The newest one, with all that is known, to hand to somebody who can repair it"""
+    errors, samples, _ = gathered()
+    if not errors:
+        return "No errors."
+    e, clock = errors[0], lambda t: time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(t))
+    context = e.get("context") or {}
+    lines = [f"Error in Muda: {title(e)}", ""]
+    lines += [f"{name:<10}{value}" for name, value in (("Where", e["where"]), ("Details", e["detail"]), ("Times", f"{e['n']}, first {clock(e['first'])}, last {clock(e['last'])}"),
+                                                    ("Seen in", ", ".join(e["versions"])), ("Open", ", ".join(context.get("open", [])) or ("nothing" if context else ""))) if value]
+    if context:
+        lines += ["", "Done just before", *(f"  {step}" for step in context["did"])]
+    lines += ["", "This computer", *(f"  {name:<10}{value}" for name, value in facts(context.get("style") or (samples[-1]["style"] if samples else "unknown")).items())]
+    near = [other for other in errors[1:] if abs(other["last"] - e["last"]) < 60][:5]
+    if near:
+        lines += ["", "Within the same minute", *(f"  {title(other)}{'  ' + other['where'] if other['where'] else ''}" for other in near)]
+    return "\n".join(lines)
+
+
 def report():
     errors, samples, starts = gathered()
-    cards = {f"{read(c + '/vendor').strip()}:{read(c + '/device').strip()} {os.path.basename(os.path.realpath(c + '/driver'))}" for c in glob.glob("/sys/class/drm/card?/device") if read(c + "/vendor")}
-    lines = ["Muda report", "", f"Made      {time.strftime('%Y-%m-%d %H:%M')}", f"Version   {VERSION}", f"Style     {samples[-1]['style'] if samples else 'unknown'}",
-             f"Hyprland  {(run('Hyprland', '--version').splitlines() or ['unknown'])[0][:60]}", f"Shell     {(run('qs', '--version').splitlines() or ['unknown'])[0][:80]}",
-             f"Kernel    {platform.release()}", f"Graphics  {', '.join(sorted(cards)) or 'unknown'}", "",
+    lines = ["Muda report", "", f"Made      {time.strftime('%Y-%m-%d %H:%M')}", *(f"{name:<10}{value}" for name, value in facts(samples[-1]["style"] if samples else "unknown").items()), "",
              "How it does, average of each day (MB of memory, % of one processor core)"]
     each = {}
     for s in samples:
@@ -459,6 +546,138 @@ def report():
             number += 1
 
 
+# --- What the user reports ---
+
+KINDS = {"broken": "does not work", "looks": "looks wrong", "slow": "slow", "idea": "idea"}
+
+
+def address():
+    """Where reports go: empty until somebody chooses it, and only https"""
+    url = load(CONFIG, {}).get("address")
+    return url if isinstance(url, str) and re.fullmatch(r"https://[\w.-]+(?::\d+)?(?:/\S*)?", url) else ""
+
+
+def clean(value, more):
+    if isinstance(value, dict):
+        return {key: clean(v, more) for key, v in value.items()}
+    if isinstance(value, list):
+        return [clean(v, more) for v in value]
+    return hide(value, more) if isinstance(value, str) else value
+
+
+def noted():
+    """The last ten minutes: errors, what was done in the shell, the newest numbers"""
+    if switched_on():
+        collect()
+    since = time.time() - 600
+    errors, samples, _ = gathered()
+    keep = ("what", "where", "detail", "context")
+    return {"errors": [{"title": title(e), "times": e["n"], **{k: e[k] for k in keep if e.get(k)}} for e in errors if e["last"] >= since][:20],
+            "done": [f"{time.strftime('%H:%M:%S', time.localtime(s['t']))} {s['did']}" for s in load(TRAIL, []) if s["t"] >= since],
+            "numbers": {k: samples[-1][k] for k in ("shell", "hyprland")} if samples and samples[-1]["t"] >= since else None}
+
+
+def private_write(path, text):
+    REPORTS.mkdir(parents=True, exist_ok=True, mode=0o700)
+    new = path.with_name(f".{path.name}.new")
+    with open(os.open(new, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as file:
+        file.write(text)
+    os.replace(new, path)
+
+
+def draft(asked):
+    more, trail = private(), load(TRAIL, [])
+    body = {"format": 1, "number": secrets.token_hex(4), "made": time.strftime("%Y-%m-%d %H:%M"), "kind": KINDS.get(asked.get("kind"), KINDS["broken"]),
+            "text": hide(str(asked.get("text") or "")[:8000].strip(), more, sentence=True)}
+    known_facts = facts(trail[-1]["style"] if trail else "unknown")
+    body["computer"] = clean(known_facts if asked.get("recent") else {k: known_facts[k] for k in ("Version", "Style")}, more)
+    if asked.get("recent"):
+        body["last ten minutes"] = clean(noted(), more)
+    if asked.get("picture") and PICTURE.is_file():
+        body["picture"] = base64.b64encode(PICTURE.read_bytes()).decode()
+    private_write(DRAFT, json.dumps(body, ensure_ascii=False, indent=2))
+    return shown(read(DRAFT))
+
+
+def shown(body):
+    """What is sent, word for word. Only the letters a picture is made of are left out: the picture itself is beside it"""
+    picture = re.search(r'^  "picture": "([A-Za-z0-9+/=]+)"', body, re.M)
+    return {"shown": body.replace(picture[1], f"(the picture, {len(picture[1]) // 1024} KB)") if picture else body, "picture": bool(picture)}
+
+
+def reports():
+    found = (load(path, {}) for path in REPORTS.glob("*.json"))
+    return sorted(({**{k: r.get(k) for k in ("id", "state", "made", "sent", "kind")}, "text": load_text(r)} for r in found if r.get("id")), key=lambda r: -r["made"])
+
+
+def load_text(kept):
+    try:
+        return " ".join(json.loads(kept["body"])["text"].split())[:120]
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return ""
+
+
+class Stay(urllib.request.HTTPRedirectHandler):
+    """One address only: not where it points to"""
+
+    def redirect_request(self, *_):
+        return None
+
+
+def send(kept):
+    if not address():
+        raise OSError(0, "There is no address to send it to")
+    ask = urllib.request.Request(address(), kept["body"].encode(), {"Content-Type": "application/json; charset=utf-8", "User-Agent": "muda"}, method="POST")
+    try:
+        with urllib.request.build_opener(Stay).open(ask, timeout=30) as got:
+            if got.status >= 300:
+                raise OSError(0, f"The other side said {got.status}")
+    except urllib.error.HTTPError as error:
+        raise OSError(0, f"The other side said {error.code}") from None
+    except urllib.error.URLError:
+        raise OSError(0, "The other side cannot be reached") from None
+
+
+def feedback(action, ident):
+    if action == "draft":
+        return draft(json.load(sys.stdin))
+    if action == "picture":
+        PICTURE.unlink(missing_ok=True)
+        os.close(os.open(PICTURE, os.O_WRONLY | os.O_CREAT, 0o600))
+        run("grim", *(["-o", ident] if ident else []), "-t", "jpeg", "-q", "80", str(PICTURE))
+        if not PICTURE.stat().st_size:
+            PICTURE.unlink()
+            raise OSError(0, "No picture could be taken")
+        return {"path": str(PICTURE)}
+    if action == "discard":
+        DRAFT.unlink(missing_ok=True)
+        PICTURE.unlink(missing_ok=True)
+        return {}
+    if action == "keep":
+        body = DRAFT.read_text(encoding="utf-8")
+        told = json.loads(body)
+        ident = told["number"]
+        private_write(REPORTS / f"{ident}.json", json.dumps({"format": 1, "id": ident, "state": "kept", "made": int(time.time()), "sent": None, "kind": told["kind"], "body": body}, ensure_ascii=False))
+        feedback("discard", "")
+        return {"id": ident, "reports": reports()}
+    if not re.fullmatch(r"[0-9a-f]{8}", ident):
+        raise OSError(0, "No such report")
+    path = REPORTS / f"{ident}.json"
+    if action == "delete":
+        path.unlink(missing_ok=True)
+        return {"reports": reports()}
+    kept = load(path, {})
+    if "body" not in kept:
+        raise OSError(0, "No such report")
+    if action == "show":
+        return shown(kept["body"])
+    if action == "send":
+        send(kept)
+        private_write(path, json.dumps({**kept, "state": "sent", "sent": int(time.time())}, ensure_ascii=False))
+        return {"reports": reports()}
+    raise OSError(0, "Unknown")
+
+
 def main(argv):
     action = argv[0] if argv else ""
     answer = {"ok": True}
@@ -468,11 +687,11 @@ def main(argv):
     elif action == "read":
         errors, samples, starts = gathered()
         answer |= {"on": switched_on(), "errors": errors[:200], "day": buckets(samples, 86400, 96), "week": buckets(samples, WEEK, 84),
-                   "now": samples[-1] if samples else None, "ready": starts[-1]["ready"] if starts else None}
+                   "now": samples[-1] if samples else None, "ready": starts[-1]["ready"] if starts else None, "reports": reports(), "canSend": bool(address())}
     elif action == "switch" and argv[1:] in (["on"], ["off"]):
         if argv[1] == "on" and not switched_on():
             collect(keep=False)  # what happened while it was off stays unknown
-        write(CONFIG, {"format": 1, "on": argv[1] == "on"})
+        write(CONFIG, {**load(CONFIG, {}), "format": 1, "on": argv[1] == "on"})
         answer["on"] = argv[1] == "on"
     elif action == "clear":
         with alone():
@@ -480,11 +699,16 @@ def main(argv):
                 path.unlink()
     elif action == "report":
         answer["path"] = report()
+    elif action == "feedback" and len(argv) > 1:
+        answer |= feedback(argv[1], argv[2] if len(argv) > 2 else "")
     elif action == "errors":
         if switched_on():
             collect()
         else:
             print("Diagnostics are off: nothing new is written down.\n")
+        if "--last" in argv:
+            print(last_error())
+            return 0
         print(as_text(list(reversed(gathered()[0]))))  # the newest is the one above the prompt
         return 0
     else:

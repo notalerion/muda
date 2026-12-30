@@ -71,10 +71,14 @@ def clean(text, most=80):
 
 
 def write(path, value):
-    part = path.with_suffix(".part")
-    with open(os.open(part, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
-        json.dump(value, f, indent=1)
-    part.replace(path)
+    part = path.with_name(f".{path.name}.{os.getpid()}.part")
+    try:
+        with open(os.open(part, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+            json.dump(value, f, indent=1)
+        part.replace(path)
+    except BaseException:
+        part.unlink(missing_ok=True)
+        raise
 
 
 def networks():
@@ -111,20 +115,35 @@ class Identity:
     def __init__(self, name):
         STATE.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.key, self.cert = STATE / "key.pem", STATE / "cert.pem"
-        if not (self.key.exists() and self.cert.exists()):
+        if not self._valid():
             if not shutil.which("openssl"):
                 raise Problem("missing:openssl")
             old = os.umask(0o077)
+            key_tmp, cert_tmp = STATE / f".key.{os.getpid()}.pem", STATE / f".cert.{os.getpid()}.pem"
             try:
                 subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-sha256", "-days", "3650",
-                                "-subj", "/CN=LocalSend User", "-keyout", str(self.key), "-out", str(self.cert)],
+                                "-subj", "/CN=LocalSend User", "-keyout", str(key_tmp), "-out", str(cert_tmp)],
                                check=True, capture_output=True, timeout=30)
+                key_tmp.replace(self.key)
+                cert_tmp.replace(self.cert)
             except (subprocess.SubprocessError, OSError) as e:
+                key_tmp.unlink(missing_ok=True)
+                cert_tmp.unlink(missing_ok=True)
                 raise Problem("certificate") from e
             finally:
                 os.umask(old)
         self.id = hashlib.sha256(ssl.PEM_cert_to_DER_cert(self.cert.read_text())).hexdigest().upper()
         self.name = clean(name, 40) or "Linux"
+
+    def _valid(self):
+        if not (self.key.is_file() and self.cert.is_file()):
+            return False
+        try:
+            ssl.PEM_cert_to_DER_cert(self.cert.read_text())
+            self.server()
+            return True
+        except (OSError, ValueError, ssl.SSLError):
+            return False
 
     def server(self):
         c = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)

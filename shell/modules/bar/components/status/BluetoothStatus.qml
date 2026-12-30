@@ -59,7 +59,7 @@ Item {
                 fill: 1
 
                 SequentialAnimation on opacity {
-                    running: device.modelData?.state !== BluetoothDeviceState.Connected
+                    running: device.visible && device.modelData?.state !== BluetoothDeviceState.Connected
                     alwaysRunToEnd: true
                     loops: Animation.Infinite
 

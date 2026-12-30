@@ -991,7 +991,12 @@ def build_launch_script() -> str:
 set -euo pipefail
 
 real_data="${XDG_DATA_HOME:-$HOME/.local/share}"
-script_dir="$(cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+src="${BASH_SOURCE[0]}"
+if [[ ! -L $src && $src == /* && $src != */./* && $src != */../* ]]; then
+    script_dir="${src%/*}"
+else
+    script_dir="$(cd -P -- "$(dirname -- "$src")" && pwd)"
+fi
 cur="$script_dir/current"
 
 # The real Dolphin, not our command for new windows
@@ -1023,7 +1028,8 @@ export PATH="$cur/bin:$path"
 
 look=()
 [[ ! -e /usr/lib/qt6/plugins/styles/breeze6.so && ! -e /usr/lib64/qt6/plugins/styles/breeze6.so ]] || look=(-style breeze)
-style="$(basename -- "$(readlink -f -- "$cur")")"
+target="$(readlink -- "$cur" 2>/dev/null || printf '%s' "$cur")"
+style="${target##*/}"
 if [[ $look && -r $cur/qt/styles/muda-explorer.so ]]; then
     look=(-style muda-explorer)
     [[ $style == windows ]] || look=(-style muda-files)
@@ -1031,11 +1037,11 @@ if [[ $look && -r $cur/qt/styles/muda-explorer.so ]]; then
     export MUDA_FILES_UI="$cur/ui/kxmlgui5/dolphin/dolphinui.rc"
     # Views of folders and the size of the window: apart from those of the user's own Dolphin
     view="$real_data/muda/files-$style/dolphin/view_properties/global"
-    if [[ -r $cur/view.directory ]] && ! cmp -s "$cur/view.directory" "$view/shipped"; then
+    if [[ -r $cur/view.directory && ( ! -r $view/shipped || $cur/view.directory -nt $view/shipped ) ]] && ! cmp -s "$cur/view.directory" "$view/shipped"; then
         mkdir -p "$view" && cp "$cur/view.directory" "$view/.directory" && cp "$cur/view.directory" "$view/shipped"
     fi
     state="${XDG_STATE_HOME:-$HOME/.local/state}/muda/files-$style"
-    if mkdir -p "$state"; then
+    if [[ -d $state ]] || mkdir -p "$state"; then
         export MUDA_FILES_STATE="${XDG_STATE_HOME:-}" XDG_STATE_HOME="$state" # the plugin gives the user's back
     fi
     if [[ $style == windows ]]; then

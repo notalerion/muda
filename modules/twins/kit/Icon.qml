@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // A one-colour glyph in the colour of the text, as Windows has it in this window
 import QtQuick
-import QtQuick.Effects
+import QtQuick.Controls.impl
 
 Item {
     id: root
@@ -24,21 +24,11 @@ Item {
         text: root.genuine ? String.fromCodePoint(Glyphs.codes[root.name]) : ""
     }
 
-    Image {
-        id: picture
-
+    IconImage {
+        visible: !root.genuine && root.name !== ""
         anchors.fill: parent
         source: root.genuine || !root.name ? "" : Qt.resolvedUrl(`icons/${root.name}.svg`)
         sourceSize: Qt.size(root.size * Screen.devicePixelRatio, root.size * Screen.devicePixelRatio)
-        visible: false
-    }
-
-    MultiEffect {
-        visible: !root.genuine
-        anchors.fill: picture
-        source: picture
-        brightness: 1
-        colorization: 1
-        colorizationColor: root.color
+        color: root.color
     }
 }

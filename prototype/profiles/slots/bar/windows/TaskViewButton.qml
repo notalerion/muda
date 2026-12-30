@@ -19,6 +19,7 @@ AppButton {
     separateLightDark: true
     checked: root.openSlot === "taskView"
 
+    onHoveredChanged: root.bus.emit("slot.soon", root.screenName, { slot: "taskView", soon: root.hovered })
     onClicked: root.bus.toggle("taskView", root.screenName)
 
     BarToolTip {

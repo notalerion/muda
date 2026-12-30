@@ -13,6 +13,72 @@ Page {
 
     Component.onCompleted: root.diag?.load()
 
+    ButtonRow {
+        page: root
+        icon: "info"
+        title: root.tr("Report a problem")
+        sub: root.tr("Something does not work, looks wrong or is slow, or an idea")
+        button: root.tr("Report")
+        ready: Boolean(root.diag?.available)
+        onPressed: root.diag.ask()
+    }
+    Repeater {
+        model: root.diag?.reports ?? []
+
+        Expander {
+            id: report
+
+            required property var modelData
+            property string words: ""
+
+            page: root
+            icon: "history"
+            title: root.diag.reportTitle(report.modelData)
+            sub: root.diag.reportState(report.modelData)
+            onOpenChanged: {
+                if (report.open && report.words === "")
+                    root.diag.showOne(report.modelData.id, said => report.words = said.shown);
+            }
+
+            Item {
+                width: root.width
+                height: reported.height + choices.height + 44
+
+                Label {
+                    id: reported
+
+                    page: root
+                    x: 58
+                    y: 12
+                    width: parent.width - x - 16
+                    wrapMode: Text.WrapAnywhere
+                    soft: true
+                    text: report.words
+                }
+                Row {
+                    id: choices
+
+                    x: 58
+                    anchors.top: reported.bottom
+                    anchors.topMargin: 16
+                    spacing: 8
+
+                    PushButton {
+                        page: root
+                        visible: Boolean(root.diag?.canSend) && report.modelData.state !== "sent"
+                        text: root.tr("Send")
+                        onClicked: root.diag.send(report.modelData.id)
+                    }
+                    PushButton {
+                        page: root
+                        text: root.tr("Delete")
+                        onClicked: root.diag.remove(report.modelData.id)
+                    }
+                }
+            }
+        }
+    }
+
     SwitchRow {
         page: root
         enabled: Boolean(root.diag?.available)

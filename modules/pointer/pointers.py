@@ -9,7 +9,7 @@
 The choice is in access.json: {"pointers": {style: {"theme", "size"}}, "pointerTheme", "pointerSize"}; the last two are what is worn
 now, for the next login (hypr/variables.lua) and for themes/apply.py.
 """
-import hashlib, io, json, os, re, shutil, struct, subprocess, sys, tarfile, tempfile, urllib.request, zipfile
+import contextlib, hashlib, http.client, io, json, os, re, shutil, struct, subprocess, sys, tarfile, tempfile, urllib.request, zipfile
 from pathlib import Path
 
 HOME = Path.home()
@@ -203,7 +203,7 @@ def sharpen(theme, folder):
             shutil.rmtree(folder / "hyprcursors", ignore_errors=True)
             (new / "hyprcursors").rename(folder / "hyprcursors")
             (new / "manifest.hl").rename(folder / "manifest.hl")
-    except (OSError, ValueError, ImportError, tarfile.TarError, subprocess.SubprocessError) as e:
+    except (OSError, ValueError, ImportError, tarfile.TarError, subprocess.SubprocessError, http.client.HTTPException) as e:
         print(f"{theme}: {e}", file=sys.stderr)
 
 
@@ -237,10 +237,13 @@ def get(theme):
                 unpack(URL % theme, FETCH[theme], temp)
             else:
                 return None
-            new.rename(home / theme)
+            target = home / theme
+            if target.is_dir() and not target.is_symlink() and not any(target.iterdir()):
+                target.rmdir()
+            new.rename(target)
         sharpen(theme, home / theme)
         return home / theme
-    except (OSError, ValueError, ImportError, tarfile.TarError) as e:
+    except (OSError, ValueError, ImportError, tarfile.TarError, http.client.HTTPException) as e:
         print(f"{theme}: {e}", file=sys.stderr)
         return None
 
@@ -305,7 +308,7 @@ def wear(style):
     for command in (["hyprctl", "setcursor", theme, str(size)],
                     ["gsettings", "set", "org.gnome.desktop.interface", "cursor-theme", theme],
                     ["gsettings", "set", "org.gnome.desktop.interface", "cursor-size", str(size)],
-                    ["hyprctl", "eval", f'hl.env("XCURSOR_THEME", "{theme}") hl.env("XCURSOR_SIZE", "{size}")']):
+                    ["hyprctl", "eval", f'hl.env("XCURSOR_THEME", {json.dumps(theme)}) hl.env("XCURSOR_SIZE", "{size}")']):
         try:
             subprocess.run(command, timeout=5, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         except (OSError, subprocess.TimeoutExpired):
@@ -314,9 +317,15 @@ def wear(style):
 
 def keep(data):
     STATE.parent.mkdir(parents=True, exist_ok=True)
-    new = STATE.with_suffix(".new")
-    new.write_text(json.dumps(data))
-    new.replace(STATE)
+    fd, tmp = tempfile.mkstemp(dir=STATE.parent, prefix=".access.")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(json.dumps(data))
+        os.replace(tmp, STATE)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp)
+        raise
 
 
 def everything(style):

@@ -525,8 +525,8 @@ Scope {
             }
         }
         onExited: { // qmllint disable signal-handler-parameters
-            if (root.shut)
-                root.phones = ({ installed: root.phones.installed });
+            // Nobody tells any more what the phones do
+            root.phones = ({ installed: root.phones.installed });
         }
     }
 

@@ -379,7 +379,7 @@ Scope {
                     const said = JSON.parse(text);
                     if (said.saved) {
                         root.replaySaved(said.saved);
-                        Quickshell.execDetached(["notify-send", "-a", "Screen recorder", "The last 30 seconds are saved", said.saved.split("/").pop()]);
+                        Quickshell.execDetached(["notify-send", "-a", "Screen recorder", "-i", "media-record", "The last 30 seconds are saved", said.saved.split("/").pop()]);
                     } else {
                         root.fps = said.fps;
                     }

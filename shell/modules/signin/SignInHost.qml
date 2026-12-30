@@ -3,7 +3,6 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
-import Caelestia
 import Caelestia.Scheme
 import qs.components.filedialog
 import qs.modules.nexus
@@ -34,7 +33,6 @@ Scope {
                 if (!visible)
                     NetworkSignIn.close();
             }
-            Component.onDestruction: Qt.callLater(() => CUtils.trimHeap())
 
             Loader {
                 id: content

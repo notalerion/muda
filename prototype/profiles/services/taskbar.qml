@@ -276,7 +276,20 @@ QtObject {
 
             required property var modelData
             readonly property string name: reader.modelData.name
-            readonly property string path: String(root.wallpaper?.forScreen?.(reader.name) || root.wallpaper?.current || "").replace(/^file:\/\//, "")
+            readonly property string path: {
+                const p = String(root.wallpaper?.forScreen?.(reader.name) || root.wallpaper?.current || "").replace(/^file:\/\//, "");
+                return root.wallpaper?.stillOf?.(p) ?? p;
+            }
+            // Told the new path itself: a bound command may still be the old one here
+            onPathChanged: reader.look()
+            Component.onCompleted: reader.look()
+
+            function look(): void {
+                reader.strip = Qt.rect(0, 0, 0, 0);
+                if (reader.path !== "")
+                    reader.sizer?.exec(["identify", "-ping", "-format", "%w %h\n", `${reader.path}[0]`]);
+            }
+
             readonly property bool atTop: root.get("place") === "top"
             property rect strip
 
@@ -291,8 +304,6 @@ QtObject {
             }
 
             readonly property Process sizer: Process {
-                running: reader.path !== ""
-                command: ["identify", "-ping", "-format", "%w %h\n", `${reader.path}[0]`]
                 stdout: StdioCollector {
                     onStreamFinished: {
                         const [w, h] = text.trim().split(" ").map(Number);

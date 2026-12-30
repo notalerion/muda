@@ -148,18 +148,24 @@ Item {
 
                         required property int index
                         required property var modelData
+                        property real knownWidth: 854
 
                         Layout.alignment: Qt.AlignTop
+                        Layout.preferredWidth: active ? -1 : knownWidth
 
-                        sourceComponent: modelData.component
-
-                        Component.onCompleted: active = Qt.binding(() => {
+                        active: {
                             if (index === view.currentIndex)
                                 return true;
-                            const vx = Math.floor(view.visibleArea.xPosition * view.contentWidth);
-                            const vex = Math.floor(vx + view.visibleArea.widthRatio * view.contentWidth);
-                            return (vx >= x && vx <= x + implicitWidth) || (vex >= x && vex <= x + implicitWidth);
-                        })
+                            if (!view.moving && !contentXAnim.running)
+                                return false;
+                            return view.width > 0 && view.contentX + view.width > x && view.contentX < x + width;
+                        }
+                        sourceComponent: modelData.component
+
+                        onImplicitWidthChanged: {
+                            if (active && implicitWidth > 0)
+                                knownWidth = implicitWidth;
+                        }
                     }
                 }
             }
@@ -202,7 +208,11 @@ Item {
             }
 
             Behavior on contentX {
-                Anim {}
+                enabled: view.width > 0
+
+                Anim {
+                    id: contentXAnim
+                }
             }
         }
     }

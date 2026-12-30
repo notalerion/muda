@@ -14,11 +14,20 @@ StyledRect {
     readonly property color colour: Colours.palette.tertiary
     readonly property int padding: Config.bar.clock.background ? Tokens.padding.medium : Tokens.padding.extraSmall
     readonly property var font: Tokens.font.body.builders.small.scale(1.1)
+    readonly property font metricFont: root.font.build()
+    property var fontCache: ({})
+
+    onMetricFontChanged: root.fontCache = ({})
 
     function fontFor(text: string, metricWidth: int): font {
+        if (metricWidth <= 0)
+            return root.metricFont;
         // We don't count seconds for the max width because it changes too often
         const scale = text === "11" ? 1.15 : Math.min(1.05, Math.max(hourMetrics.width, minMetrics.width) / metricWidth);
-        return root.font.width(scale * 100).letterSpacing(scale).build();
+        const key = Math.round(scale * 1000);
+        if (!root.fontCache[key])
+            root.fontCache[key] = root.font.width(scale * 100).letterSpacing(scale).build();
+        return root.fontCache[key];
     }
 
     implicitWidth: Tokens.sizes.bar.innerWidth
@@ -89,7 +98,7 @@ StyledRect {
             TextMetrics {
                 id: hourMetrics
 
-                font: root.font.build()
+                font: root.metricFont
                 text: Time.hourStr
             }
         }
@@ -104,7 +113,7 @@ StyledRect {
             TextMetrics {
                 id: minMetrics
 
-                font: root.font.build()
+                font: root.metricFont
                 text: Time.minuteStr
             }
         }
@@ -117,15 +126,19 @@ StyledRect {
             visible: active
 
             sourceComponent: StyledText {
-                text: Time.format("ss")
-                font: root.fontFor(text, secMetrics.width)
+                id: secText
+
+                readonly property string secStr: Time.format("ss")
+
+                text: secStr
+                font: root.fontFor(secStr, secMetrics.width)
                 color: root.colour
 
                 TextMetrics {
                     id: secMetrics
 
-                    font: root.font.build()
-                    text: Time.format("ss")
+                    font: root.metricFont
+                    text: secText.secStr
                 }
             }
         }

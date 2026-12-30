@@ -1,0 +1,11 @@
+# Development. mise brings Java 21 (Eclipse Temurin, by Adoptium), Node LTS and pnpm: os/skel/.config/mise
+rustup
+uv
+mise
+github-cli
+git-lfs
+git-delta
+lazygit
+ripgrep
+fd
+gdb

@@ -1,0 +1,39 @@
+# Muda's boot menu. Made by os/grub/make.py: change it there.
+title-text: ""
+desktop-image: "background.png"
+desktop-color: "#0b0b0c"
+terminal-font: "Terminus Regular 14"
+terminal-left: "0"
+terminal-top: "0"
+terminal-width: "100%"
+terminal-height: "100%"
+terminal-border: "0"
+
++ boot_menu {
+  left = 19%
+  top = 19%
+  width = 28%
+  height = 58%
+  item_font = "Muda Regular 18"
+  item_color = "#b9b9bc"
+  selected_item_color = "#ffffff"
+  icon_width = 32
+  icon_height = 32
+  item_icon_space = 14
+  item_height = 48
+  item_padding = 3
+  item_spacing = 6
+  selected_item_pixmap_style = "select_*.png"
+  scrollbar = false
+}
+
++ label {
+  top = 81%
+  left = 19%
+  width = 28%
+  align = "center"
+  id = "__timeout__"
+  text = "Starts in %d seconds"
+  color = "#8b8b90"
+  font = "Muda Regular 15"
+}

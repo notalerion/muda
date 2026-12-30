@@ -5,103 +5,40 @@
 //@ pragma DefaultEnv QSG_RENDER_LOOP=threaded
 //@ pragma DefaultEnv QT_QUICK_FLICKABLE_WHEEL_DECELERATION=10000
 
+// Two ways to the same shell (start/Main.qml):
+// - MUDA_LOCAL_QML names the folder "qs" that tools/build/local-qml.py made, and all files come from there by path.
+//   Qt keeps them compiled, and Quickshell does not look through every import first: half the time until the bar shows.
+// - Without it Quickshell finds them itself, as it does for any config: the source folder, and MUDA_DEV with live reload.
+
 import QtQuick
 import Quickshell
-import Caelestia.Config
-import Caelestia.Services
-import qs.services
-import qs.utils
-import qs.modules.background
-import qs.modules.drawers
-import qs.modules.extras
-import qs.modules.firststart
-import qs.modules.lock
-import qs.modules.near
-import qs.modules.updating
-import qs.modules.signin
-import qs.profiles
-import qs.daemons
+//@ if !isEnvSet("MUDA_LOCAL_QML") || isEnvSet("MUDA_DEV")
+import "start"
+//@ endif
 
 ShellRoot {
     id: root
 
     settings.watchFiles: Quickshell.env("CAELESTIA_DEV") === "1" || Quickshell.env("MUDA_DEV") === "1"
 
-    Component.onCompleted: {
-        // Force certain singletons to load on shell init instead of lazily
-        Notifs;
-        Players;
-        Brightness;
-        LibConfig;
-
-        if (GlobalConfig.utilities.vpn.enabled)
-            VPN;
-    }
-
-    FontLoader {
-        source: Quickshell.shellPath("assets/google-sans-flex/GoogleSansFlex-VariableFont_GRAD,ROND,opsz,slnt,wdth,wght.ttf")
-    }
-
-    Binding {
-        target: ShellState
-        property: "shellRoot"
-        value: root
-    }
-
-    Binding {
-        target: SysInfo
-        property: "uptimeVisible"
-        value: SessionManager.locked || profileHost.wantsUptime || Screens.screens.some(s => {
-            const cfg = GlobalConfig.forScreen(s.name);
-            if (!cfg.dashboard.enabled || !cfg.dashboard.showDashboard)
-                return false;
-            return (ShellState.forScreen(s)?.dashboard ?? false) || (ShellState.componentsFor(s)?.panels?.dashboard?.visible ?? false);
-        })
-    }
-
-    // Profile system (inactive when MUDA_PROFILE is unset; shell behaves unchanged without a profile)
-    ProfileHost {
-        id: profileHost
-    }
-
-    // Modules
-    // Keep the wallpaper layer behind desktop slots; hide Caelestia's clock/visualiser when a desktop slot owns the surface.
-    LazyLoader {
-        active: true
-        component: Background {
-            wallpaperOnly: profileHost.activeSlotNames.includes("desktop")
-        }
-    }
-
-    LazyLoader {
-        active: !profileHost.activeSlotNames.includes("bar")
-        component: Drawers {}
-    }
-
+    //@ if isEnvSet("MUDA_LOCAL_QML") && !isEnvSet("MUDA_DEV")
     Loader {
-        active: Config.lock.enabled
-        sourceComponent: LockControl {}
+        id: local
+
+        Component.onCompleted: setSource(`file://${Quickshell.env("MUDA_LOCAL_QML")}/start/Main.qml`, { shellRoot: root })
     }
 
-    Loader {
-        active: Config.lock.enabled && !profileHost.active
-        sourceComponent: Lock {}
+    // An empty desktop that seems to run would be the worst end: out, so that bin/muda tries the next way
+    Timer {
+        running: local.status === Loader.Error
+        interval: 1
+        onTriggered: Qt.exit(1)
     }
+    //@ endif
 
-    SignInHost {}
-    FirstStartHost {}
-    Extras {}
-    NearHost {}
-    UpdateHost {}
-
-    // Daemons
-    Shortcuts {}
-    IpcReceiver {}
-    BatteryMonitor {}
-    BlurController {}
-    Animations {}
-    GameMode {}
-    IdleInhibit {}
-    IdleMonitors {}
-    PowerControl {}
+    //@ if !isEnvSet("MUDA_LOCAL_QML") || isEnvSet("MUDA_DEV")
+    Main {
+        shellRoot: root
+    }
+    //@ endif
 }

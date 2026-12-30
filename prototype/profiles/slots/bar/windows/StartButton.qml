@@ -68,6 +68,7 @@ AppButton {
     springBack: true
     checked: root.openSlot === "launcher"
 
+    onHoveredChanged: root.bus.emit("slot.soon", root.screenName, { slot: "launcher", soon: root.hovered })
     onClicked: root.bus.toggle("launcher", root.screenName)
 
     altAction: () => {

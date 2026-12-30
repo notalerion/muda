@@ -2,12 +2,11 @@
 //@ pragma ShellId muda-task-manager
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The task manager is a program of its own: it works when the shell hangs, and closing its
-// window ends it. Started by ./open. Each style draws its own window in <style>/Main.qml.
+// window ends it. Started by ./open. Each style draws its own window in <style>/Main.qml,
+// loaded on demand so the unused style is never parsed or compiled.
 import QtQuick
 import Quickshell
 import Quickshell.Io
-import qs.windows as Windows
-import qs.nothing as Nothing
 
 ShellRoot {
     id: root
@@ -22,11 +21,12 @@ ShellRoot {
         try {
             state = JSON.parse(stateFile.text());
         } catch (e) {}
-        const styles = ["windows", "nothing"];
+        const known = ["windows", "nothing"];
         root.look = state.look ?? { mode: "dark", accent: "" };
         // A style of the user's own looks like the one it is made from
-        root.style = styles.find(s => s === state.name) ?? styles.find(s => s === state.fallback) ?? "windows";
+        root.style = known.find(s => s === state.name) ?? known.find(s => s === state.fallback) ?? "windows";
         root.styles = state.name && state.name !== root.style ? [root.style, state.name] : [root.style];
+        loader.sync();
     }
 
     FileView {
@@ -63,31 +63,23 @@ ShellRoot {
         Loader {
             id: loader
 
-            anchors.fill: parent
-            active: root.style !== ""
-            sourceComponent: root.style === "nothing" ? nothingLook : windowsLook
-            onLoaded: (item as Item).forceActiveFocus()
-        }
-
-        Component {
-            id: windowsLook
-
-            Windows.Main {
-                monitor: numbers
-                win: window
-                dark: root.look.mode !== "light"
-                accent: root.look.accent || ""
-                clear: root.look.blur === true ? Math.max(0, Math.min(90, Number(root.look.clear) || 0)) / 100 : 0
+            function sync(): void {
+                if (!item)
+                    return;
+                item.monitor = numbers;
+                item.win = window;
+                item.dark = root.look.mode !== "light";
+                if ("accent" in item)
+                    item.accent = root.look.accent || "";
+                if ("clear" in item)
+                    item.clear = root.look.blur === true ? Math.max(0, Math.min(90, Number(root.look.clear) || 0)) / 100 : 0;
             }
-        }
 
-        Component {
-            id: nothingLook
-
-            Nothing.Main {
-                monitor: numbers
-                win: window
-                dark: root.look.mode !== "light"
+            anchors.fill: parent
+            source: root.style === "" ? "" : root.style === "nothing" ? "nothing/Main.qml" : "windows/Main.qml"
+            onLoaded: {
+                sync();
+                (item as Item).forceActiveFocus();
             }
         }
     }
@@ -101,8 +93,9 @@ ShellRoot {
 
         // For the test: what the window shows, without reading pixels
         function state(): string {
+            const devs = numbers.devices.length ? numbers.devices : (numbers.machine?.full ? numbers.describe(numbers.machine) : []);
             return JSON.stringify({ style: root.style, mode: root.look.mode, page: numbers.page, rows: numbers.rows.length,
-                apps: numbers.tasks.filter(t => t.kind === "app").map(t => numbers.nameOf(t)), devices: numbers.devices.map(d => d.title),
+                apps: numbers.tasks.filter(t => t.kind === "app").map(t => numbers.nameOf(t)), devices: devs.map(d => d.title),
                 startup: numbers.startup.map(s => [s.id, s.on]), services: numbers.services.length, asking: numbers.asking !== null, filter: numbers.filter });
         }
     }

@@ -94,6 +94,7 @@ build "$shell_src" shell \
     "$@"
 
 if [[ ! $ref ]]; then
+    python3 "$root/tools/build/local-qml.py" "$prefix"
     bash "$root/tools/build/warm-qmlc.sh" "$root" "$root/build/run/cache" || true
 fi
 

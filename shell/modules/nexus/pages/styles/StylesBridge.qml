@@ -150,20 +150,10 @@ QtObject {
     }
 
     function checkImplSurface(slot: string, impl: string): bool {
-        const candidates = [];
         const userSlots = root.resolveUserSlotsDir();
-        if (userSlots !== "")
-            candidates.push(`${userSlots}/${slot}/${impl}/Surface.qml`);
-        const shippedRoot = root.resolveShippedRoot();
-        if (shippedRoot !== "")
-            candidates.push(`${shippedRoot}/slots/${slot}/${impl}/Surface.qml`);
-
-        for (let i = 0; i < candidates.length; i++) {
-            const res = root.checkSurfaceQml(candidates[i]);
-            if (!res.ok)
-                return false;
-        }
-        return true;
+        if (userSlots === "")
+            return true;
+        return root.checkSurfaceQml(`${userSlots}/${slot}/${impl}/Surface.qml`).ok;
     }
 
     function sortProfiles(list: var): var {

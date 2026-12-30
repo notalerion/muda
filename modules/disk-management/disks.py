@@ -33,7 +33,8 @@ GAP = 8 << 20
 
 def bus(path, interface, method, *args):
     done = subprocess.run(["busctl", "--json=short", "--system", "--timeout=300", "--", "call", U, path,
-                           interface if "." in interface else f"{U}.{interface}", method, *args], capture_output=True, text=True)
+                           interface if "." in interface else f"{U}.{interface}", method, *args],
+                          capture_output=True, text=True, env={**os.environ, "LC_ALL": "C.UTF-8", "LANGUAGE": ""})
     if done.returncode:
         raise OSError(done.stderr.strip().removeprefix("Call failed: ") or "UDisks2 does not answer")
     return json.loads(done.stdout)["data"] if done.stdout.strip() else None
@@ -108,8 +109,8 @@ def gap(size):
     return {"device": "", "free": True, "size": size, "label": "", "fs": "", "mounts": [], "avail": -1}
 
 
-def state():
-    every, disks = objects(), []
+def state(every=None):
+    every, disks = objects() if every is None else every, []
     for path, o in every.items():
         block = o.get("Block")
         if not block or "Partition" in o or block["Drive"] == "/" or not block["Size"]:
@@ -126,20 +127,21 @@ def state():
 
 def find(device):
     """The part that the list shows, and the object behind it: nothing else is ever touched."""
-    part = next((p for d in state()["disks"] for p in d["parts"] if device and p["device"] == device), None)
-    if not part:
+    every = objects()
+    part = next((p for d in state(every)["disks"] for p in d["parts"] if device and p["device"] == device), None)
+    hit = next(((p, o) for p, o in every.items() if device and text(o.get("Block", {}).get("PreferredDevice")) == device), None)
+    if not part or not hit:
         raise OSError("This volume is not there any more")
-    path, block = next((p, o) for p, o in objects().items() if text(o.get("Block", {}).get("PreferredDevice")) == device)
-    return part, path, block
+    return part, hit[0], hit[1], every
 
 
 def mount(device):
-    _, path, _ = find(device)
+    _, path, _, _ = find(device)
     return {"ok": True, "path": bus(path, "Filesystem", "Mount", "a{sv}", "0")[0]}
 
 
 def unmount(device):
-    part, path, _ = find(device)
+    part, path, _, _ = find(device)
     if part["system"]:
         raise OSError("The running system is on this volume")
     bus(path, "Filesystem", "Unmount", "a{sv}", "0")
@@ -147,7 +149,7 @@ def unmount(device):
 
 
 def label(device, name):
-    part, path, _ = find(device)
+    part, path, _, _ = find(device)
     if not part["names"]:
         raise OSError("This volume cannot be renamed here")
     if len(name.encode()) > part["longest"] or re.search(r"[\0-\x1f/\\]", name):
@@ -179,7 +181,7 @@ def in_use(folder):
 
 
 def start(device, yes):
-    part, path, block = find(device)
+    part, path, block, every = find(device)
     lines = fstab(block)
     if yes != "yes":
         for line in lines:
@@ -191,7 +193,7 @@ def start(device, yes):
     if not re.fullmatch(r"[A-Za-z0-9-]+", part["uuid"]):
         raise OSError("This volume has no number of its own to find it by")
     folder = re.sub(r"[^A-Za-z0-9_-]+", "-", part["label"]).strip("-") or part["uuid"]
-    taken = {line.get("dir") for o in objects().values() if "Block" in o for line in fstab(o)}
+    taken = {line.get("dir") for o in every.values() if "Block" in o for line in fstab(o)}
     if f"/mnt/{folder}" in taken or in_use(f"/mnt/{folder}"):
         folder = part["uuid"]
     # nofail: a disk that is missing or damaged must never stop the computer from starting

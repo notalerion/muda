@@ -22,7 +22,7 @@ KeyPanel {
     Timer {
         id: goAway
 
-        running: root.open && !over.hovered
+        running: root.open && !root.hovered
         interval: 1800
         onTriggered: root.dismiss()
     }
@@ -34,10 +34,6 @@ KeyPanel {
             if (root.open)
                 goAway.restart();
         }
-    }
-
-    HoverHandler {
-        id: over
     }
 
     card: Row {

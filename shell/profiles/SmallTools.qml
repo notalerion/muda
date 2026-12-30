@@ -7,7 +7,6 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Quickshell.Hyprland
-import Caelestia
 import Caelestia.Config
 import Caelestia.Scheme
 import qs.modules.launcher.services as LauncherServices
@@ -94,7 +93,6 @@ Scope {
         root.panelSlot = "";
         ownBus.openByScreen = ({});
         old?.destroy();
-        Qt.callLater(() => CUtils.trimHeap());
     }
 
     SlotBus {

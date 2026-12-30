@@ -24,8 +24,10 @@ Scope {
         root.next();
     }
 
+    // Nobody hears the rest of what was running
     function stop(): void {
         root.queue = [];
+        proc.task = Object.assign({}, proc.task, { done: null, line: null });
         proc.running = false;
     }
 

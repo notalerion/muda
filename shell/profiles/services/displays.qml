@@ -466,5 +466,7 @@ Scope {
             } catch (e) {}
             settled.restart();
         }
+        // The first time there is no file yet
+        onLoadFailed: settled.restart()
     }
 }

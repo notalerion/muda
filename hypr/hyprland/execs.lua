@@ -9,6 +9,14 @@ hl.on("hyprland.start", function()
     else
         hl.exec_cmd("gnome-keyring-daemon --start --components=secrets")
     end
+    -- The shell next: every program below takes a share of the seconds until it shows
+    local release = os.getenv("MUDA_RELEASE")
+    if release and release ~= "" then
+        hl.exec_cmd("muda shell start")
+    else
+        hl.exec_cmd("caelestia shell start -d")
+    end
+
     -- Our shell shows the password prompt itself or starts an agent (profiles/services/polkit.qml).
     -- One started here would be first, and the prompt of the style would never show
     if (os.getenv("MUDA_RELEASE") or "") == "" then
@@ -20,8 +28,8 @@ hl.on("hyprland.start", function()
 
     -- The clipboard history belongs to the shell, which can switch it off (profiles/services/clipboard.qml)
 
-    -- Auto delete trash 30 days old
-    hl.exec_cmd("trash-empty 30")
+    -- Auto delete trash 30 days old, once the desktop stands: it reads the whole trash
+    hl.exec_cmd("sleep 60; exec nice trash-empty 30")
 
     -- Cursors
     local theme, size = vars.cursorTheme, vars.cursorSize
@@ -33,55 +41,39 @@ hl.on("hyprland.start", function()
 
     -- Forward bluetooth media commands to MPRIS
     hl.exec_cmd("mpris-proxy")
-
-    -- Start shell
-    local release = os.getenv("MUDA_RELEASE")
-    if release and release ~= "" then
-        hl.exec_cmd("muda shell start")
-    else
-        hl.exec_cmd("caelestia shell start -d")
-    end
 end)
 
--- Resizer listeners
+-- Resizer listeners. They run at every new title of every window: nothing is built before a rule fits
+local sized_tags = { float_60_70 = { 60, 70 }, float_70_80 = { 70, 80 }, float_50_60 = { 50, 60 } }
+local function yes() return true end
+
 local function apply_resizer_rules(win)
-    local match_str = function(pattern, field, exact)
-        return function(w)
-            return w[field] and string.find(w[field], pattern, 1, exact)
-        end
+    if not win then return end
+    local function float_center(w, h)
+        fn.resizer(win, yes, w, h, {
+            hl.dsp.window.float({ action = "on", window = win }),
+            hl.dsp.window.center({ window = win }),
+        })
     end
-    local match_title = function(pattern, exact) return match_str(pattern, "title", exact) end
-    local match_class = function(pattern, exact) return match_str(pattern, "class", exact) end
-
-    local match_tag = function(tag)
-        return function(w)
-            for _, t in ipairs(w.tags) do
-                if t == tag or t == tag .. "*" then
-                    return true
-                end
-            end
-            return false
-        end
-    end
-
-    local float_center = {
-        hl.dsp.window.float({ action = "on", window = win }),
-        hl.dsp.window.center({ window = win }),
-    }
-    local pip_actions = fn.move_actions(win) or {}
+    local title, class = win.title or "", win.class or ""
 
     -- Bitwarden
-    fn.resizer(win, match_class("Bitwarden", true), 20, 54, float_center)                                                -- Native app
-    fn.resizer(win, match_title("^Extension: %(Bitwarden Password Manager%) %- Bitwarden", false), 20, 54, float_center) -- Firefox
-    fn.resizer(win, match_class("nngceckbapebfimnlniiiahkandclblb", true), 20, 54, float_center)                         -- Chromium
+    if class:find("Bitwarden", 1, true)                                                -- Native app
+        or title:find("^Extension: %(Bitwarden Password Manager%) %- Bitwarden")       -- Firefox
+        or class:find("nngceckbapebfimnlniiiahkandclblb", 1, true) then                -- Chromium
+        float_center(20, 54)
+    end
 
     -- Picture in picture
-    fn.resizer(win, match_title("^Picture[- ]in[- ][Pp]icture$", false), 0, 0, pip_actions)
+    if title:find("^Picture[- ]in[- ][Pp]icture$") then
+        fn.resizer(win, yes, 0, 0, fn.move_actions(win) or {})
+    end
 
     -- Tags, because window rules are unreliable
-    fn.resizer(win, match_tag("float_60_70"), 60, 70, float_center)
-    fn.resizer(win, match_tag("float_70_80"), 70, 80, float_center)
-    fn.resizer(win, match_tag("float_50_60"), 50, 60, float_center)
+    for _, tag in ipairs(win.tags or {}) do
+        local size = sized_tags[(tag:gsub("%*$", ""))]
+        if size then float_center(size[1], size[2]) end
+    end
 end
 
 hl.on("window.class", apply_resizer_rules)
@@ -93,6 +85,7 @@ hl.on("window.open", apply_resizer_rules)
 local lastTags = {}
 
 local function tag_key(tags)
+    if #tags == 0 then return "" end
     local copy = {}
     for _, tag in ipairs(tags) do
         copy[#copy + 1] = tag:gsub("%*$", "")
@@ -104,7 +97,7 @@ end
 hl.on("window.update_rules", function(win)
     local id = win.stable_id
     local key = tag_key(win.tags)
-    if lastTags[id] == key then
+    if (lastTags[id] or "") == key then
         return
     end
     lastTags[id] = key

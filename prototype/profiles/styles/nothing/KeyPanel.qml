@@ -7,11 +7,10 @@ import QtQuick
 import Quickshell
 import Quickshell.Wayland
 
-// qmllint disable uncreatable-type
-PanelWindow {
-    // qmllint enable uncreatable-type
+Scope {
     id: root
 
+    property ShellScreen screen: null
     required property var tokens
     required property var services
     required property var bus
@@ -30,10 +29,15 @@ PanelWindow {
 
     readonly property bool surfaceReady: true
     readonly property bool mustMap: false
-    readonly property string surfaceNamespace: WlrLayershell.namespace
+    readonly property string surfaceNamespace: `muda-proto-${root.slot}-nothing`
     readonly property int reportedExclusiveZone: 0
     readonly property string screenName: root.screen ? root.screen.name : ""
     property bool open: false
+    readonly property bool visible: Boolean((winLoader.item as PanelWindow)?.visible)
+    readonly property bool backingWindowVisible: Boolean((winLoader.item as PanelWindow)?.backingWindowVisible)
+    readonly property real width: (winLoader.item as PanelWindow)?.width || (root.screen?.width ?? 1920)
+    readonly property real height: (winLoader.item as PanelWindow)?.height || (root.screen?.height ?? 1080)
+    readonly property bool hovered: Boolean((winLoader.item as KeyWindow)?.frameHovered)
     readonly property alias theme: colours
 
     function dismiss(): void {
@@ -42,31 +46,6 @@ PanelWindow {
 
     function tr(text: string): string {
         return root.services.i18n.tr(text);
-    }
-
-    visible: root.committed && root.open
-    color: "transparent"
-    mask: root.passive ? small : null
-
-    WlrLayershell.namespace: `muda-proto-${root.slot}-nothing`
-    WlrLayershell.layer: WlrLayer.Overlay
-    WlrLayershell.exclusionMode: root.passive ? ExclusionMode.Normal : ExclusionMode.Ignore
-    WlrLayershell.keyboardFocus: root.open && root.keyboard && !root.passive ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
-
-    anchors {
-        top: true
-        bottom: true
-        left: true
-        right: true
-    }
-
-    Region {
-        id: small
-
-        x: frame.x
-        y: frame.y
-        width: frame.width * frame.scale
-        height: frame.height * frame.scale
     }
 
     GlyphTheme {
@@ -98,37 +77,82 @@ PanelWindow {
         }
     }
 
-    MouseArea {
-        anchors.fill: parent
-        enabled: !root.passive
-        onClicked: root.dismiss()
+    Loader {
+        id: winLoader
+
+        active: root.committed && root.open
+        sourceComponent: KeyWindow {}
     }
 
-    Rectangle {
-        id: frame
+    // qmllint disable uncreatable-type
+    component KeyWindow: PanelWindow {
+        // qmllint enable uncreatable-type
+        id: win
 
-        x: root.width * root.seen.x * (1 - scale) + (root.width - width) / 2 * scale
-        scale: 1 / root.zoom
-        transformOrigin: Item.TopLeft
-        y: root.side === "top" ? (root.screen?.height ?? root.height) * root.seen.y * (1 - scale) + 24 * scale : root.side === "bottom" ? parent.height - height - 48 : (parent.height - height) / 2
-        width: content.width
-        height: content.height
-        radius: root.tokens?.plain ? 25 : 28
-        color: colours.s1
-        border.width: root.tokens?.plain ? 0 : 1
-        border.color: colours.s3
+        readonly property bool frameHovered: frameHover.hovered
 
-        // A click on an empty place is not a click beside it
-        MouseArea {
-            anchors.fill: parent
+        screen: root.screen
+        visible: root.committed && root.open
+        color: "transparent"
+        mask: root.passive ? small : null
+
+        WlrLayershell.namespace: root.surfaceNamespace
+        WlrLayershell.layer: WlrLayer.Overlay
+        WlrLayershell.exclusionMode: root.passive ? ExclusionMode.Normal : ExclusionMode.Ignore
+        WlrLayershell.keyboardFocus: root.open && root.keyboard && !root.passive ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+
+        anchors {
+            top: true
+            bottom: true
+            left: true
+            right: true
         }
 
-        Loader {
-            id: content
+        Region {
+            id: small
 
-            active: root.visible
-            focus: true
-            sourceComponent: root.card
+            x: frame.x
+            y: frame.y
+            width: frame.width * frame.scale
+            height: frame.height * frame.scale
+        }
+
+        MouseArea {
+            anchors.fill: parent
+            enabled: !root.passive
+            onClicked: root.dismiss()
+        }
+
+        Rectangle {
+            id: frame
+
+            x: win.width * root.seen.x * (1 - scale) + (win.width - width) / 2 * scale
+            scale: 1 / root.zoom
+            transformOrigin: Item.TopLeft
+            y: root.side === "top" ? (root.screen?.height ?? win.height) * root.seen.y * (1 - scale) + 24 * scale : root.side === "bottom" ? parent.height - height - 48 : (parent.height - height) / 2
+            width: content.width
+            height: content.height
+            radius: root.tokens?.plain ? 25 : 28
+            color: colours.s1
+            border.width: root.tokens?.plain ? 0 : 1
+            border.color: colours.s3
+
+            HoverHandler {
+                id: frameHover
+            }
+
+            // A click on an empty place is not a click beside it
+            MouseArea {
+                anchors.fill: parent
+            }
+
+            Loader {
+                id: content
+
+                active: win.visible
+                focus: true
+                sourceComponent: root.card
+            }
         }
     }
 }

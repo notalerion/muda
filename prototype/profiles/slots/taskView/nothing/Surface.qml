@@ -7,11 +7,10 @@ import Quickshell
 import Quickshell.Wayland
 import "../../../styles/nothing"
 
-// qmllint disable uncreatable-type
-PanelWindow {
-    // qmllint enable uncreatable-type
+Scope {
     id: root
 
+    property ShellScreen screen: null
     required property var tokens
     required property var services
     required property var bus
@@ -22,9 +21,11 @@ PanelWindow {
     property bool warmed: false
     readonly property bool surfaceReady: true
     readonly property bool mustMap: false
-    readonly property string surfaceNamespace: WlrLayershell.namespace
+    readonly property string surfaceNamespace: "muda-proto-taskView-nothing"
     readonly property int reportedExclusiveZone: 0
     readonly property string screenName: root.screen ? root.screen.name : ""
+    readonly property bool visible: Boolean((winLoader.item as PanelWindow)?.visible)
+    readonly property bool backingWindowVisible: Boolean((winLoader.item as PanelWindow)?.backingWindowVisible)
 
     function closeSlot(): void {
         if (root.bus && root.bus.isOpen("taskView", root.screenName))
@@ -55,21 +56,6 @@ PanelWindow {
         onRelease: root.warmed = false
     }
 
-    visible: root.committed && root.panelActive
-    color: "transparent"
-
-    anchors {
-        top: true
-        bottom: true
-        left: true
-        right: true
-    }
-
-    WlrLayershell.namespace: "muda-proto-taskView-nothing"
-    WlrLayershell.layer: WlrLayer.Overlay
-    WlrLayershell.exclusionMode: ExclusionMode.Normal
-    WlrLayershell.keyboardFocus: root.committed && root.open ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
-
     GlyphTheme {
         id: glyphTheme
 
@@ -88,20 +74,16 @@ PanelWindow {
 
             root.open = isOpen;
             if (isOpen) {
-                if (!root.warmed || panelLoader.status !== Loader.Ready) {
-                    panelLoader.asynchronous = false;
+                const wasReady = winLoader.status === Loader.Ready;
+                if (!root.warmed || !wasReady) {
+                    winLoader.asynchronous = false;
                     root.warmed = true;
                 }
                 root.panelActive = true;
-                const view = panelLoader.item as TaskViewContent;
-                if (view)
-                    view.open();
-            } else if (panelLoader.item) {
-                const view = panelLoader.item as TaskViewContent;
-                if (view)
-                    view.close();
-                else
-                    root.panelActive = false;
+                if (wasReady)
+                    (winLoader.item as TaskViewWindowHost)?.requestOpen();
+            } else if (winLoader.item) {
+                (winLoader.item as TaskViewWindowHost)?.requestClose();
             } else {
                 root.panelActive = false;
             }
@@ -121,20 +103,53 @@ PanelWindow {
     }
 
     Loader {
-        id: panelLoader
+        id: winLoader
 
-        anchors.fill: parent
         asynchronous: !root.panelActive
         active: root.committed && (root.warmed || root.panelActive)
-        visible: root.panelActive
+        sourceComponent: TaskViewWindowHost {}
+    }
 
-        sourceComponent: TaskViewContent {
+    // qmllint disable uncreatable-type
+    component TaskViewWindowHost: PanelWindow {
+        // qmllint enable uncreatable-type
+        id: win
+
+        function requestOpen(): void {
+            taskViewBody.open();
+        }
+
+        function requestClose(): void {
+            taskViewBody.close();
+        }
+
+        screen: root.screen
+        visible: root.committed && root.panelActive
+        color: "transparent"
+
+        anchors {
+            top: true
+            bottom: true
+            left: true
+            right: true
+        }
+
+        WlrLayershell.namespace: root.surfaceNamespace
+        WlrLayershell.layer: WlrLayer.Overlay
+        WlrLayershell.exclusionMode: ExclusionMode.Normal
+        WlrLayershell.keyboardFocus: root.committed && root.open ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
+
+        TaskViewContent {
+            id: taskViewBody
+
+            anchors.fill: parent
+            visible: root.panelActive
             services: root.services
             theme: glyphTheme
             screenName: root.screenName
             panelVisible: root.panelActive
-            screenWidth: root.screen ? root.screen.width : root.width
-            screenHeight: root.screen ? root.screen.height : root.height
+            screenWidth: root.screen ? root.screen.width : win.width
+            screenHeight: root.screen ? root.screen.height : win.height
 
             onCloseRequested: root.closeSlot()
             onClosed: {

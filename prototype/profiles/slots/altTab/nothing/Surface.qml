@@ -7,11 +7,10 @@ import Quickshell
 import Quickshell.Wayland
 import "../../../styles/nothing"
 
-// qmllint disable uncreatable-type
-PanelWindow {
-    // qmllint enable uncreatable-type
+Scope {
     id: root
 
+    property ShellScreen screen: null
     required property var tokens
     required property var services
     required property var bus
@@ -27,9 +26,11 @@ PanelWindow {
 
     readonly property bool surfaceReady: true
     readonly property bool mustMap: false
-    readonly property string surfaceNamespace: WlrLayershell.namespace
+    readonly property string surfaceNamespace: "muda-proto-altTab-nothing"
     readonly property int reportedExclusiveZone: 0
     readonly property string screenName: root.screen ? root.screen.name : ""
+    readonly property bool visible: Boolean((winLoader.item as PanelWindow)?.visible)
+    readonly property bool backingWindowVisible: Boolean((winLoader.item as PanelWindow)?.backingWindowVisible)
     readonly property bool isFocusedScreen: {
         const fm = String(root.services?.wm?.focusedMonitor ?? "");
         return fm === "" || fm === root.screenName;
@@ -54,15 +55,10 @@ PanelWindow {
             root.bus.close("altTab", root.screenName);
         else if (root.bus && root.bus.isOpen("altTab", ""))
             root.bus.close("altTab", "");
-        else if (panelLoader.item) {
-            const view = panelLoader.item as AltTabContent;
-            if (view)
-                view.close();
-            else
-                root.panelActive = false;
-        } else {
+        else if (winLoader.item)
+            (winLoader.item as AltTabWindow)?.requestClose();
+        else
             root.panelActive = false;
-        }
     }
 
     function runPendingFocus(): void {
@@ -139,22 +135,6 @@ PanelWindow {
         onTriggered: root.runPendingFocus()
     }
 
-    visible: root.committed && root.panelActive
-    color: "transparent"
-    exclusiveZone: 0
-
-    anchors {
-        top: true
-        bottom: true
-        left: true
-        right: true
-    }
-
-    WlrLayershell.namespace: "muda-proto-altTab-nothing"
-    WlrLayershell.layer: WlrLayer.Overlay
-    WlrLayershell.exclusionMode: ExclusionMode.Normal
-    WlrLayershell.keyboardFocus: root.committed && root.open ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
-
     GlyphTheme {
         id: glyphTheme
 
@@ -179,28 +159,25 @@ PanelWindow {
                 root.pendingInitialStep = 1;
                 root.pendingHoldAlt = false;
                 root.open = true;
-                if (!root.warmed || panelLoader.status !== Loader.Ready) {
-                    panelLoader.asynchronous = false;
+                const wasReady = winLoader.status === Loader.Ready;
+                if (!root.warmed || !wasReady) {
+                    root.pendingInitialStep = step;
+                    root.pendingHoldAlt = holdAlt;
+                    winLoader.asynchronous = false;
                     root.warmed = true;
                 }
                 root.panelActive = true;
-                const view = panelLoader.item as AltTabContent;
-                if (view)
-                    view.open(step, holdAlt);
+                if (wasReady)
+                    (winLoader.item as AltTabWindow)?.requestOpen(step, holdAlt);
             } else {
                 if (!root.open && !root.panelActive)
                     return;
                 root.open = false;
                 root.pendingHoldAlt = false;
-                if (panelLoader.item) {
-                    const view = panelLoader.item as AltTabContent;
-                    if (view)
-                        view.close();
-                    else
-                        root.panelActive = false;
-                } else {
+                if (winLoader.item)
+                    (winLoader.item as AltTabWindow)?.requestClose();
+                else
                     root.panelActive = false;
-                }
             }
         }
 
@@ -212,9 +189,7 @@ PanelWindow {
                 const delta = topic === "altTab.prev" ? -1 : 1;
                 const holdAlt = Boolean(payload?.holdAlt);
                 if (root.open) {
-                    const view = panelLoader.item as AltTabContent;
-                    if (view)
-                        view.stepSelection(delta, holdAlt);
+                    (winLoader.item as AltTabWindow)?.view?.stepSelection(delta, holdAlt);
                 } else if ((screenName !== "" || root.isFocusedScreen) && !root.anyScreenHasAltTabOpen()) {
                     root.pendingInitialStep = delta;
                     root.pendingHoldAlt = holdAlt;
@@ -223,7 +198,7 @@ PanelWindow {
             } else if (topic === "altTab.commit") {
                 if (!root.open)
                     return;
-                const view = panelLoader.item as AltTabContent;
+                const view = (winLoader.item as AltTabWindow)?.view;
                 if (view)
                     view.commitSelection();
                 else
@@ -251,14 +226,50 @@ PanelWindow {
     }
 
     Loader {
-        id: panelLoader
+        id: winLoader
 
-        anchors.fill: parent
         asynchronous: !root.panelActive
         active: root.committed && (root.warmed || root.panelActive)
-        visible: root.panelActive
+        sourceComponent: AltTabWindow {}
+    }
 
-        sourceComponent: AltTabContent {
+    // qmllint disable uncreatable-type
+    component AltTabWindow: PanelWindow {
+        // qmllint enable uncreatable-type
+        id: win
+
+        readonly property alias view: altTabView
+
+        function requestOpen(step: int, holdAlt: bool): void {
+            altTabView.open(step, holdAlt);
+        }
+
+        function requestClose(): void {
+            altTabView.close();
+        }
+
+        screen: root.screen
+        visible: root.committed && root.panelActive
+        color: "transparent"
+        exclusiveZone: 0
+
+        anchors {
+            top: true
+            bottom: true
+            left: true
+            right: true
+        }
+
+        WlrLayershell.namespace: root.surfaceNamespace
+        WlrLayershell.layer: WlrLayer.Overlay
+        WlrLayershell.exclusionMode: ExclusionMode.Normal
+        WlrLayershell.keyboardFocus: root.committed && root.open ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+
+        AltTabContent {
+            id: altTabView
+
+            anchors.fill: parent
+            visible: root.panelActive
             services: root.services
             theme: glyphTheme
             screenName: root.screenName

@@ -36,7 +36,7 @@ Scope {
             return;
         root.kept = Object.assign({}, root.kept, { [key]: value }, root.touchpads.length > 0 ? { touchpads: root.touchpads } : {});
         settings.setText(JSON.stringify(root.kept));
-        soon.changed = key;
+        soon.changed = [...soon.changed, key];
         soon.restart();
     }
 
@@ -44,17 +44,21 @@ Scope {
     Timer {
         id: soon
 
-        property string changed: ""
+        property var changed: []
 
         interval: 120
         onTriggered: {
             // Programs, not the compositor, count a double click: tell Qt and GTK
-            if (soon.changed === "doubleClick") {
+            const changed = soon.changed;
+            soon.changed = [];
+            if (changed.includes("doubleClick")) {
                 const ms = String(root.values.doubleClick);
                 Quickshell.execDetached(["sh", "-c", "command -v kwriteconfig6 >/dev/null && kwriteconfig6 --file kdeglobals --group KDE --key DoubleClickInterval \"$1\"; command -v gsettings >/dev/null && gsettings set org.gnome.desktop.peripherals.mouse double-click \"$1\"", "sh", ms]);
-                return;
             }
-            const file = Qt.resolvedUrl("../../../hypr/hyprland/input_kept.lua").toString().replace(/^file:\/\//, "");
+            if (changed.every(k => k === "doubleClick"))
+                return;
+            // Not Qt.resolvedUrl: outside the folder of the shell that leads nowhere (qrc:/qs-blackhole)
+            const file = `${String(Quickshell.env("MUDA_MODULES_ROOT") || "") || Quickshell.shellPath("../modules")}/../hypr/hyprland/input_kept.lua`;
             Quickshell.execDetached(["hyprctl", "eval", `dofile(${JSON.stringify(file)}).apply(${JSON.stringify(JSON.stringify(root.kept))})`]);
         }
     }

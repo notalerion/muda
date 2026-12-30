@@ -272,11 +272,20 @@ QtObject {
         micaProc.running = true;
     }
 
-    onCurrentChanged: root.micaTextures = ({})
-    onScreenWallpapersChanged: root.micaTextures = ({})
+    onCurrentChanged: root.dropMica()
+    onScreenWallpapersChanged: root.dropMica()
+
+    // One that is being made now shows the wallpaper before
+    function dropMica(): void {
+        root._micaPendingKey = "";
+        root.micaTextures = ({});
+    }
 
     readonly property Process _micaProc: Process {
         id: micaProc
+
+        property bool made: false
+
         stdout: SplitParser {
             onRead: line => {
                 const p = String(line).trim();
@@ -284,9 +293,18 @@ QtObject {
                     const next = Object.assign({}, root.micaTextures || {});
                     next[root._micaPendingKey] = "file://" + p;
                     root.micaTextures = next;
+                    micaProc.made = true;
                 }
             }
         }
-        onExited: root._micaPendingKey = ""
+        onExited: {
+            // Only one at a time: whoever was turned away (another screen, a new wallpaper) asks again.
+            // Not after a failure, that would never end
+            const again = micaProc.made || root._micaPendingKey === "";
+            micaProc.made = false;
+            root._micaPendingKey = "";
+            if (again)
+                Qt.callLater(() => root.micaTextures = Object.assign({}, root.micaTextures));
+        }
     }
 }

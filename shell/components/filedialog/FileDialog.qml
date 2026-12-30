@@ -3,7 +3,6 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtCore
 import Quickshell
-import Caelestia
 import Caelestia.Blobs
 import Caelestia.Config
 import Caelestia.I18n
@@ -89,7 +88,6 @@ LazyLoader {
             if (!visible)
                 dState.rejected();
         }
-        Component.onDestruction: Qt.callLater(() => CUtils.trimHeap())
 
         contentItem.focus: true
         contentItem.Keys.onEscapePressed: {

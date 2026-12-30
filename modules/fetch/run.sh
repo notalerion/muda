@@ -10,17 +10,36 @@ if ! command -v fastfetch >/dev/null 2>&1; then
     exit 127
 fi
 
-here="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+src="${BASH_SOURCE[0]}"
+if [[ ! -L $src && $src == /* && $src != */./* && $src != */../* ]]; then
+    here="${src%/*}"
+else
+    here="$(cd -- "$(dirname -- "$src")" && pwd)"
+fi
 cfg_dir="${MUDA_USER_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/muda}"
 
 profile="${MUDA_PROFILE:-}"
 if [[ -z "$profile" && -r "$cfg_dir/active-profile" ]]; then
     IFS= read -r profile < "$cfg_dir/active-profile" || profile=""
 fi
-[[ $profile =~ ^[a-z0-9_-]+$ && -f "$here/configs/$profile.json" ]] || profile="default"
+[[ -n $profile && -z ${profile//[a-z0-9_-]/} && -f "$here/configs/$profile.json" ]] || profile="default"
 
 base_cfg="$here/configs/${profile}.json"
 settings_file="$cfg_dir/fetch/settings.json"
+cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}/muda/fetch"
+cache_cfg="$cache_dir/${profile}.json"
+settings_mark="$cache_dir/.${profile}.has-settings"
+
+# Zero-fork fast path when the cached config is already up to date.
+if [[ -r "$cache_cfg" && ! "$base_cfg" -nt "$cache_cfg" && ! "$src" -nt "$cache_cfg" ]]; then
+    if [[ -f "$settings_file" ]]; then
+        if [[ -e "$settings_mark" && ! "$settings_file" -nt "$cache_cfg" ]]; then
+            exec fastfetch --config "$cache_cfg" "$@"
+        fi
+    elif [[ ! -e "$settings_mark" ]]; then
+        exec fastfetch --config "$cache_cfg" "$@"
+    fi
+fi
 
 tmp_cfg=""
 cleanup() {
@@ -109,32 +128,21 @@ with open(out_path, "w", encoding="utf-8") as f:
 PY
 }
 
-cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}/muda/fetch"
-if [[ -f "$settings_file" ]]; then
-    sig="$here|$(stat -c '%y:%s' "$base_cfg" "$here/run.sh" "$settings_file" 2>/dev/null)"
-else
-    sig="$here|$(stat -c '%y:%s' "$base_cfg" "$here/run.sh" 2>/dev/null)|none"
-fi
-
-cfg_to_use=""
-if mkdir -p "$cache_dir" 2>/dev/null && [[ -w "$cache_dir" ]]; then
-    cache_cfg="$cache_dir/${profile}.json"
-    cache_stamp="$cache_dir/${profile}.stamp"
-    if [[ -r "$cache_cfg" && -r "$cache_stamp" && "$(<"$cache_stamp")" == "$sig" ]]; then
-        cfg_to_use="$cache_cfg"
+if { [[ -d "$cache_dir" ]] || mkdir -p "$cache_dir" 2>/dev/null; } && [[ -w "$cache_dir" ]]; then
+    tmp_cfg="$(mktemp "$cache_dir/.${profile}.XXXXXX.json")"
+    generate_cfg "$tmp_cfg"
+    mv -f "$tmp_cfg" "$cache_cfg"
+    tmp_cfg=""
+    if [[ -f "$settings_file" ]]; then
+        : > "$settings_mark"
     else
-        tmp_cfg="$(mktemp "$cache_dir/.${profile}.XXXXXX.json")"
-        generate_cfg "$tmp_cfg"
-        mv -f "$tmp_cfg" "$cache_cfg"
-        tmp_cfg=""
-        printf '%s' "$sig" > "$cache_stamp"
-        cfg_to_use="$cache_cfg"
+        rm -f "$settings_mark"
     fi
+    trap - EXIT
+    exec fastfetch --config "$cache_cfg" "$@"
 else
     runtime_base="${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}"
     tmp_cfg="$(mktemp "$runtime_base/muda-fetch.XXXXXX.json")"
     generate_cfg "$tmp_cfg"
-    cfg_to_use="$tmp_cfg"
+    fastfetch --config "$tmp_cfg" "$@"
 fi
-
-fastfetch --config "$cfg_to_use" "$@"

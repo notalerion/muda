@@ -22,6 +22,7 @@ import ssl
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -172,7 +173,7 @@ def read(path):
 def run(*cmd, timeout=10):
     try:
         done = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace", timeout=timeout,
-                              env={**os.environ, "LC_ALL": "C.UTF-8"})
+                              env={**os.environ, "LC_ALL": "C.UTF-8", "LANGUAGE": ""})
         return done.returncode, done.stdout, done.stderr
     except (OSError, subprocess.TimeoutExpired) as error:
         return 1, "", str(error)
@@ -201,12 +202,19 @@ def pinned():
 def pin(ident, on):
     parts(ident)
     kept = [p for p in pinned() if p != ident] + ([ident] if on else [])
+    tmp = None
     try:
         CONFIG.parent.mkdir(parents=True, exist_ok=True)
-        new = CONFIG.with_name(CONFIG.name + ".new")
-        new.write_text(json.dumps({"format": 1, "pinned": kept}, indent=2) + "\n")
-        new.replace(CONFIG)
+        fd, tmp = tempfile.mkstemp(dir=CONFIG.parent, prefix=".services.json.")
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(json.dumps({"format": 1, "pinned": kept}, indent=2) + "\n")
+        os.replace(tmp, CONFIG)
     except OSError:
+        if tmp and os.path.exists(tmp):
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
         fail("The favourites could not be saved.")
 
 
@@ -570,20 +578,63 @@ def log(ident, lines, follow):
         fail("The log cannot be read: journalctl is missing.")
     signal.signal(signal.SIGTERM, lambda *_: (child.terminate(), sys.exit(0)))
     any_line = False
-    for line in child.stdout:
+
+    def emit(raw_line):
+        nonlocal any_line
         try:
-            entry = json.loads(line)
+            entry = json.loads(raw_line)
         except ValueError:
-            continue
+            return True
         text = entry.get("MESSAGE") or ""
         if isinstance(text, list):  # not plain text
             text = bytes(b for b in text if isinstance(b, int)).decode("utf-8", "replace")
         text = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]|[\x00-\x08\x0b-\x1f\x7f]", "", text)
         level = int(entry.get("PRIORITY") or 6)
         any_line = True
-        say({"time": int(entry.get("__REALTIME_TIMESTAMP", 0)) // 1000000,
-             "level": "error" if level <= 3 else "warning" if level == 4 else "info", "text": text})
-    if child.wait() or not any_line and scope == "system" and not may_read_log():
+        try:
+            print(json.dumps({"time": int(entry.get("__REALTIME_TIMESTAMP", 0)) // 1000000,
+                              "level": "error" if level <= 3 else "warning" if level == 4 else "info", "text": text},
+                             separators=(",", ":")), flush=True)
+            return True
+        except BrokenPipeError:
+            return False
+
+    try:
+        if follow:
+            poller = select.poll()
+            out_fd = child.stdout.fileno()
+            poller.register(out_fd, select.POLLIN | select.POLLHUP)
+            poller.register(1, select.POLLERR | select.POLLHUP)
+            buf = b""
+            done = False
+            while not done:
+                for fd, event in poller.poll():
+                    if fd == 1:
+                        done = True
+                        break
+                    chunk = os.read(out_fd, 65536)
+                    if not chunk:
+                        done = True
+                        break
+                    *ready_lines, buf = (buf + chunk).split(b"\n")
+                    for raw_line in ready_lines:
+                        if raw_line and not emit(raw_line):
+                            return
+            if buf:
+                emit(buf)
+        else:
+            for line in child.stdout:
+                if not emit(line):
+                    return
+    finally:
+        if child.poll() is None:
+            child.terminate()
+            try:
+                child.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                child.kill()
+                child.wait()
+    if (not follow and child.returncode) or not any_line and scope == "system" and not may_read_log():
         fail("Only administrators may read the log of this service.")
 
 

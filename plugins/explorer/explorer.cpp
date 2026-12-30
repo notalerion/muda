@@ -142,8 +142,8 @@ public:
         setFocusPolicy(Qt::TabFocus);
         auto *pc = new QTreeWidgetItem(this, {name("pc")});
         pc->setIcon(0, QIcon::fromTheme("computer"));
-        add(pc, QDir::homePath(), QDir::home().dirName())->setIcon(0, QIcon::fromTheme("folder"));
-        add(pc, "/", name("disk"))->setIcon(0, QIcon::fromTheme("drive-harddisk"));
+        add(pc, QDir::homePath(), QDir::home().dirName(), true)->setIcon(0, QIcon::fromTheme("folder"));
+        add(pc, "/", name("disk"), true)->setIcon(0, QIcon::fromTheme("drive-harddisk"));
         connect(this, &QTreeWidget::itemExpanded, this, [this](QTreeWidgetItem *i) { fill(i); fit(); });
         connect(this, &QTreeWidget::itemCollapsed, this, [this](QTreeWidgetItem *i) {
             if (!path(i).isEmpty()) m_watch.removePath(path(i));
@@ -173,6 +173,10 @@ public:
 
     void mark(const QString &dir, bool pc) // open the way to a folder and select it; empty selects nothing
     {
+        if (m_marked && m_markedDir == dir && m_markedPc == pc) return;
+        m_marked = true;
+        m_markedDir = dir;
+        m_markedPc = pc;
         const QSignalBlocker quiet(this);
         clearSelection();
         setCurrentItem(nullptr);
@@ -220,12 +224,29 @@ private:
 
     static bool hasFolders(const QString &dir) { return QDirIterator(dir, QDir::Dirs | QDir::NoDotAndDotDot).hasNext(); }
 
-    QTreeWidgetItem *add(QTreeWidgetItem *parent, const QString &dir, const QString &text)
+    static QIcon folderIcon(const QString &dir)
+    {
+        static const QHash<QString, QIcon> special = [] {
+            QHash<QString, QIcon> map;
+            for (auto place : {QStandardPaths::DesktopLocation, QStandardPaths::DownloadLocation, QStandardPaths::DocumentsLocation,
+                               QStandardPaths::PicturesLocation, QStandardPaths::MusicLocation, QStandardPaths::MoviesLocation}) {
+                const QString p = QStandardPaths::writableLocation(place);
+                if (!p.isEmpty() && p != QDir::homePath())
+                    map.insert(p, QIcon::fromTheme(KIO::iconNameForUrl(QUrl::fromLocalFile(p)), QIcon::fromTheme("folder")));
+            }
+            return map;
+        }();
+        static const QIcon plain = QIcon::fromTheme("folder");
+        return special.value(dir, plain);
+    }
+
+    QTreeWidgetItem *add(QTreeWidgetItem *parent, const QString &dir, const QString &text, bool checkChildren = false)
     {
         auto *i = new QTreeWidgetItem(parent, {text});
         i->setData(0, Qt::UserRole, dir);
-        i->setIcon(0, QIcon::fromTheme(KIO::iconNameForUrl(QUrl::fromLocalFile(dir)), QIcon::fromTheme("folder")));
-        i->setChildIndicatorPolicy(hasFolders(dir) ? QTreeWidgetItem::ShowIndicator : QTreeWidgetItem::DontShowIndicator);
+        i->setIcon(0, folderIcon(dir));
+        // Avoid statting every subfolder synchronously on the GUI thread; fill() resolves empty folders on expand
+        i->setChildIndicatorPolicy(!checkChildren || hasFolders(dir) ? QTreeWidgetItem::ShowIndicator : QTreeWidgetItem::DontShowIndicator);
         return i;
     }
 
@@ -236,13 +257,16 @@ private:
         QStringList now = QDir(dir).entryList(QDir::Dirs | QDir::NoDotAndDotDot);
         for (int i = item->childCount() - 1; i >= 0; --i)
             if (!now.removeOne(item->child(i)->text(0))) delete item->child(i);
-        for (const QString &n : std::as_const(now)) add(item, QDir(dir).filePath(n), n);
+        for (const QString &n : std::as_const(now)) add(item, QDir(dir).filePath(n), n, false);
         item->sortChildren(0, Qt::AscendingOrder);
         item->setChildIndicatorPolicy(item->childCount() ? QTreeWidgetItem::ShowIndicator : QTreeWidgetItem::DontShowIndicator);
         if (!m_watch.directories().contains(dir)) m_watch.addPath(dir);
     }
 
     QFileSystemWatcher m_watch;
+    QString m_markedDir;
+    bool m_markedPc = false;
+    bool m_marked = false;
 };
 
 // --- Home: Quick access above the recent files ---
@@ -956,8 +980,9 @@ private:
 
     bool shownElsewhere(int row) const // the user's folder and the root are under This PC
     {
+        static const QUrl homeUrl = QUrl::fromLocalFile(QDir::homePath());
         const QUrl url = m_places->model()->index(row, 0).data(KFilePlacesModel::UrlRole).toUrl();
-        return url.isLocalFile() && (url.path() == "/" || url.matches(QUrl::fromLocalFile(QDir::homePath()), QUrl::StripTrailingSlash));
+        return url.isLocalFile() && (url.path() == "/" || url.matches(homeUrl, QUrl::StripTrailingSlash));
     }
 
     void places() // all rows, without the heading "Places" and without what Home and This PC show already

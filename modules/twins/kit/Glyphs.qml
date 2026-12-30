@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Windows draws these icons with its font Segoe Fluent Icons. ../open looks for the owner's own copy;
-// without it the free Fluent icons in icons/ take their place.
+// without it the free Fluent icons in icons/ take their place. Also caches system font lookup once.
 pragma Singleton
 
 import QtQuick
 import Quickshell
 
 Singleton {
+    readonly property var installedFonts: new Set(Qt.fontFamilies())
+    readonly property string uiFont: installedFonts.has("Selawik") ? "Selawik" : "Noto Sans"
+    readonly property string monoFont: ["Consolas", "Cascadia Mono", "Cascadia Mono NF", "Noto Sans Mono"].find(f => installedFonts.has(f)) ?? "monospace"
     readonly property string family: font.status === FontLoader.Ready ? font.name : ""
     readonly property var codes: ({
             "menu": 0xe700, "settings": 0xe713, "more": 0xe712, "search": 0xe721, "check": 0xe73e, "history": 0xe81c,

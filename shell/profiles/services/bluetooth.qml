@@ -253,8 +253,9 @@ Scope {
             onRead: data => agent.read(data)
         }
         onStarted: agent.seen = ""
-        onExited: {
-            if (root.pairing)
+        // Without the tool it never starts, and no end is told either
+        onRunningChanged: {
+            if (!agent.running && root.pairing)
                 root.endPairing(Tr.tr("Couldn't pair. Try again."));
         }
 

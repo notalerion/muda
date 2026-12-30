@@ -32,7 +32,7 @@ UNITS, PAM = Path("/etc/systemd/system"), Path("/etc/pam.d/system-login")
 SERVICE, TIMER = UNITS / "muda-accounts.service", UNITS / "muda-accounts.timer"
 LOGIND, POLKIT = Path("/etc/systemd/logind.conf.d/50-muda-guest.conf"), Path("/etc/polkit-1/rules.d/50-muda-guest.rules")
 GUEST, HOME = "guest", Path("/home/guest")
-ENV = {"PATH": "/usr/bin", "LC_ALL": "C.UTF-8"}
+ENV = {"PATH": "/usr/bin", "LC_ALL": "C.UTF-8", "LANGUAGE": ""}
 
 BEGIN, END = "# muda accounts: begin", "# muda accounts: end"
 # Any other answer than "listed" (module missing, file missing, error) is ignored: the sign-in goes on as without us
@@ -220,7 +220,10 @@ def forget(uid=None):
     """What a guest can leave outside the home. Touches nothing that is not the guest's."""
     if uid is None:
         uid = int((policy()["guest"] or {}).get("uid", 0))
-    if uid < 1000 or pwd.getpwuid(uid).pw_name != GUEST:
+    try:
+        if uid < 1000 or pwd.getpwuid(uid).pw_name != GUEST:
+            return
+    except KeyError:
         return
     run("pkill", "-KILL", "-U", str(uid))
     run("find", "/tmp", "/var/tmp", "/dev/shm", "-xdev", "-user", str(uid), "-delete")

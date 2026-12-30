@@ -91,7 +91,7 @@ ShellRoot {
                 return [window.later(window.tr("New Simple Volume..."))];
             const mounted = p.mounts.length > 0;
             return [
-                { text: window.tr("Open"), off: !mounted, act: () => Quickshell.execDetached([Qt.resolvedUrl("../files/open").toString().replace("file://", ""), p.mounts[0]]) },
+                { text: window.tr("Open"), off: !mounted, act: () => Quickshell.execDetached([Quickshell.shellPath("../files/open"), p.mounts[0]]) },
                 mounted ? { text: window.tr("Unmount"), off: p.system, act: () => window.run(["unmount", p.device]) } : { text: window.tr("Mount"), off: !p.ends, act: () => window.run(["mount", p.device]) },
                 null,
                 { text: window.tr("Change Name..."), off: !p.names, act: () => window.rename(p) },

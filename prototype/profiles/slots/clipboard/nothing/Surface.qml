@@ -8,11 +8,10 @@ import Quickshell
 import Quickshell.Wayland
 import "../../../styles/nothing"
 
-// qmllint disable uncreatable-type
-PanelWindow {
-    // qmllint enable uncreatable-type
+Scope {
     id: root
 
+    property ShellScreen screen: null
     required property var tokens
     required property var services
     required property var bus
@@ -20,10 +19,14 @@ PanelWindow {
 
     readonly property bool surfaceReady: true
     readonly property bool mustMap: false
-    readonly property string surfaceNamespace: WlrLayershell.namespace
+    readonly property string surfaceNamespace: "muda-proto-clipboard-nothing"
     readonly property int reportedExclusiveZone: 0
     readonly property string screenName: root.screen ? root.screen.name : ""
     readonly property var past: root.services.clipboard
+    readonly property bool visible: Boolean((winLoader.item as PanelWindow)?.visible)
+    readonly property bool backingWindowVisible: Boolean((winLoader.item as PanelWindow)?.backingWindowVisible)
+    readonly property real width: (winLoader.item as PanelWindow)?.width || (root.screen?.width ?? 1920)
+    readonly property real height: (winLoader.item as PanelWindow)?.height || (root.screen?.height ?? 1080)
 
     property bool open: false
     property var place: null
@@ -50,21 +53,6 @@ PanelWindow {
 
     function tr(text: string): string {
         return root.services.i18n.tr(text);
-    }
-
-    visible: root.committed && root.open
-    color: "transparent"
-
-    WlrLayershell.namespace: "muda-proto-clipboard-nothing"
-    WlrLayershell.layer: WlrLayer.Overlay
-    WlrLayershell.exclusionMode: ExclusionMode.Ignore
-    WlrLayershell.keyboardFocus: root.open ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
-
-    anchors {
-        top: true
-        bottom: true
-        left: true
-        right: true
     }
 
     GlyphTheme {
@@ -99,17 +87,45 @@ PanelWindow {
         }
     }
 
-    MouseArea {
-        anchors.fill: parent
-        onClicked: root.dismiss()
-    }
-
     Loader {
-        x: root.cardX(width)
-        y: root.cardY(height)
-        active: root.visible
-        focus: true
-        sourceComponent: root.place?.menu ? menuCard : listCard
+        id: winLoader
+
+        active: root.committed && root.open
+
+        // qmllint disable uncreatable-type
+        sourceComponent: PanelWindow {
+            // qmllint enable uncreatable-type
+            id: win
+
+            screen: root.screen
+            visible: root.committed && root.open
+            color: "transparent"
+
+            WlrLayershell.namespace: root.surfaceNamespace
+            WlrLayershell.layer: WlrLayer.Overlay
+            WlrLayershell.exclusionMode: ExclusionMode.Ignore
+            WlrLayershell.keyboardFocus: root.open ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+
+            anchors {
+                top: true
+                bottom: true
+                left: true
+                right: true
+            }
+
+            MouseArea {
+                anchors.fill: parent
+                onClicked: root.dismiss()
+            }
+
+            Loader {
+                x: root.cardX(width)
+                y: root.cardY(height)
+                active: win.visible
+                focus: true
+                sourceComponent: root.place?.menu ? menuCard : listCard
+            }
+        }
     }
 
     Component {
