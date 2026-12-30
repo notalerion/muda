@@ -21,6 +21,12 @@ float never(vec2 p) {
     return step(1e6, abs(p.x));
 }
 
+// The end of a loop of n rounds, for `break`. A driver that knows how many there are writes them all out and compiles each, and
+// the desktop stands still meanwhile; so it is not told
+bool past(int i, int n, vec2 p) {
+    return float(i) > float(n) - 0.5 + never(p);
+}
+
 float hash(vec2 p) {
     vec3 q = fract(vec3(p.xyx) * 0.1031);
     q += dot(q, q.yzx + 33.33);
@@ -45,7 +51,9 @@ mat2 turn(float a) {
 // Flat dabs of a broad brush, laid along x, one over the other: a tone from 0 to 1 that changes at the edge of each
 float dabs(vec2 p, float size) {
     float tone = 0.5;
-    for (int k = 0; k < 3; k++) {
+    for (int k = 0; k < 64; k++) {
+        if (past(k, 3, p))
+            break;
         float s = size * (1.0 - 0.22 * float(k));
         vec2 q = turn(0.16 * float(k) - 0.12) * p / vec2(s, s * 0.42) + 13.7 * float(k);
         q.x += 0.5 * hash(vec2(floor(q.y), 5.0)) + 0.10 * noise(vec2(q.y * 9.0, float(k))); // the hairs leave an uneven end
@@ -73,7 +81,9 @@ vec2 hand(vec2 p, float drawing) {
 // The line round a form. dark: 0 in the light, 1 in the shade
 float contour(vec2 p, vec2 s, float dark, float drawing) {
     float press = noise(p * 0.035 + 3.0 * drawing), w = (0.45 + 1.25 * dark) * (0.45 + 1.0 * press), e = 0.0;
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < 64; i++) {
+        if (past(i, 4, p))
+            break;
         vec2 t = shape(p + w * (i == 0 ? vec2(0.7, 0.7) : i == 1 ? vec2(-0.7, -0.7) : i == 2 ? vec2(0.7, -0.7) : vec2(-0.7, 0.7)));
         e = max(e, max(step(0.5, abs(t.y - s.y)), step(1.5 + 1.4 * w, abs(t.x - s.x))));
     }
@@ -125,61 +135,75 @@ float bar(vec2 p, vec2 a, vec2 b, float w) {
     return max(abs(dot(m, vec2(-d.y, d.x))) - w, abs(dot(m, d)) - l * 0.5);
 }
 
-// Part of a ring round c: `mid` its middle and `open` half its opening, in radians
-float arc(vec2 p, vec2 c, float r, float mid, float open, float w) {
-    p = turn(-mid) * (p - c);
-    float l = length(p);
-    return max(abs(l - r) - w, (abs(atan(p.y, p.x)) - open) * l);
-}
-
 float segment(vec2 p, vec2 a, vec2 b) {
     vec2 d = b - a;
     return length(p - a - d * clamp(dot(p - a, d) / dot(d, d), 0.0, 1.0));
 }
 
-// Numerals of our own, of circles and straight bars; one unit high, y down, w: half the stroke
+// A bar that lies or stands. at: its middle, half_: half its size
+float slab(vec2 p, vec2 at, vec2 half_) {
+    p = abs(p - at) - half_;
+    return max(p.x, p.y);
+}
+
+// Numerals of our own, of circles and straight bars; one unit high, y down, w: half the stroke. First the measures of this one,
+// then the work once for all: written out numeral by numeral it takes the driver long to compile
 float digit(vec2 p, float n, float w) {
     if (n == 9.0) {
         p = -p;
         n = 6.0;
     }
-    float t = 0.5 - w, d;
-    if (n < 0.5) {
-        vec2 q = abs(p) - vec2(0.0, t - 0.27);
-        return abs(length(vec2(q.x, max(q.y, 0.0))) - 0.27) - w;
+    float t = 0.5 - w, d = 1e3;
+    vec4 ring = vec4(0.0);                   // height of its middle, radius, and of the opening: where, half of it
+    vec4 slant = vec4(0.0);                  // from, to
+    vec2 between = vec2(0.0, 0.5);           // the slanting bar is cut off above and below: middle, half
+    vec4 flat_ = vec4(0.0, 0.0, 9.0, 9.0);   // middle, half its size; 9: none
+    if (n < 0.5)
+        ring = vec4(0.0, 0.27, 0.0, 9.0);
+    else if (n < 1.5) {
+        slant = vec4(0.08, -0.47, -0.2, -0.2);
+        flat_ = vec4(0.05, 0.0, w, 0.5);
+    } else if (n < 2.5) {
+        ring = vec4(0.25 - t, 0.25, -1.1994, 1.95);
+        slant = vec4(0.197, -0.012, -0.28, 0.5);
+        flat_ = vec4(-0.005, t, 0.295, w);
+    } else if (n < 3.5) {
+        ring = vec4(t - 0.265, 0.265, 0.45, 2.02);
+        slant = vec4(0.25, -0.5, -0.05, -0.04);
+        between = vec2(-0.26, 0.24);
+        flat_ = vec4(0.01, -t, 0.26, w);
+    } else if (n < 4.5) {
+        slant = vec4(0.13, -0.56, -0.31, 0.24);
+        between = vec2(-0.12, 0.38);
+        flat_ = vec4(-0.01, 0.2, 0.32, w);
+        d = slab(p, vec2(0.11, 0.0), vec2(w, 0.5));
+    } else if (n < 5.5) {
+        ring = vec4(t - 0.265, 0.265, 0.15, 2.4);
+        flat_ = vec4(0.0, -t, 0.25, w);
+        d = slab(p, vec2(-0.19, -0.24), vec2(w, 0.26));
+    } else if (n < 6.5) {
+        ring = vec4(t - 0.265, 0.265, 0.0, 9.0);
+        slant = vec4(0.17, -0.56, -0.21, 0.02);
+    } else if (n < 7.5) {
+        slant = vec4(0.29, -0.6, -0.1, 0.56);
+        flat_ = vec4(0.0, -t, 0.28, w);
+    } else {
+        ring = vec4(0.205 - t, 0.205, 0.0, 9.0);
+        d = abs(length(p - vec2(0.0, t - 0.245)) - 0.245) - w;
     }
-    if (n < 1.5)
-        return min(bar(p, vec2(0.05, -0.5), vec2(0.05, 0.5), w), max(bar(p, vec2(0.08, -0.47), vec2(-0.2, -0.2), w * 0.9), p.x - 0.05));
-    if (n < 2.5) {
-        d = arc(p, vec2(0.0, 0.25 - t), 0.25, -1.1994, 1.95, w);
-        d = min(d, max(bar(p, vec2(0.197, -0.012), vec2(-0.28, 0.5), w), p.y - 0.5));
-        return min(d, bar(p, vec2(-0.3, t), vec2(0.29, t), w));
+    if (flat_.z < 9.0)
+        d = min(d, slab(p, flat_.xy, flat_.zw));
+    if (slant.y < 0.0)
+        d = min(d, max(bar(p, slant.xy, slant.zw, n < 1.5 ? 0.9 * w : w), n < 1.5 ? p.x - 0.05 : abs(p.y - between.x) - between.y));
+    if (ring.y > 0.0) {
+        vec2 q = p - vec2(n > 2.5 && n < 5.5 ? -0.01 : 0.0, ring.x);
+        if (n < 0.5)
+            q.y = max(abs(q.y) - t + 0.27, 0.0);
+        float l = length(q);
+        q = turn(-ring.z) * q;
+        d = min(d, max(abs(l - ring.y) - w, (abs(atan(q.y, q.x)) - ring.w) * l));
     }
-    if (n < 3.5) {
-        d = bar(p, vec2(-0.25, -t), vec2(0.27, -t), w);
-        d = min(d, max(bar(p, vec2(0.25, -0.5), vec2(-0.05, -0.04), w), abs(p.y + 0.26) - 0.24));
-        return min(d, arc(p, vec2(-0.01, t - 0.265), 0.265, 0.45, 2.02, w));
-    }
-    if (n < 4.5) {
-        d = max(bar(p, vec2(0.13, -0.56), vec2(-0.31, 0.24), w), abs(p.y + 0.12) - 0.38);
-        d = min(d, bar(p, vec2(-0.33, 0.2), vec2(0.31, 0.2), w));
-        return min(d, bar(p, vec2(0.11, -0.5), vec2(0.11, 0.5), w));
-    }
-    if (n < 5.5) {
-        d = bar(p, vec2(-0.25, -t), vec2(0.25, -t), w);
-        d = min(d, bar(p, vec2(-0.19, -0.5), vec2(-0.19, 0.02), w));
-        return min(d, arc(p, vec2(-0.01, t - 0.265), 0.265, 0.15, 2.4, w));
-    }
-    if (n < 6.5) {
-        d = abs(length(p - vec2(0.0, t - 0.265)) - 0.265) - w;
-        return min(d, max(bar(p, vec2(0.17, -0.56), vec2(-0.21, 0.02), w), -0.5 - p.y));
-    }
-    if (n < 7.5) {
-        d = bar(p, vec2(-0.28, -t), vec2(0.28, -t), w);
-        return min(d, max(bar(p, vec2(0.29, -0.6), vec2(-0.1, 0.56), w), abs(p.y) - 0.5));
-    }
-    d = abs(length(p - vec2(0.0, 0.205 - t)) - 0.205) - w;
-    return min(d, abs(length(p - vec2(0.0, t - 0.245)) - 0.245) - w);
+    return d;
 }
 
 // Signs of no language: strokes between the points of a small grid, and a dot. p from -1 to 1
@@ -271,7 +295,9 @@ float inside(vec2 p, vec2 a, vec2 b, vec2 c) {
 // x: number of the face, y: how far to the nearest edge, zw: which way it looks
 vec4 face(vec2 p) {
     vec4 best = vec4(-1.0, -1.0, 0.0, 0.0);
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < 64; i++) {
+        if (past(i, 3, p))
+            break;
         float a = 1.5707963 + 2.0943951 * float(i);
         vec2 u = vec2(cos(a), sin(a)), l = vec2(cos(a + 1.0471976), sin(a + 1.0471976)), r = vec2(cos(a - 1.0471976), sin(a - 1.0471976));
         vec2 n = vec2(cos(a + 2.0943951), sin(a + 2.0943951));

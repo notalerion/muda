@@ -17,6 +17,7 @@ ShaderEffect {
     property real minute: 0
     property var digits
     property int more: 0 // drawings of this second still to come
+    property int pace: 500 // from one small step to the next, in ms
 
     fragmentShader: Qt.resolvedUrl(`shaders/hex-${root.kind}.frag.qsb`)
 
@@ -25,7 +26,7 @@ ShaderEffect {
 
         running: root.moves
         repeat: true
-        interval: root.more > 0 ? 125 : 500
+        interval: root.more > 0 ? 125 : root.pace
         onTriggered: {
             if (root.more > 0) {
                 root.more--;

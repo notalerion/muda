@@ -1,6 +1,6 @@
 {
   "name": "Hextech clock",
-  "description": "The time in brass, round a gate with a crystal",
+  "description": "The time in brass, round a gate that goes with the seconds, minutes and hours, the sun and the moon",
   "symbol": "diamond",
   "free": true,
   "width": 620,
