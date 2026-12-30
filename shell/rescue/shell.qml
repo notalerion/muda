@@ -11,6 +11,12 @@ ShellRoot {
     readonly property string muda: `${Quickshell.env("MUDA_RELEASE")}/bin/muda`
     property string said: "Safe mode: only this bar"
     property string mending: ""
+    property bool working: false
+    readonly property var sentences: ({
+            working: "Muda is finishing an installation. Please leave the computer on",
+            done: "The installation is complete. Please restart the computer",
+            failed: "The installation could not be finished. Please restart the computer to try again"
+        })
 
     FileView {
         id: finish
@@ -26,21 +32,29 @@ ShellRoot {
             } catch (e) {
                 return;
             }
-            root.mending = now.state === "working" ? "Muda is finishing an installation. Please leave the computer on" : now.state === "done" && now.restart ? "The installation is complete. Please restart the computer" : "";
+            root.working = now.state === "working";
+            root.mending = now.state === "done" && !now.restart ? "" : root.sentences[now.state] ?? "";
         }
+    }
+
+    function tell(text: string): void {
+        if (text.trim() === "")
+            return;
+        root.said = text.trim().split("\n")[0];
+        rollback.answered = true;
     }
 
     Process {
         id: rollback
 
+        property bool answered: false
+
         command: [root.muda, "rollback"]
         stdout: StdioCollector {
-            onStreamFinished: if (text.trim() !== "")
-                root.said = text.trim().split("\n")[0]
+            onStreamFinished: root.tell(text)
         }
         stderr: StdioCollector {
-            onStreamFinished: if (text.trim() !== "")
-                root.said = text.trim().split("\n")[0]
+            onStreamFinished: root.tell(text)
         }
     }
 
@@ -65,7 +79,7 @@ ShellRoot {
                 x: 16
                 width: buttons.x - 32
                 anchors.verticalCenter: parent.verticalCenter
-                text: root.mending || root.said
+                text: rollback.answered ? root.said : root.mending || root.said
                 color: "white"
                 elide: Text.ElideRight
                 font.pixelSize: 14
@@ -93,6 +107,7 @@ ShellRoot {
 
                         required property var modelData
 
+                        visible: !(root.working && button.modelData.text === "Restart")
                         width: label.implicitWidth + 24
                         height: 32
                         radius: 4
