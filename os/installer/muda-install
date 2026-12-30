@@ -299,10 +299,10 @@ def read_disk(node):
         why = "It can only be read"
     elif disk["outside"]:
         why = "It is plugged in from outside"
-    elif busy(node) or any(pathlib.Path("/sys/class/block", name).glob("holders/*")):
-        why = "It is in use right now"
     elif any(k.endswith("_member") or k.startswith("LVM") or k in ("bcache", "ceph_bluestore") for k in kinds):
         why = "It is part of a RAID or LVM. To use it for Muda, copy your files first and then delete its partitions: Advanced, GParted"
+    elif busy(node) or any(pathlib.Path("/sys/class/block", name).glob("holders/*")):
+        why = "It is in use right now"
     elif disk["odd"]:
         why = "Its partitions changed a moment ago. Restart the PC"
     disk["why"] = why
@@ -428,6 +428,8 @@ def check(plan, found):
         raise Refused(f"The plan says something unknown: {', '.join(sorted(extra))}")
     can_start()
     job = {"plan": plan, "disks": found, **(advanced().check(plan, found) if custom else easy(plan, found))}
+    if job["entry"] and not any(pathlib.Path("/sys/firmware/efi/efivars").glob("*")):
+        raise Refused("This PC lets no start entry be added, and another system starts from this disk. Give Muda a whole disk")
     return person(plan, job)
 
 
@@ -451,6 +453,7 @@ def easy(plan, found):
         job["start"], job["size"] = start, size
     # The start files go to the EFI partition that is there, if they fit
     job["efi"] = next((p for p in disk["partitions"] if disk["_efi"].get(p["path"], {}).get("free", 0) > 16 * MIB), None) if job["mode"] == "beside" else None
+    job["entry"] = job["mode"] == "beside" and bool(disk["_efi"])  # another system starts from this disk: only an entry in the firmware leads to Muda
     if second is not None:
         if not isinstance(second, dict) or not isinstance(second.get("disk"), dict):
             raise Refused("The plan does not say which second disk")
@@ -1082,7 +1085,7 @@ class Install:
         try:
             run("efibootmgr", "--create", "--disk", disk, "--part", number, "--label", folder, "--loader", loader)
         except Refused as problem:
-            if self.job["efi"]:
+            if self.job["entry"]:
                 raise Refused("The firmware of the PC did not take the start entry, so Muda could not be started") from None
             note(f"no entry, the standard file is used: {problem}")
 
@@ -1255,13 +1258,16 @@ def hardware():
             elif re.match(r"\t[0-9a-f]{4}  ", line):
                 names[maker + line[1:5]] = line[7:]
     short = lambda text: (re.search(r"\[([^]]+)\]", text) or [text, text])[1]
-    cards = {"graphics": [], "network": [], "sound": []}
+    cards, idle = {"graphics": [], "network": [], "sound": []}, set()
     for card in sorted(pathlib.Path("/sys/bus/pci/devices").glob("*")):
         code, vendor, device = ((card / f).read_text().strip()[2:] for f in ("class", "vendor", "device"))
         kind_ = {"03": "graphics"}.get(code[:2]) or {"0280": "network", "0200": "network", "0403": "sound", "0401": "sound"}.get(code[:4])
         if kind_:
+            if not (card / "driver").exists():
+                idle.add(kind_)
             cards[kind_].append(" ".join(filter(None, (re.sub(r",? (Inc|Corporation|Corp|Co|Ltd|Limited)\b.*", "", short(names.get(vendor, "")) if vendor != "1002" else "AMD"), short(names.get(vendor + device, ""))))) or f"{vendor}:{device}")
-    parts = [{"name": name, "what": ", ".join(dict.fromkeys(cards[kind_])), "how": how} for name, kind_, how in (("Graphics", "graphics", "The right driver is installed, or comes with the internet"), ("Network", "network", "Works already"), ("Sound", "sound", "Works already")) if cards[kind_]]
+    waits = {"network": "No driver yet for a part of it. Use a cable, or a phone by USB: it comes with the internet", "sound": "No driver yet for a part of it"}
+    parts = [{"name": name, "what": ", ".join(dict.fromkeys(cards[kind_])), "how": waits.get(kind_, how) if kind_ in idle else how} for name, kind_, how in (("Graphics", "graphics", "The right driver is installed, or comes with the internet"), ("Network", "network", "Works already"), ("Sound", "sound", "Works already")) if cards[kind_]]
     known = [d for d in told["devices"]]
     keys = sum(d["keys"] for d in known)
     for part, name, how in (("light", "Keyboard light", "Colors and effects in Settings"), ("fans", "Fans", "Quiet, balanced and performance"), ("charge", "Battery", "Charging can stop before it is full"), ("keys", "Special keys", "They do what is printed on them")):

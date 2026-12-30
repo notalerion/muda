@@ -514,7 +514,7 @@ def check(plan, found):
     root, efi = use["/"][1], use["/efi"]
     others = any(p["lock"] and p["fresh"] for at, (_, p) in use.items() if at not in ("/", "swap"))
     job = {"mode": "custom", "lock": "all" if root["lock"] else "second" if others else "none", "second": None, "places": [at[6:] for at in use if at.startswith("/data/")],
-           "system": next(d for d in found if d["serial"] == efi[0]["serial"]), "efi": None if efi[1]["fresh"] else efi[1], "use": use, "done": done, "names": names,
+           "system": next(d for d in found if d["serial"] == efi[0]["serial"]), "efi": None if efi[1]["fresh"] else efi[1], "entry": bool(efi[0]["_efi"]), "use": use, "done": done, "names": names,
            "windows": [p for d in done["disks"] for p in d["partitions"] if d["_efi"].get(p["path"], {}).get("windows")]}
     return job
 
