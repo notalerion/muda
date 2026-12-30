@@ -141,6 +141,14 @@ def finish():
     JOB.unlink()
 
 
+def on_screen(text):
+    """For a start without a desktop: the kernel of before has no drivers left until the packages are whole"""
+    try:
+        Path("/dev/tty1").write_text(f"\r\n  {text}\r\n")
+    except OSError as e:
+        print(f"nothing told on the screen: {e}")
+
+
 def main():
     os.umask(0o022)
     for folder in (update.RUN, update.KEPT):
@@ -156,7 +164,9 @@ def main():
             # At the start nobody else installs, so a lock is one that was left behind
             if update.LOCK.exists() or update.CUT.exists():
                 tell(state="working", step="start", name="", done=0, total=0, error="", detail="", choices=[], drivers=False, missing=[], restart=False, point="")
+                on_screen("The power went away during an update. Muda is repairing it, this takes some minutes. Please leave the computer on.")
                 update.mend()
+                on_screen("The update is repaired. Please restart the computer: Ctrl + Alt + Del")
                 tell(state="done", step="", name="", restart=True)
             if JOB.exists():
                 finish()

@@ -1,11 +1,14 @@
 #!/usr/bin/bash
 # SPDX-License-Identifier: GPL-3.0-or-later
-# New: mkinitcpio's own 60-mkinitcpio-remove.hook deletes every kernel in /boot before an update begins
-# muda-kernels note | clean   what pacman takes away comes on stdin; clean removes from /boot the noted kernels that are gone
+# New: mkinitcpio's own 60-mkinitcpio-remove.hook deletes every kernel in /boot before an update begins, and its script
+# for 90-mkinitcpio-install.hook puts all new kernels there before it makes the first start file
+# muda-kernels note | clean | make   what pacman takes away or brings comes on stdin. clean removes from /boot the noted
+# kernels that are gone. make lets mkinitcpio work beside /boot, then each kernel and its start files change places at once
 set -euo pipefail
 shopt -s nullglob
 umask 022
-noted=/run/muda-kernels menu=/boot/grub/grub.cfg
+noted=/run/muda-kernels menu=/boot/grub/grub.cfg beside=/boot/.muda-new
+script=/usr/share/libalpm/scripts/mkinitcpio
 
 installed() {
     local base
@@ -52,8 +55,41 @@ clean() {
     rm -f "$noted"
     [[ ! $removed ]] || renew_menu
 }
+room() {
+    local file need=0
+    for file in /boot/vmlinuz-* /boot/initramfs-*; do need=$((need + $(stat -c %s "$file"))); done
+    (($(stat -fc '%a * %S' /boot) > need + need / 5))
+}
+take() { # kernel; the start files first come beside, so that only renaming is left
+    local file name=$1
+    if [[ -e $beside/new-$name || -e $beside/initramfs-$name.img ]] && ! lsinitcpio "$beside/initramfs-$name.img" >/dev/null 2>&1; then
+        echo "no start file could be made for $name, /boot keeps what it had" >&2
+        return 1
+    fi
+    for file in "initramfs-$name.img" "initramfs-$name-fallback.img" "vmlinuz-$name"; do
+        [[ ! -s $beside/$file || $beside/$file -ef /boot/$file ]] || mv -f "$beside/$file" "/boot/$file" || return 1
+    done
+    sync -f /boot
+}
+make() {
+    local file name code=0
+    rm -rf "$beside"
+    room && unshare --mount true || { echo "the kernels cannot be made beside the old ones: /boot has too little room, or no view of its own is possible" >&2; exec "$script" install; }
+    mkdir -m 700 "$beside"
+    for file in /boot/vmlinuz-*; do ln "$file" "$beside/"; done
+    unshare --mount sh -c 'mount --bind "$1" /boot && exec "$2" install' sh "$beside" "$script" || code=$?
+    for file in "$beside"/vmlinuz-*; do [[ $file -ef /boot/${file##*/} ]] || : >"$beside/new-${file##*/vmlinuz-}"; done
+    sync -f /boot
+    for file in "$beside"/vmlinuz-*; do
+        name=${file##*/vmlinuz-}
+        [[ $name == *-lts ]] || take "$name" || code=1
+    done
+    for file in "$beside"/vmlinuz-*-lts; do take "${file##*/vmlinuz-}" || code=1; done
+    rm -rf "$beside"
+    return "$code"
+}
 
 case ${1:-} in
-    note | clean) "$1" ;;
-    *) sed -n '4s/^# //p' "$0" >&2; exit 2 ;;
+    note | clean | make) "$1" ;;
+    *) sed -n '5,6s/^# //p' "$0" >&2; exit 2 ;;
 esac

@@ -150,7 +150,8 @@ PanelWindow {
                     color: root.inks[root.ink]
                     selectionColor: Theme.s3
                     cursorDelegate: Rectangle { width: 2 * root.dpr; color: Theme.accent }
-                    onAccepted: root.commitWord()
+                    Keys.onReturnPressed: root.commitWord()
+                    Keys.onEnterPressed: root.commitWord()
                     Keys.onEscapePressed: { visible = false; st.forceActiveFocus(); }
                 }
 

@@ -123,7 +123,7 @@ Scope {
         const before = Reserve.before;
         Quickshell.execDetached(["sh", "-c", '[ ! -x "$1" ] || exec pkexec "$1" off', "sh", root.helper]);
 
-        if (before.profile !== undefined && PowerProfiles.profile === PowerProfile.PowerSaver)
+        if (before.profile !== undefined && Power.hasProfiles && PowerProfiles.profile === PowerProfile.PowerSaver)
             PowerProfiles.profile = before.profile;
         if (before.bluetooth && Bluetooth.defaultAdapter)
             Bluetooth.defaultAdapter.enabled = true;

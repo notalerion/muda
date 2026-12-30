@@ -497,6 +497,11 @@ def restore(copy, path, how):
     if how == "look":
         base = RUNTIME / "look"
         base.mkdir(parents=True, exist_ok=True)
+        cutoff = time.time() - 86400
+        for old in base.glob(".muda-restore-*"):
+            with contextlib.suppress(OSError):
+                if old.stat().st_mtime < cutoff:
+                    shutil.rmtree(old, ignore_errors=True)
     else:
         base = Path(parent)
         base.mkdir(parents=True, exist_ok=True)

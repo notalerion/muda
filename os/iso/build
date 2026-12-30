@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
-# The Muda system as an ISO for the USB: os/iso/build [release] -> build/iso/muda-DATE-x86_64.iso
+# The Muda system as an ISO for the USB: os/iso/build [release|trial] -> build/iso/muda-DATE-x86_64.iso
 # "release" packs it as small as it gets, which takes minutes longer.
+# "trial" takes any commit. Without it the commit has to stand in the line of the public repository: an installed Muda
+# only goes to a commit that contains its own, so one from elsewhere would never get an update.
 # Runs archiso in a container that is thrown away. What was committed goes in, as a release of Muda.
 #   pacman.conf  where packages come from, here and on the installed system
 #   system/      files of the system; setup makes the rest, inside it
@@ -11,9 +13,23 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 
 if [[ ${1:-} != inside ]]; then
     root=$(cd "$here/../.." && pwd) out=${here%/os/iso}/build/iso
+    [[ ${1:-} =~ ^(release|trial|)$ ]] || { echo "build: release, trial or nothing, not '$1'" >&2; exit 2; }
+    origin=$(git -C "$root" remote get-url origin) commit=$(git -C "$root" rev-parse HEAD)
+    if [[ ${1:-} != trial ]]; then
+        for branch in main stable; do
+            public=$(GIT_TERMINAL_PROMPT=0 git -C "$root" -c credential.helper= fetch -q "$origin" "refs/heads/$branch" && git -C "$root" rev-parse FETCH_HEAD) ||
+                { echo "build: cannot read $branch of $origin" >&2; exit 1; }
+            if git -C "$root" merge-base --is-ancestor "$public" "$commit"; then
+                [[ $public == "$commit" ]] || echo "build: $branch of $origin has to get ${commit:0:8} before this image is given out"
+            elif ! git -C "$root" merge-base --is-ancestor "$commit" "$public"; then
+                echo "build: ${commit:0:8} does not stand in the line of $branch of $origin; a Muda installed from it would never get an update. To try something: os/iso/build trial" >&2
+                exit 1
+            fi
+        done
+    fi
     mkdir -p "$out"/{pkg,cache}
     exec nice docker run --rm --privileged --name muda-iso --cpuset-cpus "0-$(($(nproc) / 2 - 1))" --memory "${MEMORY:-12g}" \
-        -e RELEASE="$([[ ${1:-} != release ]] || echo 1)" -e OWNER="$(id -u):$(id -g)" -e ORIGIN="$(git -C "$root" remote get-url origin)" \
+        -e RELEASE="$([[ ${1:-} != release ]] || echo 1)" -e OWNER="$(id -u):$(id -g)" -e ORIGIN="$origin" \
         -v "$root:/repo:ro" -v "$out:/out" -v "$out/pkg:/var/cache/pacman/pkg" archlinux:latest bash /repo/os/iso/build inside
 fi
 

@@ -23,9 +23,9 @@ Item {
         animate: true
         text: {
             if (!UPower.displayDevice.isLaptopBattery) {
-                if (PowerProfiles.profile === PowerProfile.PowerSaver)
+                if (Power.hasProfiles && PowerProfiles.profile === PowerProfile.PowerSaver)
                     return "energy_savings_leaf";
-                if (PowerProfiles.profile === PowerProfile.Performance)
+                if (Power.hasProfiles && PowerProfiles.profile === PowerProfile.Performance)
                     return "rocket_launch";
                 return "balance";
             }

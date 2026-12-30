@@ -96,7 +96,7 @@ Dialog {
             width: parent.width
             visible: Boolean(root.accounts?.login.disk)
             on: true
-            title: root.page?.tr("Change the password of the disk too") ?? ""
+            title: root.page?.tr("Change the password of the disk too (asks for the new one)") ?? ""
             onClicked: on = !on
         }
         ErrorLabel {

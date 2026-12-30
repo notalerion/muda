@@ -683,7 +683,15 @@ def unpack(job, ask):
 
 def one(job, ask):
     """Opens one file out of an archive, as a copy that can only be read"""
-    folder = Path(tempfile.mkdtemp(prefix="muda-look-", dir=os.environ.get("XDG_RUNTIME_DIR")))
+    runtime = Path(os.environ.get("XDG_RUNTIME_DIR") or tempfile.gettempdir())
+    cutoff = time.time() - 86400
+    for old in runtime.glob("muda-look-*"):
+        try:
+            if old.stat().st_mtime < cutoff:
+                shutil.rmtree(old, ignore_errors=True)
+        except OSError:
+            pass
+    folder = Path(tempfile.mkdtemp(prefix="muda-look-", dir=runtime))
     unpack_into(job, ask["files"][0], folder, ask.get("password", ""), lambda _share: None, only=ask["item"])
     path = folder / ask["item"]
     if not path.is_file():

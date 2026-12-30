@@ -573,6 +573,8 @@ class Engine:
         for d in (self.pending_i, self.pending_r):
             for fp in [f for f, p in d.items() if now - p["t"] > 10]:
                 del d[fp]
+        for addr in [a for a, t in self.last_reply.items() if now - t > 10]:
+            del self.last_reply[addr]
         return dropped
 
     def broadcast(self, blob, now):
@@ -592,6 +594,8 @@ class Engine:
         for d in (self.pending_i, self.pending_r):
             for p in d.values():
                 deadlines.append(p["t"] + 10.0 - now)
+        if self.last_reply:
+            deadlines.append(min(self.last_reply.values()) + 10.0 - now)
         return max(0.05, min(deadlines)) if deadlines else None
 
 

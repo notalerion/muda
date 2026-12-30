@@ -537,8 +537,13 @@ class Near:
     def often(self, host):
         """Somebody who was refused twice in two minutes does not get to ask again."""
         now = time.monotonic()
-        self.refused[host] = [t for t in self.refused.get(host, []) if now - t < 120]
-        return len(self.refused[host]) >= 2
+        for addr, times in list(self.refused.items()):
+            kept = [t for t in times if now - t < 120]
+            if kept:
+                self.refused[addr] = kept
+            else:
+                self.refused.pop(addr, None)
+        return len(self.refused.get(host, ())) >= 2
 
 
 class Ask:

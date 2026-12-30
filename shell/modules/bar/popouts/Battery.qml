@@ -139,7 +139,7 @@ Column {
         text: {
             const dev = UPower.displayDevice;
             if (!dev.isLaptopBattery)
-                return Tr.tr("Power profile: %1").arg(root.powerProfileToString(PowerProfiles.profile));
+                return Tr.tr("Power profile: %1").arg(root.powerProfileToString(Power.hasProfiles ? PowerProfiles.profile : PowerProfile.Balanced));
 
             if (UPower.onBattery) {
                 const time = root.formatSeconds(Reserve.secondsLeft);
@@ -167,7 +167,7 @@ Column {
         asynchronous: true
         anchors.horizontalCenter: parent.horizontalCenter
 
-        active: PowerProfiles.degradationReason !== PerformanceDegradationReason.None
+        active: Power.hasProfiles && PowerProfiles.degradationReason !== PerformanceDegradationReason.None
 
         height: active ? ((item as Item)?.implicitHeight ?? 0) : 0
 
@@ -225,9 +225,9 @@ Column {
     StyledRect {
         id: profiles
 
-        visible: !Reserve.on // the least the computer can do is set already
+        visible: Power.hasProfiles && !Reserve.on // the least the computer can do is set already
         property string current: {
-            const p = PowerProfiles.profile;
+            const p = Power.hasProfiles ? PowerProfiles.profile : PowerProfile.Balanced;
             if (p === PowerProfile.PowerSaver)
                 return saver.icon;
             if (p === PowerProfile.Performance)

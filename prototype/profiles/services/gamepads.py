@@ -100,10 +100,17 @@ def follow():
                                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     except OSError:
         return last
-    # The page that asked is gone when nobody reads any more: say() fails then
-    while watcher.stdout:
-        ready, _, _ = select.select([watcher.stdout], [], [], 60)
-        if ready and not os.read(watcher.stdout.fileno(), 65536):
+    if not watcher.stdout:
+        return last
+    out_fd = watcher.stdout.fileno()
+    poller = select.poll()
+    poller.register(out_fd, select.POLLIN | select.POLLHUP | select.POLLERR)
+    poller.register(1, select.POLLHUP | select.POLLERR)
+    while True:
+        events = poller.poll(60000)
+        if any(fd == 1 for fd, _ in events):
+            break
+        if any(fd == out_fd for fd, _ in events) and not os.read(out_fd, 65536):
             break
         time.sleep(0.3)
         now = pads()

@@ -445,6 +445,7 @@ PanelWindow {
                         sourceComponent: root.pictures[sign.modelData]
 
                         TapHandler {
+                            margin: 10
                             onTapped: {
                                 const press = root.presses[sign.modelData];
                                 if (press)
@@ -452,6 +453,7 @@ PanelWindow {
                             }
                         }
                         HoverHandler {
+                            margin: 10
                             cursorShape: Qt.PointingHandCursor
                             onHoveredChanged: {
                                 if (hovered)

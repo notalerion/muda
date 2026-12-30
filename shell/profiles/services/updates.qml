@@ -569,7 +569,7 @@ Scope {
         // The desktop started again in the middle of it
         if (working && root.stateBefore === "")
             root.showing = true;
-        if (root.stateBefore === "working" && !working && !root.showing)
+        if (root.stateBefore === "working" && root.run.state && !working && !root.showing)
             notice.tell(root.run.state === "done" ? root.tr("The update is done") : root.tr("That did not work"), "", root.tr("Show"), "show");
         if (root.run.state)
             root.stateBefore = root.run.state;

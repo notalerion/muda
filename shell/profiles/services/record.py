@@ -32,8 +32,8 @@ MIX = "muda_record"
 
 def note(title, text, *more):
     try:
-        return subprocess.run(["notify-send", "-a", "Screen recorder", "-i", "media-record", *more, title, text], capture_output=True, text=True).stdout.strip()
-    except OSError:
+        return subprocess.run(["notify-send", "-a", "Screen recorder", "-i", "media-record", *more, title, text], capture_output=True, text=True, timeout=120).stdout.strip()
+    except (OSError, subprocess.TimeoutExpired):
         return ""
 
 

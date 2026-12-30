@@ -10,7 +10,7 @@ Rectangle {
     property string label: ""
     property var opts: []
     property int cur: -1
-    property real seg: 104
+    readonly property real seg: Math.max(104, longest.implicitWidth + 30)
     signal picked(int index)
 
     width: head.width + root.opts.length * root.seg + 8
@@ -32,6 +32,12 @@ Rectangle {
         event.accepted = true;
     }
 
+    Lb {
+        id: longest
+
+        visible: false
+        text: root.opts.reduce((a, b) => b.length > a.length ? b : a, "")
+    }
     Lb {
         id: head
 

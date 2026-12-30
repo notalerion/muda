@@ -90,7 +90,7 @@ PageBase {
             first: true
             last: true
             visible: Boolean(root.accounts?.login.disk)
-            text: Tr.tr("Change the password of the disk too")
+            text: Tr.tr("Change the password of the disk too (asks for the new one)")
             checked: true
         }
 

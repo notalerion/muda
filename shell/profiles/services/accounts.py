@@ -398,7 +398,7 @@ def disk_password(old, new):
         try:
             said = json.loads(done.stdout)
         except ValueError:
-            raise OSError(reason(done.stderr))
+            raise OSError("The disk still opens with the old password: its change was not allowed")
         if not said.get("ok"):
             raise OSError(str(said.get("error")))
     except OSError as e:

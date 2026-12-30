@@ -70,9 +70,6 @@ cp win11/AUTHORS /usr/share/licenses/muda/Win11-icon-theme-AUTHORS
 XDG_DATA_HOME=/root/pointers PYTHONPATH=$dir/modules/pointer python3 -Bc 'import pointers, sys; sys.exit(not all([pointers.get(t) for t in pointers.FETCH]))'
 cp -r pointers/icons/. /usr/share/icons/
 
-echo "== kernels stay in /boot during an update"
-python3 -I "$dir/modules/updates/system/muda-update" protect
-
 echo "== first files of every user"
 cp -r skel/. /etc/skel
 share=/etc/skel/.local/share/muda
@@ -119,6 +116,7 @@ done
 rm -f /usr/lib/initcpio/{hooks,install}/muda_live /etc/pacman.d/hooks/90-mkinitcpio-install.hook /root/.gitconfig
 rmdir --ignore-fail-on-non-empty /etc/pacman.d/hooks
 pacman -Rns --noconfirm mkinitcpio-archiso sassc ccache
+python3 -I "$dir/modules/updates/system/muda-update" protect # kernels stay in /boot during an update
 rm -rf muda muda.git skel live rubik gtk kde win11 pointers .cache
 
 # mkarchiso gives new files one same time: a font cache made before that looks current and is not. Old folders keep theirs

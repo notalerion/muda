@@ -1528,7 +1528,7 @@ Item {
                 fixed: true
                 visible: root.later.length > 0
                 title: T.tr("Still to come")
-                text: root.later.join("\n")
+                text: root.later.map(t => T.tr(t)).join("\n")
             }
         }
     }

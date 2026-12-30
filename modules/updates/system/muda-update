@@ -446,13 +446,22 @@ def protect():
     if not installed_by_muda():
         return
     source, hooks = Path(__file__).resolve().parent, Path("/etc/pacman.d/hooks")
-    files = {source / "muda-kernels": (Path("/usr/local/lib/muda/muda-kernels"), 0o755),
-             **{h: (hooks / h.name, 0o644) for h in (source / "hooks").glob("*.hook")}}
-    for new, (place, mode) in files.items():
+    files = {Path("/usr/local/lib/muda/muda-kernels"): ((source / "muda-kernels").read_text(), 0o755),
+             **{hooks / h.name: (h.read_text(), 0o644) for h in (source / "hooks").glob("*.hook")}}
+    # mkinitcpio's own hook with all its reasons to run; only its script runs inside of ours
+    theirs = Path("/usr/share/libalpm/hooks/90-mkinitcpio-install.hook")
+    making, text, command = hooks / theirs.name, theirs.read_text() if theirs.is_file() else "", "Exec = /usr/share/libalpm/scripts/mkinitcpio install\n"
+    if os.path.lexists(making) and (making.is_symlink() or "muda-kernels" not in making.read_text()):
+        print(f"{making} is not ours and stays: a power cut during an update can leave no kernel that starts", file=sys.stderr)
+    elif command in text:
+        files[making] = (text.replace(command, "Exec = /usr/local/lib/muda/muda-kernels make\n"), 0o644)
+    else:
+        making.unlink(missing_ok=True)  # mkinitcpio does it in another way now
+    for place, (text, mode) in files.items():
         place.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
-        if not place.is_file() or place.read_bytes() != new.read_bytes():
+        if not place.is_file() or place.read_text() != text:
             ready = place.with_name(f".{place.name}.new")
-            shutil.copyfile(new, ready)
+            ready.write_text(text)
             ready.chmod(mode)
             ready.replace(place)
     deleting = hooks / "60-mkinitcpio-remove.hook"

@@ -22,13 +22,15 @@ QtObject {
 
     // Power mode
     readonly property bool hasProfiles: root.active && (Power.hasProfiles || root.ownModes)
-    readonly property bool hasPerformanceProfile: root.active ? Boolean(PowerProfiles.hasPerformanceProfile) || (root.ownModes && root.fans.fans.modes.includes("performance")) : false
+    readonly property bool hasPerformanceProfile: root.active ? (Power.hasProfiles && PowerProfiles.hasPerformanceProfile) || (root.ownModes && root.fans.fans.modes.includes("performance")) : false
     readonly property string profile: {
         // Without the daemon PowerProfiles reads as power saver
         if (!root.hasProfiles)
             return "balanced";
         if (root.ownModes && root.fans.fans.mode !== "")
             return root.fans.fans.mode === "quiet" ? "power-saver" : root.fans.fans.mode;
+        if (!Power.hasProfiles)
+            return "balanced";
         switch (PowerProfiles.profile) {
         case PowerProfile.PowerSaver:
             return "power-saver";
@@ -88,6 +90,8 @@ QtObject {
             root.fans.setFanMode(({ "power-saver": "quiet", performance: "performance" })[nextProfile] ?? "balanced");
             return;
         }
+        if (!Power.hasProfiles)
+            return;
         if (nextProfile === "power-saver")
             PowerProfiles.profile = PowerProfile.PowerSaver;
         else if (nextProfile === "performance")

@@ -25,7 +25,23 @@ Singleton {
     readonly property bool canSuspend: PowerManager.canSuspend
     readonly property bool canHibernate: PowerManager.canHibernate
     readonly property bool hasLid: PowerManager.hasLid
-    readonly property bool hasProfiles: PowerManager.hasProfiles
+    // PowerProfiles stands still until power-profiles-daemon answers, at a first start 25 s: touch it only while this is true
+    // https://github.com/quickshell-mirror/quickshell/blob/v0.3.2/src/services/upower/powerprofiles.cpp#L74
+    property bool hasProfiles: false
+
+    readonly property BusWatch profilesWatch: BusWatch {
+        service: "org.freedesktop.UPower.PowerProfiles"
+        onRunningChanged: root.hasProfiles = running
+    }
+
+    readonly property Process profilesStart: Process {
+        running: true
+        command: ["busctl", "--system", "--quiet", "call", "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "StartServiceByName", "su", "org.freedesktop.UPower.PowerProfiles", "0"]
+        onExited: code => {
+            if (code === 0)
+                root.hasProfiles = true;
+        }
+    }
 
     // Settings
 

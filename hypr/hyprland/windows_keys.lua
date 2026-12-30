@@ -29,6 +29,9 @@ local function shared()
         { "SUPER + KP_Subtract",   function() tools.magnify(-1) end, repeating, "Accessibility|Magnifier: smaller" },
         { "SUPER + Escape",        function() tools.magnify(0) end, nil, "Accessibility|Magnifier: off" },
         { "CTRL + SUPER + O",      function() tools.screen_keyboard() end, nil, "Accessibility|On-screen keyboard" },
+        { "ALT + TAB",             shell("event>>altTab.next"), repeating, "Windows|Next window" },
+        { "SHIFT + ALT + TAB",     shell("event>>altTab.prev"), repeating, "Windows|Previous window" },
+        { "ALT + ALT_L",           shell("event>>altTab.commit"), { release = true, non_consuming = true } },
     }
 end
 
@@ -66,9 +69,6 @@ function M.windows(snap, floating)
     add("SUPER + Comma", function() tools.peek(true) end, nil, "Desktops|Look at the desktop while held")
     add("SUPER + Comma", function() tools.peek(false) end, { release = true, ignore_mods = true, non_consuming = true }) -- else no comma can be written
 
-    add("ALT + TAB", shell("event>>altTab.next"), repeating, "Windows|Next window")
-    add("SHIFT + ALT + TAB", shell("event>>altTab.prev"), repeating, "Windows|Previous window")
-    add("ALT + ALT_L", shell("event>>altTab.commit"), { release = true, non_consuming = true })
     add("ALT + Escape", hl.dsp.window.cycle_next(), repeating, "Windows|Through the windows in order")
     add("ALT + Space", function() menu.open_active() end, nil, "Windows|Menu of the window")
     add("ALT + F4", function()

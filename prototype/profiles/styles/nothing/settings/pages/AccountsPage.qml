@@ -296,7 +296,7 @@ Column {
                 kit: root.kit
                 visible: Boolean(root.accounts?.login.disk)
                 on: true
-                title: root.tr("Change the password of the disk too")
+                title: root.tr("Change the password of the disk too (asks for the new one)")
                 onMoved: v => on = v
             }
             Line {
