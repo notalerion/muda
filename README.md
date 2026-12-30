@@ -24,6 +24,11 @@ You can also mix parts of them into a style of your own.
 - The system and its looks are two things: make a whole theme of your own (`docs/THEMES.md`), or a widget (`docs/WIDGETS.md`).
 - Updates that can be taken back (`docs/LTS.md`).
 
+## A wallpaper that follows the sun
+![The same city by day, at sunset, at night and in the last light](pictures/wallpaper.jpg)
+
+Eight loops, day, dusk, night and last light, wide and upright: [download them](https://github.com/notalerion/muda/releases/tag/wallpapers) into `~/Pictures/Wallpapers` and choose any of them, Muda shows the one of the hour. Fan art of the world of Arcane, not from its makers. The city is drawn by `modules/wallpapers/arcane-city`. Your own can do the same: name them `NAME-sun-day.mp4`, `NAME-sun-night.mp4` and so on.
+
 ## Try it
 Needs Arch Linux, Hyprland 0.57 and Quickshell. `bin/muda install` only shows what it would do; `bin/muda install --yes` does it. `bin/muda doctor` says what is missing, `bin/muda uninstall` takes it away.
 
