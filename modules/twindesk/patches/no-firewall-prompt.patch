@@ -1,15 +1,19 @@
 diff --git a/linux/system.js b/linux/system.js
-index 31ef361..40343c1 100644
+index 31ef361..db8d954 100644
 --- a/linux/system.js
 +++ b/linux/system.js
-@@ -54,8 +54,10 @@ async function checkFirewall(fixed) {
+@@ -52,10 +52,12 @@ async function checkFirewall(fixed) {
+     return fixed ? { ok: true, tool: 'ufw', message: 'ufw lets TwinDesk in' }
+       : { ok: false, tool: 'ufw', message: 'ufw is on and may block TwinDesk.' };
    }
-   const fwd = await run('firewall-cmd', ['--state']);
-   if (fwd.out === 'running') {
+-  const fwd = await run('firewall-cmd', ['--state']);
+-  if (fwd.out === 'running') {
 -    const ok = await firewalldOpen();
 -    return { ok, tool: 'firewalld', message: ok ? 'firewalld lets TwinDesk in' : 'firewalld blocks TwinDesk.' };
-+    // Its ports can't be read without a password prompt; one that nobody answers counts as a wrong
-+    // password, and three of them lock the account (pam_faillock)
++  // firewall-cmd asks for a password, even for --state; a prompt that nobody answers counts as a wrong
++  // one, and three of them lock the account (pam_faillock)
++  const fwd = await run('systemctl', ['is-active', 'firewalld']);
++  if (fwd.out === 'active') {
 +    return fixed ? { ok: true, tool: 'firewalld', message: 'firewalld lets TwinDesk in' }
 +      : { ok: false, tool: 'firewalld', message: 'firewalld is on and may block TwinDesk.' };
    }
