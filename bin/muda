@@ -107,9 +107,36 @@ prune() { # keeps the last ones used, and the one a running session uses
     mv "$share/history.new" "$share/history"
 }
 
+# What this computer lacks to build and check, a line each
+lacking() {
+    local name package
+    for name in git cmake ninja make g++ pkg-config; do
+        command -v "$name" >/dev/null || echo "  MISSING  $name: building"
+    done
+    while read -r name package; do
+        [[ -d /usr/lib/cmake/$name ]] || pkg-config --exists "$name" 2>/dev/null || echo "  MISSING  $name: building. On Arch: sudo pacman -S $package"
+    done <<'LIST'
+libpipewire-0.3 libpipewire
+libqalculate libqalculate
+hyprland hyprland
+Qt6Multimedia qt6-multimedia
+Qt6ShaderTools qt6-shadertools
+LIST
+    for name in bwrap jq dbus-run-session hyprctl; do
+        command -v "$name" >/dev/null || echo "  MISSING  $name: the sandbox checks before an update"
+    done
+    command -v kwin_wayland >/dev/null || echo "  MISSING  kwin_wayland: the sandbox checks before an update. On Arch: sudo pacman -S kwin"
+    if ! grep -qs '^vgem ' /proc/modules; then
+        echo "  MISSING  vgem: the checks must not touch the real graphics card. As root, once:"
+        echo "           echo vgem > /etc/modules-load.d/vgem.conf && modprobe vgem"
+    fi
+}
+
 # Builds and checks a commit in its own folder; sets `built`. Does not touch `current`.
 build() { # commit
     local commit=$1 now dir free plugin log
+    log=$(lacking)
+    [[ ! $log ]] || die "these are needed first, nothing changed:"$'\n'"$log"
     now=$(versions)
     dir=$releases/${commit:0:10}-$(sha256sum <<<"$now" | cut -c1-8)
     built=$dir
@@ -770,9 +797,6 @@ helpers() { # release
 
 doctor() {
     local bad=0 now release name what
-    need() { # program what-for
-        command -v "$1" >/dev/null || { echo "  MISSING  $1: $2"; bad=1; }
-    }
     echo "System"
     now=$(versions)
     while read -r name what; do
@@ -780,13 +804,8 @@ doctor() {
     done <<<"$now"
 
     echo "Needed to build and check"
-    for name in git cmake ninja make g++ pkg-config; do need "$name" "building"; done
-    for name in bwrap kwin_wayland jq dbus-run-session hyprctl; do need "$name" "the sandbox checks before an update"; done
-    if ! grep -qs '^vgem ' /proc/modules; then
-        echo "  MISSING  vgem: the checks must not touch the real graphics card. As root, once:"
-        echo "           echo vgem > /etc/modules-load.d/vgem.conf && modprobe vgem"
-        bad=1
-    fi
+    what=$(lacking)
+    [[ ! $what ]] || { echo "$what"; bad=1; }
     ((bad)) || echo "  all there"
 
     echo "Optional"
