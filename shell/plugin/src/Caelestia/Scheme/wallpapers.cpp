@@ -36,6 +36,18 @@ QHash<QString, QString> filterExistingPaths(const QHash<QString, QString>& raw) 
     return clean;
 }
 
+// wallpaper::set answers a picture it finds no colours in (one half downloaded, say) by saving the fixed default
+// scheme, and no later wallpaper changes the colours again
+QFuture<void> persist(const QString& path) {
+    return media::analyseForPath(path)
+        .then([path](const media::Analysis& analysis) {
+            if (analysis.colours.isEmpty())
+                return QtFuture::makeReadyVoidFuture();
+            return wallpaper::set(path, ::caelestia::config::Config::instance().scheme().smart());
+        })
+        .unwrap();
+}
+
 } // namespace
 
 Wallpapers::Wallpapers(QObject* parent)
@@ -211,7 +223,7 @@ void Wallpapers::showCommitted(const QString& path) {
     saveMudaState();
 
     if (changed && !path.isEmpty()) {
-        wallpaper::set(path, ::caelestia::config::Config::instance().scheme().smart()).then(this, [this, path] {
+        persist(path).then(this, [this, path] {
             if (m_current == path)
                 applyState(path, true);
         });
@@ -330,7 +342,7 @@ void Wallpapers::commit() {
     saveMudaState();
     syncCommittedFlag();
 
-    wallpaper::set(targetGlobal, ::caelestia::config::Config::instance().scheme().smart())
+    persist(targetGlobal)
         .then(this, [this, targetGlobal] {
             if (m_current == targetGlobal)
                 applyState(targetGlobal, true);

@@ -16,6 +16,9 @@ PathView {
     required property var panels
     required property var content
 
+    property string searched: ""
+    property string chosen: ""
+
     readonly property int itemWidth: Tokens.sizes.launcher.wallpaperWidth * 0.8 + Tokens.padding.medium * 2
 
     readonly property int numItems: {
@@ -51,7 +54,13 @@ PathView {
         readonly property string search: root.search.text.split(" ").slice(1).join(" ")
 
         values: WallpaperSearch.query(search)
-        onValuesChanged: root.currentIndex = search ? 0 : values.findIndex(w => w.path === Wallpapers.currentCommitted)
+        onValuesChanged: {
+            // A file that comes or goes leaves the choice where it is
+            const kept = search === root.searched ? root.chosen : "";
+            root.searched = search;
+            const index = values.findIndex(w => w.path === (kept || Wallpapers.currentCommitted));
+            root.currentIndex = search && !kept ? 0 : index;
+        }
     }
 
     Component.onCompleted: currentIndex = Wallpapers.model.entries.findIndex(w => w.path === Wallpapers.currentCommitted)
@@ -60,10 +69,18 @@ PathView {
         Colours.reset();
     }
 
+    onCurrentIndexChanged: Qt.callLater(root.keep)
     onCurrentItemChanged: {
         if (currentItem)
             Wallpapers.setWallpaper((currentItem as WallpaperItem).modelData.path, false);
     }
+
+    function keep(): void {
+        root.chosen = scriptModel.values[root.currentIndex]?.path ?? "";
+    }
+
+    // Short, so that a click right after the wheel meets a list at rest
+    highlightMoveDuration: 140
 
     implicitWidth: Math.min(numItems, count) * itemWidth
     pathItemCount: numItems
