@@ -1,11 +1,10 @@
 {
   "name": "Hextech clock",
-  "description": "The time in gold, over a crystal",
+  "description": "The time in brass, round a gate with a crystal",
   "symbol": "diamond",
   "free": true,
-  "effect": "shine",
-  "width": 520,
-  "height": 190,
+  "width": 620,
+  "height": 250,
   "settings": [
     {
       "key": "twelve",

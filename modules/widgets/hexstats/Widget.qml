@@ -9,60 +9,57 @@ Row {
 
     property var w
 
-    spacing: 20
-
     Stats {
         id: stats
 
         system: root.w.services.system
         live: root.w.live
     }
+    FontLoader {
+        id: letters
+
+        source: Qt.resolvedUrl("../kit/fonts/Marcellus-Regular.ttf")
+    }
 
     Repeater {
         model: [["cpu", "CPU"], ["memory", "Memory"], ["disk", "Disk"]]
 
-        delegate: Item {
+        delegate: Hex {
             id: one
 
             required property var modelData
-            property real value: stats[one.modelData[0]]
+            required property int index
 
-            width: 100
-            height: 150
+            w: root.w
+            time: 0.6 + one.index * 0.8
+            joined: Qt.vector2d(one.index > 0 ? 1 : 0, one.index < 2 ? 1 : 0)
+            kindOf: one.index
+            value: 0
+            bad: one.value > 0.85 ? 1 : 0
 
-            Behavior on value {
-                NumberAnimation {
-                    duration: 400
-                    easing.type: Easing.OutCubic
-                }
+            readonly property real wanted: stats[one.modelData[0]]
+
+            // To the new level in a few held drawings
+            Timer {
+                running: root.w.live && Math.abs(one.wanted - one.value) > 0.004
+                triggeredOnStart: true
+                repeat: true
+                interval: 90
+                onTriggered: one.value = !one.moves || Math.abs(one.wanted - one.value) < 0.02 ? one.wanted : one.value + (one.wanted - one.value) * 0.4
             }
 
-            Hex {
-                width: 100
-                height: 112
-                value: one.value
-                light: one.value > 0.85 ? "#e0447c" : "#0ac8b9"
-            }
             Ink {
-                width: 100
-                height: 112
+                x: 20
+                y: 161
+                width: 90
                 horizontalAlignment: Text.AlignHCenter
-                verticalAlignment: Text.AlignVCenter
-                face: "gold"
-                px: 30
-                tone: "#f0e6d2"
-                style: Text.Outline
-                styleColor: "#90010a13"
-                text: Math.round(one.value * 100)
-            }
-            Ink {
-                y: 118
-                width: 100
-                horizontalAlignment: Text.AlignHCenter
-                face: "gold"
-                px: 17
-                tone: "#e8d3a0"
-                text: root.w.tr(one.modelData[1])
+                font: ({ family: letters.font.family, pixelSize: 13, letterSpacing: 1.5 })
+                fontSizeMode: Text.HorizontalFit
+                minimumPixelSize: 9
+                tone: "#e0bd74"
+                style: Text.Raised
+                styleColor: "#050a18"
+                text: root.w.tr(one.modelData[1]).toUpperCase()
             }
         }
     }

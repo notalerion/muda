@@ -3,8 +3,7 @@
   "description": "Processor, memory and disk as crystals",
   "symbol": "hexagon",
   "free": true,
-  "effect": "glow",
-  "width": 340,
-  "height": 150,
+  "width": 390,
+  "height": 196,
   "settings": []
 }

@@ -1,80 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// A six-sided crystal in a golden edge, filled from below as far as `value`
+// A crystal in a setting of brass, over a plate, filled from below as far as `value` (shaders/hex-gem.frag)
 import QtQuick
-import QtQuick.Shapes
 
-Item {
+Forge {
     id: root
 
     property real value: 1
-    property color light: "#0ac8b9"
-    property real thick: 2
-    readonly property var shape: [[0.5, 0], [1, 0.25], [1, 0.75], [0.5, 1], [0, 0.75], [0, 0.25], [0.5, 0]]
+    property real bad: 0 // 1: violet
+    property real kindOf: 0 // another stone
+    property vector2d joined: Qt.vector2d(0, 0) // to a neighbour on the left, on the right
 
-    function points(inset: real): var {
-        return root.shape.map(p => Qt.point(inset + p[0] * (root.width - 2 * inset), inset + p[1] * (root.height - 2 * inset)));
+    // The number on the plate, in our own numerals
+    digits: {
+        const n = Math.round(root.value * 100);
+        return Qt.vector3d(n > 99 ? 1 : -1, n > 9 ? Math.floor(n / 10) % 10 : -1, n % 10);
     }
-
-    Shape {
-        anchors.fill: parent
-        preferredRendererType: Shape.CurveRenderer
-
-        ShapePath {
-            fillColor: "#e0010a13"
-            strokeColor: "#c8aa6e"
-            strokeWidth: root.thick
-
-            PathPolyline {
-                path: root.points(root.thick / 2)
-            }
-        }
-    }
-    Item {
-        id: level
-
-        y: root.height * (1 - root.value)
-        width: root.width
-        height: root.height - y
-        clip: true
-
-        Shape {
-            y: -level.y
-            width: root.width
-            height: root.height
-            preferredRendererType: Shape.CurveRenderer
-
-            ShapePath {
-                strokeWidth: -1
-                fillGradient: LinearGradient {
-                    y1: 0
-                    y2: root.height
-                    GradientStop {
-                        position: 0
-                        color: Qt.lighter(root.light, 1.5)
-                    }
-                    GradientStop {
-                        position: 1
-                        color: Qt.darker(root.light, 2.2)
-                    }
-                }
-
-                PathPolyline {
-                    path: root.points(root.thick + 3)
-                }
-            }
-            // Facets
-            ShapePath {
-                fillColor: "transparent"
-                strokeColor: "#50ffffff"
-                strokeWidth: 1
-
-                PathMultiline {
-                    paths: {
-                        const p = root.points(root.thick + 3), c = Qt.point(root.width / 2, root.height * 0.45);
-                        return [[p[0], c], [p[2], c], [p[4], c]];
-                    }
-                }
-            }
-        }
-    }
+    implicitWidth: 130
+    implicitHeight: 196
+    kind: "gem"
 }

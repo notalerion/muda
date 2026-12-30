@@ -1,11 +1,10 @@
 {
   "name": "Undercity clock",
-  "description": "The time in wet paint, day and weather by hand",
+  "description": "The time painted on a wall, day and weather by hand",
   "symbol": "format_paint",
   "free": true,
-  "effect": "glitch",
-  "width": 520,
-  "height": 270,
+  "width": 560,
+  "height": 300,
   "settings": [
     {
       "key": "twelve",
