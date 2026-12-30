@@ -101,7 +101,8 @@ Item {
             id: number
 
             face: "tall"
-            px: 104
+            y: 4
+            px: 92
             text: now.date.getDate()
         }
         Ink {

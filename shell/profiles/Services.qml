@@ -81,6 +81,7 @@ Scope {
     readonly property alias hardware: hardwareService
     readonly property alias updates: updatesService
     readonly property alias widgets: widgetsService
+    readonly property alias setups: setupsService
     readonly property alias search: searchService
     readonly property alias firstStart: firstStartService
     readonly property alias openAgain: openAgainService
@@ -449,6 +450,16 @@ Scope {
         services: root
         palette: Colours.palette
         locked: SessionManager.locked
+    }
+
+    // Every style, also without a profile: what the user arranged, by name
+    SetupsService {
+        id: setupsService
+
+        services: root
+        style: root.active ? profileService.name || "default" : "default"
+        tr: Tr.tr
+        themes: () => styles.profiles
     }
 
     UpdatesService {

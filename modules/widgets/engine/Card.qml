@@ -153,29 +153,42 @@ Item {
         anchors.margins: root.free && root.bare ? 0 : root.look.margin
         anchors.topMargin: root.free && root.bare ? 0 : root.bare ? root.look.margin : 40
         visible: root.page !== "settings"
-        // Without a ground the letters need an edge on any wallpaper
-        layer.enabled: (root.bare && root.grid === 0) || root.effect !== ""
-        layer.smooth: root.grid === 0
-        layer.textureSize: Qt.size(Math.ceil(width * root.scale), Math.ceil(height * root.scale))
-        layer.effect: Effect {
-            kind: root.effect
-            live: root.live
-            calm: Number(root.engine.services?.system?.motionScale ?? 1)
-            shadow: root.bare && root.grid === 0 ? 0.55 : 0
-            shade: (root.free ? context.settings.tone !== "black" : root.look.fg.hslLightness > 0.5) ? "#000000" : "#ffffff"
-            size: Qt.vector2d(Math.max(1, width * root.scale), Math.max(1, height * root.scale))
-        }
 
-        Loader {
-            id: loader
+        // The effect sees a little more than the widget: what hangs over its edge - a tail, a drip, a shadow - would be cut off
+        Item {
+            id: canvas
 
-            width: root.grid > 0 ? context.info.width : parent.width
-            height: root.grid > 0 ? context.info.height : parent.height
-            transformOrigin: Item.TopLeft
-            scale: root.grid > 0 ? root.unit : 1
-            onStatusChanged: {
-                if (status === Loader.Error)
-                    console.warn(`widgets: ${context.id} does not load`);
+            readonly property bool drawn: (root.bare && root.grid === 0) || root.effect !== ""
+            readonly property int room: drawn && root.grid === 0 ? (root.free ? 40 : 12) : 0
+
+            anchors.fill: parent
+            anchors.margins: -canvas.room
+            // Without a ground the letters need an edge on any wallpaper
+            layer.enabled: canvas.drawn
+            layer.smooth: root.grid === 0
+            layer.textureSize: Qt.size(Math.ceil(width * root.scale), Math.ceil(height * root.scale))
+            layer.effect: Effect {
+                kind: root.effect
+                live: root.live
+                calm: Number(root.engine.services?.system?.motionScale ?? 1)
+                shadow: root.bare && root.grid === 0 ? 0.55 : 0
+                shade: (root.free ? context.settings.tone !== "black" : root.look.fg.hslLightness > 0.5) ? "#000000" : "#ffffff"
+                size: Qt.vector2d(Math.max(1, width * root.scale), Math.max(1, height * root.scale))
+            }
+
+            Loader {
+                id: loader
+
+                x: canvas.room
+                y: canvas.room
+                width: root.grid > 0 ? context.info.width : body.width
+                height: root.grid > 0 ? context.info.height : body.height
+                transformOrigin: Item.TopLeft
+                scale: root.grid > 0 ? root.unit : 1
+                onStatusChanged: {
+                    if (status === Loader.Error)
+                        console.warn(`widgets: ${context.id} does not load`);
+                }
             }
         }
 

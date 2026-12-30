@@ -86,7 +86,7 @@ Item {
                     face: "tech"
                     px: 20
                     text: parseInt(day.modelData.maxTemp) + "° / " + parseInt(day.modelData.minTemp) + "°"
-                    font.pixelSize: 18
+                    font.pixelSize: 16
                 }
             }
         }

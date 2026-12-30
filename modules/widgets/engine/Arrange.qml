@@ -643,6 +643,18 @@ Variants {
                 }
             }
 
+            // The next of the user's setups; this one is kept as it is
+            Btn {
+                readonly property var setups: root.engine.services?.setups ?? null
+
+                visible: setups !== null
+                icon: "style"
+                flat: true
+                text: setups?.find(setups.current)?.name ?? ""
+                hint: (setups?.list.length ?? 0) > 1 ? root.engine.tr("To the next setup") : root.engine.tr("New setup from this one")
+                onClicked: (setups.list.length > 1 ? setups.next() : setups.create(""))
+            }
+
             Btn {
                 text: root.engine.tr("Snap")
                 on: root.snap

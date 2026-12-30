@@ -22,6 +22,7 @@ WeatherService 1.0 weather.qml
 FilesService 1.0 files.qml
 AppIcons 1.0 AppIcons.qml
 AccentService 1.0 accent.qml
+SetupsService 1.0 setups.qml
 DisplaysService 1.0 displays.qml
 ClipboardService 1.0 clipboard.qml
 RunService 1.0 run.qml

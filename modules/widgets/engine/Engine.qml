@@ -163,6 +163,13 @@ Scope {
             root.change(key, { desktop: Object.assign({}, i.desktop, what) });
     }
 
+    // All of them at once: another setup (services/setups.qml). What the widgets keep - alarms, tasks - stays
+    function bring(items: var): void {
+        root.arrange(false);
+        root.items = items.filter(i => i && i.key && i.id);
+        root.write();
+    }
+
     function clearDesktop(screen: string): void {
         root.items = root.items.filter(i => i.board || i.desktop?.screen !== screen).map(i => i.desktop?.screen === screen ? Object.assign({}, i, { desktop: null }) : i);
         root.write();

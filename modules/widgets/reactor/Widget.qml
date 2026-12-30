@@ -174,7 +174,7 @@ Item {
     }
     // In the gap of the rings
     Column {
-        y: 272
+        y: 278
         width: 360
 
         Repeater {
@@ -186,7 +186,7 @@ Item {
                 width: 360
                 horizontalAlignment: Text.AlignHCenter
                 face: "tech"
-                px: 15
+                px: 14
                 strong: false
                 text: modelData[0] + "  " + Math.round(modelData[1] * 100) + "%"
             }

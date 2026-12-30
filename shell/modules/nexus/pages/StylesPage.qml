@@ -7,7 +7,9 @@ import Quickshell
 import Caelestia.Config
 import Caelestia.I18n
 import qs.components.controls
+import qs.modules.nexus
 import qs.modules.nexus.common
+import qs.services
 import "styles"
 
 // S2: Standard Nexus settings page for choosing, mixing, colouring, and saving styles.
@@ -236,6 +238,26 @@ PageBase {
                 : Tr.tr("Rescan shipped and user styles")
             disabled: bridge.busy
             onClicked: bridge.refresh()
+        }
+
+        // What the user arranged, one for each style
+        SectionHeader {
+            text: Tr.tr("Setups")
+        }
+        Loader {
+            Layout.fillWidth: true
+            source: SettingsKit.services?.setups?.picker ?? ""
+            onLoaded: {
+                item.services = SettingsKit.services;
+                item.tr = text => Tr.tr(text);
+                item.radius = 16;
+                item.fg = Qt.binding(() => Colours.palette.onSurface);
+                item.sub = Qt.binding(() => Colours.palette.onSurfaceVariant);
+                item.tile = Qt.binding(() => Colours.tPalette.surfaceContainer);
+                item.line = Qt.binding(() => Colours.palette.outlineVariant);
+                item.accent = Qt.binding(() => SettingsKit.active && SettingsKit.tokens?.accent ? SettingsKit.tokens.accent : Colours.palette.primary);
+                item.face = Qt.binding(() => Tokens.font.body.small.family);
+            }
         }
 
         // Section 2: Mix & customise (base style + live draft preview)

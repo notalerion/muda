@@ -570,6 +570,30 @@ Scope {
     }
 
     InternalIpc.Handler {
+        target: "setups"
+
+        function list(): string {
+            const setups = shellServices.setups;
+            return setups.list.map(s => `${s.id === setups.current ? "*" : " "} ${s.name}  (${setups.stylesOf(s.id).join(", ")})`).join("\n");
+        }
+
+        function wear(name: string): string {
+            const setups = shellServices.setups, one = setups.list.find(s => s.name.toLowerCase() === name.trim().toLowerCase());
+            if (one)
+                setups.wear(one.id);
+            return one ? one.name : `error: no setup is called ${name}`;
+        }
+
+        function next(): string {
+            return shellServices.setups.next();
+        }
+
+        function create(name: string): string {
+            return shellServices.setups.create(name) ? "ok" : "error: one moment, a setup is still being put on";
+        }
+    }
+
+    InternalIpc.Handler {
         target: "modules"
 
         function list(): string {

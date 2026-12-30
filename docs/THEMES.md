@@ -7,6 +7,16 @@ are three themes on one system. A new one is made here, in the code: files with 
 The way below was walked once with a theme called `ember`, made from `windows`. Take the name you like: small letters,
 digits, `-` and `_`.
 
+## Setups: what is on a theme
+A theme is how everything is drawn; a **setup** is what you put on it: widgets, wallpaper, colours, pointer and taskbar.
+Each theme wears one setup, and whatever you change is kept in the one it wears. Settings > Styles (Themes, in the style
+windows) makes, names, links and removes them; the editor of the desktop widgets switches among them. A part that is
+switched off in a setup stays as it was when the setup is put on.
+
+    qs ipc call setups list | next | wear NAME | create NAME
+
+They live in `~/.config/muda/setups.json`; the code is `shell/profiles/services/setups.qml`.
+
 ## 1. Start small
 
 `prototype/profiles/profiles/ember.json`

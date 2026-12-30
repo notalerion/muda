@@ -172,6 +172,29 @@ Page {
 
     Heading {
         page: root
+        visible: setups.visible
+        text: root.tr("Setups")
+    }
+    Loader {
+        id: setups
+
+        width: root.width
+        visible: status === Loader.Ready
+        source: root.services?.setups?.picker ?? ""
+        onLoaded: {
+            item.services = root.services;
+            item.tr = text => root.tr(text);
+            item.fg = Qt.binding(() => root.kit?.fg ?? "#ffffff");
+            item.sub = Qt.binding(() => root.kit?.subfg ?? "#c8c8c8");
+            item.tile = Qt.binding(() => root.kit?.cardColor ?? "#2b2b2b");
+            item.line = Qt.binding(() => root.kit?.cardBorderColor ?? "#353535");
+            item.accent = Qt.binding(() => root.kit?.accent ?? "#4cc2ff");
+            item.face = Qt.binding(() => root.kit?.fontFamily ?? "");
+        }
+    }
+
+    Heading {
+        page: root
         text: root.tr("Your own theme")
     }
     Expander {
