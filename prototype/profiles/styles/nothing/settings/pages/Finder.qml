@@ -72,9 +72,8 @@ Column {
     ListView {
         id: list
 
-        x: 18
-        width: parent.width - 36
-        height: 238
+        width: parent.width
+        height: Math.min(6, Math.max(1, root.found.length)) * 48
         visible: root.opened
         clip: true
         boundsBehavior: Flickable.StopAtBounds
@@ -88,29 +87,29 @@ Column {
             readonly property bool chosen: row.modelData.value === root.value
 
             width: list.width
-            height: 34
-            radius: 8
-            color: area.containsMouse ? (root.kit?.cardHover ?? "#1a1a1a") : "transparent"
+            height: 48
+            radius: 24
+            color: (row.chosen ? root.kit?.fg : area.pressed ? root.kit?.trackBg : area.containsMouse ? root.kit?.tile : "transparent") ?? "transparent"
 
             Text {
-                x: 12
-                width: parent.width - 40
+                x: 22
+                width: parent.width - 60
                 anchors.verticalCenter: parent.verticalCenter
                 text: row.modelData.text
                 textFormat: Text.PlainText
                 elide: Text.ElideRight
-                color: (row.chosen || area.containsMouse ? root.kit?.fg : root.kit?.subfg) ?? "#8c8c8c"
+                color: (row.chosen ? root.kit?.ink : area.containsMouse ? root.kit?.fg : root.kit?.subfg) ?? "#8c8c8c"
                 font.family: root.kit?.fontFamily ?? "Space Grotesk"
-                font.pixelSize: 13
+                font.pixelSize: 15
             }
             Rectangle {
                 visible: row.chosen
                 anchors.right: parent.right
-                anchors.rightMargin: 12
+                anchors.rightMargin: 18
                 anchors.verticalCenter: parent.verticalCenter
-                width: 6
-                height: 6
-                radius: 3
+                width: 10
+                height: 10
+                radius: 5
                 color: root.kit?.accent ?? "#d71921"
             }
             Tap {

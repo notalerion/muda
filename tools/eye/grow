@@ -1,0 +1,714 @@
+#!/usr/bin/env python3
+"""Measure memory, process and file growth of Muda across repeated actions in a sandbox lab.
+
+    tools/eye/grow                              all three styles and style switching (50, 100, 200; 10 s rest)
+    tools/eye/grow --style windows [ACTION...]  only the named style and actions
+    tools/eye/grow --lots 50,100,200 --rest 10  lot counts and rest seconds before each reading
+    tools/eye/grow --check [--limit 4]          exit 1 when any action leaks or exceeds KB/time limit
+    tools/eye/grow --release                    fast pre-release check across all three styles
+    tools/eye/grow --list                       list actions for each style
+    tools/eye/grow --fresh                      reload the shell before measuring
+    tools/eye/grow --stop                       stop this agent's lab
+
+From: tools/smooth (Wayland and Hyprland sockets), tests/parts/budget (/proc smaps_rollup PSS).
+"""
+import argparse
+import collections
+import json
+import os
+import re
+import select
+import socket
+import struct
+import subprocess
+import sys
+import time
+
+TREE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+MAIN = os.path.dirname(os.path.realpath(f"{TREE}/build"))
+STYLES = ("windows", "nothing", "default")
+DRAWERS = ("launcher", "sidebar", "utilities", "session", "dashboard")
+DEFAULT_ALIASES = {
+    "notifications": "sidebar",
+    "quickSettings": "utilities",
+    "power": "session",
+    "widgets": "dashboard",
+}
+SLOTS = {
+    "windows": (
+        "launcher", "notifications", "quickSettings", "power", "widgets",
+        "clipboard", "emoji", "shortcuts", "layouts", "wallpaper-panel",
+        "taskView", "altTab", "screenshot", "recorder", "run", "snap",
+    ),
+    "nothing": (
+        "launcher", "notifications", "quickSettings", "power", "widgets",
+        "clipboard", "emoji", "shortcuts", "layouts", "wallpaper-panel",
+        "taskView", "altTab", "screenshot", "recorder",
+    ),
+    "default": (
+        "launcher", "sidebar", "utilities", "session", "dashboard",
+        "clipboard", "emoji", "shortcuts", "layouts",
+    ),
+}
+COMMON = ("settings", "notify", "copy", "window", "wallpaper")
+SETTINGS_PAGES = ("about", "sound", "network", "appearance", "apps")
+WALLPAPERS = (
+    "shell/assets/wallpaper.webp",
+    "shell/assets/wallpapers/nothing-dark-landscape.webp",
+    "shell/assets/wallpapers/nothing-light-landscape.webp",
+    "shell/assets/wallpapers/nothing-dark-portrait.webp",
+    "shell/assets/wallpapers/nothing-light-portrait.webp",
+)
+INFRA_COMMS = {
+    "bwrap", "timeout", "dbus-run-sessio", "dbus-daemon", "inner",
+    "kwin_wayland", "Hyprland", "lab", "bash", "sh",
+}
+
+Sample = collections.namedtuple("Sample", "count qs hypr helpers procs files")
+
+
+class Wayland:
+    def __init__(self):
+        name = os.environ.get("WAYLAND_DISPLAY", "wayland-1")
+        path = name if name.startswith("/") else f"{os.environ['XDG_RUNTIME_DIR']}/{name}"
+        self.socket = socket.socket(socket.AF_UNIX)
+        self.socket.connect(path)
+        self.last = 1
+        self.rest = b""
+        self.on = {1: self.on_display}
+        self.globals = {}
+        registry = self.new(self.on_registry)
+        self.send(1, 1, registry)
+        self.wait()
+        self.bound = {}
+        for iface, version in (("wl_compositor", 4), ("wl_shm", 1), ("xdg_wm_base", 1)):
+            if iface not in self.globals:
+                raise RuntimeError(f"missing Wayland global {iface}")
+            handler = self.on_ping if iface == "xdg_wm_base" else None
+            self.bound[iface] = self.new(handler)
+            self.send(registry, 0, self.globals[iface], iface, version, self.bound[iface])
+        self.wait()
+        self.box = self.make_buffer(640, 400, b"\x40\x50\x60\xff")
+
+    def close(self):
+        self.socket.close()
+
+    def new(self, handler=None):
+        self.last += 1
+        self.on[self.last] = handler
+        return self.last
+
+    def send(self, target, opcode, *values, fds=()):
+        body = b""
+        for val in values:
+            if isinstance(val, str):
+                raw = val.encode() + b"\0"
+                body += struct.pack("I", len(raw)) + raw + b"\0" * (-len(raw) % 4)
+            else:
+                body += struct.pack("i" if val < 0 else "I", val)
+        header = struct.pack("II", target, (len(body) + 8) << 16 | opcode)
+        socket.send_fds(self.socket, [header + body], fds)
+
+    def read(self, timeout):
+        if not select.select([self.socket], [], [], timeout)[0]:
+            return
+        data = self.socket.recv(65536)
+        if not data:
+            raise RuntimeError("Wayland connection closed")
+        self.rest += data
+        while len(self.rest) >= 8:
+            target, word = struct.unpack_from("II", self.rest)
+            size = word >> 16
+            if len(self.rest) < size:
+                break
+            body, self.rest = self.rest[8:size], self.rest[size:]
+            handler = self.on.get(target)
+            if handler:
+                handler(word & 0xFFFF, body)
+
+    def wait(self):
+        done = []
+        sync_id = self.new(lambda *_: done.append(1))
+        self.send(1, 0, sync_id)
+        deadline = time.monotonic() + 5.0
+        while not done and time.monotonic() < deadline:
+            self.read(0.05)
+        self.on.pop(sync_id, None)
+
+    def on_display(self, code, body):
+        if code == 0:
+            msg = body[12:].rstrip(b"\0").decode(errors="replace")
+            raise RuntimeError(f"Wayland error: {msg}")
+        if len(body) >= 4:
+            self.on.pop(struct.unpack_from("I", body)[0], None)
+
+    def on_registry(self, code, body):
+        if code == 0:
+            num, length = struct.unpack_from("II", body)
+            self.globals[body[8:7 + length].decode()] = num
+
+    def on_ping(self, _code, body):
+        self.send(self.bound["xdg_wm_base"], 3, struct.unpack_from("I", body)[0])
+
+    def make_buffer(self, width, height, pixel):
+        fd = os.memfd_create("muda-grow")
+        os.write(fd, pixel * (width * height))
+        pool, buf = self.new(), self.new()
+        self.send(self.bound["wl_shm"], 0, pool, width * height * 4, fds=[fd])
+        self.send(pool, 0, buf, 0, width, height, width * 4, 0)
+        os.close(fd)
+        return buf
+
+    def open_close(self, index):
+        surface, serials = self.new(), []
+        frame = self.new(lambda code, body: serials.append(struct.unpack_from("I", body)[0]) if code == 0 else None)
+        top = self.new()
+        self.send(self.bound["wl_compositor"], 0, surface)
+        self.send(self.bound["xdg_wm_base"], 2, frame, surface)
+        self.send(frame, 1, top)
+        self.send(top, 2, f"Grow {index}")
+        self.send(top, 3, "kitty")
+        self.send(surface, 6)
+        self.wait()
+        if serials:
+            self.send(frame, 4, serials[-1])
+        self.send(surface, 1, self.box, 0, 0)
+        self.send(surface, 9, 0, 0, 640, 400)
+        self.send(surface, 6)
+        self.wait()
+        time.sleep(0.025)
+        for oid in (top, frame, surface):
+            self.send(oid, 0)
+            self.on.pop(oid, None)
+        self.wait()
+        time.sleep(0.015)
+
+
+class Desktop:
+    def __init__(self):
+        sig = os.environ["HYPRLAND_INSTANCE_SIGNATURE"]
+        self.orders = f"{os.environ['XDG_RUNTIME_DIR']}/hypr/{sig}/.socket.sock"
+
+    def ask(self, cmd):
+        with socket.socket(socket.AF_UNIX) as sock:
+            sock.connect(self.orders)
+            sock.sendall(cmd.encode())
+            chunks = []
+            while chunk := sock.recv(65536):
+                chunks.append(chunk)
+        return b"".join(chunks).decode(errors="replace")
+
+    def event(self, data):
+        self.ask(f'eval hl.dispatch(hl.dsp.event("{data}"))')
+
+    def close_active(self):
+        self.ask("eval hl.dispatch(hl.dsp.window.close())")
+
+    def clients(self):
+        try:
+            return json.loads(self.ask("j/clients"))
+        except ValueError:
+            return []
+
+
+def available_gb():
+    with open("/proc/meminfo", encoding="ascii") as f:
+        m = re.search(r"MemAvailable:\s+(\d+)", f.read())
+    return int(m[1]) / (1024 * 1024) if m else 0.0
+
+
+def default_lab_name(tree):
+    who = os.environ.get("HCOM_INSTANCE_NAME") or (os.path.basename(tree) if tree != MAIN else "main")
+    clean = re.sub(r"[^A-Za-z0-9_-]", "-", who)
+    return clean if clean.startswith("grow-") else f"grow-{clean}"
+
+
+def tree_stamp(tree):
+    newest = 0
+    for sub in ("shell", "prototype", "modules", "themes", "hypr"):
+        base = f"{tree}/{sub}"
+        if not os.path.isdir(base):
+            continue
+        for folder, _, names in os.walk(base):
+            if "/build" in folder:
+                continue
+            for n in names:
+                if n.endswith((".qml", ".js", ".py", ".lua", ".json")):
+                    try:
+                        newest = max(newest, os.stat(f"{folder}/{n}").st_mtime_ns)
+                    except OSError:
+                        pass
+    return f"{tree}:{newest}"
+
+
+def pid_of(comm):
+    r = subprocess.run(["pgrep", "-xo", comm], capture_output=True, text=True)
+    return int(r.stdout.strip()) if r.returncode == 0 and r.stdout.strip().isdigit() else 0
+
+
+def ancestors_of(pid):
+    out = set()
+    while pid > 1 and pid not in out:
+        out.add(pid)
+        try:
+            with open(f"/proc/{pid}/status", errors="replace") as f:
+                m = re.search(r"^PPid:\s+(\d+)", f.read(), re.M)
+            pid = int(m[1]) if m else 0
+        except OSError:
+            break
+    return out
+
+
+def read_pss_kb(pid):
+    with open(f"/proc/{pid}/smaps_rollup", encoding="ascii", errors="replace") as f:
+        for line in f:
+            if line.startswith("Pss:"):
+                return int(line.split()[1])
+    return 0
+
+
+def files_map():
+    home = os.environ.get("HOME", "/home/user")
+    runtime = os.environ.get("XDG_RUNTIME_DIR", "/run/nested")
+    roots = (f"{home}/muda-run", f"{home}/.cache", f"{home}/.local/state", runtime, "/tmp")
+    skip_dirs = {
+        "hypr", "quickshell", "mesa_shader_cache", "qmlcache",
+        "qtpipelinecache-x86_64-little_endian-lp64", "fontconfig", "session-logs",
+    }
+    found = {}
+    for top in roots:
+        if not os.path.isdir(top):
+            continue
+        for folder, dirs, names in os.walk(top):
+            dirs[:] = [d for d in dirs if d not in skip_dirs and not d.startswith("qtpipelinecache")]
+            for n in names:
+                if n.startswith("muda-grow"):
+                    continue
+                path = f"{folder}/{n}"
+                try:
+                    st = os.lstat(path)
+                    if (st.st_mode & 0o170000) == 0o100000:
+                        found[path] = st.st_size
+                except OSError:
+                    pass
+    return found
+
+
+def measure(count, qs_pid, hypr_pid):
+    if not os.path.exists(f"/proc/{qs_pid}") or pid_of("qs") != qs_pid:
+        return None
+    own = ancestors_of(os.getpid())
+    qs_kb = read_pss_kb(qs_pid)
+    hypr_kb = read_pss_kb(hypr_pid) if hypr_pid and os.path.exists(f"/proc/{hypr_pid}") else 0
+    helpers_kb = 0
+    procs = collections.Counter()
+    for entry in os.listdir("/proc"):
+        if not entry.isdigit():
+            continue
+        pid = int(entry)
+        if pid in own or pid in (qs_pid, hypr_pid):
+            continue
+        try:
+            with open(f"/proc/{pid}/comm", errors="replace") as f:
+                comm = f.read().strip()
+            if comm in INFRA_COMMS:
+                continue
+            helpers_kb += read_pss_kb(pid)
+            procs[comm] += 1
+        except OSError:
+            pass
+    return Sample(count, qs_kb, hypr_kb, helpers_kb, procs, files_map())
+
+
+def qs_call(qs_pid, target, method, *args, timeout=10):
+    r = subprocess.run(
+        ["qs", "ipc", "--pid", str(qs_pid), "call", target, method, *args],
+        capture_output=True, text=True, timeout=timeout,
+    )
+    return r.returncode, r.stdout.strip()
+
+
+def ensure_shell(tree, fresh):
+    stamp = tree_stamp(tree)
+    stamp_file = "/tmp/muda-grow-stamp"
+    old = open(stamp_file).read().strip() if os.path.exists(stamp_file) else ""
+    qs_pid = pid_of("qs")
+    if not fresh and qs_pid and old == stamp:
+        return qs_pid
+    desktop = Desktop()
+    for c in desktop.clients():
+        if c.get("pid") and c["pid"] != qs_pid:
+            try:
+                os.kill(int(c["pid"]), 15)
+            except OSError:
+                pass
+    if os.environ.get("LAB_DIR"):
+        subprocess.run([f"{tree}/tools/nested/lab", "fresh"], check=True, stdout=subprocess.DEVNULL)
+    else:
+        if qs_pid:
+            subprocess.run(["pkill", "-x", "qs"], check=False)
+            time.sleep(0.5)
+        env = {**os.environ, "MUDA_TREE": "1"}
+        subprocess.run([f"{tree}/tools/nested/shell"], check=True, env=env, stdout=subprocess.DEVNULL)
+    with open(stamp_file, "w") as f:
+        f.write(stamp)
+    return pid_of("qs")
+
+
+def switch_style(qs_pid, style):
+    qs_call(qs_pid, "profile", "switchTo", style)
+    want_state = "idle" if style == "default" else "ready"
+    want_prof = "" if style == "default" else style
+    deadline = time.monotonic() + 12.0
+    while time.monotonic() < deadline:
+        code, text = qs_call(qs_pid, "profile", "status")
+        if code == 0 and text:
+            try:
+                st = json.loads(text)
+                if st.get("state") == want_state and st.get("profile") == want_prof:
+                    return True
+            except ValueError:
+                pass
+        time.sleep(0.1)
+    return False
+
+
+def close_leftovers(qs_pid, desktop, style, action, base_clients):
+    if action in SLOTS.get(style, ()):
+        slot = "wallpaper" if action == "wallpaper-panel" else action
+        if style == "default" and action in DRAWERS:
+            _, open_flag = qs_call(qs_pid, "drawers", "isOpen", action)
+            if open_flag == "1":
+                qs_call(qs_pid, "drawers", "toggle", action)
+        else:
+            code, text = qs_call(qs_pid, "profile", "status")
+            if code == 0 and text:
+                try:
+                    mons = json.loads(text).get("monitors", {})
+                    if any(m.get("surfaces", {}).get(slot, {}).get("visible") for m in mons.values()):
+                        desktop.event(f"muda-shell>>toggle>>{slot}")
+                except ValueError:
+                    pass
+    for _ in range(8):
+        if len(desktop.clients()) <= base_clients:
+            break
+        desktop.close_active()
+        time.sleep(0.1)
+
+
+def do_step(tree, qs_pid, desktop, way_box, style, action, index, base_clients):
+    if action == "style":
+        target = STYLES[index % len(STYLES)]
+        switch_style(qs_pid, target)
+        return
+    if action == "settings":
+        page = SETTINGS_PAGES[index % len(SETTINGS_PAGES)]
+        desktop.event(f"muda-shell>>settings>>{page}")
+        deadline = time.monotonic() + 3.0
+        while time.monotonic() < deadline and len(desktop.clients()) <= base_clients:
+            time.sleep(0.02)
+        time.sleep(0.03)
+        desktop.close_active()
+        deadline = time.monotonic() + 3.0
+        while time.monotonic() < deadline and len(desktop.clients()) > base_clients:
+            time.sleep(0.02)
+        time.sleep(0.02)
+        return
+    if action == "notify":
+        subprocess.run(
+            ["notify-send", "-a", "MudaGrow", "-i", f"{tree}/shell/assets/dino.png", "-t", "1000",
+             f"Notice {index}", f"Growth check {index}"],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        time.sleep(0.025)
+        return
+    if action == "copy":
+        subprocess.run(
+            ["wl-copy", f"muda-grow-{style}-{index}-{index * 7919}"],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        time.sleep(0.025)
+        return
+    if action == "window":
+        if way_box[0] is None:
+            way_box[0] = Wayland()
+        way_box[0].open_close(index)
+        return
+    if action == "wallpaper":
+        rel = WALLPAPERS[index % len(WALLPAPERS)]
+        qs_call(qs_pid, "wallpaper", "set", f"{tree}/{rel}")
+        time.sleep(0.06)
+        return
+    slot = "wallpaper" if action == "wallpaper-panel" else action
+    if style == "default" and action in DRAWERS:
+        qs_call(qs_pid, "drawers", "toggle", action)
+        time.sleep(0.035)
+        qs_call(qs_pid, "drawers", "toggle", action)
+        time.sleep(0.025)
+    else:
+        desktop.event(f"muda-shell>>toggle>>{slot}")
+        time.sleep(0.04)
+        desktop.event(f"muda-shell>>toggle>>{slot}")
+        time.sleep(0.03)
+
+
+def total_kb(sample):
+    return sample.qs + sample.helpers
+
+
+def same_rate(r1, r2, floor):
+    return r1 >= floor and r2 >= floor and 0.33 <= (r2 / r1) <= 3.0
+
+
+def file_total_kb(files, ignore_small_wal=False):
+    total = 0
+    for path, size in files.items():
+        if ignore_small_wal and path.endswith("-wal") and size <= 4_500_000:
+            continue
+        total += size
+    return total / 1024.0
+
+
+def judge(samples, limit_kb):
+    if any(s is None for s in samples):
+        return 0.0, "CRASH"
+    base = samples[1] if len(samples) >= 3 else samples[0]
+    last = samples[-1]
+    span = max(1, last.count - base.count)
+    slope = (total_kb(last) - total_kb(base)) / span
+    reasons = []
+
+    proc_rise = sum(last.procs.values()) - sum(base.procs.values())
+    if proc_rise >= 2 and (len(samples) < 4 or sum(samples[2].procs.values()) > sum(base.procs.values())):
+        extra = last.procs - base.procs
+        names = ",".join(f"{k}+{v}" for k, v in extra.most_common(3))
+        reasons.append(f"procs:{names}")
+
+    if len(samples) >= 4:
+        s1, s2, s3 = samples[1], samples[2], samples[3]
+        n1, n2 = max(1, s2.count - s1.count), max(1, s3.count - s2.count)
+        r1 = (total_kb(s2) - total_kb(s1)) / n1
+        r2 = (total_kb(s3) - total_kb(s2)) / n2
+        if same_rate(r1, r2, max(0.5, limit_kb * 0.5)) and slope >= limit_kb:
+            who = "helpers" if (s3.helpers - s1.helpers) > (s3.qs - s1.qs) else "qs"
+            reasons.append(who)
+        hr1, hr2 = (s2.hypr - s1.hypr) / n1, (s3.hypr - s2.hypr) / n2
+        h_slope = (s3.hypr - s1.hypr) / span
+        if same_rate(hr1, hr2, max(0.5, limit_kb * 0.5)) and h_slope >= limit_kb:
+            reasons.append(f"hypr:{h_slope:+.1f}")
+        f1 = file_total_kb(s1.files, True)
+        f2 = file_total_kb(s2.files, True)
+        f3 = file_total_kb(s3.files, True)
+        fr1, fr2 = (f2 - f1) / n1, (f3 - f2) / n2
+        f_slope = (f3 - f1) / span
+        if same_rate(fr1, fr2, 0.5) and f_slope >= 1.0:
+            candidates = [
+                p for p, sz in s3.files.items()
+                if not (p.endswith("-wal") and sz <= 4_500_000)
+            ]
+            biggest = max(candidates, key=lambda p: s3.files[p] - s1.files.get(p, 0), default="")
+            label = os.path.basename(biggest) if biggest else "files"
+            reasons.append(f"files:{label}{f_slope:+.1f}")
+    elif slope >= limit_kb:
+        reasons.append("qs")
+
+    if reasons:
+        return slope, f"LEAK ({' '.join(reasons)})"
+    if total_kb(samples[1]) - total_kb(samples[0]) >= 1024 or (total_kb(last) - total_kb(base)) >= 1024:
+        return slope, "cache"
+    return slope, "ok"
+
+
+def actions_for(style):
+    return (*SLOTS[style], *COMMON)
+
+
+def print_header(lots):
+    marks = "/".join(str(x) for x in (0, *lots))
+    print(f"{'style':8} {'action':16} {marks + ' MB':>27} {'KB/time':>9}  verdict", flush=True)
+    print("-" * 76, flush=True)
+
+
+def print_row(style, action, samples, slope, verdict, verbose=False):
+    if any(s is None for s in samples):
+        mbs = "crashed"
+    else:
+        mbs = "/".join(f"{total_kb(s) / 1024:.1f}" for s in samples)
+    print(f"{style:8} {action:16} {mbs:>27} {slope:>+9.1f}  {verdict}", flush=True)
+    if verbose and not any(s is None for s in samples):
+        qs_s = "/".join(f"{s.qs / 1024:.1f}" for s in samples)
+        hy_s = "/".join(f"{s.hypr / 1024:.1f}" for s in samples)
+        pr_s = "/".join(str(sum(s.procs.values())) for s in samples)
+        wal_s = "/".join(
+            f"{max((sz for p, sz in s.files.items() if p.endswith('-wal')), default=0) / 1024:.0f}"
+            for s in samples
+        )
+        print(f"{'':8} {'  detail':16} qs={qs_s}MB hypr={hy_s}MB procs={pr_s} wal={wal_s}KB", flush=True)
+
+
+def run_inside(args):
+    lots = [int(x) for x in args.lots.split(",") if x.strip()]
+    if not lots or sorted(lots) != lots or lots[0] <= 0:
+        sys.exit("grow: --lots must be ascending positive integers, e.g. 50,100,200")
+    styles = [s for s in args.style.split(",") if s] if args.style else list(STYLES)
+    if not set(styles) <= set(STYLES):
+        sys.exit(f"grow: styles are {', '.join(STYLES)}")
+
+    qs_pid = ensure_shell(args.tree, args.fresh)
+    if not qs_pid:
+        sys.exit("grow: quickshell did not start")
+    hypr_pid = pid_of("Hyprland")
+    desktop = Desktop()
+    way_box = [None]
+    wanted = set(args.actions)
+    failed = False
+
+    print_header(lots)
+    try:
+        for style in styles:
+            style_wanted = {DEFAULT_ALIASES.get(w, w) for w in wanted} if style == "default" else wanted
+            chosen = [a for a in actions_for(style) if not style_wanted or a in style_wanted]
+            if not chosen:
+                continue
+            if not switch_style(qs_pid, style):
+                print(f"{style:8} {'switch':16} {'-':>27} {0.0:>+9.1f}  FAIL (style not ready)", flush=True)
+                failed = True
+                continue
+            time.sleep(min(args.rest, 2.0))
+            for action in chosen:
+                base_clients = len(desktop.clients())
+                samples = [measure(0, qs_pid, hypr_pid)]
+                done = 0
+                for target in lots:
+                    if samples[-1] is None:
+                        samples.append(None)
+                        continue
+                    for idx in range(done, target):
+                        do_step(args.tree, qs_pid, desktop, way_box, style, action, idx, base_clients)
+                    done = target
+                    close_leftovers(qs_pid, desktop, style, action, base_clients)
+                    time.sleep(args.rest)
+                    samples.append(measure(target, qs_pid, hypr_pid))
+                if action == "notify" and samples[-1] is not None:
+                    qs_call(qs_pid, "notifs", "clear")
+                slope, verdict = judge(samples, args.limit)
+                print_row(style, action, samples, slope, verdict, args.verbose)
+                if verdict.startswith("LEAK") or verdict == "CRASH":
+                    failed = True
+                if samples[-1] is None:
+                    qs_pid = ensure_shell(args.tree, True)
+                    switch_style(qs_pid, style)
+
+        if not wanted or "style" in wanted:
+            if not args.style or len(styles) > 1 or wanted == {"style"}:
+                base_clients = len(desktop.clients())
+                samples = [measure(0, qs_pid, hypr_pid)]
+                done = 0
+                for target in lots:
+                    if samples[-1] is None:
+                        samples.append(None)
+                        continue
+                    for idx in range(done, target):
+                        do_step(args.tree, qs_pid, desktop, way_box, "all", "style", idx, base_clients)
+                    done = target
+                    switch_style(qs_pid, styles[0])
+                    time.sleep(args.rest)
+                    samples.append(measure(target, qs_pid, hypr_pid))
+                slope, verdict = judge(samples, args.limit)
+                print_row("all", "style", samples, slope, verdict, args.verbose)
+                if verdict.startswith("LEAK") or verdict == "CRASH":
+                    failed = True
+    finally:
+        if way_box[0] is not None:
+            way_box[0].close()
+
+    if args.check and failed:
+        sys.exit(1)
+
+
+def run_outside(args):
+    lab_bin = f"{args.tree}/tools/nested/lab"
+    lab_name = args.lab or default_lab_name(args.tree)
+    if args.stop:
+        sys.exit(subprocess.run([lab_bin, "stop", lab_name]).returncode)
+    opened = subprocess.run([lab_bin, "list"], capture_output=True, text=True).stdout.split()
+    if lab_name not in opened:
+        free = available_gb()
+        if free < 6.0:
+            sys.exit(f"grow: need at least 6 GB available memory to open lab {lab_name}, have {free:.1f} GB")
+        r = subprocess.run([
+            "systemd-run", "--user", "--scope", "-q", "-p", "MemoryMax=2G", "-p", "MemorySwapMax=0",
+            lab_bin, "start", lab_name, "--dots",
+        ])
+        if r.returncode:
+            sys.exit(r.returncode)
+    forwarded = [
+        lab_bin, "do", lab_name, "python3", f"{args.tree}/tools/eye/grow",
+        "--inside", "--tree", args.tree, "--lots", args.lots, "--rest", str(args.rest), "--limit", str(args.limit),
+    ]
+    if args.style:
+        forwarded += ["--style", args.style]
+    if args.fresh:
+        forwarded.append("--fresh")
+    if args.check:
+        forwarded.append("--check")
+    if args.verbose:
+        forwarded.append("--verbose")
+    if args.release:
+        forwarded.append("--release")
+    forwarded += args.actions
+    sys.exit(subprocess.run(forwarded).returncode)
+
+
+def apply_release_defaults(args):
+    args.check = True
+    if args.lots == "50,100,200":
+        args.lots = "20,40,80"
+    if args.rest == 10.0:
+        args.rest = 3.0
+    if args.limit == 2.0:
+        args.limit = 4.0
+    if not args.actions:
+        args.actions = [
+            "launcher", "notifications", "quickSettings",
+            "settings", "notify", "copy", "window", "wallpaper", "style",
+        ]
+
+
+def main():
+    parser = argparse.ArgumentParser(add_help=False)
+    parser.add_argument("--style", default="")
+    parser.add_argument("--lots", default="50,100,200")
+    parser.add_argument("--rest", type=float, default=10.0)
+    parser.add_argument("--limit", type=float, default=2.0)
+    parser.add_argument("--lab", default="")
+    parser.add_argument("--tree", default=TREE)
+    parser.add_argument("--fresh", action="store_true")
+    parser.add_argument("--check", action="store_true")
+    parser.add_argument("--release", action="store_true")
+    parser.add_argument("--verbose", action="store_true")
+    parser.add_argument("--list", action="store_true")
+    parser.add_argument("--stop", action="store_true")
+    parser.add_argument("--inside", action="store_true")
+    parser.add_argument("-h", "--help", action="store_true")
+    parser.add_argument("actions", nargs="*")
+    args = parser.parse_args()
+
+    if args.help:
+        print(__doc__.strip())
+        return
+    if args.list:
+        for s in STYLES:
+            print(f"{s}: {' '.join(actions_for(s))}")
+        print("all: style")
+        return
+    if args.release:
+        apply_release_defaults(args)
+    if args.inside or os.environ.get("MUDA_NESTED") == "1":
+        run_inside(args)
+    else:
+        run_outside(args)
+
+
+if __name__ == "__main__":
+    main()

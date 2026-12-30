@@ -35,7 +35,7 @@ serve) # inside the sandbox: one question after the other
     "$0" fresh >"$dir/shell" 2>&1 8>&- || true
     touch "$dir/ready"
     last=$SECONDS
-    while ((SECONDS - last < 1200)); do
+    while ((SECONDS - last < 300)); do
         for ask in "$dir"/ask.*; do
             [[ -e $ask ]] || continue
             id=${ask##*.}
@@ -50,6 +50,16 @@ serve) # inside the sandbox: one question after the other
 start)
     shift 2
     lives && { echo "lab $name is open already"; exit 0; }
+    if [[ $name != eye && $name != bus ]]; then
+        others=$("$0" list | grep -cvxE 'eye|bus')
+        free=$(awk '/^MemAvailable/ { print int($2 / 1024) }' /proc/meminfo)
+        ((others < 5 && free >= 7000)) || {
+            echo "lab: no place now ($others open, $free MB free). Pictures: build/eye. Pressing: tools/eye/use. Go on with the next point." >&2
+            exit 4
+        }
+    else
+        export MUDA_SESSION_FREE=6000000 # these two serve everybody
+    fi
     rm -rf "$dir"; mkdir -p "$dir"
     # It closes the end of our pipes, else the caller would wait for it
     setsid "$root/tools/nested/session" "$@" env LAB_DIR="$dir" "$root/tools/nested/lab" serve "$name" >"$dir/log" 2>&1 </dev/null &

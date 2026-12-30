@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Pictures and text from the screen. Nothing leaves this computer.
-#   snip.py image "X,Y WxH" [--edit] [--shape JSON]   saves, copies and shows a note; the shape is a
+#   snip.py image "X,Y WxH" [--edit] [--card] [--shape JSON]   saves, copies and shows a note; the shape is a
 #                                                     list of points inside the area, the rest is clear
+#                                                     --card: no note and no editor, it prints the path
+#   snip.py copy PICTURE                              into the clipboard
 #   snip.py text PICTURE X Y W H                      parts 0-1 of the picture; prints the lines found
 #                                                     as JSON and deletes the picture
 import csv
@@ -62,7 +64,26 @@ def stop_proc(proc):
             proc.wait()
 
 
-def image(area, edit, shape):
+def put_in_clipboard(file, **more):
+    # --foreground keeps clipboard ownership in this child; it exits as soon as anything else is copied.
+    me = os.getpid()
+    with open(file, "rb") as data:
+        return subprocess.Popen(
+            ["wl-copy", "--foreground", "-t", "image/png"],
+            stdin=data,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            preexec_fn=lambda: die_with_parent(me),
+            **more,
+        )
+
+
+def copy(file):
+    die_with_parent(os.getppid())
+    put_in_clipboard(file).wait()
+
+
+def image(area, edit, shape, card):
     shell_pid = os.getppid()
     die_with_parent(shell_pid)
 
@@ -102,18 +123,14 @@ def image(area, edit, shape):
     signal.signal(signal.SIGINT, cleanup)
 
     try:
-        with open(file, "rb") as data:
-            # --foreground keeps clipboard ownership in this child; it exits as soon as anything else is copied.
-            copy_proc = subprocess.Popen(
-                ["wl-copy", "--foreground", "-t", "image/png"],
-                stdin=data,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                pass_fds=(copy_w,),
-                preexec_fn=lambda: die_with_parent(me),
-            )
+        copy_proc = put_in_clipboard(file, pass_fds=(copy_w,))
         os.close(copy_w)
         copy_w = -1
+
+        if card:
+            print(file, flush=True)
+            copy_proc.wait()
+            return
 
         if edit:
             spawn_editor(editor)
@@ -197,9 +214,11 @@ def text(file, x, y, w, h):
 def main(args):
     if args[0] == "text":
         text(args[1], *(float(v) for v in args[2:6]))
+    elif args[0] == "copy":
+        copy(args[1])
     elif args[0] == "image":
         try:
-            image(args[1], "--edit" in args, json.loads(args[args.index("--shape") + 1]) if "--shape" in args else None)
+            image(args[1], "--edit" in args, json.loads(args[args.index("--shape") + 1]) if "--shape" in args else None, "--card" in args)
         except (OSError, ImportError, subprocess.CalledProcessError) as error:
             note("The screenshot could not be taken", os.path.basename(str(getattr(error, "filename", "") or "")) or type(error).__name__)
             raise

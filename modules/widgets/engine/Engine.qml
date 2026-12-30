@@ -36,7 +36,13 @@ Scope {
     readonly property bool wanted: root.boards > 0 || root.arranging || root.desktopKeys.length > 0
     readonly property var boardKeys: root.items.filter(i => i.board && root.info(i.id)).map(i => i.key)
     // From the lowest to the one on top: the one touched last (`order`)
-    readonly property var desktopKeys: root.items.filter(i => i.desktop && root.info(i.id)).sort((a, b) => (a.desktop.order ?? 0) - (b.desktop.order ?? 0)).map(i => i.key)
+    readonly property var desktopKeys: root.items.filter(i => i.desktop && root.belongs(i) && root.info(i.id)).sort((a, b) => (a.desktop.order ?? 0) - (b.desktop.order ?? 0)).map(i => i.key)
+
+    readonly property string worn: String(root.services?.setups?.style ?? (root.look.profile || "default"))
+
+    function belongs(item: var): bool {
+        return !item.of || item.of === root.worn;
+    }
 
     function above(): int {
         return Math.max(0, ...root.items.map(i => i.desktop?.order ?? 0)) + 1;
@@ -130,7 +136,7 @@ Scope {
 
     function pin(key: string, screen: string): void {
         const others = root.items.filter(i => i.desktop?.screen === screen).length;
-        root.change(key, { desktop: { screen, x: 760 + others % 3 * 312, y: 80 + Math.floor(others / 3) * 158, order: root.above() } });
+        root.change(key, { desktop: { screen, room: root.rooms[screen], x: 760 + others % 3 * 312, y: 80 + Math.floor(others / 3) * 158, order: root.above() } });
     }
 
     // --- Arranging the desktop (Arrange.qml) ---
@@ -157,14 +163,136 @@ Scope {
         root.write();
     }
 
-    // On the desktop only: { x, y, dress, zoom }
+    // Ready-made desktops: widget, size, x, y, dress, zoom. A place up to 1 is a part of the free room, else pixels; less than
+    // 0 counts from the right
+    readonly property var layouts: [
+        { name: "Clock", items: [["bigclock", "medium", 0.5, 0.35, "bare", 2]] },
+        { name: "Corner", items: [["bigclock", "small", 40, 40, "bare", 1.5], ["weather", "small", 40, 272, "bare", 1], ["music", "small", 40, 430, "glass", 1]] },
+        { name: "Dashboard", items: [["bigclock", "small", -24, 24, "glass", 1], ["weather", "medium", -24, 182, "glass", 1], ["performance", "medium", -24, 498, "glass", 1], ["calendar", "medium", -336, 24, "glass", 1], ["todo", "medium", -336, 340, "glass", 1]] },
+        // Free ones: the same in every style
+        { name: "Horizon", items: [["horizon", "", 0.5, 0.36, "bare", 1.2], ["bars", "", 0.5, 1, "bare", 1]] },
+        { name: "Elegance", items: [["elegance", "", 60, 60, "bare", 1.2], ["playing", "", 60, 1, "bare", 0.9], ["rings", "", -60, 1, "bare", 0.9]] },
+        { name: "Blocks", items: [["blockclock", "", 0.5, 0.08, "bare", 1], ["blockhud", "", 0.5, 1, "bare", 1], ["blockweather", "", -32, 32, "bare", 1], ["blockbars", "", -32, 216, "bare", 0.67], ["blockmusic", "", -32, 356, "bare", 0.67]] },
+        { name: "Night city", items: [["cyberclock", "", 48, 48, "bare", 1.2], ["cyberstats", "", -48, 48, "bare", 1], ["cybermusic", "", 48, -32, "bare", 1.1], ["cyberweather", "", -48, -32, "bare", 1]] },
+        { name: "Hextech", items: [["hexclock", "", 0.5, 0.1, "bare", 1.3], ["hexstats", "", -40, 1, "bare", 1.1], ["hexmusic", "", 40, 1, "bare", 1.1]] },
+        { name: "Undercity", items: [["undercity", "", 48, 48, "bare", 1.3], ["visualizer", "", 0.5, 1, "bare", 0.9]] },
+        { name: "Flip clock", items: [["flipclock", "", 0.5, 0.3, "bare", 1.5], ["visualizer", "", 0.5, 1, "bare", 0.9]] },
+        { name: "Reactor", items: [["reactor", "", -64, 0.4, "bare", 1.4], ["horizon", "", 64, 64, "bare", 0.8], ["playing", "", 64, -32, "bare", 0.8]] },
+        { name: "Phantom", items: [["phantom", "", 40, 40, "bare", 1.4], ["visualizer", "", 40, 1, "bare", 0.8]] },
+        // The home of glyph-rice, in pixels of a screen of the size in `stage`; larger or smaller with the screen
+        { name: "Dots", stage: [1920, 1080], items: [["dotclock", "", 182, 150, "bare", 1], ["dothello", "", 188, 560, "bare", 1],
+            ["dotweather", "", -560, 150, "bare", 1], ["dotdate", "", -320, 150, "bare", 1], ["dotring", "", -80, 150, "bare", 1],
+            ["dotmusic", "", -320, 390, "bare", 1], ["dotsystem", "", -80, 630, "bare", 1]],
+          upright: { stage: [1080, 1920], items: [["dotclock", "", 130, 150, "bare", 1], ["dothello", "", 136, 560, "bare", 1],
+            ["dotweather", "", 136, 830, "bare", 1], ["dotdate", "", 376, 830, "bare", 1], ["dotring", "", 616, 830, "bare", 1],
+            ["dotmusic", "", 136, 1070, "bare", 1], ["dotsystem", "", 136, 1310, "bare", 1]] } },
+        { name: "Retro", items: [["retrowindow", "", 0.5, 0.35, "bare", 1.5]] }
+    ]
+
+    // Pixel art grows by whole pixels
+    function fit(info: var, zoom: real): real {
+        if (info?.grid)
+            return Math.max(1, Math.min(9, Math.round(zoom * info.grid))) / info.grid;
+        return Math.max(0.4, Math.min(3, Math.round(zoom * 20) / 20));
+    }
+
+    function at(place: real, room: real, length: real): int {
+        return Math.round(place < 0 ? room - length + place : place <= 1 ? (room - length) * place : place);
+    }
+
+    // Where each widget of a layout goes on a screen of this size: [{ id, size, x, y, dress, zoom }]
+    function spread(layout: var, room: size): var {
+        const plan = room.height > room.width && layout.upright ? layout.upright : layout;
+        if (plan.stage) {
+            const s = Math.min(room.width / plan.stage[0], room.height / plan.stage[1]);
+            return plan.items.map(([id, size, x, y, dress, zoom]) => ({ id, size, dress, zoom: zoom * s,
+                x: root.at(x * s, room.width, root.measure(id, size).width * zoom * s), y: root.at(y * s, room.height, root.measure(id, size).height * zoom * s) }));
+        }
+        return plan.items.map(([id, size, x, y, dress, zoom]) => {
+            const own = root.measure(id, size);
+            const z = root.fit(root.info(id), Math.min(zoom, room.width * 0.86 / own.width));
+            return { id, size, dress, zoom: z, x: root.at(x, room.width, own.width * z), y: root.at(y, room.height - 72, own.height * z) };
+        });
+    }
+
+    // `of`: the style that brought it by itself; the first setup of another style begins without it
+    function lay(name: string, screen: var, of: string): void {
+        const layout = root.layouts.find(l => l.name === name);
+        if (!layout || !screen)
+            return;
+        root.clearDesktop(screen.name);
+        root.spread(layout, Qt.size(screen.width, screen.height)).forEach((i, n) => root.addToDesktop(i.id, i.size, screen.name, Object.assign(i, { of, plan: [name, n] })));
+    }
+
+    // --- Another size of the screen: `room` [width, height] a place was chosen for, `home` that place while it is another one ---
+
+    readonly property var rooms: {
+        const out = {};
+        for (const s of Quickshell.screens)
+            out[s.name] = [s.width, s.height];
+        return out;
+    }
+    property var roomsBefore: ({})
+
+    onRoomsChanged: turned.restart()
+    onReadyChanged: turned.restart()
+
+    Timer {
+        id: turned
+
+        interval: 200
+        onTriggered: root.refit()
+    }
+
+    function planned(plan: var, room: var): var {
+        const layout = root.layouts.find(l => l.name === plan?.[0]);
+        return layout ? root.spread(layout, Qt.size(room[0], room[1]))[plan[1]] ?? null : null;
+    }
+
+    function fitted(d: var, untouched: bool): var {
+        const room = root.rooms[d.screen];
+        const home = d.home ?? { x: d.x, y: d.y, zoom: d.zoom ?? 1, room: d.room ?? root.roomsBefore[d.screen] ?? room };
+        const now = d.home ? d.room : home.room;
+        if (!room || now.join() === room.join())
+            return d;
+        if (home.room.join() === room.join())
+            return Object.assign({}, d, home, { home: undefined });
+        const s = Math.min(room[0] / home.room[0], room[1] / home.room[1]);
+        const to = (untouched ? root.planned(d.plan, room) : null) ?? { x: Math.round(home.x * s), y: Math.round(home.y * s), zoom: home.zoom * s };
+        return Object.assign({}, d, { x: to.x, y: to.y, zoom: to.zoom, room, home });
+    }
+
+    function refit(): void {
+        if (!root.ready)
+            return;
+        const touched = root.items.filter(i => i.desktop && !i.desktop.plan).map(i => i.desktop.screen);
+        const next = root.items.map(i => {
+            const desktop = i.desktop ? root.fitted(i.desktop, !touched.includes(i.desktop.screen)) : null;
+            return desktop === i.desktop || !desktop ? i : Object.assign({}, i, { desktop });
+        });
+        root.roomsBefore = Object.assign({}, root.roomsBefore, root.rooms);
+        if (next.every((i, n) => i === root.items[n]))
+            return;
+        root.items = next;
+        root.write();
+    }
+
+    function settleAll(screen: string): void {
+        root.items = root.items.map(i => i.desktop?.home && i.desktop.screen === screen ? Object.assign({}, i, { desktop: root.settled(Object.assign({}, i.desktop)) }) : i);
+    }
+
+    function settled(desktop: var): var {
+        return Object.assign(desktop, { room: root.rooms[desktop.screen], home: undefined, plan: undefined });
+    }
+
+    // On the desktop only: { x, y, dress, zoom, of }
     function addToDesktop(id: string, size: string, screen: string, at: var): string {
         const w = root.info(id);
         if (!w)
             return "";
         const key = `${id}-${Date.now().toString(36)}${root.items.length}`;
-        root.items = [...root.items, { key, id, size: w.sizes.includes(size) ? size : w.sizes[0], settings: at.settings ?? {}, board: false,
-            desktop: { screen, x: at.x, y: at.y, dress: at.dress ?? "card", zoom: at.zoom ?? 1, order: root.above() } }];
+        root.items = [...root.items, { key, id, size: w.sizes.includes(size) ? size : w.sizes[0], settings: at.settings ?? {}, board: false, of: at.of,
+            desktop: { screen, x: at.x, y: at.y, dress: at.dress ?? "card", zoom: at.zoom ?? 1, order: root.above(), room: root.rooms[screen], plan: at.plan } }];
         root.write();
         return key;
     }
@@ -172,14 +300,19 @@ Scope {
     // dress ("card", "glass", "bare"), zoom, screen
     function wear(key: string, what: var): void {
         const i = root.item(key);
-        if (i?.desktop)
-            root.change(key, { desktop: Object.assign({}, i.desktop, what) });
+        if (!i?.desktop)
+            return;
+        const desktop = Object.assign({}, i.desktop, what);
+        if ("zoom" in what || "screen" in what)
+            root.settleAll(i.desktop.screen);
+        root.change(key, { desktop: "zoom" in what || "screen" in what ? root.settled(desktop) : desktop });
     }
 
     // All of them at once: another setup (services/setups.qml). What the widgets keep - alarms, tasks - stays
     function bring(items: var): void {
         root.arrange(false);
         root.items = items.filter(i => i && i.key && i.id);
+        root.refit();
         root.write();
     }
 
@@ -202,8 +335,10 @@ Scope {
 
     function place(key: string, x: real, y: real): void {
         const i = root.item(key);
-        if (i?.desktop)
-            root.change(key, { desktop: Object.assign({}, i.desktop, { x: Math.round(x), y: Math.round(y), fixed: undefined, order: root.above() }) });
+        if (!i?.desktop)
+            return;
+        root.settleAll(i.desktop.screen);
+        root.change(key, { desktop: root.settled(Object.assign({}, i.desktop, { x: Math.round(x), y: Math.round(y), fixed: undefined, order: root.above() })) });
     }
 
     // Where one of this size is: `fixed` [0, 0.5 or 1 across, the same down] keeps it at a side or in the middle, whatever its size

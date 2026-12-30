@@ -51,6 +51,10 @@ ConnectedRect {
     readonly property color accentFgColor: SettingsKit.active
         ? SettingsKit.colorValue("accentFg", Colours.palette.onPrimary)
         : Colours.palette.onPrimary
+    readonly property color markColor: SettingsKit.colorValue("markColor", root.accentColor)
+    readonly property color markInk: SettingsKit.colorValue("markInk", root.accentFgColor)
+    readonly property real pointWidth: SettingsKit.numberValue("pointWidth", 3)
+    readonly property real pointHeight: SettingsKit.numberValue("pointHeight", 36)
     readonly property color borderColor: SettingsKit.active
         ? SettingsKit.colorValue("cardBorderColor", Colours.palette.outlineVariant)
         : Colours.palette.outlineVariant
@@ -91,9 +95,9 @@ ConnectedRect {
         anchors.left: parent.left
         anchors.verticalCenter: parent.verticalCenter
         anchors.leftMargin: Math.max(3, Math.round(root.outerRadius * 0.2))
-        width: 3
-        height: Math.min(36, parent.height - 20)
-        radius: 2
+        width: root.pointWidth
+        height: Math.min(root.pointHeight, parent.height - 20)
+        radius: width / 2
         color: root.accentColor
     }
 
@@ -111,7 +115,7 @@ ConnectedRect {
         id: contentRow
 
         anchors.fill: parent
-        anchors.leftMargin: 16
+        anchors.leftMargin: Math.max(16, root.pointWidth + 20)
         anchors.rightMargin: 16
         anchors.topMargin: 12
         anchors.bottomMargin: 12
@@ -127,7 +131,7 @@ ConnectedRect {
             radius: Math.max(3, Math.min(8, root.itemRadius))
             color: root.prevBg
             border.width: 1
-            border.color: root.isBroken ? root.errorColor : (root.isActive ? root.accentColor : root.prevBorder)
+            border.color: root.isBroken ? root.errorColor : (root.isActive ? root.markColor : root.prevBorder)
             clip: true
             opacity: root.isBroken ? 0.55 : 1.0
 
@@ -273,7 +277,7 @@ ConnectedRect {
                     implicitWidth: activeLbl.implicitWidth + 12
                     implicitHeight: 20
                     radius: Math.min(10, root.itemRadius + 2)
-                    color: root.accentColor
+                    color: root.markColor
 
                     Text {
                         id: activeLbl
@@ -281,7 +285,7 @@ ConnectedRect {
                         anchors.centerIn: parent
                         text: Tr.tr("Active")
                         textFormat: Text.PlainText
-                        color: root.accentFgColor
+                        color: root.markInk
                         font.family: root.uiFont
                         font.pixelSize: 11
                         font.weight: Font.DemiBold
@@ -386,10 +390,10 @@ ConnectedRect {
             implicitHeight: 30
             radius: Math.max(4, root.itemRadius)
             color: root.isBase
-                ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.16)
+                ? Qt.alpha(root.markColor, 0.16)
                 : (mixMouse.containsMouse ? root.hoverOverlay : "transparent")
             border.width: 1
-            border.color: root.isBase ? root.accentColor : root.borderColor
+            border.color: root.isBase ? root.markColor : root.borderColor
 
             Text {
                 id: mixLbl
@@ -397,7 +401,7 @@ ConnectedRect {
                 anchors.centerIn: parent
                 text: root.isBase ? Tr.tr("Editing") : Tr.tr("Mix")
                 textFormat: Text.PlainText
-                color: root.isBase ? root.accentColor : root.fgColor
+                color: root.isBase ? root.markColor : root.fgColor
                 font.family: root.uiFont
                 font.pixelSize: 12
                 font.weight: root.isBase ? Font.DemiBold : Font.Normal

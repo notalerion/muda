@@ -62,7 +62,7 @@ Column {
         asks: true
 
         KeyNavigation.up: logout
-        KeyNavigation.down: hibernate
+        KeyNavigation.down: hibernate.visible ? hibernate : reboot
     }
 
     Loader {
@@ -84,6 +84,7 @@ Column {
     SessionButton {
         id: hibernate
 
+        visible: Power.canHibernate
         icon: Config.session.icons.hibernate
         command: Config.session.commands.hibernate
         name: Tr.tr("Hibernate")
@@ -100,7 +101,7 @@ Column {
         name: Tr.tr("Restart")
         asks: true
 
-        KeyNavigation.up: hibernate
+        KeyNavigation.up: hibernate.visible ? hibernate : shutdown
     }
 
     component SessionButton: IconButton {

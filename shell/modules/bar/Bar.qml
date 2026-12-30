@@ -6,6 +6,7 @@ import Quickshell
 import Caelestia.Config
 import qs.components
 import qs.services
+import qs.modules.look
 import qs.modules.bar.components
 import qs.modules.bar.popouts as BarPopouts
 import qs.modules.bar.components.workspaces
@@ -127,6 +128,27 @@ ColumnLayout {
     }
 
     spacing: Tokens.spacing.medium
+
+    // Backup power: what the other styles show in a panel is the popout of the battery here
+    Connections {
+        target: Reserve
+        enabled: Look.own
+
+        function onPanelChanged(): void {
+            if (Reserve.panel !== root.screen.name)
+                return;
+            Reserve.panel = "";
+            for (let i = 0; i < repeater.count; i++) {
+                const signs = (repeater.itemAt(i) as EntryWrapper)?.item as StatusIcons;
+                const icon = [...(signs?.items.children ?? [])].find(c => c.name === "battery");
+                if (!icon)
+                    continue;
+                root.popouts.currentName = "battery";
+                root.popouts.currentCenter = Qt.binding(() => icon.mapToItem(root, 0, icon.implicitHeight / 2).y);
+                root.popouts.hasCurrent = true;
+            }
+        }
+    }
 
     BarContextMenu {
         id: contextMenu

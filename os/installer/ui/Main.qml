@@ -114,6 +114,8 @@ Item {
     readonly property bool mayShrink: !!root.big && !root.big.cannot.resize && root.big.used !== null && root.big.size - root.big.used > 90e9
     readonly property string homeId: root.home?.serial ?? ""
     readonly property string otherId: root.other?.serial ?? ""
+    // The password of the disk also signs in (muda-install, one_password)
+    readonly property bool once: !root.ownPassword && (root.custom ? root.now.some(d => d.partitions.some(p => p.use === "/" && p.lock)) : root.lock === "all")
     readonly property bool locked: root.custom ? root.now.some(d => d.partitions.some(p => p.fresh && p.lock && p.use !== "swap")) : root.lock !== "none"
     readonly property bool keepsWindows: root.custom ? root.now.some(d => d.windows) : root.beside && Boolean(root.home?.windows)
     // The live system does these; the disks are read again after each: set `disks` anew
@@ -1267,7 +1269,7 @@ Item {
             Words {
                 visible: root.locked
                 width: parent.width
-                text: T.tr("You also get a recovery key. Without the password or the key, nobody can open the disk, not even you.")
+                text: (root.once ? T.tr("You type it once, when the PC starts, and the desktop opens.") + " " : "") + T.tr("You also get a recovery key. Without the password or the key, nobody can open the disk, not even you.")
                 color: "#a5a5aa"
             }
         }
@@ -1519,7 +1521,7 @@ Item {
             }
             Choice {
                 fixed: true
-                title: T.tr(root.locked && (root.custom || root.lock === "all") ? "Then sign in" : "Sign in")
+                title: T.tr(root.once ? "Then the desktop opens" : root.locked && (root.custom || root.lock === "all") ? "Then sign in" : "Sign in")
                 text: T.tr("At the first start you choose how Muda looks.")
             }
             Choice {

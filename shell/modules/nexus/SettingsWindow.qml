@@ -38,6 +38,7 @@ FloatingWindow {
     screen: Quickshell.screens.find(s => s.name === Hypr.focusedMonitor?.name) ?? Quickshell.screens[0]
     color: SettingsKit.active ? SettingsKit.colorValue("windowBase", SettingsKit.colorValue("bg", Colours.tPalette.surface)) : Colours.tPalette.surface
     surfaceFormat.opaque: false
+    fullscreen: Boolean(SettingsKit.kit?.wholeScreen)
 
     onVisibleChanged: {
         if (!visible)

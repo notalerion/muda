@@ -649,6 +649,7 @@ class Custom(base.Install):
         disk = next(d for d in self.job["disks"] if d["serial"] == step["disk"])
         sector, name = disk["sector"], str(uuid.uuid4()).upper()
         entry = {"start": step["start"] // sector, "size": step["size"] // sector, "type": LINUX, "uuid": name, "name": "muda"}
+        self.added.append((disk, name, entry["start"], entry["size"]))
         now = self.edit(disk, "--append", disk["path"], send=f'start={entry["start"]}, size={entry["size"]}, type={LINUX}, uuid={name}, name="muda"\n', change=lambda parts: [*parts, entry])
         node = next(p["node"] for p in now["partitions"] if p["uuid"] == name)
         run("partx", "--add", "--nr", re.search(r"\d+$", node)[0], disk["path"])
@@ -704,6 +705,32 @@ class Custom(base.Install):
             next(p for p in parts if p["node"] == node)["name"] = step["name"]
             return parts
         self.edit(disk, "--part-label", disk["path"], sysfs(pathlib.Path(node).name, "partition"), step["name"], change=change)
+
+    def put_back(self):
+        """After an error the partitions made in this run go again, so that their space is free for the next try. One that was
+        there before never goes, also when this run formatted it: they are known by the id that was made up for them here"""
+        if not self.added:
+            return
+        steps, count = self.job["done"]["steps"], len(self.finished)
+        ours = lambda step: isinstance(step.get("part", step.get("as")), str)
+        begun = [t for t in self.touched if t.startswith("Begun")] if count < len(steps) and not ours(steps[count]) else []
+        self.now = "Taking away the partitions that were made just now"
+        note(f"-- {self.now}")
+        while self.added:
+            disk, name, start, size = self.added[-1]
+            entry = next((p for p in self.table(disk).get("partitions", []) if p.get("uuid") == name), None)
+            if entry:
+                if (entry["start"], entry["size"]) != (start, size):
+                    raise Refused(f"{entry['node']} is not as it was made")
+                known = pathlib.Path(entry["node"]).name
+                if sysfs(known, "start"):
+                    if (int(sysfs(known, "start")) * 512, int(sysfs(known, "size")) * 512) != (start * disk["sector"], size * disk["sector"]):
+                        raise Refused(f"{entry['node']} is not as it was made")
+                    run("partx", "--delete", "--nr", sysfs(known, "partition"), disk["path"])  # the kernel refuses while it is in use
+                self.edit(disk, "--delete", disk["path"], re.search(r"\d+$", entry["node"])[0], change=lambda parts: [p for p in parts if p.get("uuid") != name])
+            self.added.pop()
+        self.finished = [s["text"] for s in steps[:count] if not ours(s)]
+        self.touched = [f"{text}." for text in self.finished] + begun
 
     def prepare(self):
         job = self.job
@@ -764,4 +791,4 @@ class Custom(base.Install):
             node = f"/dev/mapper/{name}-install"
         elif node in self.guard.closed:
             self.guard.open(node)
-        run("mount", "-o", base.BTRFS if part["fs"] == "btrfs" else "noatime", node, base.ROOT / "home")
+        run("mount", "-t", part["fs"], "-o", base.BTRFS if part["fs"] == "btrfs" else "noatime", node, base.ROOT / "home")

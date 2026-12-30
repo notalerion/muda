@@ -70,6 +70,8 @@ public:
     Q_INVOKABLE [[nodiscard]] QString mediaOrientation(const QString& path) const;
 
     Q_INVOKABLE static QString defaultWallpaper();
+    /// The picture Muda ships for the active style.
+    Q_INVOKABLE [[nodiscard]] QString stylePicture() const;
     Q_INVOKABLE static QString categoryFor(const caelestia::shell::models::FileSystemEntry* entry);
 
 signals:
@@ -91,6 +93,7 @@ private:
     explicit Wallpapers(QObject* parent = nullptr);
 
     bool m_committed = true;
+    bool m_storing = false;
     QString m_current;
     QString m_currentCommitted;
 
@@ -110,8 +113,11 @@ private:
     [[nodiscard]] static QString mudaWallpapersStatePath();
 
     [[nodiscard]] QString styleDefault(const QString& key) const;
+    [[nodiscard]] QString ownPicture(const QString& key) const;
     [[nodiscard]] bool isStyleDefault(const QString& path) const;
+    [[nodiscard]] bool isShippedPicture(const QString& path) const;
     void showCommitted(const QString& path);
+    void storeInOrder();
 
     void loadMudaState();
     void saveMudaState() const;

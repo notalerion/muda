@@ -111,13 +111,13 @@ Column {
                 Rectangle {
                     width: parent.width
                     height: 76
-                    radius: root.kit?.cardRadius ?? 16
-                    color: area.containsMouse ? (root.kit?.cardHover ?? "#1a1a1a") : "transparent"
+                    radius: 30
+                    color: (area.pressed ? root.kit?.trackBg : area.containsMouse ? root.kit?.tile : "transparent") ?? "transparent"
 
                     Sample {
-                        x: 18
+                        x: 22
                         y: 12
-                        width: parent.width - 36
+                        width: parent.width - 44
                         family: entry.modelData.family
                         file: entry.modelData.file
                         text: root.sample
@@ -125,9 +125,9 @@ Column {
                         maximumLineCount: 1
                     }
                     Text {
-                        x: 18
+                        x: 22
                         y: 48
-                        width: parent.width - 36
+                        width: parent.width - 44
                         text: [entry.modelData.family, entry.modelData.faces > 1 ? root.tr("%1 font faces").arg(entry.modelData.faces) : "", entry.modelData.own ? root.tr("Installed by me") : ""].filter(Boolean).join(" · ")
                         textFormat: Text.PlainText
                         elide: Text.ElideRight
@@ -178,8 +178,7 @@ Column {
 
                     required property var modelData
 
-                    x: 18
-                    width: parent.width - 36
+                    width: parent.width
                     spacing: 2
                     bottomPadding: 12
 

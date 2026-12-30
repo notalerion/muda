@@ -11,6 +11,7 @@ QtObject {
     id: root
 
     property string profile: "" // the active one, "" for Caelestia's own look
+    property string mode: "dark"
     property string shipped: "" // accent the active style ships with
 
     readonly property string style: root.profile || "default"
@@ -22,6 +23,7 @@ QtObject {
     // From the wallpaper: a choice in every style, the shipped one in the default look
     readonly property bool automatic: root.generated ? !root.changed : root.entry.automatic === true
     readonly property var recent: root.entry.recent ?? []
+    readonly property string scheme: String(root.entry.scheme ?? "")
     readonly property bool onBars: root.entry.bars === true
     readonly property bool onFrames: root.entry.frames === true
     // How far the greys of surfaces go towards the accent, 0 (as shipped) to 100
@@ -69,7 +71,7 @@ QtObject {
         return Qt.hsla(Math.max(0, best.hslHue), best.hslSaturation, Math.max(0.32, Math.min(0.6, best.hslLightness)), 1).toString();
     }
 
-    // { style: { accent, automatic, recent, bars, frames, surfaces, tint, programs, before } }
+    // { style: { accent, automatic, recent, bars, frames, surfaces, tint, programs, scheme, ramps, before } }
     // Read when first asked for: the style takes its colours before this service is completed
     property var stored: root.read()
 
@@ -136,6 +138,22 @@ QtObject {
         root.change({ programs: on });
     }
 
+    readonly property var rampTokens: ["bg", "surface", "raised", "border", "quiet", "muted", "fg"]
+
+    // The greys of a ready palette by rampTokens, "" without one: for windows outside the shell
+    readonly property string ramp: root.rampOf(root.entry).join(" ")
+
+    function rampOf(entry: var): var {
+        const ramp = entry?.ramps?.[root.mode];
+        const whole = Array.isArray(ramp) && ramp.length === root.rampTokens.length && ramp.every(c => /^#[0-9a-f]{6}$/.test(c));
+        return whole ? ramp : [];
+    }
+
+    // A ready palette. ramps: { dark, light }, each the greys named in rampTokens, or without the one it has not
+    function setScheme(id: string, colour: string, ramps: var): void {
+        root.change({ scheme: id, ramps: ramps, accent: colour, automatic: false, tint: 0, surfaces: false });
+    }
+
     // A ready set: the accent, and its tint for when surfaces are coloured
     function preset(colour: string, amount: int): void {
         root.change({ accent: colour, automatic: false, tint: amount });
@@ -143,7 +161,7 @@ QtObject {
 
     // The colour the style ships with; the recent ones stay
     function reset(): void {
-        root.change({ accent: "", automatic: false, tint: 0, surfaces: false });
+        root.change({ accent: "", automatic: false, tint: 0, surfaces: false, scheme: "", ramps: {} });
     }
 
     function change(part: var): void {
@@ -168,6 +186,7 @@ QtObject {
             out.accentFrames = true;
         if (own.surfaces === true && Number(own.tint) > 0)
             out.tint = Number(own.tint);
+        root.rampOf(own).forEach((colour, i) => out[root.rampTokens[i]] = colour);
         if (own.glass)
             out.glass = root.glassOf(own);
         return out;

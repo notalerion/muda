@@ -1,4 +1,4 @@
 #!/bin/sh
 # A network came up: what the installation could not do without one goes on
 case $2 in up | connectivity-change) ;; *) exit 0 ;; esac
-[ ! -e /var/lib/muda/finish.json ] || systemctl start --no-block muda-finish.service
+[ ! -e /var/lib/muda/finish.json ] && [ ! -e /var/lib/muda-update/cut.json ] || systemctl start --no-block muda-finish.service

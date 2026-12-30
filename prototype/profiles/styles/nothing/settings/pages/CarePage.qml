@@ -35,7 +35,6 @@ Column {
     Component.onDestruction: root.held?.hold(false)
 
     Pill {
-        x: 18
         visible: root.view !== ""
         kit: root.kit
         text: root.tr("Back")
@@ -67,7 +66,6 @@ Column {
             spacing: 8
 
             Text {
-                x: 18
                 text: root.care?.running ? `${Math.floor((root.care.progress.part ?? 0) * 100)} %` : !root.set ? root.tr("No backup") : (root.care?.days ?? -1) < 0 ? root.tr("Never") : root.care.days === 0 ? root.tr("Today") : root.care.days === 1 ? root.tr("1 day ago") : root.tr("%1 days ago").arg(root.care.days)
                 color: root.kit?.fg ?? "#f2f2f2"
                 font {
@@ -78,8 +76,7 @@ Column {
                 }
             }
             Dots {
-                x: 18
-                width: parent.width - 36
+                width: parent.width
                 visible: Boolean(root.care?.running)
                 kit: root.kit
                 // Never red: full is good here

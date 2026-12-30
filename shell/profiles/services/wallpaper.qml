@@ -39,9 +39,18 @@ QtObject {
         return out;
     }
 
+    readonly property string folder: LibConfig.wallpapersDir
+    readonly property string shippedFolder: Quickshell.shellPath("assets/wallpapers")
+    // The picture of the style itself, where it has one
+    readonly property string shipped: `${root.shippedFolder}/${root.activeProfile}-${root.mode}-landscape.webp`
+
+    function isShipped(path: string): bool {
+        return String(path ?? "").startsWith(`${root.shippedFolder}/`);
+    }
+
     function syncBackendProfile(): void {
         if (typeof Wallpapers.setStyleDefaults === "function")
-            Wallpapers.setStyleDefaults(Quickshell.shellPath("assets/wallpapers"), root.mode);
+            Wallpapers.setStyleDefaults(root.shippedFolder, root.mode);
         if ("activeProfile" in Wallpapers)
             Wallpapers.activeProfile = root.active ? root.activeProfile : "";
     }
@@ -94,9 +103,10 @@ QtObject {
         if (!root.active)
             return "";
         const key = String(screenName ?? "");
+        const followed = [Wallpapers.current, Wallpapers.screenWallpapers];
         if (key !== "" && typeof Wallpapers.wallpaperForScreen === "function")
             return String(Wallpapers.wallpaperForScreen(key));
-        return Wallpapers.current;
+        return followed[0];
     }
 
     function hasScreenOverride(screenName: string): bool {
@@ -190,6 +200,8 @@ QtObject {
     function setFit(screenName: string, path: string, fit: var): void {
         Shell.WallpaperFit.put(screenName, path, fit);
     }
+
+    signal pickerAsked
 
     property var chooser: null // opens the picker of pictures
     property string browsedFor: ""

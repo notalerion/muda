@@ -194,7 +194,6 @@ Column {
 
             readonly property int dot: 5
 
-            x: 18
             y: 12
             width: root.qr.length * dot + 24
             height: width

@@ -186,8 +186,7 @@ Column {
             onPicked: v => root.lang.setFormats(v)
         }
         Grid {
-            x: 18
-            width: parent.width - 36
+            width: parent.width
             columns: 3
             rowSpacing: 14
             topPadding: 10

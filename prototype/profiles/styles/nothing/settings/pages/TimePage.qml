@@ -52,7 +52,6 @@ Column {
         width: parent.width
 
         Text {
-            x: 18
             text: root.timeText(root.now)
             color: root.kit?.fg ?? "#f2f2f2"
             font {

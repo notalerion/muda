@@ -52,42 +52,29 @@ Column {
         onPicked: value => root.options.set(pick.key, value)
     }
 
-    component Level: SliderRow {
-        id: level
+    component Amount: Level {
+        id: amount
 
         required property string key
-        property string title: ""
         property string unit: " px"
+        readonly property var range: root.options?.ranges[amount.key.split(".")[0]] ?? [0, 100]
+        readonly property real span: amount.range[1] - amount.range[0]
 
         signal picked(value: int)
 
-        onPicked: value => root.options.set(level.key, value)
-        readonly property var range: root.options?.ranges[level.key.split(".")[0]] ?? [0, 100]
-        readonly property int now: root.options?.get(level.key) ?? 0
-
-        width: parent?.width ?? 0
         kit: root.kit
-        control: QtObject {
-            readonly property bool enabled: true
-            readonly property string icon: ""
-            readonly property string label: level.title
-            readonly property real value: (level.now - level.range[0]) / (level.range[1] - level.range[0])
-            readonly property string valueLabel: level.now + level.unit
-
-            function moved(v: real): void {
-                level.picked(Math.round(level.range[0] + v * (level.range[1] - level.range[0])));
-            }
-        }
+        level: ((root.options?.get(amount.key) ?? 0) - amount.range[0]) / amount.span
+        words: part => Math.round(amount.range[0] + part * amount.span) + amount.unit.trim()
+        onMoved: part => amount.picked(Math.round(amount.range[0] + part * amount.span))
+        onPicked: value => root.options.set(amount.key, value)
     }
 
-    component Again: Line {
-        id: again
-
+    component Again: ResetPill {
         property var parts: []
 
         kit: root.kit
-        title: root.tr("Reset")
-        actions: [{ text: root.tr("Reset"), off: !again.parts.some(g => root.options?.touched(g)), run: () => again.parts.forEach(g => root.options.reset(g)) }]
+        usable: parts.some(g => root.options?.touched(g))
+        onClicked: parts.forEach(g => root.options.reset(g))
     }
 
     Group {
@@ -132,7 +119,7 @@ Column {
             wrong: !/^#[0-9a-f]{6}$/i.test(text)
             onAccepted: root.options.setFor("color", root.chosen, text.toLowerCase())
         }
-        Level {
+        Amount {
             visible: ["tint", "blur"].includes(root.lookNow)
             key: `strength.${root.chosen[0]}`
             onPicked: value => root.options.setFor("strength", root.chosen, value)
@@ -152,6 +139,14 @@ Column {
         kit: root.kit
         title: root.tr("Shape")
 
+        Pick {
+            key: "barAt"
+            title: root.tr("Edge of the screen")
+            choices: [
+                { text: root.tr("Left"), value: "left" },
+                { text: root.tr("Top"), value: "top" }
+            ]
+        }
         Toggle {
             kit: root.kit
             title: root.tr("Floating")
@@ -167,12 +162,12 @@ Column {
                 { text: root.tr("Large"), value: "large" }
             ]
         }
-        Level {
+        Amount {
             visible: root.floating
             key: "radius"
             title: root.tr("Corner radius")
         }
-        Level {
+        Amount {
             visible: root.floating
             key: "margin"
             title: root.tr("Distance from the edge")
@@ -204,6 +199,33 @@ Column {
                 enabled: !screenRow.on || Quickshell.screens.filter(s => !screenRow.away.includes(s.name)).length > 1
                 onMoved: on => root.options.set("hiddenScreens", on ? screenRow.away.filter(n => n !== screenRow.modelData.name) : [...screenRow.away, screenRow.modelData.name])
             }
+        }
+    }
+
+    Group {
+        kit: root.kit
+        title: root.tr("Deck")
+
+        Several {
+            kit: root.kit
+            title: root.tr("Parts")
+            choices: [
+                { text: root.tr("Clock"), value: "clock" },
+                { text: root.tr("Weather"), value: "weather" },
+                { text: root.tr("Performance"), value: "perf" },
+                { text: root.tr("Network"), value: "net" },
+                { text: root.tr("Music"), value: "media" }
+            ]
+            values: root.options?.get("deck") ?? []
+            onPicked: values => root.options.set("deck", values)
+        }
+        Switch {
+            key: "deckHover"
+            title: root.tr("Open at the lower edge")
+            sub: root.tr("When the pointer rests there; Super + Shift + D always opens it")
+        }
+        Again {
+            parts: ["deck"]
         }
     }
 

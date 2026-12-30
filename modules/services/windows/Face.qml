@@ -182,13 +182,6 @@ FocusScope {
         menu.popup(at.x, at.y);
     }
 
-    // The title bar with the search in it is drawn here
-    Binding {
-        target: root.win
-        property: "titleShown"
-        value: false
-    }
-
     focus: true
     Component.onCompleted: table.forceActiveFocus()
     onLogOpenChanged: takeKeys()

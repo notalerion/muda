@@ -10,7 +10,6 @@ Text {
     property var kit: null
     property bool bad: false
 
-    x: 18
     width: (parent?.width ?? 0) - 36
     visible: text !== ""
     topPadding: 6

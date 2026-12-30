@@ -1,0 +1,59 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// From: upstream/glyph-rice/screenshots/launcher.png (a sign for programs one knows) and launcher/Launcher.qml (others in dots)
+import QtQuick
+import ".."
+
+Item {
+    id: root
+
+    property var names: []
+    property string role: ""
+    property string picture: ""
+    property bool lit: false
+    property bool active: true
+
+    readonly property var byRole: ({
+        files: "\u{F024B}", terminal: "\u{F018D}", settings: "\u{F0493}", "text-editor": "\u{F039E}", calculator: "\u{F00EC}",
+        photos: "\u{F02E9}", video: "\u{F0567}", music: "\u{F075A}", pdf: "\u{F0219}", archives: "\u{F003C}", screenshots: "\u{F0100}",
+        "task-manager": "\u{F0A07}", services: "\u{F048B}", mail: "\u{F01EE}", calendar: "\u{F00ED}", clock: "\u{F0954}",
+        camera: "\u{F0100}", paint: "\u{F03D8}", disks: "\u{F02CA}", store: "\u{F04DC}", software: "\u{F049A}"
+    })
+    readonly property var byName: [
+        [/^steam$/, "\u{F04D3}"], [/^(discord(-canary|-ptb)?|vesktop)$/, "\u{F066F}"], [/^(code|code-oss|codium|vscodium|visual-studio-code)$/, "\u{F0A1E}"],
+        [/^firefox/, "\u{F0239}"], [/^google-chrome/, "\u{F02AF}"], [/^microsoft-edge/, "\u{F01E9}"], [/github/, "\u{F02A4}"],
+        [/spotify/, "\u{F04C7}"], [/blender/, "\u{F00AB}"], [/docker/, "\u{F0868}"], [/whatsapp/, "\u{F05A3}"], [/slack/, "\u{F04B1}"],
+        [/^vlc$/, "\u{F057C}"], [/signal/, "\u{F04A2}"], [/kodi/, "\u{F0314}"], [/^(muda-settings|systemsettings)$/, "\u{F0493}"]
+    ]
+    readonly property string sign: {
+        const known = root.names.map(n => String(n).toLowerCase().replace(/\.desktop$/, "").replace(/^(org|com|io|net)\.[^.]+\./, ""));
+        return root.byName.find(pair => known.some(n => pair[0].test(n)))?.[1] ?? root.byRole[root.role] ?? "";
+    }
+
+    width: 44
+    height: 44
+
+    Icon {
+        anchors.centerIn: parent
+        visible: root.sign !== ""
+        text: root.sign
+        font.pixelSize: root.width * 0.86
+        color: root.lit ? Theme.ink : Theme.fg
+    }
+
+    Rectangle {
+        anchors { fill: parent; margins: -root.width * 0.2 }
+        visible: root.lit && root.sign === ""
+        radius: width / 2
+        color: Theme.light ? Theme.s1 : Theme.ink
+    }
+
+    GlyphAppImage {
+        anchors.fill: parent
+        visible: root.sign === ""
+        active: root.active && root.sign === ""
+        services: Theme.services
+        names: root.picture ? [root.picture, ...root.names] : root.names
+        layer.enabled: visible
+        layer.effect: Dm { step: root.width / 17.6 }
+    }
+}

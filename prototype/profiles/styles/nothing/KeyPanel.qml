@@ -108,6 +108,12 @@ Scope {
             right: true
         }
 
+        Rectangle {
+            anchors.fill: parent
+            visible: !root.passive && !root.tokens?.plain
+            color: colours.fade(colours.bg, root.side ? 0.35 : 0.78)
+        }
+
         Region {
             id: small
 
@@ -132,10 +138,10 @@ Scope {
             y: root.side === "top" ? (root.screen?.height ?? win.height) * root.seen.y * (1 - scale) + 24 * scale : root.side === "bottom" ? parent.height - height - 48 : (parent.height - height) / 2
             width: content.width
             height: content.height
-            radius: root.tokens?.plain ? 25 : 28
+            radius: root.tokens?.plain ? 25 : Math.min(44, height / 2)
             color: colours.s1
             border.width: root.tokens?.plain ? 0 : 1
-            border.color: colours.s3
+            border.color: colours.s2
 
             HoverHandler {
                 id: frameHover

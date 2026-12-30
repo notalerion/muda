@@ -15,25 +15,6 @@ Variants {
     property string chosen: "" // key
     property bool snap: true
 
-    // Ready-made desktops: widget, size, x, y, dress, zoom. A place up to 1 is a part of the free room, else pixels; less than
-    // 0 counts from the right
-    readonly property var layouts: [
-        { name: "Clock", items: [["bigclock", "medium", 0.5, 0.35, "bare", 2]] },
-        { name: "Corner", items: [["bigclock", "small", 40, 40, "bare", 1.5], ["weather", "small", 40, 272, "bare", 1], ["music", "small", 40, 430, "glass", 1]] },
-        { name: "Dashboard", items: [["bigclock", "small", -24, 24, "glass", 1], ["weather", "medium", -24, 182, "glass", 1], ["performance", "medium", -24, 498, "glass", 1], ["calendar", "medium", -336, 24, "glass", 1], ["todo", "medium", -336, 340, "glass", 1]] },
-        // Free ones: the same in every style
-        { name: "Horizon", items: [["horizon", "", 0.5, 0.36, "bare", 1.2], ["bars", "", 0.5, 1, "bare", 1]] },
-        { name: "Elegance", items: [["elegance", "", 60, 60, "bare", 1.2], ["playing", "", 60, 1, "bare", 0.9], ["rings", "", -60, 1, "bare", 0.9]] },
-        { name: "Blocks", items: [["blockclock", "", 0.5, 0.08, "bare", 1], ["blockhud", "", 0.5, 1, "bare", 1], ["blockweather", "", -32, 32, "bare", 1], ["blockbars", "", -32, 216, "bare", 0.67], ["blockmusic", "", -32, 356, "bare", 0.67]] },
-        { name: "Night city", items: [["cyberclock", "", 48, 48, "bare", 1.2], ["cyberstats", "", -48, 48, "bare", 1], ["cybermusic", "", 48, -32, "bare", 1.1], ["cyberweather", "", -48, -32, "bare", 1]] },
-        { name: "Hextech", items: [["hexclock", "", 0.5, 0.1, "bare", 1.3], ["hexstats", "", -40, 1, "bare", 1.1], ["hexmusic", "", 40, 1, "bare", 1.1]] },
-        { name: "Undercity", items: [["undercity", "", 48, 48, "bare", 1.3], ["visualizer", "", 0.5, 1, "bare", 0.9]] },
-        { name: "Flip clock", items: [["flipclock", "", 0.5, 0.3, "bare", 1.5], ["visualizer", "", 0.5, 1, "bare", 0.9]] },
-        { name: "Reactor", items: [["reactor", "", -64, 0.4, "bare", 1.4], ["horizon", "", 64, 64, "bare", 0.8], ["playing", "", 64, -32, "bare", 0.8]] },
-        { name: "Phantom", items: [["phantom", "", 40, 40, "bare", 1.4], ["visualizer", "", 40, 1, "bare", 0.8]] },
-        { name: "Retro", items: [["retrowindow", "", 0.5, 0.35, "bare", 1.5]] }
-    ]
-
     model: Quickshell.screens
 
     delegate: PanelWindow {
@@ -101,29 +82,6 @@ Variants {
                     }
             root.engine.remember();
             root.chosen = root.engine.addToDesktop(id, size, win.name, { x: spot.x, y: spot.y });
-        }
-
-        // Pixel art grows by whole pixels
-        function fit(info: var, zoom: real): real {
-            if (info?.grid)
-                return Math.max(1, Math.min(9, Math.round(zoom * info.grid))) / info.grid;
-            return Math.max(0.6, Math.min(3, Math.round(zoom * 20) / 20));
-        }
-
-        function at(place: real, room: real, length: real): int {
-            return Math.round(place < 0 ? room - length + place : place <= 1 ? (room - length) * place : place);
-        }
-
-        function apply(layout: var): void {
-            root.engine.remember();
-            root.engine.clearDesktop(win.name);
-            for (const [id, size, fx, fy, dress, zoom] of layout.items) {
-                // A narrow or low screen gets them smaller
-                const own = root.engine.measure(id, size);
-                const z = win.fit(root.engine.info(id), Math.min(zoom, win.width * 0.86 / own.width));
-                const w = own.width * z, h = own.height * z;
-                root.engine.addToDesktop(id, size, win.name, { x: win.at(fx, win.width, w), y: win.at(fy, win.height - 72, h), dress, zoom: z });
-            }
         }
 
         // The wallpaper again, so that no window is in the way
@@ -319,7 +277,7 @@ Variants {
                             if (!pressed)
                                 return;
                             const p = mapToItem(holder, event.x, event.y);
-                            holder.grown = win.fit(card.context.info, Math.max(p.x / card.width, p.y / card.height) * (card.grid > 0 ? card.unit / card.grid : 1));
+                            holder.grown = root.engine.fit(card.context.info, Math.max(p.x / card.width, p.y / card.height) * (card.grid > 0 ? card.unit / card.grid : 1));
                         }
                         onReleased: {
                             root.engine.remember();
@@ -400,7 +358,7 @@ Variants {
             function grow(by: real): void {
                 const now = tools.item?.desktop?.zoom ?? 1;
                 root.engine.remember();
-                root.engine.wear(win.mine, { zoom: win.fit(tools.info, now + (tools.info?.grid ? Math.sign(by) / tools.info.grid : by)) });
+                root.engine.wear(win.mine, { zoom: root.engine.fit(tools.info, now + (tools.info?.grid ? Math.sign(by) / tools.info.grid : by)) });
             }
 
             visible: win.mine !== "" && tools.holder !== null && !tools.holder.held && !win.adding
@@ -595,13 +553,16 @@ Variants {
             anchors.topMargin: 8
 
             Repeater {
-                model: root.layouts
+                model: root.engine.layouts
 
                 delegate: Btn {
                     required property var modelData
 
                     text: root.engine.tr(modelData.name)
-                    onClicked: win.apply(modelData)
+                    onClicked: {
+                        root.engine.remember();
+                        root.engine.lay(modelData.name, win.modelData);
+                    }
                 }
             }
 

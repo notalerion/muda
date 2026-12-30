@@ -176,6 +176,7 @@ Scope {
         id: accentService
 
         profile: root.active ? profileService.name : ""
+        mode: profileService.mode
     }
 
     ClockService {
@@ -328,6 +329,8 @@ Scope {
     TaskbarService {
         id: taskbarService
 
+        usual: root.tokens?.taskbar ?? ({})
+
         displays: displaysService
         wm: wmService
         wallpaper: wallpaperService
@@ -368,6 +371,9 @@ Scope {
 
     FilesService {
         id: filesService
+
+        style: root.active ? profileService.name : ""
+        usual: root.tokens?.desktop ?? ({})
     }
 
     ClipboardService {
@@ -469,6 +475,7 @@ Scope {
 
         services: root
         style: root.active ? profileService.name || "default" : "default"
+        layout: String(root.tokens?.desktopWidgets ?? "")
         tr: Tr.tr
         themes: () => styles.profiles
     }

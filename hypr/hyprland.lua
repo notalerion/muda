@@ -280,6 +280,7 @@ require("hyprland.execs")
 require("hyprland.rules")
 require("hyprland.gestures")
 require("hyprland.minimize")
+require("hyprland.handover")
 require("hyprland.keybinds")
 local shown, trouble = pcall(function() require("hyprland.displays").start() end)
 if not shown then notify("Main display is off: " .. tostring(trouble), "warning") end

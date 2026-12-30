@@ -246,11 +246,11 @@ PageBase {
                 item.services = SettingsKit.services;
                 item.tr = text => Tr.tr(text);
                 item.radius = 16;
-                item.fg = Qt.binding(() => Colours.palette.onSurface);
-                item.sub = Qt.binding(() => Colours.palette.onSurfaceVariant);
-                item.tile = Qt.binding(() => Colours.tPalette.surfaceContainer);
-                item.line = Qt.binding(() => Colours.palette.outlineVariant);
-                item.accent = Qt.binding(() => SettingsKit.active && SettingsKit.tokens?.accent ? SettingsKit.tokens.accent : Colours.palette.primary);
+                item.fg = Qt.binding(() => SettingsKit.colorValue("fg", Colours.palette.onSurface));
+                item.sub = Qt.binding(() => SettingsKit.colorValue("subfg", Colours.palette.onSurfaceVariant));
+                item.tile = Qt.binding(() => SettingsKit.colorValue("plate", Colours.tPalette.surfaceContainer));
+                item.line = Qt.binding(() => SettingsKit.colorValue("plate", Colours.palette.outlineVariant));
+                item.accent = Qt.binding(() => SettingsKit.colorValue("markColor", SettingsKit.active && SettingsKit.tokens?.accent ? SettingsKit.tokens.accent : Colours.palette.primary));
                 item.face = Qt.binding(() => Tokens.font.body.small.family);
             }
         }

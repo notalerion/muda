@@ -40,7 +40,7 @@ QtObject {
     readonly property color s3: root.tinted((root.tokensMatchMode && root.tokens?.border !== undefined)
         ? root.tokens.border
         : (root.light ? "#d9d9d9" : "#2a2a2a"))
-    readonly property color mute: root.tinted(root.light ? "#b8b8b8" : "#4a4a4a")
+    readonly property color mute: root.tinted(root.tokensMatchMode && root.tokens?.quiet !== undefined ? root.tokens.quiet : root.light ? "#b8b8b8" : "#4a4a4a")
     readonly property color grey: (root.tokensMatchMode && root.tokens?.muted !== undefined)
         ? root.tokens.muted
         : (root.light ? "#666666" : "#8c8c8c")

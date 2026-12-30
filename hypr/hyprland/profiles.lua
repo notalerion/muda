@@ -33,7 +33,7 @@ local active = {
 }
 
 -- What the style draws windows with beyond colours (services/accent.qml "glass"); absent: as the style ships
-local EXTRAS = { "blur", "clear", "softness", "fade", "corners", "border", "shadow" }
+local EXTRAS = { "blur", "clear", "softness", "fade", "corners", "border", "shadow", "ramp" }
 
 local function normalize_look(look)
     local out = {

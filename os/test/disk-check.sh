@@ -9,11 +9,12 @@
 #   advanced lists of steps that are not possible, Windows that is asleep, power lost while a table is written
 #   steps    the advanced way, every kind of step in one plan, and the system it makes starts
 #   room     Windows made smaller for Muda, all its files the same
+#   again    the advanced way fails after its partitions were made: only those go, the next try works; power lost in the middle of that
 #   power    the power goes while Windows is made smaller, six times. Damaged files are told, not a failure: ntfsresize cannot prevent them
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")/../.."
 work=$PWD/build/iso-disks; mkdir -p "$work"
-[ $# -gt 0 ] || set -- refused empty beside second asks advanced steps room power
+[ $# -gt 0 ] || set -- refused empty beside second asks advanced steps room again power
 
 in_tools() { nice -n 15 docker run --rm --network "${net:-none}" --memory 5g --cpus 10 --device /dev/kvm -u "$(id -u):$(id -g)" -v "$PWD:/repo:ro" -v "$work:/work" muda-disk-tools "$@"; }
 

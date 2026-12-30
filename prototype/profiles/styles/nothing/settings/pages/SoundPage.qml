@@ -75,7 +75,7 @@ Column {
             // By number: the row stays while its volume is dragged
             model: root.streams.length
 
-            Column {
+            Flow {
                 id: app
 
                 required property int index

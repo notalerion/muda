@@ -1,0 +1,10 @@
+[Trigger]
+Type = Path
+Operation = Remove
+Target = usr/lib/modules/*/vmlinuz
+
+[Action]
+Description = Noting the kernels that go...
+When = PreTransaction
+Exec = /usr/local/lib/muda/muda-kernels note
+NeedsTargets

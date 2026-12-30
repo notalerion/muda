@@ -1,7 +1,8 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
-import "../ui"
+// As a file, which Quickshell leaves to Qt: from its own folder it does not find the parts outside it
+import "file:///usr/lib/muda/current/os/installer/ui"
 
 // After the sign-in: the password of a disk that is locked alone. /run/muda-data.sock is made by muda-install for it
 ShellRoot {

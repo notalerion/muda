@@ -2,7 +2,6 @@
 import QtQuick
 import ".."
 
-// A row with a choice at the right. choices: [{ text, value }]
 SelectRow {
     id: root
 
@@ -14,10 +13,10 @@ SelectRow {
 
     signal picked(value: var)
 
-    width: parent?.width ?? 0
-    // An open list lies over the rows below
+    width: root.ownWidth
     z: root.expanded ? 10 : 0
     control: QtObject {
+        readonly property bool enabled: root.enabled
         readonly property string label: root.title
         readonly property string subtext: root.sub
         readonly property var menuItems: root.choices

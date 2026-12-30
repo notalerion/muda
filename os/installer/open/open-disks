@@ -1,14 +1,16 @@
-#!/usr/bin/env python3
+#!/usr/bin/python3 -I
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Opens the disks that are locked alone and not needed for the start. Runs as root for one connection of /run/muda-data.sock,
 which only the first user may use: gets the password as one line, answers with one word: open, wrong, missing or failed.
+With one password for all, the sign-in gives it too (pam_exec, which ends it with a zero byte).
 muda-install copies it to /usr/local/lib/muda, so that only root can change it."""
 
+import os
 import pathlib
 import subprocess
 import sys
 
-password = sys.stdin.buffer.readline().rstrip(b"\n")
+password = sys.stdin.buffer.readline().rstrip(b"\n\0")
 answer = "open"
 for line in pathlib.Path("/etc/crypttab").read_text().splitlines():
     cells = line.split()
@@ -22,6 +24,9 @@ for line in pathlib.Path("/etc/crypttab").read_text().splitlines():
     if done.returncode:
         answer = "wrong" if done.returncode == 2 else "failed"
         break
-if answer == "open" and subprocess.run(["systemctl", "start", "muda-data.target"], check=False).returncode:
-    answer = "failed"
+if answer == "open":
+    # The sign-in does not wait for a slow disk; it goes on being opened. The window does wait
+    wait = ["timeout", "15"] if "PAM_TYPE" in os.environ else []
+    if subprocess.run([*wait, "systemctl", "start", "muda-data.target"], check=False).returncode:
+        answer = "failed"
 print(answer, flush=True)

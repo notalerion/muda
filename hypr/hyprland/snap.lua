@@ -32,6 +32,7 @@ local DOUBLE_CLICK_PX  = 6
 local DEFAULT_GAP      = 4
 local DEFAULT_TITLEBAR = 30
 local TITLEBAR_BTN_W   = 138
+local LAYOUTS_REACH    = 360
 
 -- CSD apps draw their own title bars and do not have a hyprbars bar above at.y.
 local CSD_CLASS_PATTERNS = {
@@ -50,6 +51,7 @@ local state = {
     entries          = {},   -- key -> { mode, zone, target, restore, monitor, workspace }
     last_free        = {},   -- key -> rect
     binds_installed  = false,
+    last_layouts     = "clear",
     timer            = nil,
     click_timer      = nil,
     subscriptions    = {},
@@ -677,6 +679,22 @@ function M.clear_preview()
     emit_preview(nil, "", nil)
 end
 
+local function emit_layouts(what)
+    if what ~= state.last_layouts then
+        state.last_layouts = what
+        emit_event("muda-snap>>layouts>>" .. what)
+    end
+end
+
+local function offer_layouts(mon_rect, pos, key)
+    local y = pos.y - mon_rect.y - (mon_rect.reserved and tonumber(mon_rect.reserved.top) or 0)
+    if state.snap and y <= LAYOUTS_REACH then
+        emit_layouts(table.concat({ mon_rect.name, round(pos.x - mon_rect.x), round(y), key }, ","))
+    else
+        emit_layouts("clear")
+    end
+end
+
 -- ── Snap State & Window Manipulation ──────────────────────────
 
 local function win_rect(win)
@@ -1112,6 +1130,7 @@ function M._on_button_press(win_override)
             press_pos     = pos,
             down_rect     = r,
             start_rect    = r,
+            full          = tonumber(win.fullscreen) == 1 and is_on_hyprbars_title(win, pos),
             active        = false,
             resizing      = false,
             resize_nbs    = nil,
@@ -1137,6 +1156,7 @@ function M._on_drag_tick()
     local win = resolve_window(d.key) or d.win
     if not win or win.mapped == false then
         M.clear_preview()
+        emit_layouts("clear")
         state.drag = nil
         stop_drag_timer()
         return
@@ -1176,7 +1196,12 @@ function M._on_drag_tick()
         end
     end
 
-    if not d.active and (dw > 2 or dh > 2) then
+    local moved_x, moved_y = pos.x - d.press_pos.x, pos.y - d.press_pos.y
+    local cursor_moved = math.sqrt(moved_x * moved_x + moved_y * moved_y)
+    -- At the first movement Hyprland makes a maximized window small by itself and puts its middle under the pointer
+    local pulled = d.full and tonumber(win.fullscreen) ~= 1 and cursor_moved >= DRAG_THRESHOLD
+
+    if not d.active and not pulled and (dw > 2 or dh > 2) then
         local own_entry = state.entries[d.key]
         if own_entry and own_entry.mode == "snapped" then
             if not d.resizing then
@@ -1209,14 +1234,11 @@ function M._on_drag_tick()
     end
 
     if not d.active then
-        local cursor_moved = math.hypot and math.hypot(pos.x - d.press_pos.x, pos.y - d.press_pos.y)
-            or math.sqrt((pos.x - d.press_pos.x) ^ 2 + (pos.y - d.press_pos.y) ^ 2)
-
         local is_move = (dx >= 2 or dy >= 2) and dw <= 2 and dh <= 2
         local managed_pull = M.is_managed(win) and cursor_moved >= DRAG_THRESHOLD
             and (dx >= 2 or dy >= 2 or is_on_hyprbars_title(win, d.press_pos))
 
-        if not is_move and not managed_pull then
+        if not is_move and not managed_pull and not pulled then
             return
         end
 
@@ -1225,13 +1247,13 @@ function M._on_drag_tick()
 
         -- Dragging a maximized or snapped window restores its pre-snap size
         -- under the cursor (adapted from Mouse-First DragController.qml).
-        if M.is_managed(win) then
+        if pulled or M.is_managed(win) then
             local monitors = all_monitor_rects()
             local mon_rect = M.monitor_at(monitors, pos.x, pos.y) or (win.monitor and M.monitor_rect(win.monitor))
             if mon_rect then
                 local bar_h = M.titlebar_inset_for(win)
                 local area = M.usable_area(mon_rect, 0, bar_h)
-                local sz = M.restore_size(d.restore_rect, area)
+                local sz = M.restore_size(pulled and cur or d.restore_rect, area)
                 local grab_ratio_x = (d.press_pos.x - d.down_rect.x) / math.max(1, d.down_rect.w)
                 local grab_offset_y = clamp(d.press_pos.y - d.down_rect.y, -bar_h, 32)
                 local restored = M.restore_under_cursor(sz, pos, grab_ratio_x, grab_offset_y, area)
@@ -1268,6 +1290,7 @@ function M._on_drag_tick()
     local mon_rect = M.monitor_at(monitors, pos.x, pos.y)
     if not mon_rect then
         M.clear_preview()
+        emit_layouts("clear")
         d.zone = ""
         d.zone_rect = nil
         d.zone_mon = nil
@@ -1286,6 +1309,7 @@ function M._on_drag_tick()
     d.zone_rect = zr
     d.zone_mon = zr and mon_rect or nil
     emit_preview(d.zone_mon, z, pr)
+    offer_layouts(mon_rect, pos, d.key)
 end
 
 function M._on_button_release()
@@ -1300,6 +1324,10 @@ function M._on_button_release()
     local d = state.drag
     state.drag = nil
     M.clear_preview()
+    if state.last_layouts ~= "clear" then
+        emit_layouts(d and d.active and d.zone == "" and "drop" or "clear")
+        state.last_layouts = "clear"
+    end
 
     if not d then
         return

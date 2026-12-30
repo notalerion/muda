@@ -312,6 +312,25 @@ def main():
         live("room_after", disks)
         results("room_after.txt")
         reported(start(disks, shot=(("menu", 8),), password="disk pass 2"), system_on_the_locked_disk=r"^/ /dev/mapper/muda-root\[/@\] btrfs")
+    elif CASE == "again":
+        disks = {"WIN": copy("win"), "MIX": copy("mix"), "NEW": new("new", 80)}
+        live(CASE, disks, minutes=15)
+        results("again.txt")
+        installed()
+        live("room_after", {"WIN": disks["WIN"]})
+        results("room_after.txt")
+        reported(start({"WIN": disks["WIN"]}, password="disk pass 2"), system_on_the_locked_disk=r"^/ /dev/mapper/muda-root\[/@\] btrfs")
+        for wait in (0, .1, .3):
+            disks = {"WIN": copy("win")}
+            serial = OUT / "again_cut.serial"
+            serial.unlink(missing_ok=True)
+            try:
+                live("again_cut", disks, minutes=5, cut=lambda _: serial.exists() and "TAKING" in serial.read_text(errors="replace") and time.sleep(wait) is None)
+                say(False, "the power was not cut")
+            except Cut:
+                say(True, f"power lost {wait} s after it began to take its partitions away" + (" (it had ended)" if "TAKEN" in serial.read_text(errors="replace") else ""))
+            live("again_after", disks)
+            results("again_after.txt")
     elif CASE == "advanced":
         disks = {"WIN": copy("win"), "MIX": copy("mix"), "NEW": new("new", 80)}
         live("advanced_refused", disks)

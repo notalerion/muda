@@ -1,42 +1,36 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-pragma ComponentBehavior: Bound
-
+// From: upstream/glyph-rice/config/quickshell/glyph/prefs/Prefs.qml, component Act (GPL-3.0)
 import QtQuick
+import ".."
+import "../.."
 
-// A small round button
 Rectangle {
     id: root
 
     property var kit: null
     property string text: ""
-    // Red: this cannot be taken back
     property bool bad: false
-    readonly property color ink: (root.bad ? root.kit?.danger : root.kit?.fg) ?? "#f2f2f2"
-
-    property color textColor: !root.over ? root.ink : root.bad ? "#ffffff" : (root.kit?.cardColor ?? "#0e0e0e")
+    property bool on: false
 
     readonly property bool over: root.enabled && area.containsMouse
+    readonly property bool filled: root.on || (root.bad && root.over)
+    readonly property color strong: (root.bad ? root.kit?.danger : root.kit?.fg) ?? "#f2f2f2"
 
     signal clicked
 
-    width: label.width + 26
-    height: 30
-    radius: 15
-    opacity: root.enabled ? 1 : 0.4
-    color: root.over ? root.ink : "transparent"
-    border.width: 1
-    border.color: (root.bad ? root.kit?.danger : root.kit?.inputBorder) ?? "#2a2a2a"
+    width: label.implicitWidth + 40
+    height: 44
+    radius: 22
+    opacity: root.enabled ? 1 : 0.42
+    color: (root.filled ? root.strong : area.pressed ? root.kit?.quiet : root.over ? root.kit?.trackBg : root.kit?.tile) ?? "#1a1a1a"
 
-    Text {
+    GlyphLabel {
         id: label
 
         anchors.centerIn: parent
         text: root.text
-        color: root.textColor
-        font.family: root.kit?.monoFont ?? "Space Mono"
-        font.pixelSize: 11
+        color: root.filled ? (root.bad ? "#ffffff" : root.kit?.ink ?? "#000000") : root.strong
     }
-
     Tap {
         id: area
 

@@ -6,6 +6,7 @@ import Caelestia.Config
 import Caelestia.I18n
 import Caelestia.Scheme
 import qs.components
+import qs.components.controls
 import qs.modules.nexus
 import qs.services
 
@@ -57,14 +58,81 @@ Column {
     }
 
     spacing: Tokens.spacing.medium
-    width: Tokens.sizes.bar.batteryWidth
+    width: Tokens.sizes.bar.batteryWidth * (Reserve.on ? 1.3 : 1)
+
+    // Backup power: the time is what counts now, no longer the percent
+    Loader {
+        active: Reserve.on
+        visible: active
+        width: parent.width
+
+        sourceComponent: Column {
+            spacing: Tokens.spacing.medium
+
+            StyledText {
+                text: Tr.tr("Backup power")
+                color: Colours.palette.onSurfaceVariant
+            }
+
+            StyledText {
+                width: parent.width
+                wrapMode: Text.WordWrap
+                text: Reserve.leftText
+                color: Reserve.urgent || Reserve.ending ? Colours.palette.error : Colours.palette.onSurface
+                font: Tokens.font.title.large
+            }
+
+            StyledProgressBar {
+                width: parent.width
+                implicitHeight: Tokens.padding.extraSmall
+                value: Reserve.part
+                fgColour: Reserve.urgent || Reserve.ending ? Colours.palette.error : Colours.palette.primary
+            }
+
+            StyledText {
+                width: parent.width
+                wrapMode: Text.WordWrap
+                text: Tr.tr("The battery shows 0%. This is a part kept back for you to save your work. Plug in the charger and everything is as before.")
+                color: Colours.palette.onSurfaceVariant
+                font: Tokens.font.body.small
+            }
+
+            StyledText {
+                visible: text !== ""
+                width: parent.width
+                wrapMode: Text.WordWrap
+                text: Reserve.saving.join("  ·  ")
+                color: Colours.palette.onSurfaceVariant
+                font: Tokens.font.label.small
+            }
+
+            Flow {
+                width: parent.width
+                spacing: Tokens.spacing.small
+
+                TextButton {
+                    visible: Nmcli.wifiEnabled && !Reserve.wifiOff
+                    type: TextButton.Tonal
+                    text: Reserve.wifiGain > 0 ? Tr.tr("Turn Wi-Fi off, +%1 min").arg(Reserve.wifiGain) : Tr.tr("Turn Wi-Fi off")
+                    onClicked: Reserve.turnWifiOff()
+                }
+
+                TextButton {
+                    type: TextButton.Tonal
+                    text: Tr.tr("Shut down now")
+                    onClicked: Reserve.shutDown()
+                }
+            }
+        }
+    }
 
     StyledText {
-        visible: UPower.displayDevice.isLaptopBattery
+        visible: UPower.displayDevice.isLaptopBattery && !Reserve.on
         text: Tr.trCtx("Remaining: %1%", "battery remaining").arg(Reserve.percent) + (Reserve.showReal && Reserve.enabled ? ` (${Tr.tr("Really %1%").arg(Reserve.realPercent)})` : "")
     }
 
     StyledText {
+        visible: !Reserve.on
         width: parent.width
         wrapMode: Text.WordWrap
 
@@ -73,8 +141,6 @@ Column {
             if (!dev.isLaptopBattery)
                 return Tr.tr("Power profile: %1").arg(root.powerProfileToString(PowerProfiles.profile));
 
-            if (Reserve.on)
-                return Reserve.leftText;
             if (UPower.onBattery) {
                 const time = root.formatSeconds(Reserve.secondsLeft);
                 if (time)
@@ -159,6 +225,7 @@ Column {
     StyledRect {
         id: profiles
 
+        visible: !Reserve.on // the least the computer can do is set already
         property string current: {
             const p = PowerProfiles.profile;
             if (p === PowerProfile.PowerSaver)

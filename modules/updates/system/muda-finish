@@ -1,7 +1,8 @@
 #!/usr/bin/python3 -I
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""What the installation could not do without internet: programs, drivers, services, groups. Run by muda-finish.service
-as root, at the start and whenever a network comes up; may be cut off at any time and run again.
+"""What the installation could not do without internet: programs, drivers, services, groups; and an update that was cut off
+is brought to its end (mend in muda-update). Run by muda-finish.service as root, at the start and whenever a network comes up;
+may be cut off at any time and run again.
 
   /var/lib/muda/finish.json   what is left, written by os/installer/muda-install; gone when all is done. Any key may be missing:
       { "packages": [], "choices": ["code"], "services": ["x.service"], "groups": [], "chwd": true }
@@ -51,27 +52,6 @@ def names(job):
     return list(dict.fromkeys(found))
 
 
-def repair(job):
-    """A pacman that was cut off, by a power cut or the end of this service, leaves its lock behind, and maybe a package that
-    is half there: files on the disk, but no description. That one is installed again over its files"""
-    if not update.LOCK.exists():
-        return
-    for maps in glob.glob("/proc/[0-9]*/maps"):
-        try:
-            if "libalpm" in Path(maps).read_text():
-                raise Problem("locked")
-        except OSError:
-            continue
-    half = [d for d in Path("/var/lib/pacman/local").iterdir() if d.is_dir() and not (d / "desc").exists()]
-    if half:
-        job["packages"] = [*(job.get("packages") or []), *(d.name.rsplit("-", 2)[0] for d in half)]
-        job["over"] = True
-        save(job)
-        for folder in half:
-            update.shutil.rmtree(folder)
-    update.LOCK.unlink(missing_ok=True)
-
-
 def packages(job):
     """Everything in one transaction. A name that no longer exists is left out and told"""
     wanted = names(job)
@@ -87,7 +67,7 @@ def packages(job):
         save(job)
     tell(point=job["point"])
     while wanted:
-        code, text, _ = update.upgrade("--needed", *(["--overwrite", "*"] if job.get("over") else []), "--", *wanted, env={"SNAP_PAC_SKIP": "y", "SKIP_AUTOSNAP": "1"} if job["point"] else None)
+        code, text, _ = update.upgrade("--needed", "--", *wanted, env={"SNAP_PAC_SKIP": "y", "SKIP_AUTOSNAP": "1"} if job["point"] else None)
         gone = [n for n in re.findall(r"target not found: (\S+)", text) if n in wanted]
         if not code:
             return
@@ -149,7 +129,6 @@ def finish():
     if not online():
         return
     tell(state="working", step="start")
-    repair(job)
     # Each part leaves the list as soon as it is done
     for part, keys in ((packages, ("packages", "choices")), (drivers, ("chwd",)), (units, ("services",)), (groups, ("groups",))):
         if any(job.get(k) for k in keys):
@@ -169,10 +148,18 @@ def main():
     with update.lock_file() as lock:  # the updates of the desktop hold the same one
         fcntl.flock(lock, fcntl.LOCK_EX)
         battery()
-        if not JOB.exists():
-            return
         try:
-            finish()
+            update.protect()
+        except OSError as e:
+            print(f"the kernels are not protected: {e}")
+        try:
+            # At the start nobody else installs, so a lock is one that was left behind
+            if update.LOCK.exists() or update.CUT.exists():
+                tell(state="working", step="start", name="", done=0, total=0, error="", detail="", choices=[], drivers=False, missing=[], restart=False, point="")
+                update.mend()
+                tell(state="done", step="", name="", restart=True)
+            if JOB.exists():
+                finish()
         except Problem as e:
             # The connection went away, or it is a page to sign in: the next one starts this again
             tell(state="waiting" if e.word == "offline" else "failed", error=e.word, detail=e.detail)

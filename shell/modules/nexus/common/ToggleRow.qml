@@ -10,6 +10,7 @@ StyledSwitch {
     id: root
 
     property string subtext
+    property string picture // of an app; a style may show it
     property alias first: bg.first
     property alias last: bg.last
     readonly property alias bg: bg
@@ -44,6 +45,15 @@ StyledSwitch {
         root.toggled();
     }
 
+    function turn(event: KeyEvent, on: bool): void {
+        const takesArrows = root.useKit && Boolean(kitLoader.item?.arrows);
+        event.accepted = takesArrows && root.checked !== on;
+        if (event.accepted)
+            root.flip(event);
+    }
+
+    Keys.onLeftPressed: event => root.turn(event, false)
+    Keys.onRightPressed: event => root.turn(event, true)
     Keys.onReturnPressed: event => root.flip(event)
     Keys.onEnterPressed: event => root.flip(event)
 

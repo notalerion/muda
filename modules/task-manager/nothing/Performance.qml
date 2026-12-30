@@ -15,10 +15,8 @@ Item {
     ListView {
         id: side
 
-        x: 16
-        y: 12
-        width: Math.min(224, root.width * 0.34)
-        height: parent.height - 28
+        width: Math.min(264, root.width * 0.34)
+        height: parent.height
         clip: true
         spacing: 8
         boundsBehavior: Flickable.StopAtBounds
@@ -34,13 +32,11 @@ Item {
 
             width: side.width
             height: 64
-            radius: 16
+            radius: 32
             color: current ? root.ui.text : entryMouse.containsMouse ? root.ui.hover : root.ui.card
-            border.width: current ? 0 : 1
-            border.color: root.ui.line
 
             Words {
-                x: 16
+                x: 24
                 y: 13
                 width: parent.width - x - value.width - 24
                 ui: root.ui
@@ -49,7 +45,7 @@ Item {
             }
 
             Words {
-                x: 16
+                x: 24
                 y: 34
                 width: parent.width - x - value.width - 24
                 ui: root.ui
@@ -63,7 +59,7 @@ Item {
                 id: value
 
                 anchors.right: parent.right
-                anchors.rightMargin: 14
+                anchors.rightMargin: 22
                 anchors.verticalCenter: parent.verticalCenter
                 ui: root.ui
                 size: 24
@@ -89,9 +85,7 @@ Item {
         anchors.left: side.right
         anchors.leftMargin: 28
         anchors.right: parent.right
-        anchors.rightMargin: 24
-        y: 12
-        height: parent.height - 28
+        height: parent.height
 
         Words {
             width: parent.width

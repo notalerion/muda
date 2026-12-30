@@ -24,7 +24,7 @@ StyledRect {
 
     color: root.kitStyled
         ? SettingsKit.colorValue("cardColor", Colours.tPalette.surfaceContainer)
-        : Colours.tPalette.surfaceContainer
+        : SettingsKit.kit?.bareCards ? "transparent" : Colours.tPalette.surfaceContainer
     border.width: root.kitStyled ? SettingsKit.numberValue("cardBorderWidth", 1) : 0
     border.color: root.kitStyled ? SettingsKit.colorValue("cardBorderColor", "transparent") : "transparent"
 

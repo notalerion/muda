@@ -11,6 +11,7 @@ Rectangle {
     property var ui: null
     property var asked: null
     property alias input: field.text
+    readonly property int corner: ui?.corner ?? 8
 
     function ask(what: var): void {
         root.asked = what;
@@ -45,7 +46,7 @@ Rectangle {
         anchors.centerIn: parent
         width: Math.min(440, parent.width - 32)
         height: words.height + 48 + 80
-        radius: 8
+        radius: root.corner
         color: root.ui.menu
         border.color: root.ui.stroke
         Keys.onEscapePressed: root.answer(root.asked.answers.length - 1)
@@ -82,7 +83,7 @@ Rectangle {
                 visible: (root.asked?.prompt ?? "") !== ""
                 width: parent.width
                 height: 32
-                radius: 4
+                radius: root.corner / 2
                 color: root.ui.control
                 border.color: root.ui.stroke
 
@@ -91,6 +92,7 @@ Rectangle {
 
                     anchors.fill: parent
                     anchors.margins: 8
+                    anchors.leftMargin: root.corner / 2 + 4
                     verticalAlignment: TextInput.AlignVCenter
                     clip: true
                     color: root.ui.text
@@ -106,8 +108,8 @@ Rectangle {
             anchors.bottom: parent.bottom
             width: parent.width
             height: 80
-            bottomLeftRadius: 8
-            bottomRightRadius: 8
+            bottomLeftRadius: root.corner
+            bottomRightRadius: root.corner
             color: root.ui.base
 
             Row {
@@ -127,7 +129,7 @@ Rectangle {
 
                         width: (box.width - 48 - 8 * (root.asked.answers.length - 1)) / root.asked.answers.length
                         height: 32
-                        radius: 4
+                        radius: root.corner / 2
                         color: first ? root.ui.accentColor : root.ui.control
                         border.color: first ? color : root.ui.stroke
                         opacity: answerMouse.pressed ? 0.8 : answerMouse.containsMouse ? 0.9 : 1

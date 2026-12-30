@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Nothing/Glyph lock content part: visual design adapted from glyph-rice lock/LockSurface.qml (GPL-3.0).
-// Engine-hosted Item only (never a window, never registers PAM or WlSessionLock, zero steady-state timers).
+// From: upstream/glyph-rice/config/sddm/glyph/Main.qml (the gauge)
+// Engine-hosted Item only (never a window, never registers PAM or WlSessionLock, one tick a second for the dots while it is seen).
 pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Window
 import Quickshell
 import "../../../styles/nothing"
+import "../../../styles/nothing/glyph"
 
 Item {
     id: root
@@ -44,36 +45,12 @@ Item {
         && root.hostWindow !== null
         && (root.winActive || root.qtApp?.state !== Qt.ApplicationActive)
 
-    readonly property real effW: Math.max(320, root.width > 0 ? root.width : 1280)
-    readonly property real effH: Math.max(360, root.height > 0 ? root.height : 800)
-    readonly property bool portrait: root.effW < root.effH
-    readonly property real uiScale: Math.max(
-        0.55,
-        Math.min(1.0, Math.min(root.effW / (root.portrait ? 900 : 1600), root.effH / (root.portrait ? 1500 : 960)))
-    )
-
-    // Clamp clock pixel size to both width and height so HH:mm never overflows portrait monitors.
-    readonly property int clockPx: Math.max(
-        52,
-        Math.min(240, Math.floor(Math.min(root.effW * 0.21, root.effH * (root.portrait ? 0.14 : 0.25))))
-    )
-
-    readonly property string hhText: {
-        const h = Number(root.services?.clock?.hours ?? 0);
-        return h < 10 ? ("0" + h) : String(h);
-    }
-
-    readonly property string mmText: {
-        const m = Number(root.services?.clock?.minutes ?? 0);
-        return m < 10 ? ("0" + m) : String(m);
-    }
-
     readonly property string formattedDate: {
         const d = root.services?.clock?.date;
         if (d) {
             const locName = String(root.services?.i18n?.locale ?? "").trim();
             const loc = locName !== "" ? Qt.locale(locName) : Qt.locale();
-            return loc.toString(d, loc.name === "en_US" ? "dddd · MMMM d" : "dddd · d MMMM");
+            return loc.toString(d, "ddd · d MMM");
         }
         return String(root.services?.clock?.dateText ?? "");
     }
@@ -83,7 +60,7 @@ Item {
         const temp = String(root.services?.weather?.temp ?? "").trim();
         const desc = String(root.services?.weather?.description ?? "").trim();
         const city = String(root.services?.weather?.city ?? "").trim();
-        if (temp !== "") {
+        if (temp !== "" && !temp.startsWith("--")) {
             const wLabel = desc !== "" ? `${temp} ${desc}` : (city !== "" ? `${temp} ${city}` : temp);
             parts.push(wLabel);
         }
@@ -93,6 +70,26 @@ Item {
             parts.push(artist !== "" ? `${title} — ${artist}` : title);
         return parts.join(" · ");
     }
+
+    readonly property bool canSleep: root.services?.session?.canSuspend === true
+    property bool sleepPicked: false
+
+    property int step: 0
+    property real knurl: 0
+    property real test: 0
+    property real face: 0
+    property bool flash: false
+    readonly property int marks: 32
+    readonly property real level: root.busy ? 0.94 : Math.max(root.test, Math.min(root.shownLength / root.marks, 1))
+    property real needle: root.level
+    Behavior on needle { enabled: root.step >= 3 && Theme.moving; SpringAnimation { spring: 4; damping: 0.26; epsilon: 0.002 } }
+
+    readonly property var facts: [
+        `${root.tr("notifications")} · ${root.notifCount}`,
+        `${root.tr("network")} · ${root.netLabel}`,
+        ...(root.hasBattery ? [`${root.tr("battery")} · ${root.backup ? root.reserve.leftText : `${root.batteryPct}%${root.batteryCharging ? "+" : ""}`}`] : []),
+        `${root.tr("lock")} · ${root.busy ? root.tr("checking") : root.tr("ready")}`
+    ]
 
     readonly property int notifCount: Math.max(0, Number(root.services?.notifications?.count ?? 0))
     readonly property bool hasBattery: Boolean(root.services?.power?.hasBattery)
@@ -111,6 +108,26 @@ Item {
 
     function tr(text: string): string {
         return root.services?.i18n ? root.services.i18n.tr(text) : text;
+    }
+
+    function deg(v: real): real {
+        return -84 + 168 * v;
+    }
+
+    function sleep(): void {
+        root.sleepPicked = false;
+        if (root.canSleep)
+            root.services.session.suspend();
+    }
+
+    function wake(): void {
+        if (Theme.moving) {
+            ignition.restart();
+            return;
+        }
+        root.knurl = 1;
+        root.face = 1;
+        root.step = 4;
     }
 
     function ensureInputFocus(resetTries: bool): void {
@@ -134,7 +151,7 @@ Item {
         root.submittedLength = 0;
         if (root.rawError !== "") {
             root.errorDismissed = false;
-            shakeAnim.restart();
+            denied.restart();
         }
         root.ensureInputFocus(true);
     }
@@ -170,7 +187,7 @@ Item {
     onRawErrorChanged: {
         if (!root.busy && !root.awaitingResult && root.rawError !== "") {
             root.errorDismissed = false;
-            shakeAnim.restart();
+            denied.restart();
         }
     }
 
@@ -186,7 +203,10 @@ Item {
             root.ensureInputFocus(true);
     }
 
-    Component.onCompleted: root.ensureInputFocus(true)
+    Component.onCompleted: {
+        root.ensureInputFocus(true);
+        root.wake();
+    }
 
     Connections {
         target: Qt.application
@@ -215,32 +235,58 @@ Item {
         }
     }
 
-    GlyphPalette {
-        id: pal
-
+    Skin {
         tokens: root.tokens
         services: root.services
     }
 
-    GlyphFonts {
-        id: glyphFonts
+    SequentialAnimation {
+        id: ignition
+
+        PropertyAction { target: root; properties: "knurl,test,face,step"; value: 0 }
+        PauseAnimation { duration: 150 }
+        NumberAnimation { target: root; property: "knurl"; to: 1; duration: 700; easing.type: Easing.InOutSine }
+        PropertyAction { target: root; property: "step"; value: 1 }
+        ParallelAnimation {
+            NumberAnimation { target: root; property: "face"; to: 1; duration: 500; easing.type: Easing.OutQuart }
+            NumberAnimation { target: root; property: "test"; to: 1; duration: 650; easing.type: Easing.OutCubic }
+        }
+        PropertyAction { target: root; property: "step"; value: 2 }
+        PauseAnimation { duration: 150 }
+        NumberAnimation { target: root; property: "test"; to: 0; duration: 600; easing.type: Easing.InOutCubic }
+        PropertyAction { target: root; property: "step"; value: 4 }
     }
 
-    // Wave phase runs strictly while PAM is actively checking a password; 0 Hz at idle.
-    property real busyWave: 0
+    SequentialAnimation {
+        id: denied
 
-    NumberAnimation on busyWave {
+        loops: 3
+        PropertyAction { target: root; property: "flash"; value: true }
+        PauseAnimation { duration: 110 }
+        PropertyAction { target: root; property: "flash"; value: false }
+        PauseAnimation { duration: 90 }
+    }
+
+    property real wave: 0
+
+    NumberAnimation on wave {
         running: root.visible && root.busy
         from: 0
         to: 1
-        duration: 700
+        duration: 600
         loops: Animation.Infinite
     }
 
-    // Solid monochrome lock canvas
+    SystemClock {
+        id: clock
+
+        enabled: root.visible && root.asks
+        precision: SystemClock.Seconds
+    }
+
     Rectangle {
         anchors.fill: parent
-        color: pal.bg
+        color: Theme.bg
     }
 
     MouseArea {
@@ -252,392 +298,404 @@ Item {
         }
     }
 
-    // Top bar: brand mark + notification count on the left, online/offline + battery segments on the right.
     Item {
-        id: topBar
+        id: stage
 
+        readonly property real s: Math.max(0.1, Math.min(root.width / 1800, root.height / 1000, Math.max(root.width / 1920, root.height / 1080)))
+
+        width: root.width / stage.s
+        height: root.height / stage.s
+        scale: stage.s
+        transformOrigin: Item.TopLeft
         opacity: root.asks ? 1 : 0
 
-        anchors {
-            top: parent.top
-            left: parent.left
-            right: parent.right
-            topMargin: Math.max(18, Math.round(28 * root.uiScale))
-            leftMargin: Math.max(20, Math.round(36 * root.uiScale))
-            rightMargin: Math.max(20, Math.round(36 * root.uiScale))
-        }
-        height: 24
+        TextInput {
+            id: pwdInput
 
-        Row {
-            anchors {
-                left: parent.left
-                verticalCenter: parent.verticalCenter
-            }
-            spacing: 12
+            width: 1
+            height: 1
+            opacity: 0
+            focus: true
+            enabled: !root.busy
+            echoMode: TextInput.Password
+            inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText
 
-            DotMark {
-                anchors.verticalCenter: parent.verticalCenter
-                dotColor: pal.fg
-                centerColor: pal.accent
-            }
-
-            GlyphLabel {
-                anchors.verticalCenter: parent.verticalCenter
-                text: root.notifCount > 0
-                    ? (root.notifCount === 1
-                        ? `1 ${root.tr("notification")}`
-                        : `${root.notifCount} ${root.tr("notifications")}`)
-                    : root.tr("locked")
-                px: Math.max(10, Math.round(11 * root.uiScale))
-                color: root.notifCount > 0 ? pal.fg : pal.grey
-            }
-        }
-
-        Row {
-            anchors {
-                right: parent.right
-                verticalCenter: parent.verticalCenter
-            }
-            spacing: 14
-
-            Row {
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: 6
-
-                Rectangle {
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: 6
-                    height: 6
-                    radius: 3
-                    color: root.netConnected ? pal.fg : pal.mute
-                }
-
-                GlyphLabel {
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: root.netLabel
-                    px: Math.max(10, Math.round(11 * root.uiScale))
-                    color: pal.grey
+            onActiveFocusChanged: {
+                if (pwdInput.activeFocus) {
+                    root.focusTries = 0;
+                    root.syncFocusRetryTimer();
+                } else if (root.canTakeFocus) {
+                    root.focusTries = 0;
+                    Qt.callLater(() => root.ensureInputFocus(false));
+                } else {
+                    root.syncFocusRetryTimer();
                 }
             }
 
-            Row {
-                visible: root.hasBattery
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: 8
+            onTextEdited: {
+                if (root.rawError !== "")
+                    root.errorDismissed = true;
+            }
 
-                Rectangle {
-                    visible: root.backup
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: 7
-                    height: 7
-                    radius: 3.5
-                    color: pal.danger
+            onAccepted: root.submitPassword()
+
+            // The space that wakes the screen is no part of the password; a second one is
+            property real keyAt: 0
+
+            Keys.onSpacePressed: event => event.accepted = pwdInput.text === "" && Date.now() - pwdInput.keyAt > 5000
+            Keys.onPressed: event => {
+                const key = event.key;
+                if (!root.sleepPicked) {
+                    root.sleepPicked = key === Qt.Key_Up && root.canSleep;
+                    event.accepted = root.sleepPicked;
+                    return;
                 }
-
-                GlyphSegments {
-                    visible: !root.backup
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: 34
-                    height: 10
-                    count: 5
-                    gap: 2
-                    value: root.batteryPct / 100
-                    onColor: (!root.batteryCharging && root.batteryPct <= 20) ? pal.danger : pal.fg
-                    offColor: pal.s3
-                }
-
-                GlyphLabel {
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: root.backup ? root.reserve.leftText : root.batteryCharging ? `${root.batteryPct}%+` : `${root.batteryPct}%`
-                    px: Math.max(10, Math.round(11 * root.uiScale))
-                    color: root.backup ? pal.fg : (!root.batteryCharging && root.batteryPct <= 20) ? pal.danger : pal.grey
+                if (key === Qt.Key_Return || key === Qt.Key_Enter)
+                    root.sleep();
+                else if (key !== Qt.Key_Up)
+                    root.sleepPicked = false;
+                event.accepted = [Qt.Key_Return, Qt.Key_Enter, Qt.Key_Up, Qt.Key_Down, Qt.Key_Escape].includes(key);
+            }
+            Keys.onReleased: pwdInput.keyAt = Date.now()
+            Keys.onEscapePressed: event => {
+                root.sleepPicked = false;
+                if (pwdInput.text.length > 0) {
+                    pwdInput.text = "";
+                    event.accepted = true;
                 }
             }
         }
-    }
 
-    // Upper-center hero clock, date, and optional weather/media summary
-    Column {
-        id: clockBlock
-
-        opacity: root.asks ? 1 : 0
-
-        anchors {
-            top: topBar.bottom
-            topMargin: Math.max(16, Math.round(root.effH * (root.portrait ? 0.08 : 0.06)))
-            left: parent.left
-            right: parent.right
-            leftMargin: 24
-            rightMargin: 24
+        Image {
+            anchors.fill: parent
+            opacity: root.face
+            fillMode: Image.Tile
+            source: "data:image/svg+xml," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><circle cx="16" cy="16" r="1.5" fill="${Theme.s2}"/></svg>`)
         }
-        spacing: Math.max(8, Math.round(14 * root.uiScale))
-
-        GlyphLabel {
-            anchors.horizontalCenter: parent.horizontalCenter
-            text: root.formattedDate
-            px: Math.max(11, Math.round(13 * root.uiScale))
-            color: pal.grey
-        }
-
-        Row {
-            anchors.horizontalCenter: parent.horizontalCenter
-            spacing: Math.max(2, Math.round(root.clockPx * 0.03))
-
-            GlyphNum {
-                text: root.hhText
-                px: root.clockPx
-                color: pal.fg
-            }
-
-            GlyphNum {
-                text: ":"
-                px: root.clockPx
-                color: root.hasError ? pal.danger : pal.mute
-            }
-
-            GlyphNum {
-                text: root.mmText
-                px: root.clockPx
-                color: pal.fg
-            }
-        }
-
-        GlyphLabel {
-            visible: root.contextLine !== ""
-            width: Math.min(parent.width, 680)
-            anchors.horizontalCenter: parent.horizontalCenter
-            horizontalAlignment: Text.AlignHCenter
-            elide: Text.ElideRight
-            maximumLineCount: 1
-            text: root.contextLine
-            px: Math.max(10, Math.round(12 * root.uiScale))
-            color: pal.grey
-        }
-    }
-
-    // Lower-center authentication cluster: 32-dot avatar ring, user name, dot password pill, status line.
-    Column {
-        id: authBlock
-
-        // Not `visible`: the field keeps the focus, so the first key is not lost
-        opacity: root.asks ? 1 : 0
-
-        readonly property int ringDiameter: Math.max(64, Math.round(92 * root.uiScale))
-        readonly property int pillHeight: Math.max(44, Math.round(56 * root.uiScale))
-        readonly property int pillWidth: Math.max(180, Math.min(Math.round(360 * root.uiScale), Math.floor(root.effW - 48)))
-
-        anchors {
-            horizontalCenter: parent.horizontalCenter
-            bottom: parent.bottom
-            bottomMargin: Math.max(24, Math.round(root.effH * 0.09))
-        }
-        spacing: Math.max(10, Math.round(14 * root.uiScale))
 
         Item {
-            anchors.horizontalCenter: parent.horizontalCenter
-            width: authBlock.ringDiameter
-            height: authBlock.ringDiameter
+            x: stage.width / 2
+            y: stage.height
 
-            GlyphRing {
-                anchors.fill: parent
-                count: 32
-                dotSize: Math.max(4, Math.round(authBlock.ringDiameter * 0.055))
-                value: root.hasError
-                    ? 1.0
-                    : (root.shownLength > 0 ? Math.min(1.0, 0.25 + root.shownLength * 0.08) : 1.0)
-                onColor: root.hasError ? pal.danger : pal.fg
-                offColor: pal.s3
-            }
+            Repeater {
+                model: 121
 
-            GlyphDotAvatar {
-                anchors {
-                    fill: parent
-                    margins: Math.max(12, Math.round(authBlock.ringDiameter * 0.18))
+                Polar {
+                    required property int index
+                    readonly property real late: root.knurl - index / 120
+
+                    a: -90 + index * 1.5
+                    r: 760
+                    width: 2.5
+                    height: 22
+                    visible: late >= 0
+                    color: late < 0.06 && root.knurl < 1 ? Theme.fg : Theme.mute
                 }
-                fgColor: pal.fg
-                dimColor: pal.s3
-                accentColor: pal.accent
-                initial: root.userName
-                activeAccent: root.hasError
             }
-        }
 
-        Text {
-            anchors.horizontalCenter: parent.horizontalCenter
-            textFormat: Text.PlainText
-            text: root.userName
-            color: pal.fg
-            font {
-                family: glyphFonts.ui
-                pixelSize: Math.max(14, Math.round(20 * root.uiScale))
-                weight: Font.Medium
+            Arc {
+                r: 712
+                px: 14
+                text: root.contextLine.length > 56 ? root.contextLine.slice(0, 55) + "…" : root.contextLine
+                color: Theme.fg
+                opacity: root.face
             }
-        }
-
-        // Password pill container with shake offset on error
-        Item {
-            width: authBlock.pillWidth
-            height: authBlock.pillHeight
-            anchors.horizontalCenter: parent.horizontalCenter
 
             Rectangle {
-                id: pwdPill
+                x: -2.5
+                y: -808
+                width: 5
+                height: 24
+                radius: 2.5
+                color: Theme.fg
+                opacity: root.knurl
+            }
 
-                property real shakeOffset: 0
+            Arc {
+                r: 860
+                px: 11
+                opacity: root.face
+                text: `esc · ${root.tr("clear")}      ${root.canSleep ? `↑ · ${root.tr("sleep")}      ` : ""}enter · ${root.tr("unlock")}`
+            }
 
-                x: Math.round(shakeOffset)
-                width: parent.width
-                height: parent.height
-                radius: height / 2
-                color: pal.s1
-                border {
-                    width: 1
-                    color: root.hasError ? pal.danger : (pwdInput.activeFocus ? pal.fg : pal.s3)
+            Arc {
+                r: 845
+                a: -82 + span / 2
+                visible: root.step > 0
+                text: root.facts.map((f, i) => `0${i + 1} ${f}`).join("    ")
+            }
+
+            Arc {
+                r: 845
+                a: 30
+                opacity: root.face
+                text: root.services?.layouts?.active?.mark ?? ""
+            }
+
+            Arc {
+                r: 845
+                a: 52
+                visible: root.canSleep
+                button: true
+                opacity: root.face
+                color: root.sleepPicked ? Theme.fg : Theme.grey
+                text: root.tr("sleep")
+                onHit: root.sleep()
+            }
+
+            Polar {
+                a: 52
+                r: 885
+                width: 4
+                height: 16
+                radius: 2
+                color: Theme.fg
+                visible: root.sleepPicked
+            }
+
+            Repeater {
+                model: root.marks
+
+                Polar {
+                    required property int index
+                    readonly property bool lit: index < Math.round(root.needle * root.marks)
+                    readonly property bool dip: root.busy && Math.abs(index - root.wave * root.marks) < 2
+
+                    a: root.deg((index + 0.5) / root.marks)
+                    r: 610
+                    width: 10
+                    height: 36
+                    radius: 5
+                    visible: root.step >= 1
+                    color: root.flash ? Theme.red : lit && !dip ? Theme.fg : Theme.s3
+
+                    Behavior on color { ColorAnimation { duration: 90 } }
                 }
+            }
 
-                // Real TextInput preserves IME/dead-keys/Compose/Ctrl+U while visual dots draw the Glyph look.
-                TextInput {
-                    id: pwdInput
+            Repeater {
+                model: 5
 
-                    anchors.fill: parent
-                    opacity: 0
-                    focus: true
-                    enabled: !root.busy
-                    echoMode: TextInput.Password
-                    inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText
+                Small {
+                    required property int index
+                    readonly property real a: root.deg(index / 4) * Math.PI / 180
 
-                    onActiveFocusChanged: {
-                        if (pwdInput.activeFocus) {
-                            root.focusTries = 0;
-                            root.syncFocusRetryTimer();
-                        } else if (root.canTakeFocus) {
-                            root.focusTries = 0;
-                            Qt.callLater(() => root.ensureInputFocus(false));
-                        } else {
-                            root.syncFocusRetryTimer();
-                        }
-                    }
+                    x: 658 * Math.sin(a) - width / 2
+                    y: -658 * Math.cos(a) - height / 2
+                    px: 13
+                    text: index * root.marks / 4
+                    opacity: root.face
+                }
+            }
 
-                    onTextEdited: {
-                        if (root.rawError !== "")
-                            root.errorDismissed = true;
-                    }
+            Repeater {
+                model: 60
 
-                    onAccepted: root.submitPassword()
+                Polar {
+                    required property int index
+                    readonly property int second: clock.date.getSeconds()
 
-                    // The space that wakes the screen is no part of the password; a second one is
-                    property real keyAt: 0
+                    a: root.deg(index / 59)
+                    r: 320
+                    width: 5
+                    height: 5
+                    radius: 2.5
+                    opacity: root.knurl
+                    color: index === second ? Theme.fg : index < second ? Theme.mute : Theme.s2
+                }
+            }
 
-                    Keys.onSpacePressed: event => event.accepted = pwdInput.text === "" && Date.now() - pwdInput.keyAt > 5000
-                    Keys.onReleased: pwdInput.keyAt = Date.now()
-                    Keys.onEscapePressed: event => {
-                        if (pwdInput.text.length > 0) {
-                            pwdInput.text = "";
-                            event.accepted = true;
-                        }
+            Item {
+                rotation: root.deg(root.needle + (root.busy ? 0.015 * Math.sin(root.wave * 4 * Math.PI) : 0))
+                opacity: root.step >= 1 ? 1 : 0
+
+                Behavior on opacity { NumberAnimation { duration: 200 } }
+
+                Rectangle {
+                    x: -2
+                    y: -578
+                    width: 4
+                    height: 230
+                    radius: 2
+                    color: Theme.fg
+
+                    Rectangle {
+                        width: 4
+                        height: 44
+                        radius: 2
+                        color: Theme.accent
                     }
                 }
+            }
+
+            Rectangle {
+                x: -8
+                y: -200
+                width: 16
+                height: 16
+                radius: 8
+                color: Theme.accent
+                opacity: 1 - root.face
+            }
+
+            Num {
+                x: -width / 2
+                y: -262
+                opacity: root.face
+                text: `${Theme.hh(clock.date)}:${Qt.formatTime(clock.date, "mm")}`
+                font.pixelSize: 130
+            }
+
+            Small {
+                x: -width / 2
+                y: -128
+                text: root.formattedDate
+                opacity: root.face
+            }
+
+            Text {
+                x: -width / 2
+                y: -102
+                width: Math.min(implicitWidth, 420)
+                elide: Text.ElideRight
+                textFormat: Text.PlainText
+                text: root.userName
+                font { family: Theme.ui; pixelSize: 24 }
+                color: Theme.fg
+                opacity: root.face
+            }
+
+            Small {
+                x: -width / 2
+                y: -56
+                width: Math.min(implicitWidth, 560)
+                elide: Text.ElideRight
+                opacity: root.face
+                color: root.hasError ? Theme.red : Theme.grey
+                text: root.busy ? root.tr("checking...")
+                    : root.sleepPicked ? `enter · ${root.tr("sleep")}      ↓ · ${root.tr("back")}`
+                    : root.hasError ? root.rawError
+                    : root.shownLength > 0 ? root.tr("enter to unlock") : root.tr("enter password")
+            }
+        }
+
+        Column {
+            x: 44
+            y: 36
+            spacing: 6
+            opacity: root.face
+
+            Num {
+                text: "MUDA"
+                font.pixelSize: 34
+            }
+
+            Small {
+                px: 11
+                text: root.tr("locked")
+            }
+        }
+
+        Row {
+            anchors { right: parent.right; rightMargin: 44 }
+            y: 40
+            spacing: 28
+            opacity: root.face
+
+            Repeater {
+                model: [["caps", root.services?.system?.capsLock === true], ["num", root.services?.system?.numLock === true]]
 
                 Row {
-                    id: dotsRow
+                    id: lamp
 
-                    readonly property int rowH: Math.max(16, Math.round(22 * root.uiScale))
+                    required property var modelData
 
-                    anchors.centerIn: parent
-                    height: rowH
-                    spacing: Math.max(8, Math.round(12 * root.uiScale))
+                    spacing: 10
 
-                    Repeater {
-                        id: typedDots
-
-                        model: Math.min(root.shownLength, 16)
-
-                        Rectangle {
-                            required property int index
-
-                            readonly property real dist: Math.abs(root.busyWave * (typedDots.count + 2) - 1 - index)
-
-                            y: Math.round((dotsRow.rowH - height) / 2)
-                            width: Math.max(8, Math.round(10 * root.uiScale))
-                            height: width
-                            radius: width / 2
-                            color: root.hasError ? pal.danger : pal.fg
-                            opacity: (root.busy && dist > 1.2) ? 0.3 : 1.0
-                        }
-                    }
-
-                    GlyphLabel {
-                        visible: root.shownLength > 16
-                        y: Math.round((dotsRow.rowH - height) / 2)
-                        text: `+${root.shownLength - 16}`
-                        px: Math.max(9, Math.round(10 * root.uiScale))
-                        color: root.hasError ? pal.danger : pal.fg
-                    }
-
-                    // Nothing Red active caret (steady: zero periodic blink timers while idle)
                     Rectangle {
-                        visible: !root.busy
-                        y: 0
-                        width: 2
-                        height: dotsRow.rowH
-                        radius: 1
-                        color: pal.accent
-                        opacity: pwdInput.activeFocus ? 1.0 : 0.45
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 8
+                        height: 8
+                        radius: 4
+                        color: lamp.modelData[1] ? Theme.fg : Theme.s3
                     }
 
-                    Repeater {
-                        model: Math.max(0, 6 - root.shownLength)
-
-                        Rectangle {
-                            y: Math.round((dotsRow.rowH - height) / 2)
-                            width: Math.max(8, Math.round(10 * root.uiScale))
-                            height: width
-                            radius: width / 2
-                            color: pal.s3
-                        }
-                    }
-                }
-
-                SequentialAnimation {
-                    id: shakeAnim
-
-                    loops: 2
-
-                    NumberAnimation {
-                        target: pwdPill
-                        property: "shakeOffset"
-                        to: -10
-                        duration: 45
-                    }
-
-                    NumberAnimation {
-                        target: pwdPill
-                        property: "shakeOffset"
-                        to: 10
-                        duration: 75
-                    }
-
-                    NumberAnimation {
-                        target: pwdPill
-                        property: "shakeOffset"
-                        to: 0
-                        duration: 45
+                    Small {
+                        px: 11
+                        text: lamp.modelData[0]
+                        color: lamp.modelData[1] ? Theme.fg : Theme.grey
                     }
                 }
             }
         }
+    }
 
-        GlyphLabel {
-            width: authBlock.pillWidth
-            anchors.horizontalCenter: parent.horizontalCenter
-            horizontalAlignment: Text.AlignHCenter
-            elide: Text.ElideRight
-            maximumLineCount: 1
-            text: root.busy
-                ? root.tr("checking...")
-                : (root.hasError ? root.rawError : root.tr("enter password"))
-            px: Math.max(10, Math.round(11 * root.uiScale))
-            color: root.hasError ? pal.danger : pal.grey
+    component Small: Lb {
+        font.pixelSize: Math.max(px, 10 / stage.s)
+    }
+
+    component Polar: Rectangle {
+        property real a
+        property real r
+
+        x: r * Math.sin(a * Math.PI / 180) - width / 2
+        y: -r * Math.cos(a * Math.PI / 180) - height / 2
+        rotation: a
+    }
+
+    component Arc: Item {
+        id: arc
+
+        property string text
+        property real r
+        property real a: 0
+        property real px: 12
+        property color color: Theme.grey
+        property bool button: false
+        property int over: 0
+        readonly property real size: Math.max(arc.px, 10 / stage.s)
+        readonly property real advance: metrics.advanceWidth + arc.size * 0.14
+        readonly property real span: arc.text.length * arc.advance / arc.r * 180 / Math.PI
+
+        signal hit
+
+        TextMetrics {
+            id: metrics
+
+            text: "M"
+            font { family: Theme.mono; pixelSize: arc.size }
+        }
+
+        Repeater {
+            model: Array.from(arc.text.toUpperCase())
+
+            Text {
+                id: letter
+
+                required property string modelData
+                required property int index
+                readonly property real b: arc.a + (index + 0.5 - arc.text.length / 2) * arc.advance / arc.r * 180 / Math.PI
+
+                x: arc.r * Math.sin(letter.b * Math.PI / 180) - width / 2
+                y: -arc.r * Math.cos(letter.b * Math.PI / 180) - height / 2
+                rotation: letter.b
+                textFormat: Text.PlainText
+                text: letter.modelData
+                font { family: Theme.mono; pixelSize: arc.size }
+                color: arc.button && arc.over > 0 ? Theme.fg : arc.color
+
+                MouseArea {
+                    x: (parent.width - arc.advance) / 2
+                    y: -8
+                    width: arc.advance
+                    height: parent.height + 16
+                    enabled: arc.button
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onContainsMouseChanged: arc.over += containsMouse ? 1 : -1
+                    onClicked: arc.hit()
+                }
+            }
         }
     }
 }

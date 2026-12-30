@@ -419,22 +419,16 @@
     },
     "photos": {
       "category": "apps",
-      "store": "9WZDNCRFJBH4",
       "xdgNames": [
         "accessories-image-viewer",
         "gwenview",
         "org.kde.gwenview"
       ],
-      "uwp": {
-        "packages": [
-          "Microsoft.Windows.Photos_*"
-        ],
-        "prefixes": [
-          "PhotosAppList",
-          "AppList"
-        ]
-      },
       "pe": [
+        {
+          "path": "Windows/SystemResources/shell32.dll.mun",
+          "groupId": 51586
+        },
         {
           "path": "Windows/SystemResources/imageres.dll.mun",
           "groupId": 72

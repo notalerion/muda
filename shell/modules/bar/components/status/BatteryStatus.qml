@@ -1,5 +1,4 @@
 import QtQuick
-import Quickshell
 import Quickshell.Services.UPower
 import Caelestia.Config
 import Caelestia.Scheme
@@ -66,12 +65,5 @@ Item {
         text: Reserve.shortText
         color: Reserve.urgent || Reserve.ending ? Colours.palette.error : Colours.palette.tertiary
         font: Tokens.font.label.small
-    }
-
-    MouseArea {
-        anchors.fill: parent
-        enabled: Reserve.on
-        cursorShape: Qt.PointingHandCursor
-        onClicked: Reserve.togglePanel(root.QsWindow.window?.screen?.name ?? "", "left")
     }
 }

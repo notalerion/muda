@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Clipboard history for the panel (Super+V). cliphist (GPL-3.0) keeps the copies.
 //!
-//!   muda-core clipboard list             JSON: { ok, items: [{ key, kind, text, picture, pinned }] }, newest first
+//!   muda-core clipboard list             JSON: { ok, items: [{ key, kind, text, picture, size, bytes, format, pinned }] }, newest first
 //!   muda-core clipboard copy KEY         put it in the clipboard
 //!   muda-core clipboard paste KEY        the same, then press Ctrl+V in the active window
 //!   muda-core clipboard pin|unpin|delete KEY
@@ -33,6 +33,10 @@ struct About {
     sha: String,
     mime: String,
     text: String,
+    #[serde(default)]
+    size: String,
+    #[serde(default)]
+    bytes: usize,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     time: Option<f64>,
 }
@@ -54,6 +58,15 @@ fn picture_type(data: &[u8]) -> &'static str {
     }
 }
 
+/// "1920×1080" of a PNG, which is what nearly every program copies
+fn size(data: &[u8]) -> String {
+    let side = |at: usize| Some(u32::from_be_bytes(data.get(at..at + 4)?.try_into().ok()?));
+    match (picture_type(data), side(16), side(20)) {
+        ("image/png", Some(wide), Some(high)) => format!("{wide}×{high}"),
+        _ => String::new(),
+    }
+}
+
 fn describe(data: &[u8]) -> About {
     let mime = picture_type(data);
     let text = if mime.is_empty() {
@@ -63,7 +76,7 @@ fn describe(data: &[u8]) -> About {
         String::new()
     };
     let sha = Sha256::digest(data).iter().take(16).map(|b| format!("{b:02x}")).collect();
-    About { sha, mime: mime.into(), text, time: None }
+    About { sha, mime: mime.into(), text, size: size(data), bytes: data.len(), time: None }
 }
 
 /// Whole or not at all
@@ -159,6 +172,9 @@ impl Places {
                 "kind": if about.mime.is_empty() { "text" } else { "image" },
                 "text": about.text,
                 "picture": if about.mime.is_empty() { String::new() } else { picture.to_string_lossy().into_owned() },
+                "size": about.size,
+                "bytes": about.bytes,
+                "format": about.mime.trim_start_matches("image/"),
                 "pinned": !pin.is_empty(),
             })
         };

@@ -36,6 +36,7 @@ libxml2
 librsvg
 kwallet
 kwallet-pam
+accountsservice
 kdeconnect
 lan-mouse
 inter-font

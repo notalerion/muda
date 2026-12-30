@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// How several screens share their desktops, one card with a small drawing for each way
-// (hypr/hyprland/desktops.lua). Same file in the settings of windows and of nothing.
+// From: upstream/glyph-rice/config/quickshell/glyph/prefs/Pick.qml, its pills (GPL-3.0); the small drawings are ours
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -33,13 +32,15 @@ Flow {
         id: screen
 
         property var desktops: []
+        property color strong: root.fg
+        property color soft: root.subfg
 
         width: 62
         height: 40
         radius: 4
         color: "transparent"
         border.width: 1.5
-        border.color: root.subfg
+        border.color: screen.soft
 
         Row {
             anchors.centerIn: parent
@@ -57,14 +58,14 @@ Flow {
                     width: desk.modelData === "" ? 46 : 15
                     height: 22
                     radius: 2
-                    color: desk.index > 0 ? "transparent" : desk.modelData === "" ? root.subfg : root.accent
+                    color: desk.index > 0 ? "transparent" : desk.modelData === "" ? screen.soft : root.accent
                     border.width: desk.index > 0 ? 1 : 0
-                    border.color: root.subfg
+                    border.color: screen.soft
 
                     Text {
                         anchors.centerIn: parent
                         text: desk.modelData
-                        color: desk.index > 0 ? root.fg : Qt.colorEqual(root.accent, "#d71921") ? "#ffffff" : root.accent.hslLightness > 0.5 ? "#000000" : "#ffffff"
+                        color: desk.index > 0 ? screen.strong : Qt.colorEqual(root.accent, "#d71921") ? "#ffffff" : root.accent.hslLightness > 0.5 ? "#000000" : "#ffffff"
                         font.pixelSize: 11
                         font.family: root.kit?.fontFamily ?? "Noto Sans"
                     }
@@ -93,6 +94,8 @@ Flow {
 
             required property var modelData
             readonly property bool chosen: card.modelData.value === root.value
+            readonly property color strong: card.chosen ? (root.kit?.ink ?? "#000000") : root.fg
+            readonly property color soft: card.chosen ? (root.kit?.quiet ?? "#4a4a4a") : root.subfg
 
             width: (root.width - (root.columns - 1) * root.spacing) / root.columns
             height: root.tallest
@@ -111,23 +114,21 @@ Flow {
 
             Rectangle {
                 anchors.fill: parent
-                anchors.margins: 3
+                anchors.margins: 4
                 visible: card.activeFocus
-                radius: Math.max(0, card.radius - 3)
+                radius: card.radius - 4
                 color: "transparent"
                 border.width: 2
-                border.color: root.fg
+                border.color: card.strong
             }
 
-            radius: root.kit?.cardRadius ?? 6
-            color: area.containsMouse ? (root.kit?.cardHover ?? "#22ffffff") : "transparent"
-            border.width: card.chosen ? 2 : 1
-            border.color: card.chosen ? root.accent : (root.kit?.cardBorderColor ?? "#40808080")
+            radius: 32
+            color: (card.chosen ? root.kit?.fg : area.pressed ? root.kit?.quiet : area.containsMouse ? root.kit?.trackBg : root.kit?.tile) ?? "#1a1a1a"
 
             Item {
                 id: picture
 
-                x: 14
+                x: 24
                 width: 136
                 height: 40
                 anchors.verticalCenter: parent.verticalCenter
@@ -141,10 +142,14 @@ Flow {
                 }
                 Screen {
                     desktops: card.modelData.left
+                    strong: card.strong
+                    soft: card.soft
                 }
                 Screen {
                     x: 74
                     desktops: card.modelData.right
+                    strong: card.strong
+                    soft: card.soft
                 }
             }
 
@@ -155,7 +160,7 @@ Flow {
                     left: picture.right
                     leftMargin: 14
                     right: parent.right
-                    rightMargin: 12
+                    rightMargin: 24
                     verticalCenter: parent.verticalCenter
                 }
                 spacing: 2
@@ -166,7 +171,7 @@ Flow {
                     wrapMode: Text.Wrap
                     maximumLineCount: 2
                     elide: Text.ElideRight
-                    color: root.fg
+                    color: card.strong
                     font.pixelSize: 14
                     font.family: root.kit?.fontFamily ?? "Noto Sans"
                 }
@@ -176,7 +181,7 @@ Flow {
                     wrapMode: Text.Wrap
                     maximumLineCount: 4
                     elide: Text.ElideRight
-                    color: root.subfg
+                    color: card.soft
                     font.pixelSize: 12
                     font.family: root.kit?.fontFamily ?? "Noto Sans"
                 }

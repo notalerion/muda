@@ -24,7 +24,7 @@ hl.on("hyprland.start", function()
     end
 
     -- A second disk that is locked alone asks for its password (os/installer/open)
-    hl.exec_cmd("[ ! -S /run/muda-data.sock ] || exec qs -p /usr/lib/muda/current/os/installer/open")
+    hl.exec_cmd("test ! -S /run/muda-data.sock || systemctl -q is-active muda-data.target || exec qs -p /usr/lib/muda/current/os/installer/open")
 
     -- A shared mouse that outlived the last session took the empty desktop for a dummy and moves nothing
     hl.exec_cmd("systemctl --user try-restart lan-mouse.service")

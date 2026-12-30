@@ -29,11 +29,18 @@ Scope {
 
     property bool pickerOpen: false
     property bool warmed: false
+    property string draggedWindow: ""
+    property point dragAt
+    readonly property bool dragging: root.draggedWindow !== ""
+    readonly property bool shown: root.pickerOpen || root.dragging
+    readonly property int openWithin: 48
     property bool previewActive: false
     property real previewX: 0
     property real previewY: 0
     property real previewW: 0
     property real previewH: 0
+
+    property SnapLayoutPicker dragCard: null
 
     readonly property string activeWindowTitle: {
         if (!root.pickerOpen)
@@ -57,6 +64,25 @@ Scope {
             root.bus.close("snap", root.screenName);
         else if (root.bus && root.bus.isOpen("snap", ""))
             root.bus.close("snap", "");
+    }
+
+    function dragOver(at: var): void {
+        const options = root.services?.multitasking;
+        if (options && !(options.get("snap") && options.get("snapBar")))
+            return;
+        const card = root.dragCard;
+        const near = at.y <= root.openWithin || (root.dragging && card !== null
+            && at.y <= card.y + card.height + root.openWithin && Math.abs(at.x - card.x - card.width / 2) <= card.width / 2 + root.openWithin);
+        root.dragAt = Qt.point(at.x, at.y);
+        root.draggedWindow = near ? at.address : "";
+    }
+
+    function dragDone(drop: bool): void {
+        const zone = root.dragCard?.hoveredZone ?? "";
+        const address = root.draggedWindow;
+        root.draggedWindow = "";
+        if (drop && address !== "" && zone !== "")
+            root.services?.wm?.snapWindow?.(address, zone);
     }
 
     function applyZone(zone: string): void {
@@ -153,6 +179,7 @@ Scope {
         if (!root.committed) {
             root.pickerOpen = false;
             root.previewActive = false;
+            root.draggedWindow = "";
         }
     }
 
@@ -218,6 +245,13 @@ Scope {
                     titleMenuLoader.active = true;
                     (titleMenuLoader.item as TitleBarMenu)?.show(req);
                 }
+                return;
+            }
+            if (topic === "snap.layouts") {
+                if (payload.address && screenName === root.screenName)
+                    root.dragOver(payload);
+                else if (root.dragging)
+                    root.dragDone(Boolean(payload.drop));
                 return;
             }
             if (topic !== "snap.preview")
@@ -294,8 +328,8 @@ Scope {
     Loader {
         id: pickerWinLoader
 
-        asynchronous: !root.pickerOpen
-        active: root.committed && (root.warmed || root.pickerOpen)
+        asynchronous: !root.shown
+        active: root.committed && (root.warmed || root.shown)
 
         // qmllint disable uncreatable-type
         sourceComponent: PanelWindow {
@@ -303,7 +337,7 @@ Scope {
             id: pickerWindow
 
             screen: root.screen
-            visible: root.committed && root.pickerOpen
+            visible: root.committed && root.shown
             color: "transparent"
             exclusiveZone: 0
 
@@ -317,13 +351,19 @@ Scope {
             WlrLayershell.namespace: "muda-proto-snap-windows"
             WlrLayershell.layer: WlrLayer.Overlay
             WlrLayershell.exclusionMode: ExclusionMode.Normal
-            WlrLayershell.keyboardFocus: pickerWindow.visible ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+            WlrLayershell.keyboardFocus: pickerWindow.visible && !root.dragging ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+
+            mask: root.dragging ? nowhere : null
+
+            Region {
+                id: nowhere
+            }
 
             Item {
                 id: overlayRoot
 
                 anchors.fill: parent
-                visible: root.pickerOpen
+                visible: root.shown
 
                 readonly property var hoverBox: pickerCard.hoveredZone !== ""
                     ? root.previewBoxForZone(pickerCard.hoveredZone, overlayRoot.width, overlayRoot.height)
@@ -343,8 +383,23 @@ Scope {
                     targetH: overlayRoot.hoverBox ? overlayRoot.hoverBox.h : 0
                 }
 
+                Connections {
+                    target: root
+
+                    function onDragAtChanged(): void {
+                        if (root.dragging)
+                            pickerCard.dragTo(root.dragAt.x - pickerCard.x, root.dragAt.y - pickerCard.y);
+                    }
+
+                    function onDraggingChanged(): void {
+                        pickerCard.dragEnd();
+                    }
+                }
+
                 SnapLayoutPicker {
                     id: pickerCard
+
+                    Component.onCompleted: root.dragCard = pickerCard
 
                     anchors {
                         top: parent.top
@@ -352,6 +407,7 @@ Scope {
                         horizontalCenter: parent.horizontalCenter
                     }
                     services: root.services
+                    dragged: root.dragging
                     portrait: overlayRoot.height > overlayRoot.width
                     activeWindowTitle: root.activeWindowTitle
                     onZoneSelected: zone => root.applyZone(zone)

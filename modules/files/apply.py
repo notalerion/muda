@@ -934,12 +934,16 @@ def write_overlay_kdeglobals_and_qtengine(
     cs_text = load_color_scheme_text(style, mode)
     cs_sections = read_ini_keys(cs_text) if cs_text else {}
 
+    # Letters of the style: its profile file, the same that themes/apply.py gives to the other programs
+    look = ((read_json(THEMES_PROFILES_DIR / f"{style}.json") or {}).get("modes") or {}).get(mode) or {}
+    family, size = (look.get("font") or ["Inter"])[0], int(look.get("font_size") or 10)
+
     changes: dict[str, dict[str, str | None]] = {
         "KDE": {"widgetStyle": qt_style},
         "Icons": {"Theme": icon_theme},
     }
     general_patch: dict[str, str | None] = {
-        "font": "Selawik,9,-1,5,50,0,0,0,0,0" if style == "windows" else "Inter,10,-1,5,50,0,0,0,0,0",
+        "font": f"{family},{size},-1,5,50,0,0,0,0,0",
         "ColorScheme": cs_sections.get("General", {}).get("ColorScheme") or f"Muda{style.title()}{mode.title()}",
     }
     changes["General"] = general_patch
@@ -965,7 +969,7 @@ def write_overlay_kdeglobals_and_qtengine(
         "theme": {
             "style": qt_style,
             "iconTheme": icon_theme,
-            "font": {"family": "Selawik" if style == "windows" else "Inter", "size": 9 if style == "windows" else 10},
+            "font": {"family": family, "size": size},
         }
     }
     if cs_text:

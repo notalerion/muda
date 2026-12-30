@@ -1,0 +1,59 @@
+#!/usr/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# New: mkinitcpio's own 60-mkinitcpio-remove.hook deletes every kernel in /boot before an update begins
+# muda-kernels note | clean   what pacman takes away comes on stdin; clean removes from /boot the noted kernels that are gone
+set -euo pipefail
+shopt -s nullglob
+umask 022
+noted=/run/muda-kernels menu=/boot/grub/grub.cfg
+
+installed() {
+    local base
+    for base in /usr/lib/modules/*/pkgbase; do
+        [[ $(<"$base") == "$1" && -s ${base%pkgbase}vmlinuz ]] && echo "${base%pkgbase}vmlinuz" && return
+    done
+    return 1
+}
+starts() {
+    local source
+    source=$(installed "$1") && cmp -s "$source" "/boot/vmlinuz-$1" && [[ -s /boot/initramfs-$1.img ]]
+}
+another_starts() {
+    local kernel
+    for kernel in /boot/vmlinuz-*; do starts "${kernel#/boot/vmlinuz-}" && return; done
+    return 1
+}
+note() {
+    local path name
+    : >"$noted"
+    while read -r path; do
+        read -r name <"/${path%vmlinuz}pkgbase" || continue
+        [[ $name =~ ^[A-Za-z0-9][A-Za-z0-9._+-]*$ ]] && echo "$name" >>"$noted"
+    done
+}
+renew_menu() {
+    [[ -f $menu ]] || return 0
+    if grub-mkconfig -o "$menu.muda" >/dev/null 2>&1 && grub-script-check "$menu.muda"; then
+        mv "$menu.muda" "$menu"
+    else
+        rm -f "$menu.muda"
+        echo "the start menu could not be made again, it still names the kernel that is gone" >&2
+    fi
+}
+clean() {
+    local name removed=''
+    [[ -f $noted ]] || return 0
+    while read -r name; do
+        installed "$name" >/dev/null && continue
+        another_starts || { echo "no other kernel starts, $name stays in /boot" >&2; continue; }
+        rm -f -- "/boot/vmlinuz-$name" "/boot/initramfs-$name.img" "/boot/initramfs-$name-fallback.img" "/etc/mkinitcpio.d/$name.preset"
+        removed=1
+    done <"$noted"
+    rm -f "$noted"
+    [[ ! $removed ]] || renew_menu
+}
+
+case ${1:-} in
+    note | clean) "$1" ;;
+    *) sed -n '4s/^# //p' "$0" >&2; exit 2 ;;
+esac

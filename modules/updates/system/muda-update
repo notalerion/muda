@@ -9,6 +9,7 @@
   muda-update points                        the restore points there are
   muda-update pacnew show|keep|take FILE    a new version of a settings file under /etc
   muda-update bootmenu                      restore points in the menu of GRUB, by grub-btrfs
+  muda-update protect                       kernels stay in /boot during an update; start install and start undo do it too
   muda-update prepare                       snapper for a btrfs system that has no restore points yet
 
 `start` copies this file to /run/muda-update and goes on as a service of the system: an update replaces parts of
@@ -31,6 +32,7 @@ from pathlib import Path
 
 RUN, KEPT = Path("/run/muda-update"), Path("/var/lib/muda-update")
 STATUS, POINTS, LOG = RUN / "status.json", KEPT / "points.json", Path("/var/log/muda-update.log")
+CUT = KEPT / "cut.json"  # what an installation that was cut off had touched, until it is whole again
 SYNC, LOCK, PACLOG = Path("/var/lib/pacman/sync"), Path("/var/lib/pacman/db.lck"), Path("/var/log/pacman.log")
 TITLE = "Muda: before the update"
 # A wrong one of these locks everybody out or stops the start: only by hand
@@ -177,6 +179,46 @@ def home_inside():
     return os.path.isdir("/home") and os.stat("/home").st_dev == os.stat("/").st_dev and any(os.scandir("/home"))
 
 
+def old_kernels(source):
+    """{ name: version } of the kernels in /boot as the point has them; refused when they cannot be made again from it"""
+    place, names = mounts().get("/boot"), {p.name[len("vmlinuz-"):] for p in Path("/boot").glob("vmlinuz-*")}
+    there = {(d / "pkgbase").read_text().strip(): d.name for d in (source / "usr/lib/modules").glob("*")
+             if (d / "pkgbase").is_file() and (d / "vmlinuz").is_file()}
+    if not place or not names or names - there.keys() or any(glob.glob(f"{d}/EFI/Linux/*.efi") for d in ("/efi", "/boot/efi", "/boot")) or \
+            not (source / "usr/bin/mkinitcpio").exists() or not all(Path(f"/boot/initramfs-{n}.img").is_file() for n in names):
+        raise Problem("boot")
+    return {n: there[n] for n in names}
+
+
+def make_kernels(device, subvolume, root, wanted):
+    """The kernels of a point and their initramfs, made by its own mkinitcpio, beside those in /boot that still start this
+    computer. Returns [(new file, its place)]. The start menu goes by names, so it stays as it is"""
+    made = []
+    inside = RUN / "root"
+    inside.mkdir(exist_ok=True)
+    # The mounts are gone with the namespace, however this ends
+    enter = ('set -e; mount -t btrfs -o "subvol=$2" "$1" "$3"; for d in proc sys dev run; do mount --rbind "/$d" "$3/$d"; done; '
+             'mount -t tmpfs tmpfs "$3/tmp"; mount --bind /boot "$3/boot"; root=$3; shift 3; exec chroot "$root" "$@"')
+    try:
+        for name, version in sorted(wanted.items()):
+            images = [(f"initramfs-{name}.img", ())]
+            if Path(f"/boot/initramfs-{name}-fallback.img").exists():
+                images.append((f"initramfs-{name}-fallback.img", ("-S", "autodetect")))
+            for file, more in images:
+                made.append((Path(f"/boot/muda-new-{file}"), Path(f"/boot/{file}")))
+                must("boot", "unshare", "--mount", "sh", "-c", enter, "sh", device, subvolume, str(inside),
+                     "mkinitcpio", "-k", version, *more, "-g", str(made[-1][0]))
+            made.append((Path(f"/boot/muda-new-vmlinuz-{name}"), Path(f"/boot/vmlinuz-{name}")))
+            shutil.copyfile(root / "usr/lib/modules" / version / "vmlinuz", made[-1][0])
+        if not all(new.stat().st_size for new, _ in made):
+            raise Problem("boot")
+    except (Problem, OSError) as e:
+        for new, _ in made:
+            new.unlink(missing_ok=True)
+        raise e if isinstance(e, Problem) else Problem("boot", str(e))
+    return made
+
+
 def swap(a, b):
     """Two folders change names in one step: there is no moment without a system."""
     libc = ctypes.CDLL(None, use_errno=True)
@@ -202,7 +244,8 @@ def back(ident):
     source, main = Path(f"/.snapshots/{ident}/snapshot"), main_subvolume()
     if home_inside():
         raise Problem("home")
-    if kernel_outside() and kernels(source) != kernels("/"):
+    wanted = old_kernels(source) if kernel_outside() and kernels(source) != kernels("/") else {}
+    if wanted and not main:
         raise Problem("boot")
     if not main:
         must("back", "snapper", "-c", snapper_config(), "rollback", ident)
@@ -224,17 +267,24 @@ def back(ident):
             raise Problem("layout")
         inner = [line.split(" path ", 1)[1] for line in must("back", "btrfs", "subvolume", "list", "-o", str(now)).splitlines() if " path " in line]
         must("back", "btrfs", "subvolume", "snapshot", str(source), str(old))
+        made = []
         try:
             # Taken in the middle of a transaction, and the number of the subvolume is another one now
             (old / "var/lib/pacman/db.lck").unlink(missing_ok=True)
             table = old / "etc/fstab"
             lines = table.read_text().splitlines(keepends=True)
             table.write_text("".join(re.sub(r"subvolid=\d+,|,subvolid=\d+", "", x) if len(x.split()) > 1 and x.split()[1] == "/" else x for x in lines))
+            made = make_kernels(device, str(old.relative_to(top)), old, wanted) if wanted else []
             os.sync()
             swap(old, now)
-        except OSError:
+        except (OSError, Problem):
+            for new, _ in made:
+                new.unlink(missing_ok=True)
             run("btrfs", "subvolume", "delete", str(old))
             raise
+        for new, place in made:
+            new.replace(place)
+        os.sync()
         # Subvolumes inside, such as the restore points themselves, are not part of a point: they move along
         left = []
         for path in inner:
@@ -387,9 +437,74 @@ def upgrade(*more, env=None):
     return code, text, start
 
 
-def install(with_point):
+def installed_by_muda():
+    return Path("/usr/lib/muda/current").exists()
+
+
+def protect():
+    """On a computer that Muda installed, a power cut during an update leaves the kernels in /boot"""
+    if not installed_by_muda():
+        return
+    source, hooks = Path(__file__).resolve().parent, Path("/etc/pacman.d/hooks")
+    files = {source / "muda-kernels": (Path("/usr/local/lib/muda/muda-kernels"), 0o755),
+             **{h: (hooks / h.name, 0o644) for h in (source / "hooks").glob("*.hook")}}
+    for new, (place, mode) in files.items():
+        place.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
+        if not place.is_file() or place.read_bytes() != new.read_bytes():
+            ready = place.with_name(f".{place.name}.new")
+            shutil.copyfile(new, ready)
+            ready.chmod(mode)
+            ready.replace(place)
+    deleting = hooks / "60-mkinitcpio-remove.hook"
+    if not os.path.lexists(deleting):
+        deleting.symlink_to("/dev/null")
+
+
+def mend():
+    """An installation that was cut off, by a power cut or the end of its service, leaves the lock of pacman behind, packages whose
+    hooks never ran (so /boot may have the kernel of before) and maybe one that is half there: files, but no description.
+    All that it touched is installed again and the rest of it done, from the same lists and the cache: that needs no internet.
+    Returns whether there was something to do"""
+    cut = json.loads(CUT.read_text()) if CUT.exists() else {"names": [], "half": []}
     if LOCK.exists():
-        raise Problem("locked")
+        for maps in glob.glob("/proc/[0-9]*/maps"):
+            try:
+                if "libalpm" in Path(maps).read_text():
+                    raise Problem("locked")
+            except OSError:
+                continue
+        began = LOCK.stat().st_mtime
+        touched = [d for d in Path("/var/lib/pacman/local").iterdir() if d.is_dir() and (d.stat().st_mtime >= began or not (d / "desc").exists())]
+        half = [d for d in touched if not (d / "desc").exists()]
+        for key, folders in (("names", touched), ("half", half)):
+            cut[key] = sorted({*cut[key], *(d.name.rsplit("-", 2)[0] for d in folders)})
+        write(CUT, cut)
+        os.sync()  # cut off again, this list is all that tells what is missing
+        for folder in half:
+            shutil.rmtree(folder)
+        LOCK.unlink(missing_ok=True)
+    elif not CUT.exists():
+        return False
+    tell(step="start")
+    known = lambda names: [n for n in names if not run("pacman", "-Si", "--", n)[0]]
+    # Over what is there, but this package alone: pacman began to write it only after it had seen that none of its files
+    # belongs to somebody else, so what lies there now is its own. Settings files that were changed stay (.pacnew)
+    if half := known(cut["half"]):
+        over = ("-dd", "--overwrite", "*", "--", *half)
+        if pacman("-S", *over)[0]:
+            pacman("-Sy", *over)
+    names = known(cut["names"])
+    code, text = pacman("-Su", "--", *names)
+    if code:  # not all of it is in the cache, or the servers have newer ones by now
+        code, text, _ = upgrade("--", *names)
+    if code:
+        raise trouble(text)
+    CUT.unlink()
+    return True
+
+
+def install(with_point):
+    tell(changed=mend())
     if with_point:
         tell(step="point")
         tell(point=point())
@@ -410,19 +525,18 @@ def install(with_point):
         shutil.move(saved, SYNC)
         shutil.rmtree(old, ignore_errors=True)
     shutil.rmtree(saved, ignore_errors=True)
-    tell(changed=began)
+    tell(changed=began or said.get("changed", False))
     if code:
         raise trouble(text)
 
 
 def undo():
+    mend()
     plan = undo_plan()
     if plan["missing"]:
         raise Problem("missing", " ".join(plan["missing"]))
     if not plan["files"]:
         raise Problem("nothing")
-    if LOCK.exists():
-        raise Problem("locked")
     code, text = pacman("-U", *plan["files"])
     if code:
         raise trouble(text)
@@ -482,6 +596,8 @@ def start(verb, ident, rest):
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
             raise Problem("busy") from None
+    if verb in ("install", "undo"):
+        protect()
     mine = RUN / "muda-update"
     shutil.copyfile(__file__, RUN / "new")
     (RUN / "new").chmod(0o755)
@@ -532,6 +648,9 @@ def work(verb, ident, rest):
 def main(args):
     os.umask(0o022)
     match args:
+        case ["protect"]:
+            protect()
+            return {}
         case ["start", verb, ident, *rest]:
             return start(verb, ident, rest)
         case ["points"]:

@@ -73,7 +73,6 @@ Column {
 
     Group {
         kit: root.kit
-        title: root.tr("Diagnostics")
 
         Toggle {
             kit: root.kit
@@ -206,9 +205,8 @@ Column {
             readonly property color lit: root.kit?.trackFill ?? "#f2f2f2"
             readonly property color dark: root.kit?.trackBg ?? "#262626"
 
-            x: 18
             y: 34
-            width: parent.width - 36
+            width: parent.width
             height: 60
             onValuesChanged: requestPaint()
             onLitChanged: requestPaint()

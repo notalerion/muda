@@ -70,10 +70,10 @@
       "wmClasses": ["spectacle", "org.kde.spectacle", "satty"]
     },
     "task-manager": {
-      "name": "",
-      "icon": "",
-      "desktopIds": ["org.kde.plasma-systemmonitor", "io.missioncenter.MissionCenter", "rproc"],
-      "wmClasses": ["plasma-systemmonitor", "org.kde.plasma-systemmonitor", "missioncenter", "io.missioncenter.MissionCenter", "rproc"]
+      "name": "Task Manager",
+      "icon": "utilities-system-monitor",
+      "desktopIds": ["muda-task-manager", "org.kde.plasma-systemmonitor", "io.missioncenter.MissionCenter", "rproc"],
+      "wmClasses": ["muda-task-manager", "plasma-systemmonitor", "org.kde.plasma-systemmonitor", "missioncenter", "io.missioncenter.MissionCenter", "rproc"]
     },
     "services": {
       "name": "Services",

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Nothing/Glyph Task View canvas: responsive window overview, drag-to-workspace,
+// From: upstream/glyph-rice/config/quickshell/glyph/{clip/Clip,launcher/Launcher}.qml (numbers, chips, white choice): window overview, drag-to-workspace,
 // and bottom dot-matrix workspace dock.
 pragma ComponentBehavior: Bound
 
@@ -7,6 +7,7 @@ import QtQuick
 import QtQuick.Layouts
 import Quickshell
 import "../../../styles/nothing"
+import "../../../styles/nothing/glyph"
 
 Item {
     id: contentRoot
@@ -21,6 +22,7 @@ Item {
     property bool draggingWindow: false
     property alias openProgress: motion.progress
     property var hoveredWorkspace: null
+    property int sel: -1
 
     signal closeRequested()
     signal closed()
@@ -157,7 +159,48 @@ Item {
         return out;
     }
 
+    function step(by: int): void {
+        const n = contentRoot.visibleToplevels.length;
+        if (n > 0)
+            contentRoot.sel = contentRoot.sel < 0 ? (by > 0 ? 0 : n - 1) : (contentRoot.sel + by + n) % n;
+        contentRoot.follow();
+    }
+
+    function stepRow(by: int): void {
+        const rows = contentRoot.arrangedToplevels;
+        const at = contentRoot.rowOfSel();
+        if (contentRoot.sel < 0 || !rows[at.row + by])
+            return contentRoot.sel < 0 ? contentRoot.step(by) : undefined;
+        contentRoot.sel = rows.slice(0, at.row + by).reduce((n, r) => n + r.length, 0) + Math.min(at.col, rows[at.row + by].length - 1);
+        contentRoot.follow();
+    }
+
+    function rowOfSel(): var {
+        let left = contentRoot.sel;
+        for (let row = 0; row < contentRoot.arrangedToplevels.length; row++) {
+            if (left < contentRoot.arrangedToplevels[row].length)
+                return { row: row, col: left };
+            left -= contentRoot.arrangedToplevels[row].length;
+        }
+        return { row: 0, col: 0 };
+    }
+
+    function follow(): void {
+        if (contentRoot.sel >= 0)
+            windowListView.positionViewAtIndex(contentRoot.rowOfSel().row, ListView.Contain);
+    }
+
+    function enter(win: var): void {
+        const address = String(win?.address ?? "");
+        if (address !== "" && win.isMinimized)
+            contentRoot.services.wm.restoreWindow(address);
+        else if (address !== "")
+            contentRoot.services.wm.focusWindow(address);
+        contentRoot.closeRequested();
+    }
+
     function open(): void {
+        contentRoot.sel = -1;
         contentRoot.services?.wm?.refresh?.();
         contentRoot.hoveredWorkspace = null;
         contentRoot.draggingWindow = false;
@@ -184,7 +227,26 @@ Item {
             contentRoot.open();
     }
 
-    Keys.onEscapePressed: contentRoot.closeRequested()
+    onVisibleToplevelsChanged: contentRoot.sel = Math.min(contentRoot.sel, contentRoot.visibleToplevels.length - 1)
+    Keys.onPressed: event => {
+        const key = event.key;
+        const chosen = contentRoot.visibleToplevels[contentRoot.sel] ?? null;
+        if (key === Qt.Key_Escape)
+            contentRoot.closeRequested();
+        else if (key === Qt.Key_Right || key === Qt.Key_Tab)
+            contentRoot.step(1);
+        else if (key === Qt.Key_Left || key === Qt.Key_Backtab)
+            contentRoot.step(-1);
+        else if (key === Qt.Key_Down || key === Qt.Key_Up)
+            contentRoot.stepRow(key === Qt.Key_Down ? 1 : -1);
+        else if (chosen && (key === Qt.Key_Return || key === Qt.Key_Enter))
+            contentRoot.enter(chosen);
+        else if (chosen && key === Qt.Key_Delete)
+            contentRoot.services.wm.closeWindow(chosen.address);
+        else
+            return;
+        event.accepted = true;
+    }
 
     PanelMotion {
         id: motion
@@ -222,124 +284,33 @@ Item {
         height: contentRoot.topBarHeight
         spacing: 12
 
-        DotMark {
+        Num {
             Layout.alignment: Qt.AlignVCenter
-            dotColor: contentRoot.theme.fg
-            centerColor: contentRoot.theme.accent
+            text: contentRoot.desktops.find(d => d.id === contentRoot.activeWorkspaceId)?.number ?? 1
+            font.pixelSize: 44
         }
 
-        GlyphLabel {
+        Lb {
             Layout.alignment: Qt.AlignVCenter
-            text: contentRoot.tr("task view")
-            px: 12
-            color: contentRoot.theme.grey
-        }
-
-        Rectangle {
-            Layout.alignment: Qt.AlignVCenter
-            radius: 11
-            color: contentRoot.theme.s1
-            border {
-                width: 1
-                color: contentRoot.theme.s3
-            }
-            implicitWidth: wsBadgeRow.implicitWidth + 16
-            implicitHeight: 24
-
-            Row {
-                id: wsBadgeRow
-
-                anchors.centerIn: parent
-                spacing: 6
-
-                GlyphLabel {
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: contentRoot.tr("ws")
-                    px: 10
-                    color: contentRoot.theme.grey
-                }
-
-                GlyphNum {
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: String(contentRoot.desktops.find(d => d.id === contentRoot.activeWorkspaceId)?.number ?? 1).padStart(2, "0")
-                    px: 15
-                    color: contentRoot.theme.fg
-                }
-            }
+            text: `${contentRoot.tr("desktop")} · ${contentRoot.visibleToplevels.length === 1 ? contentRoot.tr("1 window") : `${contentRoot.visibleToplevels.length} ${contentRoot.tr("windows")}`}`
         }
 
         Item {
             Layout.fillWidth: true
         }
 
-        GlyphLabel {
+        Chip {
             Layout.alignment: Qt.AlignVCenter
-            text: contentRoot.visibleToplevels.length === 1
-                ? contentRoot.tr("1 window")
-                : `${contentRoot.visibleToplevels.length} ${contentRoot.tr("windows")}`
-            px: 11
-            color: contentRoot.theme.grey
-        }
-
-        Rectangle {
             visible: contentRoot.manyScreens
-            Layout.alignment: Qt.AlignVCenter
-            radius: 14
-            color: scopeMa.containsMouse ? contentRoot.theme.s2 : contentRoot.theme.s1
-            border {
-                width: 1
-                color: contentRoot.allScreens ? contentRoot.theme.fg : contentRoot.theme.s3
-            }
-            implicitWidth: scopeLabel.implicitWidth + 20
-            implicitHeight: 28
-
-            GlyphLabel {
-                id: scopeLabel
-
-                anchors.centerIn: parent
-                text: contentRoot.allScreens ? contentRoot.tr("all screens") : contentRoot.tr("this screen")
-                px: 10
-                color: contentRoot.theme.fg
-            }
-
-            MouseArea {
-                id: scopeMa
-
-                anchors.fill: parent
-                hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
-                onClicked: contentRoot.showScreens(contentRoot.allScreens ? "current" : "all")
-            }
+            text: contentRoot.tr("all screens")
+            on: contentRoot.allScreens
+            onTapped: contentRoot.showScreens(contentRoot.allScreens ? "current" : "all")
         }
 
-        Rectangle {
+        Chip {
             Layout.alignment: Qt.AlignVCenter
-            radius: 14
-            color: escMa.containsMouse ? contentRoot.theme.fg : contentRoot.theme.s1
-            border {
-                width: 1
-                color: escMa.containsMouse ? contentRoot.theme.fg : contentRoot.theme.s3
-            }
-            implicitWidth: escLabel.implicitWidth + 20
-            implicitHeight: 28
-
-            GlyphLabel {
-                id: escLabel
-
-                anchors.centerIn: parent
-                text: `esc ${contentRoot.tr("close")}`
-                px: 10
-                color: escMa.containsMouse ? contentRoot.theme.ink : contentRoot.theme.fg
-            }
-
-            MouseArea {
-                id: escMa
-
-                anchors.fill: parent
-                hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
-                onClicked: contentRoot.closeRequested()
-            }
+            text: `esc ${contentRoot.tr("close")}`
+            onTapped: contentRoot.closeRequested()
         }
     }
 
@@ -355,18 +326,16 @@ Item {
         opacity: motion.fade
         spacing: 12
 
-        GlyphNum {
+        Num {
             anchors.horizontalCenter: parent.horizontalCenter
             text: "00"
-            px: 64
-            color: contentRoot.theme.grey
+            font.pixelSize: 96
+            color: Theme.grey
         }
 
-        GlyphLabel {
+        Lb {
             anchors.horizontalCenter: parent.horizontalCenter
-            text: contentRoot.tr("no open windows on this workspace")
-            px: 12
-            color: contentRoot.theme.grey
+            text: contentRoot.tr("no open windows")
         }
     }
 
@@ -436,6 +405,7 @@ Item {
                         theme: contentRoot.theme
                         toplevel: clientGridArea.modelData
                         panelVisible: contentRoot.panelVisible
+                        selected: contentRoot.visibleToplevels[contentRoot.sel]?.address === clientGridArea.modelData.address
                         previewSize: clientGridArea.scaledSize
                         droppable: contentRoot.hoveredWorkspace !== null
                         x: dragHandler.active ? dragHandler.xAxis.activeValue : 0
@@ -476,15 +446,7 @@ Item {
                             }
                         }
 
-                        onActivateRequested: {
-                            if (windowItem.address !== "") {
-                                if (windowItem.isMinimized)
-                                    contentRoot.services.wm.restoreWindow(windowItem.address);
-                                else
-                                    contentRoot.services.wm.focusWindow(windowItem.address);
-                            }
-                            contentRoot.closeRequested();
-                        }
+                        onActivateRequested: contentRoot.enter(windowItem.toplevel)
                     }
                 }
             }
@@ -508,12 +470,9 @@ Item {
             y: (1 - contentRoot.openProgress) * (wsDock.height + 32)
         }
         height: contentRoot.dockHeight
-        radius: 26
-        color: contentRoot.theme.s1
-        border {
-            width: 1
-            color: contentRoot.theme.s3
-        }
+        radius: Theme.corner(44)
+        color: Theme.surf("panels")
+        border { width: 1; color: Theme.rim("panels") }
 
         MouseArea {
             anchors.fill: parent
@@ -527,8 +486,8 @@ Item {
                 top: parent.top
                 bottom: parent.bottom
                 horizontalCenter: parent.horizontalCenter
-                topMargin: 10
-                bottomMargin: 10
+                topMargin: 16
+                bottomMargin: 16
             }
             flickableDirection: Flickable.HorizontalFlick
             orientation: ListView.Horizontal

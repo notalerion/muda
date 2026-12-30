@@ -21,6 +21,7 @@ FloatingWindow {
     property color titleColor: "transparent"
     property bool dark: true
     property string accent: ""
+    property string ramp: ""
     property real clear: 0                  // of the window's own colour, when the style blurs behind windows
     default property alias body: body.data
     readonly property alias overlay: overlay
@@ -73,6 +74,7 @@ FloatingWindow {
             } catch (e) {}
             root.dark = look.mode !== "light";
             root.accent = look.accent || "";
+            root.ramp = look.ramp || "";
             root.clear = look.blur === true ? Math.max(0, Math.min(90, Number(look.clear) || 0)) / 100 : 0;
         }
 

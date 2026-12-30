@@ -94,8 +94,7 @@ Column {
                     Loader {
                         id: pic
 
-                        x: 18
-                        width: parent.width - 36
+                        width: parent.width
                         height: (item as Item)?.implicitHeight ?? 60
                         sourceComponent: root.hw?.lightPicture ?? null
                         onLoaded: {
@@ -219,8 +218,7 @@ Column {
                     Loader {
                         id: field
 
-                        x: 18
-                        width: parent.width - 36
+                        width: parent.width
                         height: 130
                         sourceComponent: root.hw?.colorField ?? null
                         onLoaded: {

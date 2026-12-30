@@ -62,18 +62,12 @@ Column {
             root.power.holdReasons(true);
     }
 
-    // Battery: the number in dots, and twenty segments
-    Rectangle {
+    Item {
         visible: root.battery
         width: root.width
         height: 118
-        radius: root.kit?.cardRadius ?? 16
-        color: root.kit?.cardColor ?? "#0e0e0e"
-        border.width: 1
-        border.color: root.kit?.cardBorderColor ?? "#262626"
 
         Text {
-            x: 18
             y: 14
             text: (root.power?.batteryPercent ?? 0) + "%"
             color: root.kit?.fg ?? "#f2f2f2"
@@ -87,7 +81,6 @@ Column {
 
         Text {
             anchors.right: parent.right
-            anchors.rightMargin: 18
             y: 34
             text: {
                 const left = root.power?.secondsLeft ?? 0;
@@ -108,7 +101,6 @@ Column {
         }
 
         Row {
-            x: 18
             y: 84
             spacing: 4
 
@@ -119,7 +111,7 @@ Column {
                     required property int index
                     readonly property bool lit: index < Math.ceil((root.power?.batteryPercent ?? 0) / 5)
 
-                    width: (root.width - 36 - 19 * 4) / 20
+                    width: (root.width - 19 * 4) / 20
                     height: 14
                     radius: 3
                     color: !lit ? (root.kit?.navActive ?? "#1a1a1a") : (root.power?.batteryPercent ?? 0) <= (root.power?.saverBelow ?? 20) ? (root.kit?.accent ?? "#d71921") : (root.kit?.fg ?? "#f2f2f2")
@@ -326,30 +318,18 @@ Column {
             Group {
                 kit: root.kit
                 z: 1
-                title: [set.where, root.tr("When idle")].filter(Boolean).join(" · ")
+                title: [set.where, root.tr("When idle"), root.tr("Minutes")].filter(Boolean).join(" · ")
 
-                Repeater {
-                    model: [
-                        { key: "dim", title: root.tr("Dim the screen after") },
-                        { key: "screenOff", title: root.tr("Screen off after") },
-                        { key: "lock", title: root.tr("Lock after") },
-                        ...(root.canSleep ? [{ key: "sleep", title: root.tr("Sleep after") }] : []),
-                        ...(root.canHibernate ? [{ key: "hibernate", title: root.tr("Hibernate after") }] : [])
-                    ]
-
-                    Choice {
-                        required property var modelData
-
-                        kit: root.kit
-                        title: modelData.title
-                        value: set.plan[modelData.key] ?? 0
-                        otherText: root.span(value)
-                        choices: [60, 120, 180, 300, 600, 900, 1200, 1800, 2700, 3600, 7200, 10800, 18000, 0].map(s => ({
-                                    text: s > 0 ? root.span(s) : root.tr("Never"),
-                                    value: s
-                                }))
-                        onPicked: v => root.power.setPlan(set.modelData, modelData.key, v)
-                    }
+                IdleLine {
+                    kit: root.kit
+                    events: [
+                        { key: "dim", title: root.tr("Dim the screen") },
+                        { key: "lock", title: root.tr("Lock") },
+                        { key: "screenOff", title: root.tr("Screen off") },
+                        ...(root.canSleep ? [{ key: "sleep", title: root.tr("Sleep") }] : []),
+                        ...(root.canHibernate ? [{ key: "hibernate", title: root.tr("Hibernate") }] : [])
+                    ].map(e => ({ key: e.key, title: e.title, seconds: set.plan[e.key] ?? 0 }))
+                    onPicked: (key, seconds) => root.power.setPlan(set.modelData, key, seconds)
                 }
             }
 

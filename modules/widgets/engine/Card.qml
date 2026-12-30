@@ -173,7 +173,7 @@ Item {
                 live: root.live
                 calm: Number(root.engine.services?.system?.motionScale ?? 1)
                 shadow: root.bare && root.grid === 0 ? 0.55 : 0
-                shade: (root.free ? context.settings.tone !== "black" : root.look.fg.hslLightness > 0.5) ? "#000000" : "#ffffff"
+                shade: (root.widget?.ink ? Qt.color(root.widget.ink).hslLightness > 0.5 : root.free ? context.settings.tone !== "black" : root.look.fg.hslLightness > 0.5) ? "#000000" : "#ffffff"
                 size: Qt.vector2d(Math.max(1, width * root.scale), Math.max(1, height * root.scale))
             }
 

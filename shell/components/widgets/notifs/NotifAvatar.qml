@@ -203,7 +203,8 @@ Item {
         fillMode: Image.PreserveAspectFit
         fadeInLargeAnim: Anim.DefaultEffects
 
-        layer.enabled: root.shownIcon.endsWith("symbolic")
+        // The signs of a battery are of one dark colour too, without that name
+        layer.enabled: root.shownIcon.endsWith("symbolic") || /^battery\b/.test(root.shownIcon)
         layer.effect: Colouriser {
             sourceColor: analyser.dominantColour
             colorizationColor: root.iconColour

@@ -1,0 +1,438 @@
+#!/usr/bin/env python3
+"""The bus: takes all notes of tools/eye/use that lie there, one or twenty, tries them in one sandbox that stays open, and
+leaves again at once with those that came meanwhile. It answers only when something is wrong: build/eye/stop/*.answer, which
+tools/eye/hook.py hands to who left the note. `use` starts it; after 15 minutes without a note it ends.
+
+A lot is sorted by copy of the tree and by style, so that each is loaded once. The same note by several runs once, the same
+fault in several is said once. What fails is tried a second time in a new shell before it is said. After each note panels,
+windows and settings are put back; what cannot be put back gets a new shell. build/eye/hold: no sandbox while it exists.
+New: tools/eye/eye looks and this uses; the sandbox, its log and the reading of faults are taken from there.
+"""
+import collections, fcntl, glob, importlib.machinery, importlib.util, json, os, re, shlex, subprocess, sys, time
+
+sys.dont_write_bytecode = True
+HERE = os.path.dirname(os.path.realpath(__file__))
+loader = importlib.machinery.SourceFileLoader("eye", f"{HERE}/eye")
+eye = importlib.util.module_from_spec(importlib.util.spec_from_loader("eye", loader))
+loader.exec_module(eye)
+eye.NAME = "bus"  # its sandbox
+
+ROOT = os.path.dirname(os.path.realpath(f"{eye.ROOT}/build"))
+STOP, HOLD = f"{ROOT}/build/eye/stop", f"{ROOT}/build/eye/hold"
+# setups.json is left out of the comparison: the shell writes there by itself what the other files say
+LIMIT, SOON, REST = 10, 3, 900  # seconds: for a note in one style, for something to come, without notes until it ends
+KEEP = "muda-run/config muda-run/state/caelestia/scheme.json"  # what a note may change and the next must not find changed
+
+# A style opens a panel of its own and sets the drawer back to 0: then its layer says that it is open
+OPEN = "isopen() { case $1 in " + " ".join(f"{panel}) s={slot};;" for slot, panel in eye.SLOTS.items()) + ' *) s=-;; esac; ' \
+       '[ "$(q drawers isOpen $1)" = 1 ] || hyprctl -j layers | grep -q "muda-proto-$s-"; }; '
+
+# Inside the sandbox. Panels first, then windows, then settings; status 1: needs a new shell
+BACK = """
+for p in $(q drawers list); do [ "$(isopen $p; echo $?)" = "$(grep -qx "$p" /tmp/bus/panels; echo $?)" ] || q drawers toggle $p; done
+n=0; while a=$(hyprctl -j clients | jq -r '.[].address' | grep -vxFf /tmp/bus/windows | head -n 1); [ "$a" ]; do
+    n=$((n + 1)); [ $n -lt 9 ] || exit 1
+    hyprctl eval "hl.dispatch(hl.dsp.window.close({ window = \\"address:$a\\" }))"; sleep 0.2
+done
+hyprctl eval 'hl.dispatch(hl.dsp.focus({ workspace = "1" }))'
+cd ~ && for f in $KEEP; do diff -rq -x setups.json "$f" "/tmp/bus/$f" || exit 1; done
+q profile status
+"""
+# It locks itself while nobody uses it, or a note did: nothing can be tried then. The pointer wakes a dark screen
+AWAKE = f"""{ROOT}/tools/nested/pointer move 960 600
+[ "$(q lock isLocked)" = false ] || {{ q lock unlock; until-ok 4 sh -c 'qs ipc --pid "$(pgrep -xo qs)" call lock isLocked | grep -q false'; }}"""
+PUT_BACK = 'cd ~ && [ ! -d /tmp/bus ] || for f in $KEEP; do rm -rf "$f"; cp -a "/tmp/bus/$f" "$f"; done; '
+REMEMBER = 'cd ~ && rm -rf /tmp/bus; mkdir /tmp/bus; for f in $KEEP; do mkdir -p "/tmp/bus/$(dirname "$f")"; cp -a "$f" "/tmp/bus/$f"; done; ' \
+           'for p in $(q drawers list); do ! isopen $p || echo "$p"; done >/tmp/bus/panels; ' \
+           "{ echo -; hyprctl -j clients | jq -r '.[].address'; } >/tmp/bus/windows"
+
+
+class Closed(Exception):
+    """the whole sandbox went away"""
+
+
+class Blind(Exception):
+    """a step cannot be asked at all"""
+
+
+def say(*words):
+    print(time.strftime("%H:%M:%S"), *words, flush=True)
+
+
+def inside(script, limit=30):
+    """the limit counts in the sandbox too, else the next question waits behind this one"""
+    code, text = eye.lab("do", "bus", "timeout", "-k", "1", str(limit), "sh", "-c", f'KEEP="{KEEP}"; {eye.CALL}{OPEN}{script}', limit=limit + 15)
+    if code == 3 and "lab: bus" in text:
+        raise Closed(text[-200:])
+    return code, re.sub(r"\x1b\[[0-9;]*m", "", text).strip()
+
+
+def opened():
+    """its sandbox, at most 2 GB"""
+    if eye.free() < 6:
+        why = f"the notes wait: {eye.free():.1f} GB of memory free, 6 needed"
+        with open(f"{STOP}/waits", "w", encoding="utf-8") as f:  # `use` says it to who leaves a note
+            f.write(why)
+        return False
+    if os.path.exists(f"{STOP}/waits"):
+        os.remove(f"{STOP}/waits")
+    r = subprocess.run(["systemd-run", "--user", "--scope", "-q", "-p", "MemoryMax=2G", "-p", "MemorySwapMax=0", eye.LAB, "start", "bus", "--dots"],
+                       capture_output=True, text=True)
+    if r.returncode:
+        say("no sandbox:", (r.stdout + r.stderr)[-300:])
+    return not r.returncode
+
+
+def seeing():
+    """what the shell is started with so that tools/eye/see can read it; without it only `text` cannot be tried"""
+    r = subprocess.run([f"{eye.ROOT}/tools/eye/see", "build"], capture_output=True, text=True)
+    if r.returncode:
+        say("see:", r.stderr[-300:])
+        return ""
+    return f"export QT_PLUGIN_PATH={r.stdout.strip()} QT_QPA_GENERIC_PLUGINS=muda-see; "
+
+
+class Shell:
+    """the shell in the sandbox: which copy, which style, and whether the next note can use it as it is"""
+    tree = style = None
+    seen = 0
+
+    def load(self, tree, style, anew=False):
+        """"" or what is wrong"""
+        now = eye.files(tree)
+        if anew or tree != self.tree or now != self.files:
+            self.tree, self.style, self.files = tree, None, now
+            inside("for p in $(hyprctl -j clients | jq -r '.[].pid'); do kill $p; done; pkill -x qs && until-ok 5 sh -c '! pgrep -x qs'; "
+                   f"{PUT_BACK}{SEEING}{tree}/tools/nested/lab fresh", 60)
+            self.seen = 0
+            if inside("q profile status")[0]:
+                self.tree = None
+                return "the shell does not start: " + " / ".join(l[:160] for l in eye.log()[-3:])
+        if inside(AWAKE)[0]:
+            eye.lab("stop", "bus")
+            raise Closed("it stays locked")  # a new one; the note is tried again there
+        if style != self.style:
+            done = "idle" if style == "default" else "ready"
+            code, text = inside(f"q profile switchTo {style}; until-ok 8 sh -c 'qs ipc --pid \"$(pgrep -xo qs)\" call profile status | grep -q {done}' "
+                                f"|| exit 1; drawn 4; {REMEMBER}")
+            if code:
+                self.tree = None
+                return f"the style {style} does not load: {text[-200:]}"
+            self.style = style
+        self.seen = len(eye.log())
+        return ""
+
+    def back(self):
+        code, text = inside(BACK, 15)
+        if code:
+            say("new shell, not put back:", text[-200:])
+            self.tree = None
+
+
+def parts(steps):
+    """the steps as the sandbox runs them: [(words, script, seconds to wait for it to be right)]"""
+    out, hand = [], []
+
+    def give():
+        if hand:
+            words = [w for s in hand for w in s]
+            out.append((" ".join(words), f"{ROOT}/tools/nested/pointer {shlex.join(words)} && {{ drawn 2; true; }}", 0))
+            hand.clear()
+
+    for s in steps:
+        if s[0] == "open":
+            give()
+            panel, _, page = s[1].partition(":")
+            if panel == "settings":
+                script = (f"hyprctl eval \"hl.dispatch(hl.dsp.event('muda-shell>>settings>>{page}'))\"; "
+                          "until-ok 5 sh -c 'hyprctl -j activewindow | grep -q quickshell' && { drawn 3; true; }")
+            else:
+                script = f"isopen {panel} || q drawers toggle {panel}; drawn 3; isopen {panel} || {{ echo 'it does not open'; exit 1; }}"
+            out.append((" ".join(s), script, 0))
+        elif s[0] == "text":
+            give()
+            out.append((" ".join(s), s[1], SOON))
+        else:
+            hand.append(s)
+    give()
+    return out
+
+
+def plain(text):
+    return re.sub(r"\s+", "", text).casefold()
+
+
+def ride(shell, note):
+    """one note in the style that is loaded: None, or {step, came}"""
+    end, every = time.time() + LIMIT, shell.files
+    todo = parts(note["steps"]) + ([("--expect " + note["expect"], note["expect"], SOON)] if note["expect"] else [])
+    bad = None
+    for words, script, soon in todo:
+        until = time.time() + soon
+        while True:
+            left = int(end - time.time())
+            if left < 1:
+                bad = {"step": words, "came": f"not done within {LIMIT} s"}
+                break
+            if words.startswith("text "):
+                code, came = inside(f"{eye.ROOT}/tools/eye/see", left)
+                if code:
+                    raise Blind(f"not tried, the words on the screen cannot be read: {came[-200:]}")
+                came = "\n".join(l.split("\t")[-1] for l in came.splitlines())  # window, place, text
+                if plain(script) in plain(came):
+                    break
+                came = "these words are not on the screen. To read are: " + " | ".join(came.splitlines())[:300]
+            else:
+                code, came = inside(script, left)
+                if not code:
+                    break
+                came = came[-300:] or f"status {code}"
+            if time.time() >= until:
+                bad = {"step": words, "came": came}
+                break
+            time.sleep(0.2)
+        if bad:
+            break
+    lines = eye.log()
+    # What the use of it wrote into the log is a fault even when the steps went well
+    found = list(eye.faults(lines[shell.seen:], shell.tree, every))
+    if inside("q profile status", 5)[0]:
+        bad = {"step": bad["step"] if bad else todo[-1][0], "came": "the shell is gone. Its last words: " + " / ".join(l[:160] for l in lines[-3:])}
+        shell.tree = None
+    elif found and not bad:
+        f = found[0]
+        bad = {"step": "in the log", "came": f"{f['file']}:{f['line']} {f['text']}"}
+    if bad:
+        bad["picture"] = f"{STOP}/{note['id']}-{shell.style}.png"
+        if shell.tree is None or inside(f"grim -l 1 -o WAYLAND-1 {bad['picture']}", 5)[0]:
+            bad["picture"] = ""
+    return bad
+
+
+def attempt(shell, tree, style, note):
+    """twice before it counts: a fault that a new shell does not show came from somewhere else"""
+    for anew in (False, True):
+        wrong = shell.load(tree, style, anew)
+        bad = {"step": "start", "came": wrong, "picture": ""} if wrong else ride(shell, note)
+        if shell.tree:
+            shell.back()
+        if not bad:
+            return None
+        say(style, "|", note["what"], "|", bad["step"], "|", bad["came"][:160].replace("\n", " "))
+    return bad
+
+
+def answer(faults):
+    """[(note, style, bad)] to who left the notes: the same fault once, with all it concerns"""
+    same = collections.defaultdict(list)
+    for note, style, bad in faults:
+        same[note["tree"], bad["step"], bad["came"]].append((note, style, bad))
+    for (tree, step, came), hits in same.items():
+        whats = list(dict.fromkeys(n["what"] for n, _, _ in hits))
+        text = f"{'; '.join(whats[:6])} ({', '.join(dict.fromkeys(s for _, s, _ in hits))}), files of {tree or 'main'}\n  step: {step}\n  came: {came}"
+        picture = next((b["picture"] for _, _, b in hits if b["picture"]), "")
+        if picture:
+            text += f"\n  picture: {picture}"
+        if len(whats) > 1:
+            text += f"\n  The same in {len(whats)} notes: look for one cause, in what they share."
+        for session, name in {(w["session"], w["name"]) for n, _, _ in hits for w in n["by"]}:
+            path = f"{STOP}/{session or 'nobody'}.{time.time_ns()}"
+            with open(path + ".new", "w", encoding="utf-8") as f:
+                f.write(text)
+            os.replace(path + ".new", path + ".answer")
+            say("to", name or session[:8], text.replace("\n", " "))
+
+
+def bring(woken):
+    """an answer that nobody took: a message wakes who rests; of who is gone it goes to the ticket, for the next one there"""
+    waits = [p for p in glob.glob(f"{STOP}/*.answer") if p not in woken and "/ticket-" not in p and time.time() - os.path.getmtime(p) > 20]
+    if not waits:
+        return
+    env = {**os.environ, "HCOM_DIR": f"{ROOT}/.hcom"}
+    try:
+        r = subprocess.run(["hcom", "list", "--json"], capture_output=True, text=True, timeout=20, env=env)
+        listed = {re.sub(r"\W", "", a["session_id"]): a for a in json.loads(r.stdout) if a.get("session_id")}
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return
+    for p in waits:
+        session = os.path.basename(p).split(".")[0]
+        if session in listed:
+            if listed[session]["status"] == "listening":
+                woken.add(p)
+                subprocess.run(["hcom", "send", "@" + listed[session]["name"], "--from", "bus", "--intent", "inform", "--",
+                                "The bus found a fault in what you left a note for. You get it with your next command."],
+                               capture_output=True, timeout=20, env=env)
+            continue
+        talk = next((t for t in glob.glob(os.path.expanduser("~/.claude/projects/*muda*/*.jsonl"))
+                     if re.sub(r"\W", "", os.path.basename(t)[:-6]) == session), "")
+        if talk and time.time() - os.path.getmtime(talk) < 300:
+            continue  # an agent without hcom, still at work
+        ticket = None
+        if talk:
+            with open(talk, encoding="utf-8", errors="replace") as f:
+                ticket = re.search(r"docs/(?:goals|tasks|fixes)/(\d[\w-]+)\.md", f.read(200_000))
+        if ticket:
+            os.replace(p, f"{STOP}/ticket-{ticket[1]}.{time.time_ns()}.answer")
+        else:
+            woken.add(p)
+            say("nobody to tell:", p)
+
+
+def lot(shell, paths):
+    begun, notes = time.time(), {}
+    for p in paths:
+        try:
+            with open(p, encoding="utf-8") as f:
+                n = json.load(f)
+        except (OSError, ValueError):
+            os.replace(p, p + ".bad")
+            continue
+        key = json.dumps([n["tree"], n["steps"], n["expect"], sorted(n["styles"])])
+        notes.setdefault(key, {**n, "by": [], "paths": []})
+        notes[key]["by"].append({"session": n["session"], "name": n["name"]})
+        notes[key]["paths"].append(p)
+    jobs = []
+    for n in notes.values():
+        tree = f"{ROOT}/build/trees/{n['tree']}" if n["tree"] else ROOT
+        if not os.path.exists(f"{tree}/.git"):  # the copy is gone, its work is in the main tree
+            tree, n["tree"] = ROOT, ""
+        jobs += [(tree, eye.STYLES.index(s), n) for s in n["styles"]]
+    jobs.sort(key=lambda j: (j[0], j[1], j[2]["at"]))
+    faults, left = [], collections.Counter(id(n) for _, _, n in jobs)
+    for tree, s, n in jobs:
+        if os.path.exists(HOLD):
+            break
+        try:
+            bad = attempt(shell, tree, eye.STYLES[s], n)
+        except Blind as e:  # said too: silence means that it works
+            bad = {"step": "text", "came": str(e), "picture": ""}
+            shell.tree = None
+        except Closed as e:  # once is chance; all others stay for the next lot
+            say("the sandbox closed at:", n["what"], "|", e)
+            if not n.get("closed"):
+                for p in n["paths"]:
+                    with open(p, encoding="utf-8") as f:
+                        again = {**json.load(f), "closed": True}
+                    with open(p + ".new", "w", encoding="utf-8") as f:
+                        json.dump(again, f)
+                    os.replace(p + ".new", p)
+                break
+            bad = {"step": "all", "came": "the whole sandbox closed at this, twice", "picture": ""}
+            faults.append((n, eye.STYLES[s], bad))
+            left[id(n)] = 0
+            for p in n["paths"]:
+                os.remove(p)
+            break
+        if bad:
+            faults.append((n, eye.STYLES[s], bad))
+        left[id(n)] -= 1
+        if not left[id(n)]:
+            for p in n["paths"]:
+                os.remove(p)
+    answer([f for f in faults if not left[id(f[0])]])  # a note that was cut short is tried whole the next time
+    say(f"{len(paths)} notes, {len(notes)} different, {len({j[0] for j in jobs})} copies, {len(faults)} faults, {time.time() - begun:.0f} s, "
+        f"the oldest waited {time.time() - min([n['at'] for n in notes.values()], default=begun):.0f} s")
+
+
+BORN = os.stat(__file__).st_mtime_ns
+
+
+def renew():
+    """goes on with its own file as it is now; the sandbox stays open"""
+    if os.stat(__file__).st_mtime_ns != BORN and not subprocess.run(
+            [sys.executable, "-c", "import ast, sys; ast.parse(open(sys.argv[1]).read())", __file__], capture_output=True).returncode:
+        os.execv(sys.executable, [sys.executable, *sys.argv])
+
+
+def machine(paths):
+    """notes for the virtual machine: each begins anew from the machine that was saved before its step (os/iso/vm)"""
+    notes = {}
+    for p in paths:
+        with open(p, encoding="utf-8") as f:
+            n = json.load(f)
+        n = notes.setdefault(json.dumps([n["tree"], n["vm"]]), {**n, "by": [], "paths": []})
+        n["by"].append({k: json.load(open(p, encoding="utf-8"))[k] for k in ("session", "name")})
+        n["paths"].append(p)
+    for n in notes.values():
+        r = subprocess.run(["docker", "ps", "-q", "--filter", "name=^muda-.*-vm$"], capture_output=True, text=True)
+        if eye.free() < 6 or len(r.stdout.split()) > 1 or os.path.exists(HOLD):
+            return  # they stay
+        tree = f"{ROOT}/build/trees/{n['tree']}" if n["tree"] else ROOT
+        if not os.path.exists(f"{tree}/.git"):
+            tree, n["tree"] = ROOT, ""
+        step, cmd = n["vm"]
+        begun, bad = time.time(), None
+
+        def vm(*args, limit):
+            env = {**os.environ, "NAME": "bus", "MEM": "4G", "LIMIT": "600"}
+            try:
+                r = subprocess.run([f"{tree}/os/iso/vm", *args], capture_output=True, text=True, errors="replace", timeout=limit, env=env)
+                return r.returncode, (r.stdout + r.stderr).strip()
+            except subprocess.TimeoutExpired:
+                return 124, f"not done within {limit} s"
+        code, came = vm("from", step, limit=300)
+        if code:
+            bad = {"step": f"--vm {step}", "came": f"not tried, the saved machine does not go on: {came[-300:]}", "picture": ""}
+        else:
+            code, came = vm("run", cmd, limit=660)
+            if code:
+                shot = f"use-{n['id']}"
+                picture = f"{tree}/build/shots/iso-{shot}.png"
+                bad = {"step": cmd, "came": came[-400:] or f"status {code}", "picture": "" if vm("shot", shot, limit=30)[0] else picture}
+        vm("stop", limit=60)
+        for p in n["paths"]:
+            os.remove(p)
+        if bad:
+            answer([(n, "machine", bad)])
+        say(f"machine from {step}, {len(n['paths'])} notes, {'a fault' if bad else 'right'}, {time.time() - begun:.0f} s:", n["what"])
+
+
+def machines():
+    """its own way: a machine takes minutes, and nobody at the desktop waits for it"""
+    last = time.time()
+    while time.time() - last < REST and not os.path.exists(HOLD):
+        renew()
+        paths = sorted(glob.glob(f"{STOP}/*.vmnote"))
+        if paths:
+            machine(paths)
+            last = time.time()
+        time.sleep(5)
+
+
+def main():
+    os.makedirs(STOP, exist_ok=True)
+    one = open(f"{STOP}/lock{'-vm' if 'vm' in sys.argv else ''}", "a")
+    try:
+        fcntl.flock(one, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        return
+    os.set_inheritable(one.fileno(), False)
+    if "vm" in sys.argv:
+        return machines()
+    for p in glob.glob(f"{STOP}/*.png"):
+        if time.time() - os.path.getmtime(p) > 86400:
+            os.remove(p)
+    global SEEING
+    SEEING = seeing()
+    shell, last, asked, woken = Shell(), time.time(), 0, set()
+    while time.time() - last < REST and not os.path.exists(HOLD):
+        renew()
+        paths = sorted(glob.glob(f"{STOP}/*.note"))
+        if paths:
+            if "bus" not in eye.lab("list")[1].split():
+                shell = Shell()
+                if not opened():
+                    time.sleep(10)
+                    last = time.time()  # who left a note counts on it
+                    continue
+            lot(shell, paths)
+            last = time.time()
+        elif time.time() - asked > 20:
+            bring(woken)
+            asked = time.time()
+        time.sleep(0.5)
+    eye.lab("stop", "bus")
+
+
+if __name__ == "__main__":
+    main()

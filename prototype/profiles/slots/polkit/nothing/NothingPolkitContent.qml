@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Nothing/Glyph permission prompt content: monochrome rounded dialog, 32-dot identity ring,
+// From: upstream/glyph-rice/config/quickshell/glyph/{clip/Clip,cal/Cal}.qml (panel, pill, ring, round signs)
 // pill password field (sensitive-data hints, plain text only, never logs/stores passwords).
 pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
 import "../../../styles/nothing"
+import "../../../styles/nothing/glyph"
 
 Item {
     id: contentRoot
@@ -87,13 +88,13 @@ Item {
         }
 
         anchors.fill: parent
-        color: contentRoot.theme.fade(contentRoot.theme.bg, contentRoot.theme.light ? 0.78 : 0.84)
+        color: Theme.scrim
 
         // Centered draggable Nothing dialog on the focused monitor only
         Rectangle {
             id: dialog
 
-            readonly property int dialogWidth: Math.min(440, Math.max(280, scrim.width - 32))
+            readonly property int dialogWidth: Math.min(520, Math.max(280, scrim.width - 32))
             property real dragOffsetX: 0
             property real dragOffsetY: 0
             property real shakeOffset: 0
@@ -110,12 +111,12 @@ Item {
             }
 
             width: dialog.dialogWidth
-            height: dialogCol.implicitHeight + 48
-            radius: 28
-            color: contentRoot.theme.s1
+            height: dialogCol.implicitHeight + 68
+            radius: Theme.corner(44)
+            color: Theme.surf("panels")
             border {
                 width: 1
-                color: contentRoot.hasError ? contentRoot.theme.danger : contentRoot.theme.s3
+                color: contentRoot.hasError ? Theme.red : Theme.rim("panels")
             }
             x: Math.max(8, Math.min(scrim.width - dialog.width - 8, Math.round((scrim.width - dialog.width) / 2 + dialog.dragOffsetX + dialog.shakeOffset)))
             y: Math.max(8, Math.min(scrim.height - dialog.height - 8, Math.round((scrim.height - dialog.height) / 2 + dialog.dragOffsetY)))
@@ -175,58 +176,34 @@ Item {
                     left: parent.left
                     right: parent.right
                     top: parent.top
-                    margins: 24
+                    margins: 34
                 }
-                spacing: 16
+                spacing: 22
 
                 // Top header: DotMark + tracked label + circular close button
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: 10
 
-                    DotMark {
-                        Layout.alignment: Qt.AlignVCenter
-                        dotColor: contentRoot.theme.fg
-                        centerColor: contentRoot.theme.accent
-                    }
-
-                    GlyphLabel {
+                    Lb {
                         Layout.fillWidth: true
                         Layout.alignment: Qt.AlignVCenter
                         elide: Text.ElideRight
                         text: contentRoot.tr("permission request")
-                        px: 11
-                        color: contentRoot.theme.grey
                     }
 
                     Rectangle {
                         id: closeBtn
 
                         Layout.alignment: Qt.AlignVCenter
-                        implicitWidth: 30
-                        implicitHeight: 30
-                        radius: 15
-                        color: closeMa.pressed
-                            ? contentRoot.theme.danger
-                            : (closeMa.containsMouse ? contentRoot.theme.fg : contentRoot.theme.s2)
-                        border {
-                            width: 1
-                            color: closeMa.pressed
-                                ? contentRoot.theme.danger
-                                : (closeMa.containsMouse ? contentRoot.theme.fg : contentRoot.theme.s3)
-                        }
+                        implicitWidth: 44
+                        implicitHeight: 44
+                        radius: 22
+                        color: closeMa.pressed ? Theme.mute : closeMa.containsMouse ? Theme.s3 : Theme.tile("panels")
 
-                        Text {
+                        Icon {
                             anchors.centerIn: parent
-                            textFormat: Text.PlainText
-                            text: "×"
-                            color: closeMa.pressed
-                                ? "#ffffff"
-                                : (closeMa.containsMouse ? contentRoot.theme.ink : contentRoot.theme.fg)
-                            font {
-                                family: contentRoot.theme.fonts.mono
-                                pixelSize: 15
-                            }
+                            text: "\u{F0156}"
                         }
 
                         MouseArea {
@@ -247,18 +224,17 @@ Item {
 
                     Item {
                         Layout.alignment: Qt.AlignTop
-                        implicitWidth: 56
-                        implicitHeight: 56
+                        implicitWidth: 96
+                        implicitHeight: 96
 
-                        GlyphRing {
+                        Ring {
                             anchors.fill: parent
-                            count: 24
-                            dotSize: 3
-                            value: contentRoot.hasError
+                            n: 36
+                            dot: 4
+                            f: contentRoot.hasError
                                 ? 1.0
                                 : (inputField.text.length > 0 ? Math.min(1.0, 0.25 + inputField.text.length * 0.08) : 1.0)
-                            onColor: contentRoot.hasError ? contentRoot.theme.danger : contentRoot.theme.fg
-                            offColor: contentRoot.theme.s3
+                            on: contentRoot.hasError ? Theme.red : Theme.fg
                         }
 
                         GlyphAppIcon {
@@ -268,13 +244,13 @@ Item {
                             iconName: contentRoot.iconName
                             plateColor: contentRoot.theme.s2
                             borderColor: contentRoot.theme.s3
-                            badgeSize: 34
+                            badgeSize: 62
                         }
 
                         GlyphDotAvatar {
                             anchors {
                                 fill: parent
-                                margins: 11
+                                margins: 18
                             }
                             visible: contentRoot.iconName === ""
                             fgColor: contentRoot.theme.fg
@@ -298,7 +274,7 @@ Item {
                             color: contentRoot.theme.fg
                             font {
                                 family: contentRoot.theme.fonts.ui
-                                pixelSize: 17
+                                pixelSize: 22
                                 weight: Font.Medium
                             }
                         }
@@ -313,9 +289,9 @@ Item {
                             color: contentRoot.theme.grey
                             font {
                                 family: contentRoot.theme.fonts.ui
-                                pixelSize: 13
+                                pixelSize: 15
                             }
-                            lineHeight: 1.35
+                            lineHeight: 1.3
                         }
 
                         Text {
@@ -357,23 +333,25 @@ Item {
                     id: inputPill
 
                     Layout.fillWidth: true
-                    implicitHeight: 46
-                    radius: 23
-                    color: contentRoot.theme.s2
-                    border {
-                        width: inputField.activeFocus || contentRoot.hasError ? 2 : 1
-                        color: contentRoot.hasError
-                            ? contentRoot.theme.danger
-                            : (inputField.activeFocus ? contentRoot.theme.fg : contentRoot.theme.s3)
-                    }
+                    implicitHeight: 66
+                    radius: Theme.corner(33)
+                    color: Theme.tile("panels")
+                    border { width: contentRoot.hasError ? 1 : 0; color: Theme.red }
 
                     RowLayout {
                         anchors {
                             fill: parent
-                            leftMargin: 16
-                            rightMargin: 8
+                            leftMargin: 24
+                            rightMargin: 16
                         }
-                        spacing: 8
+                        spacing: 16
+
+                        Icon {
+                            Layout.alignment: Qt.AlignVCenter
+                            text: "\u{F0341}"
+                            color: Theme.grey
+                            font.pixelSize: 22
+                        }
 
                         TextInput {
                             id: inputField
@@ -391,8 +369,13 @@ Item {
                                 : TextInput.Password
                             inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText
                             font {
-                                family: contentRoot.theme.fonts.mono
-                                pixelSize: 14
+                                family: Theme.ui
+                                pixelSize: 22
+                            }
+                            cursorDelegate: Rectangle {
+                                width: 2
+                                color: Theme.accent
+                                visible: inputField.activeFocus
                             }
 
                             KeyNavigation.tab: confirmBtn.enabled ? confirmBtn : cancelBtn
@@ -413,8 +396,8 @@ Item {
                                     : contentRoot.tr("Enter password")
                                 color: contentRoot.theme.grey
                                 font {
-                                    family: contentRoot.theme.fonts.mono
-                                    pixelSize: 13
+                                    family: Theme.ui
+                                    pixelSize: 22
                                 }
                             }
 
@@ -517,7 +500,7 @@ Item {
         property bool primary: false
         signal triggered()
 
-        implicitHeight: 40
+        implicitHeight: 48
         activeFocusOnTab: true
 
         Keys.onReturnPressed: {
@@ -536,7 +519,7 @@ Item {
 
         Rectangle {
             anchors.fill: parent
-            radius: 20
+            radius: Theme.corner(24)
             color: {
                 if (!pill.enabled)
                     return contentRoot.theme.s2;

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Muda's start menu, one part of grub-mkconfig (/etc/grub.d/10_muda): Muda, Windows, the other kernels, and the PC itself.
+# Muda's start menu, one part of grub-mkconfig (/etc/grub.d/10_muda): Muda, the same with the spare kernel, Windows, all kernels, and the PC itself.
 # The usual kernel comes first, -lts after it. /etc/default/muda-windows: the EFI partitions with Windows, one UUID a line, and
 # after it the number of its entry in the firmware when that has to start it.
 set -e
@@ -24,6 +24,8 @@ END
 
 first=$(echo "$kernels" | head -n1)
 entry Muda muda "$first" "initramfs-${first#vmlinuz-}.img" "$args"
+spare=$(echo "$kernels" | sed -n 2p)
+[ -z "$spare" ] || entry 'Muda, spare start' muda "$spare" "initramfs-${spare#vmlinuz-}.img" "$args"
 if [ -r /etc/default/muda-windows ]; then
   while read -r uuid number; do
     cat <<END

@@ -1,16 +1,17 @@
 #!/usr/bin/python3 -I
-"""What Claude Code runs around each step of an agent (.agents-out/hooks.json). Keeps docs/FOCUS.md where words did not.
+"""What Claude Code runs around each step of an agent (.agents-out/hooks.json). Keeps AGENTS.md where words did not.
 
 before a command   one that only waits is refused, with what to do instead. `# why: REASON` in it lets it through
-after a change     notes whose file it is, and hands over what the eye (tools/eye/eye) found in that agent's files
+after a change     notes whose file it is, and hands over what the eye (tools/eye/eye) found in that agent's files and what
+                   the bus (tools/eye/bus) found when it used what a note of that agent names; new comments in code, once for each file
 when it is over    its copy of the tree (tools/tree) goes away if nothing is left in it
-at the end         not over while the eye still sees a fault in its files (asks once)
+at the end         not over while the eye still sees a fault in its files (asks once, and not while something of its own runs in the background)
 """
-import json, os, re, subprocess, sys, time
+import glob, json, os, re, subprocess, sys, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
 DIR = f"{ROOT}/build/eye"
-FULL = 200_000  # words of a conversation after which an agent forgets its aim and slows down: a fresh one goes on
+FULL = 300_000  # words of a conversation after which an agent forgets its aim and slows down: a fresh one goes on
 LONG = 3  # seconds of pause that nobody may stand and wait for
 
 
@@ -26,15 +27,38 @@ def runs(cmd):
     return bare, [BEFORE.sub("", p.strip(), count=1) for p in re.split(r"[;&|\n(){}`]+", bare)]
 
 
-def refusal(cmd, later):
-    if later or "# why:" in cmd:
+def endless(program, cwd):
+    """a search through build/ and its disk images: 1.1 TB of zeros are one line, which grep takes into memory whole"""
+    m = re.match(r"(?:\S*/)?(e?grep|rg)\s+(.*)", program, re.S)
+    if not m or re.search(r"--include|--glob|--type|(^|\s)-\w*[gt]\b", m[2]) or m[1] != "rg" and not re.search(r"(^|\s)(-\w*[rR]|--recursive)", m[2]):
+        return False
+    paths = [w for w in m[2].split() if not w.startswith("-")][1:]  # the first is what is searched
+    if m[1] != "rg" and not paths:
+        paths = ["."]
+    whole = [os.path.normpath(os.path.join(cwd, p)) for p in paths if not re.search(r"\.\w{1,5}$", os.path.basename(p))]
+    # rg leaves out what git ignores, unless it is named
+    return any(re.match(re.escape(ROOT) + r"/build(/iso[^/]*(/|$)|$)", os.path.realpath(p)) or m[1] != "rg" and p == ROOT for p in whole)
+
+
+def refusal(cmd, later, cwd=ROOT):
+    if "# why:" in cmd:
         return ""
     bare, programs = runs(cmd)
+    heavy = False
+    for p in programs:
+        heavy = heavy or endless(p, cwd)
+        if m := re.match(r"cd\s+(\S+)$", p):
+            cwd = os.path.join(cwd, m[1])
+    if heavy:  # in the background too: it once took 20 GB and the desktop with it
+        return ("A search through build/ reads disk images of 1.1 TB as one line and fills the memory. Name the log file, or the kind: "
+                "`grep -r --include='*.log' WORD build/eye`, `rg -g '*.txt' WORD build/iso-disks`.")
+    if later:
+        return ""
 
     def starts(what):
         return any(re.match(what, p) for p in programs)
 
-    if starts(r"\S*tools/build/build\.sh|\S*one-build\b|\S*os/iso/build\b|cargo (build|test)\b|ninja\b|makepkg\b"):
+    if starts(r"\S*tools/build/build\.sh|\S*one-build\b|\S*os/iso/build\b|\S*plugins/\S+/build\.sh\b|cargo (build|test)\b|ninja\b|makepkg\b"):
         return "Building takes minutes. Send it with run_in_background: true and do the next point; you are called when it ends."
     if re.search(r"\b(while|until)\b[^\n]*?\bdo\b.*?\bsleep\b.*?\bdone\b", bare, re.S):
         return ("A loop that looks whether something has ended. Send it with run_in_background: true and do the next point, "
@@ -43,6 +67,9 @@ def refusal(cmd, later):
     if pause >= LONG:
         return (f"{pause:.0f} s of fixed pause. In the sandbox: `drawn` (all stands still) or `until-ok SECONDS CMD`, "
                 "they go on at the right moment. For something long: run_in_background: true. A message wakes you by itself: end your turn.")
+    if starts(r"\S*os/iso/vm\s+(save|installer)\b|\S*os/test/[\w-]+\.sh\b") or any(float(n) > 20 for p in programs for n in re.findall(r"^\S*until-ok\s+(\d+)", p)):
+        return ("Half a minute and more. Send it with run_in_background: true, together with all that comes after it (the picture, the log): "
+                "you are called when it ends, meanwhile the next point.")
     if any(re.fullmatch(r"ls(\s+-\S+)*", p) for p in programs):
         return "A bare `ls` waits here for input until the time is up: name the folder, `ls .`"
     if starts(r"find\s+/(\s|$)"):
@@ -86,6 +113,81 @@ def from_nothing(given):
             "`From: URL or path, what was taken`, or `New: what you looked at and why nothing fits`.")
 
 
+QUOTED = r'"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\''
+SLASHES = r"(?P<note>//[^\n]*|/\*.*?\*/)"
+JS_REGEX = r"(?:(?<=[(,=:\[!&|?{;])|(?<=[(,=:\[!&|?{;] )|(?<=return ))/(?![*/])(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\[\n])+/"
+SCRIPT = rf"{JS_REGEX}|{SLASHES}|{QUOTED}|`(?:\\.|[^`\\])*`"
+CPP = rf'R"(\w*)\(.*?\)\1"|{SLASHES}|{QUOTED}'
+LANGUAGES = {ending: re.compile(rule, re.S | re.M) for ending, rule in {
+    "qml": SCRIPT, "js": SCRIPT, "cpp": CPP, "hpp": CPP,
+    "rs": rf'\bb?r(#*)".*?"\1|{SLASHES}|"(?:\\.|[^"\\])*"|\'(?:\\[^\n]+?|[^\'\\\n])\'',
+    "py": rf'""".*?"""|\'\'\'.*?\'\'\'|(?P<note>#[^\n]*)|{QUOTED}',
+    "sh": r'<<-?\s*(["\']?)(\w+)\1.*?^\s*\2$|\\.|(?<![^\s;(|&])(?P<note>#[^\n]*)|"(?:\\.|[^"\\])*"|\'[^\']*\'',
+    "lua": rf"(?P<note>--\[\[.*?\]\]|--[^\n]*)|\[\[.*?\]\]|{QUOTED}",
+}.items()}
+KEPT = re.compile(r"https?://|SPDX|[Cc]opyright|\b(?:From|New): |why:|qmllint|qmlformat|shellcheck|clang-format|clang-tidy|NOLINT|noqa|"
+                  r"type: ignore|pylint|luacheck|SAFETY:|^#!|^//@|^// namespace\b|^/\*\w+\*/$")
+INTERFACE = re.compile(r"\.rs$|(^|/)services/[^/]+$|^modules/[^/]+/[^/]+$")
+PUBLIC = {"rs": re.compile(r"\s*(?:#\[.*\]\s*)?pub\b"),
+          "qml": re.compile(r" {0,4}(?:(?:readonly|required|default) )*(?:property \S+|function|signal) (?!_)")}
+
+
+def unkept_comments(path, text):
+    ending = path.rpartition(".")[2]
+    if ending not in LANGUAGES:
+        return []
+    lines = text.split("\n")
+    notes = [(text.count("\n", 0, m.start("note")) + 1, m["note"]) for m in LANGUAGES[ending].finditer(text) if m["note"]]
+    alone = {at + n for at, note in notes for n, part in enumerate(note.split("\n")) if lines[at + n - 1].strip() == part.strip()}
+    code = [n for n, line in enumerate(lines, 1) if line.strip() and n not in alone]
+    head_ends = next((n for n in code if not re.match(r"\.?pragma ", lines[n - 1])), len(lines) + 1)
+
+    def is_contract(at):
+        about = next((n for n in code if n >= at), None)
+        return about and ending in PUBLIC and INTERFACE.search(path) and PUBLIC[ending].match(lines[about - 1])
+
+    return [(at, note) for at, note in notes
+            if at >= head_ends and re.search(r"\w", note) and not KEPT.search(note) and not is_contract(at)]
+
+
+def changes(diff):
+    """({file: numbers of its added lines}, all removed lines)"""
+    added, removed, path = {}, set(), ""
+    for line in diff.split("\n"):
+        if line.startswith("+++ "):
+            path = line[6:].rstrip("\t")
+        elif line.startswith("-") and not line.startswith("--- "):
+            removed.add(line[1:].strip())
+        elif m := re.match(r"@@ -\S+ \+(\d+)(?:,(\d+))? @@", line):
+            added.setdefault(path, set()).update(range(int(m[1]), int(m[1]) + int(m[2] or 1)))
+    return added, removed
+
+
+def added_comments(path, text, added, removed):
+    before = "\n".join(removed)
+    return [(at, note) for at, note in unkept_comments(path, text)
+            if added.intersection(range(at, at + note.count("\n") + 1)) and note.split("\n")[0] not in before]
+
+
+def comments_since_trunk(top, paths):
+    def git(*args, at=top):
+        return subprocess.run(["git", "-C", at, *args], capture_output=True, encoding="utf-8", errors="replace", timeout=2).stdout
+
+    paths = [p for p in paths if p.rpartition(".")[2] in LANGUAGES]
+    if not paths:
+        return
+    base = git("merge-base", "HEAD", git("rev-parse", "HEAD", at=ROOT).strip()).strip()
+    added, removed = changes(git("diff", "--no-ext-diff", "-U0", "-M", base))
+    untracked = git("ls-files", "-o", "--exclude-standard", "--", *paths).splitlines()
+    for p in paths:
+        if p in added or p in untracked:
+            with open(f"{top}/{p}", encoding="utf-8", errors="replace") as f:
+                text = f.read()
+            every = range(1, text.count("\n") + 2)
+            if found := added_comments(p, text, set(every) if p in untracked else added[p], removed):
+                yield p, found
+
+
 def load(path, other):
     try:
         with open(path, encoding="utf-8") as f:
@@ -113,19 +215,46 @@ def size(path):
     return 0
 
 
+def waits(path):
+    """whether something that this agent sent into the background still runs: its end wakes it, so it may stop until then"""
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, 2)
+            f.seek(max(0, f.tell() - 4_000_000))
+            text = f.read().decode(errors="replace")
+    except OSError:
+        return False
+    return bool(set(re.findall(r"running in background with ID: (\w{6,})", text))
+                - set(re.findall(r"(?:<task-id>|stopped task:? )(\w+)", text)))
+
+
 def copy_of(path):
     """(name of the copy or "", folder of that tree)"""
     m = re.match(re.escape(ROOT) + r"/build/trees/([\w-]+)(?=/|$)", path)
     return (m[1], m[0]) if m else ("", ROOT)
 
 
+def answers(session, text):
+    """what the bus found, said once: whoever takes the file away says it. Of an agent that is gone: to who opens its ticket"""
+    whose = [re.sub(r"\W", "", session or "") or "-"] + ["ticket-" + t for t in re.findall(r"docs/(?:goals|tasks|fixes)/(\d[\w-]+)\.md", text)]
+    for p in sorted(p for w in whose for p in glob.glob(f"{DIR}/stop/{w}.*.answer")):
+        try:
+            os.rename(p, p + ".said")
+            with open(p + ".said", encoding="utf-8") as f:
+                yield f.read()
+            os.remove(p + ".said")
+        except OSError:
+            pass
+
+
 def goals(files, top):
-    """rules still open in the pages of goals that this agent works on"""
+    """rules still open in the pages of goals that this agent works on; a line `Waits: FOR WHOM OR WHAT` in the page lets it stop"""
     for p in files:
         if re.fullmatch(r"docs/goals/[\w-]+\.md", p):
             with open(f"{top}/{p}", encoding="utf-8") as f:
-                n = len(re.findall(r"^- \[ \] ", f.read(), re.M))
-            if n:
+                text = f.read()
+            n = len(re.findall(r"^- \[ \] ", text, re.M))
+            if n and not re.search(r"^Waits: \S.{9,}", text, re.M):
                 yield f"{p}: {n} rules open"
 
 
@@ -134,7 +263,7 @@ def touched(tool, given, cwd, top):
     if tool in ("Edit", "Write"):
         paths = [given.get("file_path", "")]
     else:
-        paths = re.findall(r"[\w./-]+\.(?:qml|js|py|lua|md)\b", given.get("command", ""))
+        paths = re.findall(r"[\w./-]+\.(?:qml|js|py|lua|md|cpp|hpp|rs|sh)\b", given.get("command", ""))
     for p in paths:
         p = os.path.realpath(os.path.join(cwd, p))
         if p.startswith(top + "/") and os.path.isfile(p) and time.time() - os.path.getmtime(p) < 90:
@@ -155,7 +284,7 @@ def main():
 
     if event == "PreToolUse":
         why = from_nothing(given) if d.get("tool_name") == "Write" else \
-            refusal(given.get("command", ""), given.get("run_in_background"))
+            refusal(given.get("command", ""), given.get("run_in_background"), cwd)
         if why:
             with open(f"{DIR}/refused.log", "a", encoding="utf-8") as f:
                 f.write(f"{time.strftime('%H:%M:%S')} {who[:8]} {why[:40]} | {(given.get('command') or given.get('file_path', ''))[:600]!r}\n")
@@ -163,11 +292,6 @@ def main():
         elif not given.get("run_in_background"):
             open(step, "w").close()
         return
-    if event in ("SessionStart", "SubagentStart"):
-        with open(f"{ROOT}/docs/FOCUS.md", encoding="utf-8") as f:
-            say(additionalContext=f.read())
-        return
-
     if event == "SessionEnd":
         if tree and d.get("reason") not in ("clear", "resume"):
             r = subprocess.run([f"{ROOT}/tools/tree", "end", tree], cwd=ROOT, capture_output=True, text=True)
@@ -176,8 +300,8 @@ def main():
         return
 
     mine = load(own, {"files": [], "told": []})
-    if event == "PostToolUse":
-        mine["files"] = sorted(set(mine["files"]) | set(touched(d.get("tool_name"), given, cwd, top)))
+    written = sorted(set(touched(d.get("tool_name"), given, cwd, top))) if event == "PostToolUse" else []
+    mine["files"] = sorted(set(mine["files"]) | set(written))
     began, notes = 0, []
     if event == "PostToolUse" and os.path.exists(step):
         began = os.path.getmtime(step)
@@ -188,20 +312,30 @@ def main():
             notes.append("New, and not a word where it comes from: " + ", ".join(new[:6]) + ". Look for finished work (docs/PIECES.md, "
                          "upstream/, GitHub), take it, and write at the top `From: URL or path, what was taken` or `New: what you "
                          "looked at and why nothing fits`. A picture is fetched, never drawn (AGENTS.md).")
-        if time.time() - began > 20 and not mine.get("slow"):
-            mine["slow"] = True
+        if time.time() - began > 20:
             notes.append(f"You stood {time.time() - began:.0f} s in front of that command. What takes longer than a few seconds goes "
-                         "with run_in_background: true, and you do the next point meanwhile. (Said once.)")
+                         "with run_in_background: true, and you do the next point meanwhile.")
+    for p, found in comments_since_trunk(top, [p for p in written if p not in mine.setdefault("commented", [])]):
+        mine["commented"].append(p)
+        with open(f"{DIR}/comments.log", "a", encoding="utf-8") as f:
+            f.write(f"{time.strftime('%H:%M:%S')} {who[:8]} {tree} {p} {len(found)}\n")
+        notes.append(f"New comments in {p}: {len(found)}. Our code has none (docs/CODE.md): let a name, a type or a small function say it, "
+                     "or delete the line. What a foreign program forces on us stays, with its link. Said once for this file:\n"
+                     + "\n".join(f"{at}: {note.splitlines()[0][:100]}" for at, note in found[:5]))
     faults = [f for f in load(f"{DIR}/faults.json", []) if f["file"] in mine["files"]
               and f.get("tree", "") in ("", tree)]
     new = [f for f in faults if f["id"] not in mine["told"]]
     text = "\n".join(f"{f['file']}:{f['line']} {f['text']} ({f['style']})" for f in (new or faults)[:8])
+    used = list(answers(d.get("session_id"), given.get("command") or given.get("file_path") or "")) if event in ("PostToolUse", "Stop") else []
+    if used:
+        used = ["The bus tried what you left a note for, twice, and it is wrong. Repair it, then leave the note again:\n" + "\n".join(used)]
     if event == "Stop":
         open_ = [] if mine.get("full") else list(goals(mine["files"], top))  # who hands over may stop
-        if (faults or open_) and not d.get("stop_hook_active"):
+        if used or (faults or open_) and not d.get("stop_hook_active") and not waits(d.get("transcript_path", "")):
             print(json.dumps({"decision": "block", "reason": "\n".join(
-                ["Not finished. If you only wait for something of yours that runs in the background, say so and stop."]
-                + open_ + (["The eye still sees faults in your files:\n" + text] if faults else []))}))
+                ["Not finished. If an order or "
+                 "somebody else holds up all that is left: a line `Waits: FOR WHOM OR WHAT` in the ticket; take it out when you go on."]
+                + used + open_ + (["The eye still sees faults in your files:\n" + text] if faults else []))}))
         return
     long = not mine.get("full") and size(d.get("transcript_path", "")) > FULL
     if long:
@@ -210,6 +344,7 @@ def main():
     with open(own + ".new", "w", encoding="utf-8") as f:
         json.dump(mine, f)
     os.replace(own + ".new", own)
+    notes += used
     if new:
         notes.append("The eye found in files you changed (repair it when your present point is done):\n" + text)
     if long:

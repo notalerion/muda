@@ -1,3 +1,5 @@
-NothingRegionSelection 1.0 NothingRegionSelection.qml
-NothingSelectionCutout 1.0 NothingSelectionCutout.qml
+Aim 1.0 Aim.qml
+Editor 1.0 Editor.qml
+Fired 1.0 Fired.qml
+Mark 1.0 Mark.qml
 Surface 1.0 Surface.qml

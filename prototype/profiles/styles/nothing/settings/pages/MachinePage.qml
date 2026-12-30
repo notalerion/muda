@@ -45,7 +45,6 @@ Column {
 
     Group {
         kit: root.kit
-        title: root.tr("Fans")
 
         Choice {
             kit: root.kit
@@ -98,8 +97,7 @@ Column {
         Loader {
             id: graph
 
-            x: 18
-            width: parent.width - 36
+            width: parent.width
             height: active ? 220 : 0
             active: root.curves && root.curveKind !== "automatic"
             visible: active
@@ -111,7 +109,7 @@ Column {
                 g.soft = Qt.binding(() => root.kit.subfg);
                 g.grid = Qt.binding(() => Qt.alpha(root.kit.subfg, 0.25));
                 g.accent = Qt.binding(() => root.kit.fg);
-                g.back = Qt.binding(() => root.kit.cardColor);
+                g.back = Qt.binding(() => root.kit.bg);
                 g.font = Qt.font({ family: root.kit.monoFont, pixelSize: 11 });
             }
 

@@ -1,7 +1,7 @@
 # Task manager
 Role `task-manager`. A window of its own (`qs -p modules/task-manager`, class `muda-task-manager`), so it opens and stays when the shell hangs. Closing it ends every process of it. Why our own and not a finished one: `docs/TASK-MANAGER.md`.
 
-Opened by Ctrl+Shift+Esc, right click on Start, the Ctrl+Alt+Del screen and search ("Task Manager"). `./open [processes|performance|startup|services|settings]` shows the window that is already there, or starts one. `default` keeps the Caelestia system monitor.
+Opened by Ctrl+Shift+Esc, right click on Start, the Ctrl+Alt+Del screen and search ("Task Manager"). `./open [processes|performance|startup|services|settings]` shows the window that is already there, or starts one. In `default` Ctrl+Shift+Esc keeps the Caelestia system monitor; search and notices open this one.
 
 ## The real one (Windows 11 24H2)
 - Title bar 48 px with search in the middle; rail 48 px, 240 px when open, rows of 40 px; command bar 48 px.
@@ -15,7 +15,7 @@ Opened by Ctrl+Shift+Esc, right click on Start, the Ctrl+Alt+Del screen and sear
 |---|---|
 |`plugins/muda-core` (`task-monitor`)|Data, in Rust. Samples what the open page needs, nothing while minimized. Ends with the window|
 |`Monitor.qml`|Rows, sorting, search, history: shared by the styles|
-|`windows/`, `nothing/`|The two looks|
+|`windows/`, `nothing/`, `default/`|The three looks; `default` is made of the pieces of `modules/services/default` (`default/parts`)|
 
 ## Safety
 - End task: `SIGTERM`, then `SIGKILL` after three seconds. The start time is compared, so a reused process number is never hit.

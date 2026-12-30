@@ -93,7 +93,8 @@ def run(*cmd, send=None, ok=(0,), fds=()):
         note(err)
     if done.returncode not in ok:
         note(f"ended with {done.returncode}\n{out[-4000:]}")
-        raise Refused(f"{cmd[0]} did not work: {(err or out).strip().splitlines()[-1] if (err or out).strip() else done.returncode}")
+        said = [line for line in (err or out).splitlines() if line.strip() and "dmesg(1)" not in line]
+        raise Refused(f"{cmd[0]} did not work: {said[-1].strip() if said else done.returncode}")
     return out
 
 
@@ -518,8 +519,10 @@ class Install:
         self.made = {}     # path: (disk, start, size) of the partitions made here. Only these are ever formatted
         self.opened, self.later, self.undo, self.efi_folder = [], {"packages": [], "choices": [], "services": [], "groups": []}, None, None
         self.guard = None
+        self.added = []    # (disk, id, start, size) of each partition the advanced way put into a table in this run
         self.answered = ["keyboard", "language", "you"]  # what the first start of the desktop need not ask again
         self.efi_added = []
+        self.entries_before = None
         self.keys, self.on_demand, self.finished = {}, [], []  # key files; units that open a locked disk later; steps done
 
     def step(self, name, text, percent):
@@ -604,7 +607,8 @@ class Install:
     def btrfs(device, label, places, where):
         """places: { subvolume: without copy-on-write? }"""
         run("mkfs.btrfs", "-f", "-L", label, device)
-        run("mount", "-o", BTRFS, device, where)
+        # Always with -t: mount asks udev, which may still tell what lay there before (a Windows made smaller)
+        run("mount", "-t", "btrfs", "-o", BTRFS, device, where)
         for name, plain in places.items():
             run("btrfs", "subvolume", "create", where / name)
             if plain:
@@ -662,10 +666,10 @@ class Install:
             self.args = f"root=UUID={top} {self.args}"
         for name, place in where.items():
             (ROOT / place[1:]).mkdir(parents=True, exist_ok=True)
-            run("mount", "-o", f"subvol={name},{BTRFS}", mapped, ROOT / place[1:])
+            run("mount", "-t", "btrfs", "-o", f"subvol={name},{BTRFS}", mapped, ROOT / place[1:])
             self.fstab.append((f"UUID={top}", place, "btrfs", f"subvol={name},{BTRFS}"))
         (ROOT / "boot").mkdir()
-        run("mount", boot, ROOT / "boot")
+        run("mount", "-t", "ext4", boot, ROOT / "boot")
         uuid_of = lambda part: run("blkid", "-p", "-s", "UUID", "-o", "value", part).strip()
         self.fstab += [(f"UUID={uuid_of(boot)}", "/boot", "ext4", "noatime"), (f"UUID={uuid_of(efi)}", "/efi", "vfat", f"umask=0077,{SOFT}")]
         if memory:
@@ -865,6 +869,7 @@ class Install:
         self.later["groups"] = []
         self.inside("chpasswd", send=f"{user}:{self.secret['password']}\n")
         self.inside("passwd", "-l", "root")
+        self.one_password(user)
         self.write("etc/sudoers.d/10-muda", "%wheel ALL=(ALL:ALL) ALL\n", 0o440)
         links = []
         for place, name in PLACES.items():
@@ -883,6 +888,25 @@ class Install:
                 self.answered.append("programs")
             first.write_text(json.dumps({**json.loads(first.read_text()), "answered": sorted(set(self.answered))}) + "\n")
         self.inside("chown", "-R", "-h", f"{user}:{user}", *(links if kept else [f"/home/{user}"]))
+
+    def one_password(self, user):
+        """What was typed for the disk is not asked again at the sign-in. Never for a disk that opens without a password"""
+        job = self.job
+        if job["lock"] == "none" or job["plan"].get("ownPassword"):
+            return
+        if job["lock"] == "second":  # the sign-in opens the disk; a wrong password never gets as far as this line
+            pam = ROOT / "etc/pam.d/sddm"
+            lines = pam.read_text().splitlines() if pam.is_file() else []
+            last = max((i for i, line in enumerate(lines) if re.match(r"-?auth\s", line)), default=None)
+            if self.on_demand and last is not None:
+                lines.insert(last + 1, "-auth       optional    pam_exec.so quiet expose_authtok /usr/local/lib/muda/open-disks")
+                self.write("etc/pam.d/sddm", "\n".join(lines) + "\n")
+            return
+        # Somebody else's files in a /home that stays: then the PC asks who it is
+        others = [p for p in (ROOT / "home").iterdir() if p.name != user and p.is_dir() and p.stat().st_uid >= 1000]
+        if not others and (ROOT / "usr/share/wayland-sessions/hyprland.desktop").is_file():
+            # The name that Settings, Sign-in uses too, so that its switch turns this off
+            self.write("etc/sddm.conf.d/zz-muda-autologin.conf", f"# Written by muda-install: the disk has asked for the password already\n[Autologin]\nUser={user}\nSession=hyprland\n")
 
     def mount_home(self):
         """Only the advanced way has a /home of its own"""
@@ -966,12 +990,25 @@ class Install:
         folder = self.efi_folder.name
         disk, number = self.job["system"]["path"], sysfs(pathlib.Path(self.efi).name, "partition")
         loader = f"\\EFI\\{folder}\\grubx64.efi"
+        with contextlib.suppress(Refused):
+            self.entries_before = set(self.start_entries())
         try:
             run("efibootmgr", "--create", "--disk", disk, "--part", number, "--label", folder, "--loader", loader)
         except Refused as problem:
             if self.job["efi"]:
                 raise Refused("The firmware of the PC did not take the start entry, so Muda could not be started") from None
             note(f"no entry, the standard file is used: {problem}")
+
+    def start_entries(self):
+        return dict(re.findall(r"(?m)^Boot([0-9A-F]{4})\*? ([^\t\n]*)", run("efibootmgr")))
+
+    def remove_entry_of_this_run(self):
+        if self.entries_before is None:
+            return
+        for number, name in self.start_entries().items():
+            if number not in self.entries_before and name.strip() == self.efi_folder.name:
+                run("efibootmgr", "--delete-bootnum", "--bootnum", number)
+        self.entries_before = None
 
     # All of it
 
@@ -992,6 +1029,8 @@ class Install:
 
     def put_back(self):
         """Beside: after an error the table is written back as it was, so the free space is free again"""
+        if not self.undo:
+            return
         disk, old = self.undo
         with open(disk["path"], "r+b") as handle:
             for where, data in old:
@@ -1050,18 +1089,21 @@ class Install:
             text = str(problem) if isinstance(problem, Refused) else "It was stopped" if isinstance(problem, KeyboardInterrupt) else f"Something unexpected happened: {type(problem).__name__}: {problem}"
             note(f"ERROR {text}")
             try:
+                self.remove_entry_of_this_run()
+            except Exception as second:
+                note(f"while taking out the start entry: {second}")
+            try:
                 if self.efi_folder and self.job["efi"] and self.efi_folder.is_dir():
                     shutil.rmtree(self.efi_folder)  # made in this run
                     for path in self.efi_added:
                         path.unlink(missing_ok=True) if path.is_file() else path.rmdir()
                 self.leave()
-                if self.undo:
-                    self.put_back()
-            except (Refused, OSError) as second:
+                self.put_back()
+            except Exception as second:
                 note(f"while putting back: {second}")
             if self.guard:
                 self.guard.end()
-            steps = {"done": self.finished, "undone": [s["text"] for s in self.job["done"]["steps"]][len(self.finished):]} if self.job["mode"] == "custom" else {}
+            steps = {"done": self.finished, "undone": [s["text"] for s in self.job["done"]["steps"] if s["text"] not in self.finished]} if self.job["mode"] == "custom" else {}
             changes = " ".join(self.touched) or "Nothing was changed. All disks are as they were."
             say("error", text=text, changed=bool(self.touched), changes=changes, log=str(WORK / "log"), **steps)
             return 2 if self.touched else 1

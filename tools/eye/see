@@ -1,0 +1,77 @@
+#!/usr/bin/env python3
+"""What can be read on the screen of a sandbox (tools/nested/lab), asked from the running shell (see.cpp).
+
+    see build          outside: compiles it when it is older than its source, prints the folder for QT_PLUGIN_PATH
+    see                inside: the texts, a line each: window, place, text
+    see --json [PID]   all of it, with files and faults. A fault that moves (a text that runs) is none: asked twice
+The shell has to be started with QT_PLUGIN_PATH=FOLDER QT_QPA_GENERIC_PLUGINS=muda-see
+"""
+import glob, json, os, socket, subprocess, sys, time
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+OUT = os.path.realpath(f"{HERE}/../../build") + "/eye/plugins/generic"
+
+
+def build():
+    out, sources = f"{OUT}/muda-see.so", [f"{HERE}/see.cpp", f"{HERE}/see.json"]
+    if not os.path.exists(out) or os.path.getmtime(out) < max(map(os.path.getmtime, sources)):
+        os.makedirs(OUT, exist_ok=True)
+        subprocess.run(["/usr/lib/qt6/moc", "-I/usr/include/qt6", "-I/usr/include/qt6/QtGui", sources[0], "-o", f"{OUT}/see.moc"], check=True)
+        flags = subprocess.check_output(["pkg-config", "--cflags", "--libs", "Qt6Quick", "Qt6Network"], text=True).split()
+        subprocess.run(["g++", "-std=c++20", "-O1", "-fPIC", "-shared", f"-I{OUT}", sources[0], "-o", out + ".new", *flags], check=True)
+        os.replace(out + ".new", out)
+    return os.path.dirname(OUT)
+
+
+def ask(pid=None):
+    pid = pid or subprocess.check_output(["pgrep", "-xo", "qs"], text=True).strip()
+    with socket.socket(socket.AF_UNIX) as s:
+        s.settimeout(5)
+        s.connect(f"{os.environ['XDG_RUNTIME_DIR']}/see-{pid}")
+        out = b""
+        while part := s.recv(1 << 16):
+            out += part
+    return json.loads(out)
+
+
+def hypr(what):
+    return json.loads(subprocess.check_output(["hyprctl", "-j", what]))
+
+
+def brought():
+    """[(widget, style)]: the widgets on the desktop that a style brought by itself (Engine.qml, lay)"""
+    for p in glob.glob(os.path.expanduser("~/muda-run/state/muda/widgets.json")) + glob.glob(os.path.expanduser("~/.local/state/muda/widgets.json")):
+        with open(p, encoding="utf-8") as f:
+            return [(i["id"], i["of"]) for i in json.load(f)["items"] if i.get("desktop") and i.get("of")]
+    return []
+
+
+def outside():
+    """windows and panels that are only in part on their screen; one that is wholly outside is put away"""
+    for m in hypr("monitors"):
+        w, h = (m["height"], m["width"]) if m["transform"] % 2 else (m["width"], m["height"])
+        x, y, w, h = m["x"], m["y"], w / m["scale"], h / m["scale"]
+        boxes = [(l["namespace"], l["x"], l["y"], l["w"], l["h"]) for level in hypr("layers").get(m["name"], {}).get("levels", {}).values() for l in level]
+        boxes += [(c["title"], *c["at"], *c["size"]) for c in hypr("clients") if c["monitor"] == m["id"] and c["mapped"] and not c["hidden"]
+                  and c["workspace"]["id"] == m["activeWorkspace"]["id"]]
+        for title, bx, by, bw, bh in boxes:
+            over = max(x - bx, y - by, bx + bw - x - w, by + bh - y - h)
+            if over > 2 and bx < x + w and by < y + h and bx + bw > x and by + bh > y:
+                yield {"kind": f"reaches {over:.0f} px outside the screen", "text": title, "over": "", "files": [], "window": title, "x": bx, "y": by}
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] == ["build"]:
+        print(build())
+    elif sys.argv[1:2] == ["--json"]:
+        first = ask(*sys.argv[2:3])
+        first["faults"] += outside()
+        if first["faults"]:
+            time.sleep(0.3)
+            again = ask(*sys.argv[2:3])["faults"] + list(outside())
+            first["faults"] = [f for f in again if f in first["faults"]]
+        first["brought"] = brought()
+        print(json.dumps(first))
+    else:
+        for t in ask()["texts"]:
+            print(f"{t['window'] or '-'}\t{t['x']},{t['y']} {t['w']}x{t['h']}\t{t['text']}")

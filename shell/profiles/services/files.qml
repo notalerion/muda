@@ -28,6 +28,12 @@ Scope {
     property bool autoArrange: false
     property bool alignToGrid: true
     property bool showIcons: true
+    property string style: ""
+    // What the style on screen begins with: "desktop" in the tokens of its profile. A style that names showIcons keeps the
+    // person's choice for itself, in showIconsIn, by its name
+    property var usual: ({})
+    property var showIconsIn: ({})
+    readonly property bool ownShowIcons: typeof root.usual.showIcons === "boolean" && root.style !== ""
     // { id: { screen, col, row, x, y } }; what it means: slots/desktop/icons.js
     property var positions: ({})
     // Which screens have icons: "own" (each icon where it was put), "main" or "same" (all of them on every screen)
@@ -47,7 +53,8 @@ Scope {
     // Size, order and arranging of one screen
     function view(screen: string): var {
         const all = { iconSize: root.iconSize, sortBy: root.sortBy, sortAsc: root.sortAsc, autoArrange: root.autoArrange, alignToGrid: root.alignToGrid, showIcons: root.showIcons };
-        return root.perScreen ? Object.assign(all, root.views[screen]) : all;
+        const own = root.ownShowIcons ? { showIcons: root.showIconsIn[root.style] ?? root.usual.showIcons } : {};
+        return Object.assign(all, root.perScreen ? root.views[screen] : {}, own);
     }
 
     function setCanvas(name: string, w: real, h: real): void {
@@ -328,6 +335,8 @@ Scope {
             root.perScreen = layout.perScreen;
         if (layout.views && typeof layout.views === "object")
             root.views = layout.views;
+        if (layout.showIconsIn && typeof layout.showIconsIn === "object")
+            root.showIconsIn = layout.showIconsIn;
     }
 
     function _persistLayout(): void {
@@ -342,7 +351,8 @@ Scope {
             positions: root.positions || ({}),
             iconsOn: root.iconsOn,
             perScreen: root.perScreen,
-            views: root.views
+            views: root.views,
+            showIconsIn: root.showIconsIn
         });
         root._enqueue("save-layout", ["save-layout", payload], null);
     }
@@ -527,6 +537,8 @@ Scope {
     function setViewOption(key: string, value: var, screen = ""): void {
         if (key === "iconSize" && ["small", "medium", "large"].includes(value))
             root._setView(screen, { iconSize: value });
+        else if (key === "showIcons" && root.ownShowIcons)
+            root.showIconsIn = Object.assign({}, root.showIconsIn, { [root.style]: Boolean(value) });
         else if (["autoArrange", "alignToGrid", "showIcons"].includes(key))
             root._setView(screen, { [key]: Boolean(value) });
         else if (key === "iconsOn" && ["own", "main", "same"].includes(value))

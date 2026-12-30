@@ -48,8 +48,7 @@ Group {
     }
 
     Flow {
-        x: 18
-        width: parent.width - 36
+        width: parent.width
         visible: root.able
         topPadding: 6
         bottomPadding: 10
@@ -58,37 +57,15 @@ Group {
         Repeater {
             model: root.eq?.presets ?? []
 
-            Rectangle {
+            Pill {
                 id: chip
 
                 required property var modelData
-                readonly property bool lit: root.on && root.preset === chip.modelData.id
 
-                width: word.implicitWidth + 28
-                height: 32
-                radius: 16
-                color: chip.lit ? root.kit.switchOnBg : chipArea.containsMouse ? root.kit.cardPressed : "transparent"
-                border.width: chip.lit ? 0 : 1
-                border.color: root.kit.cardBorderColor
-
-                Text {
-                    id: word
-
-                    anchors.centerIn: parent
-                    text: chip.modelData.name
-                    textFormat: Text.PlainText
-                    color: chip.lit ? root.kit.ink : root.kit.fg
-                    font.family: root.kit.fontFamily
-                    font.pixelSize: 13
-                }
-
-                Tap {
-                    id: chipArea
-
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: root.eq.pick(root.key, chip.modelData.id)
-                }
+                kit: root.kit
+                text: chip.modelData.name
+                on: root.on && root.preset === chip.modelData.id
+                onClicked: root.eq.pick(root.key, chip.modelData.id)
             }
         }
     }
@@ -96,8 +73,7 @@ Group {
     Loader {
         id: graph
 
-        x: 18
-        width: parent.width - 36
+        width: parent.width
         height: root.able ? 220 : 0
         active: root.able
         sourceComponent: root.eq?.graph ?? null
@@ -111,7 +87,7 @@ Group {
             g.ink = Qt.binding(() => root.kit.fg);
             g.soft = Qt.binding(() => root.kit.subfg);
             g.grid = Qt.binding(() => root.kit.mutedFg);
-            g.back = Qt.binding(() => root.kit.cardColor);
+            g.back = Qt.binding(() => root.kit.bg);
             g.font = Qt.font({ family: root.kit.monoFont, pixelSize: 11 });
         }
 

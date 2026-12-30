@@ -1037,8 +1037,7 @@ def handle_module_hook(action: str) -> int:
     d_dir = default_data_dir()
 
     if action == "hook-check":
-        for name in ("windows", "nothing"):
-            p = DEFAULT_STYLES_DIR / f"{name}.json"
+        for p in sorted(DEFAULT_STYLES_DIR.glob("*.json")):  # those that are there: a style can be taken away
             data = read_json(p)
             if not data or data.get("format") != 1 or not isinstance(data.get("roles"), dict):
                 print(f"invalid style map: {p}", file=sys.stderr)

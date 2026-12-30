@@ -1,120 +1,74 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// From: upstream/glyph-rice/config/quickshell/glyph/prefs/Audio.qml, the list of devices (GPL-3.0)
 import QtQuick
-import QtQuick.Layouts
+import ".."
 import "pages"
 
-Rectangle {
+PillRow {
     id: root
-
-    property var control: null
-    property var kit: null
-    property var tokens: ({})
-    property var strings: ({})
-
-    readonly property color hoverColor: root.kit?.cardHover ?? "#1a1a1a"
-    readonly property color pressedColor: root.kit?.cardPressed ?? "#222222"
-    readonly property color cardBorder: root.kit?.cardBorderColor ?? "#262626"
-    readonly property color fgColor: root.kit?.fg ?? "#f2f2f2"
-    readonly property color subfgColor: root.kit?.subfg ?? "#8c8c8c"
-    readonly property color accentColor: root.kit?.accent ?? "#d71921"
-    readonly property color offBorder: root.kit?.switchOffBorder ?? "#5c5c5c"
-    readonly property string fontFamily: root.kit?.fontFamily ?? "Space Grotesk"
-    readonly property string monoFont: root.kit?.monoFont ?? "Space Mono"
 
     readonly property bool isActive: Boolean(root.control?.active ?? false)
     readonly property string labelText: String(root.control?.label ?? "")
-    readonly property string iconKey: {
-        const raw = String(root.control?.icon ?? "");
-        if (raw === "")
-            return "";
-        if (root.kit && typeof root.kit.icon === "function")
-            return String(root.kit.icon(raw));
-        return raw;
-    }
+    readonly property string iconKey: root.iconOf(String(root.control?.icon ?? ""))
+    readonly property real before: root.iconKey === "" ? 28 : 64
+    readonly property string badge: root.isActive ? String(root.strings?.defaultLabel ?? "") : ""
 
-    color: rowMouse.pressed ? root.pressedColor : (rowMouse.containsMouse ? root.hoverColor : "transparent")
-    radius: 10
+    pillWidth: root.before + root.span(root.labelText) + 58 + (root.badge === "" ? 0 : root.span(root.badge) + 18)
+    over: area.containsMouse
+    down: area.pressed
 
-    implicitWidth: 320
-    implicitHeight: 48
-
-    RowLayout {
+    Rectangle {
         anchors.fill: parent
-        anchors.leftMargin: 18
-        anchors.rightMargin: 18
+        anchors.margins: 6
+        visible: root.isActive
+        radius: height / 2
+        color: root.fg
+    }
+    SettingsIcon {
+        visible: root.iconKey !== ""
+        x: 28
+        anchors.verticalCenter: parent.verticalCenter
+        name: root.iconKey
+        size: 20
+        color: root.isActive ? root.ink : root.fg
+        accentColor: root.accent
+    }
+    GlyphLabel {
+        x: root.before
+        width: ending.x - x - 12
+        anchors.verticalCenter: parent.verticalCenter
+        text: root.labelText
+        elide: Text.ElideRight
+        color: root.isActive ? root.ink : root.over ? root.fg : root.grey
+    }
+    Row {
+        id: ending
+
+        anchors.right: parent.right
+        anchors.rightMargin: 26
+        anchors.verticalCenter: parent.verticalCenter
         spacing: 12
 
-        // Monochrome radio ring with signature red active center LED dot
+        GlyphLabel {
+            visible: text !== ""
+            text: root.badge
+            color: root.ink
+        }
         Rectangle {
-            implicitWidth: 18
-            implicitHeight: 18
-            radius: 9
-            color: "transparent"
-            border.width: 1.5
-            border.color: root.isActive ? root.fgColor : root.offBorder
-
-            Rectangle {
-                visible: root.isActive
-                anchors.centerIn: parent
-                width: 8
-                height: 8
-                radius: 4
-                color: root.accentColor
-            }
-        }
-
-        SettingsIcon {
-            visible: root.iconKey !== ""
-            name: root.iconKey
-            size: 16
-            color: root.fgColor
-            accentColor: root.accentColor
-        }
-
-        Text {
-            Layout.fillWidth: true
-            text: root.labelText
-            textFormat: Text.PlainText
-            color: root.fgColor
-            font.family: root.fontFamily
-            font.pixelSize: 14
-            font.weight: root.isActive ? Font.Medium : Font.Normal
-            elide: Text.ElideRight
-        }
-
-        Rectangle {
-            visible: root.isActive && badgeText.text !== ""
-            implicitWidth: badgeText.implicitWidth + 14
-            implicitHeight: 22
-            radius: 11
-            color: "transparent"
-            border.width: 1
-            border.color: root.cardBorder
-
-            Text {
-                id: badgeText
-
-                anchors.centerIn: parent
-                text: String(root.strings?.defaultLabel ?? "")
-                textFormat: Text.PlainText
-                color: root.subfgColor
-                font {
-                    family: root.monoFont
-                    pixelSize: 10
-                    letterSpacing: 1.0
-                    capitalization: Font.AllUppercase
-                }
-            }
+            anchors.verticalCenter: parent.verticalCenter
+            width: 12
+            height: 12
+            radius: 6
+            color: root.isActive ? root.ink : root.mute
         }
     }
-
     Tap {
-        id: rowMouse
+        id: area
 
         anchors.fill: parent
         cursorShape: Qt.PointingHandCursor
         onClicked: {
-            if (root.control && typeof root.control.activate === "function")
+            if (typeof root.control?.activate === "function")
                 root.control.activate();
         }
     }

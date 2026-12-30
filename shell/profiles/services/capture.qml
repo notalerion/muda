@@ -45,9 +45,23 @@ Scope {
         Process {
             id: proc
 
+            property rect area
+            property bool edit: false
+
             running: true
+            stdout: SplitParser {
+                onRead: file => root.taken(file, proc.area, proc.edit)
+            }
             onExited: proc.destroy() // qmllint disable signal-handler-parameters
         }
+    }
+
+    // Parts that show a picture themselves and can edit it, while they can: `taken` tells them, no notification comes
+    property int cardHolders: 0
+    signal taken(file: string, area: rect, edit: bool)
+
+    function copyPicture(file) {
+        snipProc.createObject(root, { command: ["python3", root._snip, "copy", file] });
     }
 
     // points: the outline of a freeform snip inside the area, [[x, y], ...]
@@ -55,8 +69,11 @@ Scope {
         const geom = formatGeometry(x, y, w, h);
         if (geom === "")
             return;
+        const card = root.cardHolders > 0;
         snipProc.createObject(root, {
-            command: ["python3", root._snip, "image", geom, ...(edit ? ["--edit"] : []), ...(points?.length > 2 ? ["--shape", JSON.stringify(points)] : [])]
+            area: Qt.rect(x, y, w, h),
+            edit: Boolean(edit),
+            command: ["python3", root._snip, "image", geom, ...(card ? ["--card"] : []), ...(edit ? ["--edit"] : []), ...(points?.length > 2 ? ["--shape", JSON.stringify(points)] : [])]
         });
     }
 

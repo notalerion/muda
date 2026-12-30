@@ -42,11 +42,14 @@ QtObject {
                 fg: base.fg,
                 muted: base.muted,
                 border: base.border,
+                quiet: base.quiet,
+                tint: base.tint,
                 accent: base.accent ?? "#d71921"
             };
         }
         return {
             mode: root.light ? "light" : "dark",
+            tint: base.tint,
             accent: base.accent ?? "#d71921"
         };
     }

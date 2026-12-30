@@ -58,20 +58,14 @@ Column {
         onTriggered: root.asked = ""
     }
 
-    Rectangle {
+    Item {
         width: root.width
-        height: hero.height + 36
-        radius: root.kit?.cardRadius ?? 16
-        color: root.kit?.cardColor ?? "#0e0e0e"
-        border.width: 1
-        border.color: root.kit?.cardBorderColor ?? "#262626"
+        height: hero.height
 
         Column {
             id: hero
 
-            x: 18
-            y: 18
-            width: parent.width - 36
+            width: parent.width
             spacing: 10
 
             Text {
@@ -190,7 +184,6 @@ Column {
                     text: story.open ? story.modelData.text : ""
                 }
                 Row {
-                    x: 18
                     visible: story.open
                     spacing: 8
                     bottomPadding: 10

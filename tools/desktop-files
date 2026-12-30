@@ -450,6 +450,7 @@ def _default_layout() -> dict[str, Any]:
         "iconsOn": "own",
         "perScreen": False,
         "views": {},
+        "showIconsIn": {},
     }
 
 
@@ -477,6 +478,8 @@ def _sanitize_layout(raw: Any) -> dict[str, Any]:
         out["perScreen"] = raw["perScreen"]
     if isinstance(raw.get("views"), dict):
         out["views"] = {k: _sanitize_view(v) for k, v in raw["views"].items() if k and len(k) <= 512 and isinstance(v, dict)}
+    if isinstance(raw.get("showIconsIn"), dict):
+        out["showIconsIn"] = {k: v for k, v in raw["showIconsIn"].items() if k and len(k) <= 64 and isinstance(v, bool)}
     pos = raw.get("positions")
     if isinstance(pos, dict):
         clean_pos: dict[str, dict[str, Any]] = {}

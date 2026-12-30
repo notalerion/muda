@@ -44,7 +44,7 @@ Item {
             Text {
                 anchors.centerIn: parent
                 text: tile.index + 1
-                color: (tile.selected ? root.kit?.cardColor : root.kit?.fg) ?? "#f2f2f2"
+                color: (tile.selected ? root.kit?.ink : root.kit?.fg) ?? "#f2f2f2"
                 font.family: root.kit?.dotFont ?? root.kit?.monoFont ?? "Space Mono"
                 font.pixelSize: 24
             }

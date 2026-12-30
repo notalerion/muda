@@ -101,7 +101,7 @@ LazyLoader {
                         readonly property bool line: row.modelData.type === "separator"
 
                         width: card.width - 16
-                        implicitWidth: row.line ? 0 : label.implicitWidth + 48
+                        implicitWidth: row.line ? 0 : (root.pal.letters ? words : label).implicitWidth + 48
                         height: row.line ? 9 : 34
                         onImplicitWidthChanged: card.longest = Math.max(card.longest, implicitWidth)
 
@@ -123,12 +123,24 @@ LazyLoader {
                         GlyphLabel {
                             id: label
 
-                            visible: !row.line
+                            visible: !row.line && !root.pal.letters
                             x: 12
                             anchors.verticalCenter: parent.verticalCenter
                             text: row.modelData.text ?? ""
                             color: root.pal.fg
                             px: 12
+                        }
+                        // Whoever brings letters of its own (the default style) keeps them
+                        Text {
+                            id: words
+
+                            visible: !row.line && Boolean(root.pal.letters)
+                            x: 12
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: visible ? row.modelData.text ?? "" : ""
+                            textFormat: Text.PlainText
+                            color: root.pal.fg
+                            font: root.pal.letters ?? label.font
                         }
 
                         Rectangle {

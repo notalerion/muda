@@ -183,9 +183,8 @@ void Wallpapers::saveMudaState() const {
 void Wallpapers::recordCurrentProfileCommitted() {
     const auto key = profileKey(m_activeProfile);
     auto& slot = m_profilesState[key];
-    // After a restart the picture of the last style is still on, and it is no choice for this one
-    const bool foreign = isStyleDefault(m_currentCommitted) && styleDefault(key).isEmpty();
-    if (!m_currentCommitted.isEmpty() && !foreign)
+    const bool cameAlong = isShippedPicture(m_currentCommitted) && m_currentCommitted != ownPicture(key);
+    if (!m_currentCommitted.isEmpty() && !cameAlong)
         slot.global = m_currentCommitted;
     slot.screens = m_screenWallpapersCommitted;
 }
@@ -197,8 +196,21 @@ QString Wallpapers::styleDefault(const QString& key) const {
     return QFileInfo::exists(path) ? path : QString();
 }
 
+QString Wallpapers::ownPicture(const QString& key) const {
+    const auto styled = styleDefault(key);
+    return styled.isEmpty() ? wallpaper::defaultWallpaper() : styled;
+}
+
+QString Wallpapers::stylePicture() const {
+    return ownPicture(profileKey(m_activeProfile));
+}
+
 bool Wallpapers::isStyleDefault(const QString& path) const {
-    return !m_styleDir.isEmpty() && path.startsWith(m_styleDir + u'/');
+    return path.section(u'/', -3, -2) == u"assets/wallpapers"_s;
+}
+
+bool Wallpapers::isShippedPicture(const QString& path) const {
+    return isStyleDefault(path) || path == wallpaper::defaultWallpaper();
 }
 
 void Wallpapers::setStyleDefaults(const QString& dir, const QString& mode) {
@@ -209,8 +221,8 @@ void Wallpapers::setStyleDefaults(const QString& dir, const QString& mode) {
     m_styleMode = cleanMode;
 
     // The picture of a style follows light and dark, one the user picked does not
-    const auto next = styleDefault(profileKey(m_activeProfile));
-    if (isStyleDefault(m_currentCommitted) && !next.isEmpty() && next != m_currentCommitted)
+    const auto next = stylePicture();
+    if (isStyleDefault(m_currentCommitted) && next != m_currentCommitted)
         showCommitted(next);
 }
 
@@ -222,12 +234,22 @@ void Wallpapers::showCommitted(const QString& path) {
     recordCurrentProfileCommitted();
     saveMudaState();
 
-    if (changed && !path.isEmpty()) {
-        persist(path).then(this, [this, path] {
-            if (m_current == path)
-                applyState(path, true);
-        });
-    }
+    if (changed)
+        storeInOrder();
+}
+
+void Wallpapers::storeInOrder() {
+    const auto path = m_currentCommitted;
+    if (m_storing || path.isEmpty())
+        return;
+    m_storing = true;
+    persist(path).onCanceled([] {}).onFailed([] {}).then(this, [this, path] {
+        m_storing = false;
+        if (m_currentCommitted != path)
+            storeInOrder();
+        else if (m_current == path)
+            applyState(path, true);
+    });
 }
 
 void Wallpapers::syncCommittedFlag() {
@@ -263,8 +285,10 @@ void Wallpapers::setActiveProfile(const QString& profile) {
     // while m_activeProfile still names it.
     if (oldKey != newKey) {
         m_screenWallpapers = m_screenWallpapersCommitted;
-        recordCurrentProfileCommitted();
-        saveMudaState();
+        if (m_profilesState.isEmpty()) {
+            recordCurrentProfileCommitted();
+            saveMudaState();
+        }
     }
 
     if (m_activeProfile != profile) {
@@ -275,23 +299,21 @@ void Wallpapers::setActiveProfile(const QString& profile) {
     if (oldKey == newKey)
         return;
 
-    QString nextGlobal = m_currentCommitted;
+    const auto own = ownPicture(newKey);
+    QString nextGlobal = own;
     QHash<QString, QString> nextScreens;
 
-    const auto own = styleDefault(newKey);
-    if (!own.isEmpty())
-        nextGlobal = own;
-    else if (isStyleDefault(nextGlobal))
-        nextGlobal.clear();
-
-    if (const auto it = m_profilesState.constFind(newKey); it != m_profilesState.cend()) {
-        if (!it->global.isEmpty() && !isStyleDefault(it->global) && QFileInfo::exists(it->global))
-            nextGlobal = it->global;
-        nextScreens = filterExistingPaths(it->screens);
+    const auto it = m_profilesState.constFind(newKey);
+    const auto chosen = it == m_profilesState.cend() ? QString() : it->global;
+    if (!chosen.isEmpty()) {
+        if (!isShippedPicture(chosen) && QFileInfo::exists(chosen))
+            nextGlobal = chosen;
+    } else if (styleDefault(newKey).isEmpty() && !isShippedPicture(m_currentCommitted)
+        && QFileInfo::exists(m_currentCommitted)) {
+        nextGlobal = m_currentCommitted;
     }
-
-    if (nextGlobal.isEmpty() || !QFileInfo::exists(nextGlobal))
-        nextGlobal = wallpaper::defaultWallpaper();
+    if (it != m_profilesState.cend())
+        nextScreens = filterExistingPaths(it->screens);
 
     const bool screensDiffer = (m_screenWallpapers != nextScreens);
     m_screenWallpapersCommitted = nextScreens;
@@ -335,18 +357,13 @@ void Wallpapers::commit() {
         return;
     }
 
-    const auto targetGlobal = m_current;
-    m_currentCommitted = targetGlobal;
+    m_currentCommitted = m_current;
     emit currentCommittedChanged();
     recordCurrentProfileCommitted();
     saveMudaState();
     syncCommittedFlag();
 
-    persist(targetGlobal)
-        .then(this, [this, targetGlobal] {
-            if (m_current == targetGlobal)
-                applyState(targetGlobal, true);
-        });
+    storeInOrder();
 }
 
 void Wallpapers::reset() {
@@ -520,9 +537,12 @@ QString Wallpapers::categoryFor(const models::FileSystemEntry* entry) {
 }
 
 void Wallpapers::loadState() {
+    if (m_storing)
+        return;
     bool ok = false;
     const auto path = wallpaper::currentWallpaper(&ok);
-    const auto resolved = ok ? path : wallpaper::defaultWallpaper();
+    const auto stored = ok ? path : wallpaper::defaultWallpaper();
+    const auto resolved = isShippedPicture(stored) ? stylePicture() : stored;
     const bool changedCommitted = (resolved != m_currentCommitted);
     applyState(resolved, true);
     if (changedCommitted && !m_currentCommitted.isEmpty()) {

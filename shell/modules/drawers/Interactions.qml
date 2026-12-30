@@ -23,6 +23,7 @@ CustomMouseArea {
     property bool osdShortcutActive
     property bool utilitiesShortcutActive
     property bool sidebarShortcutActive
+    property bool utilitiesKeys // opened by a key or a click, not by the pointer at the edge: Escape closes it
 
     function withinPanelHeight(panel: Item, x: real, y: real): bool {
         const panelY = root.borderThickness + panel.y;
@@ -317,8 +318,10 @@ CustomMouseArea {
                 const inUtilitiesArea = root.inBottomPanel(root.panels.utilities, root.mouseX, root.mouseY, true);
                 if (!root.Config.utilities.showOnHover || !inUtilitiesArea) {
                     root.utilitiesShortcutActive = true;
+                    root.utilitiesKeys = true;
                 }
             } else {
+                root.utilitiesKeys = false;
                 // Utilities hidden, clear shortcut flag
                 root.utilitiesShortcutActive = false;
             }

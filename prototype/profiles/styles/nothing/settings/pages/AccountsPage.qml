@@ -97,7 +97,6 @@ Column {
             Rectangle {
                 id: ring
 
-                x: 18
                 anchors.verticalCenter: parent.verticalCenter
                 width: 88
                 height: 88

@@ -9,38 +9,194 @@
 #   os/iso/vm click X Y [2]    in a picture of 1920x1080
 #   os/iso/vm hold X Y         4 seconds, for the last button of the installer
 #   os/iso/vm log | stop
+# A step of the installation again and again, without a new image:
+#   os/iso/vm save STEP        keeps the running machine as it is now, with its disks; it goes on afterwards
+#   os/iso/vm from STEP        a machine that goes on from there, with os/ of this tree in it; the kept one stays as it was
+#   os/iso/vm tree [PATH...]   puts folders of this tree into the running machine: os, login, modules/updates ...
+#   os/iso/vm installer        opens the installer of the live system anew, with os/ of this tree
+#   os/iso/vm shell            the desktop of this tree in the running machine (not its compiled parts), started anew; it shows some seconds later
+#   os/iso/vm run COMMAND      as root in the machine (LIMIT=600 seconds); its output and its exit code come back
+#   os/iso/vm list | drop STEP
+# Kept: desktop, installer (live system), sign-in, first-start (installed: user tester, password "muda test 1", no lock)
+# NAME=mine before any of them: a machine of your own beside those of others. MEM=4G, CPUS=6.
+# The menu of the USB needs no machine: os/test/grub-shot.sh. Disks are SATA here, qemu cannot keep a machine with NVMe;
+# BUS=nvme gives one that cannot be saved.
 set -euo pipefail
-root=$(cd "$(dirname "$(readlink -f "$0")")/../.." && pwd) name=muda-iso-vm
+root=$(cd "$(dirname "$(readlink -f "$0")")/../.." && pwd)
+main=$(dirname "$(realpath "$root/build")") # build/ of a copy (tools/tree) leads to the main tree
+[[ ${NAME:-iso} =~ ^[a-z0-9-]+$ && ${2:-x} != */../* ]] || { echo "vm: a name has a-z, 0-9 and -" >&2; exit 2; }
+name=muda-${NAME:-iso}-vm image=muda-iso-vm
+kept=$main/build/iso-disks/kept live=$main/build/iso-disks/live/$name
 mon() { docker exec -i $name socat - unix-connect:/run/mon >/dev/null <<<"$1"; }
+ask() { docker exec -i $name socat -t .3 - unix-connect:/run/mon <<<"$1" | tr -d '\r'; }
+step() { [[ ${1:-} =~ ^[A-Za-z0-9_-]+$ ]] || { echo "vm: which step? A name of letters, digits, - and _" >&2; exit 2; }; }
+own() { docker exec $name chown -R "$(id -u):$(id -g)" /live; }
+
+# Its memory is a file in a tmpfs: qemu keeps and loads the devices only, the file is copied. Reading it all as a stream took half a minute
+# The machine of $live: its files, and `set`, what it was started with. A kept one needs exactly the same again
+launch() { # [more for qemu]
+    # shellcheck disable=SC1091
+    . "$live/set"
+    local drives='' usb='' n=0 d
+    [[ $boot == disk ]] || usb='-device usb-storage,drive=usb,bootindex=0' # as after the installation, without the stick
+    for d in $disks; do # without a number OVMF forgets the entry that the installer made
+        drives+=" -drive file=/$d,if=none,id=$d,format=raw,discard=unmap -device $([[ $bus == nvme ]] && echo nvme || echo "ide-hd,rotation_rate=1,bus=ide.$n"),drive=$d,serial=MUDATEST${d#DISK},bootindex=$((++n))"
+    done
+    local -a mounts=(-v "$live:/live" -v "$root:/tree:ro" -v "$live/iso:/muda.iso:ro" -v "$vars:/vars")
+    for d in $disks; do mounts+=(-v "${!d}:/$d"); done
+    docker rm -f $name >/dev/null 2>&1 || true
+    # A unit that systemd takes from the firmware's table, in the live system and in the installed one: runs what `run` sends
+    local loop unit
+    loop=$(base64 -w0 <<'IN'
+exec 3<>/dev/virtio-ports/muda
+while :; do
+    if read -r id line <&3; then
+        out=$(bash -c "$(base64 -d <<<"$line")" 2>&1 </dev/null); code=$?
+        echo "$id $code $(printf "%s${out:+\n}" "$out" | base64 -w0)" >&3
+    else
+        sleep .2
+    fi
+done
+IN
+)
+    unit=$(printf '%s\n' '[Unit]' 'ConditionPathExists=/dev/virtio-ports/muda' 'After=systemd-udev-settle.service' '[Service]' 'Restart=always' 'Environment=HOME=/root' "ExecStart=/bin/bash -c 'eval \"\$\$(echo $loop | base64 -d)\"'" | base64 -w0)
+    docker run -d --name $name -e MEM="$mem" -e USB="$usb" -e DRIVES="$drives" -e MORE="${1:-}" -e UNIT="$unit" \
+        -e WANTS="$(printf '[Unit]\nWants=muda-test.service\n' | base64 -w0)" "${mounts[@]}" --device /dev/kvm --tmpfs "/ram:size=$mem" --memory "$((${mem%G} + 1))g" --cpus "${CPUS:-6}" "$qemu" bash -c '
+        [ ! -e /live/ram ] || cp --sparse=always /live/ram /ram/ram
+        [ -s /vars ] || cat /usr/share/edk2/x64/OVMF_VARS.4m.fd >/vars; exec qemu-system-x86_64 -enable-kvm -machine q35,memory-backend=ram -object memory-backend-file,id=ram,size=$MEM,mem-path=/ram/ram,share=on -cpu host -smp 6 -m $MEM \
+        -drive if=pflash,format=raw,readonly=on,file=/usr/share/edk2/x64/OVMF_CODE.4m.fd -drive if=pflash,format=raw,file=/vars \
+        -device qemu-xhci -drive file=/muda.iso,if=none,id=usb,format=raw,readonly=on $USB $DRIVES \
+        -device usb-kbd -device usb-tablet -nic user,model=virtio-net-pci -vga none -device virtio-vga,edid=on,xres=1920,yres=1080 -display none \
+        -audiodev none,id=a -device intel-hda -device hda-duplex,audiodev=a \
+        -virtfs local,path=/tree,mount_tag=tree,security_model=none,readonly=on \
+        -device virtio-serial -chardev socket,path=/run/cmd,server=on,wait=off,id=cmd -device virtserialport,chardev=cmd,name=muda \
+        -smbios "type=11,value=io.systemd.credential.binary:systemd.extra-unit.muda-test.service=$UNIT,value=io.systemd.credential.binary:systemd.unit-dropin.multi-user.target=$WANTS" \
+        -serial file:/serial.log -monitor unix:/run/mon,server,nowait -qmp unix:/run/qmp,server,nowait $MORE' >/dev/null
+}
+run() {
+    docker exec -i -e LIMIT="${LIMIT:-600}" $name bash -c '
+        read -r line; id=$RANDOM$RANDOM
+        coproc S { exec socat - unix-connect:/run/cmd 2>/dev/null; }
+        echo "$id $line" >&${S[1]}
+        while read -r -t $LIMIT got code out <&${S[0]}; do
+            [ "$got" = $id ] || continue # the answer to one that was given up
+            base64 -d <<<"$out"; kill $S_PID; wait 2>/dev/null; exit $code
+        done
+        echo "vm: no answer; is the system up?" >&2; kill $S_PID; wait 2>/dev/null; exit 124' < <(base64 -w0 <<<"$1"; echo)
+}
+tree() { # copied and not mounted for good: qemu cannot keep a machine that has it mounted
+    local p
+    for p; do [[ $p =~ ^[A-Za-z0-9_./-]+$ && $p != *..* && -e $root/$p ]] || { echo "vm: $p is not in this tree" >&2; exit 2; }; done
+    local into=/usr/lib/muda/current login=''
+    [[ " $* " != *' login'* ]] || login="bash $into/login/install --system"
+    # As one stream through its network card; thousands of small files through the mounted folder took a minute. That is left for a machine without network
+    docker exec -d $name bash -c "tar -C /tree -c $* | timeout 60 socat -u - TCP-LISTEN:7007,bind=127.0.0.1,reuseaddr"
+    run "set -e; if ! (for i in {1..20}; do exec 3<>/dev/tcp/10.0.2.2/7007 && break; sleep .1; done; tar -C $into --no-same-owner -x <&3) 2>/dev/null; then
+        mkdir -p /run/tree; mount -t 9p -o ro,trans=virtio,version=9p2000.L,msize=1048576 tree /run/tree; trap 'cd /; umount /run/tree' EXIT
+        cd /run/tree; cp -r --parents $* $into/; fi
+        $login"
+}
 case ${1:-} in
     start)
+        docker image inspect $image >/dev/null 2>&1 ||
+            printf '%s\n' "FROM archlinux" "RUN pacman -Syu --noconfirm qemu-base qemu-hw-display-virtio-vga qemu-hw-display-virtio-gpu edk2-ovmf socat && rm -rf /var/cache/pacman/pkg/*" | docker build -q -t $image - >/dev/null
+        iso=$(ls -t "$main"/build/iso/muda-*.iso | head -n1)
         docker rm -f $name >/dev/null 2>&1 || true
-        printf '%s\n' "FROM archlinux" "RUN pacman -Syu --noconfirm qemu-base qemu-hw-display-virtio-vga qemu-hw-display-virtio-gpu edk2-ovmf socat && rm -rf /var/cache/pacman/pkg/*" | docker build -q -t $name - >/dev/null
-        iso=$(ls -t "$root"/build/iso/muda-*.iso | head -n1)
-        disk=() usb='-device usb-storage,drive=usb,bootindex=0'
-        [[ ${BOOT:-} != disk ]] || usb='' # as after the installation, without the stick
-        drives=''
-        n=0
+        rm -rf "$live"; mkdir -p "$live"
+        ln "$iso" "$live/iso" # a new image does not take it away
+        disks='' vars=$live/vars
         for which in DISK DISK2; do # only files of build/iso and build/iso-disks, never a real disk; what the firmware remembers is kept beside the first
             [[ ${!which:-} ]] || continue
             file=$(realpath "${!which}")
-            [[ -f $file && ($file == "$root"/build/iso/* || $file == "$root"/build/iso-disks/*) ]] || { echo "$which is a file in build/iso: truncate -s 80G build/iso/disk.img" >&2; exit 2; }
-            disk+=(-v "$file:/$which")
-            drives+=" -drive file=/$which,if=none,id=$which,format=raw,discard=unmap -device nvme,drive=$which,serial=MUDATEST${which#DISK},bootindex=$((++n))" # without a number OVMF forgets the entry that the installer made
-            [[ $which == DISK ]] && touch "$file.vars" && disk+=(-v "$file.vars:/vars")
+            [[ -f $file && ($file == "$main"/build/iso/* || $file == "$main"/build/iso-disks/*) ]] || { echo "$which is a file in build/iso: truncate -s 80G build/iso/disk.img" >&2; exit 2; }
+            disks+="$which " ; printf -v "$which" %s "$file"
+            [[ $which != DISK ]] || vars=$file.vars
         done
-        nice docker run -d --name $name -e MEM="${MEM:-6G}" -e USB="$usb" -e DRIVES="$drives" "${disk[@]}" --device /dev/kvm --memory 7g --cpus "${CPUS:-6}" -v "$iso:/muda.iso:ro" $name bash -c '
-            [ -s /vars ] || cat /usr/share/edk2/x64/OVMF_VARS.4m.fd >/vars; exec qemu-system-x86_64 -enable-kvm -machine q35 -cpu host -smp 6 -m ${MEM:-6G} \
-            -drive if=pflash,format=raw,readonly=on,file=/usr/share/edk2/x64/OVMF_CODE.4m.fd -drive if=pflash,format=raw,file=/vars \
-            -device qemu-xhci -drive file=/muda.iso,if=none,id=usb,format=raw,readonly=on $USB $DRIVES \
-            -device usb-kbd -device usb-tablet -nic user,model=virtio-net-pci -vga none -device virtio-vga,edid=on,xres=1920,yres=1080 -display none \
-            -audiodev none,id=a -device intel-hda -device hda-duplex,audiodev=a \
-            -serial file:/serial.log -monitor unix:/run/mon,server,nowait -qmp unix:/run/qmp,server,nowait' ;;
+        touch "$vars"
+        printf '%s=%q\n' disks "$disks" DISK "${DISK:-}" DISK2 "${DISK2:-}" vars "$vars" boot "${BOOT:-}" bus "${BUS:-sata}" mem "${MEM:-4G}" qemu "$(docker image inspect -f '{{.Id}}' $image)" >"$live/set"
+        launch ;;
+    save)
+        step "${2:-}"
+        # shellcheck disable=SC1091
+        . "$live/set"
+        [[ $bus != nvme ]] || { echo "vm: a machine with BUS=nvme cannot be kept" >&2; exit 2; }
+        new=$kept/.$2.new
+        rm -rf "$new" "$live/state" "$live/ram"; mkdir -p "$new" # live/ram may be the link to the kept one it came from: never written through
+        trap 'mon cont; rm -rf "$new"' EXIT
+        # What the system only holds back for later becomes zeros, which take no room and no time; 600 MB stay free
+        LIMIT=120 run 'sync; echo 3 >/proc/sys/vm/drop_caches; m=/run/zeros; mkdir -p $m; mount -t tmpfs -o size=95% zeros $m || exit
+            head -c "$(($(awk "/^MemFree/{print \$2}" /proc/meminfo) - 600000))K" /dev/zero >$m/z; umount $m' || true
+        mon stop
+        mon "migrate_set_capability x-ignore-shared on"
+        mon "migrate_set_parameter max-bandwidth 100G"
+        mon "migrate -d file:/live/state"
+        for ((i = 0; i < 300; i++)); do
+            told=$(ask "info migrate")
+            [[ $told != *completed* ]] || break
+            [[ $told != *failed* && $told != *rror* ]] || { echo "vm: not kept: $told" >&2; exit 1; }
+            sleep .2
+        done
+        [[ $told == *completed* ]] || { echo "vm: not kept, it took too long" >&2; exit 1; }
+        docker exec $name cp --sparse=always /ram/ram /live/ram
+        own
+        mv "$live/state" "$live/ram" "$new"
+        ln "$live/iso" "$new/iso"
+        cp --reflink=always "$vars" "$new/vars"
+        for d in $disks; do cp --reflink=always "${!d}" "$new/$d"; done
+        cp "$live/set" "$new/set"
+        rm -rf "${kept:?}/$2"; mv "$new" "$kept/$2"
+        mon cont
+        trap - EXIT
+        echo "$2 is kept, $(du -h "$kept/$2/ram" | cut -f1) of memory" ;;
+    from)
+        step "${2:-}"
+        [[ -e $kept/$2/ram ]] || { echo "vm: there is no $2; there are: $(ls "$kept" 2>/dev/null | xargs)" >&2; exit 2; }
+        docker rm -f $name >/dev/null 2>&1 || true
+        rm -rf "$live"; mkdir -p "$live"
+        ln "$kept/$2/iso" "$live/iso"; ln "$kept/$2/state" "$live/state"; ln "$kept/$2/ram" "$live/ram" # only read
+        cp --reflink=always "$kept/$2/vars" "$live/vars"
+        # shellcheck disable=SC1091
+        . "$kept/$2/set"
+        for d in $disks; do cp --reflink=always "$kept/$2/$d" "$live/$d"; done
+        cp "$kept/$2/set" "$live/set"
+        printf '%s=%q\n' vars "$live/vars" DISK "$live/DISK" DISK2 "$live/DISK2" >>"$live/set"
+        launch "-incoming defer"
+        for ((i = 0; i < 50; i++)); do docker exec $name test -S /run/mon 2>/dev/null && break; sleep .1; done
+        mon "migrate_set_capability x-ignore-shared on"
+        mon "migrate_incoming file:/live/state"
+        for ((i = 0; i < 300; i++)); do
+            [[ $(docker inspect -f '{{.State.Running}}' $name) == true ]] || { docker logs $name >&2; exit 1; }
+            told=$(ask "info migrate" 2>/dev/null) || true
+            [[ $told != *completed* ]] || break
+            [[ $told != *failed* ]] || { echo "vm: $2 cannot be loaded, keep it anew: $(docker logs $name 2>&1 | tail -n 3)" >&2; docker rm -f $name >/dev/null; exit 1; }
+            sleep .2
+        done
+        [[ $told == *completed* ]] || { echo "vm: $2 was not loaded within a minute" >&2; docker rm -f $name >/dev/null; exit 1; }
+        mon cont # it was kept standing still
+        LIMIT=20 run "date -s @$(date +%s) >/dev/null"
+        tree os ;;
+    tree) shift; tree "${@:-os}" ;;
+    installer)
+        tree os
+        run "pkill -xf 'qs -p /usr/local/lib/muda-live'
+            u=\$(id -u live)
+            runuser -u live -- env XDG_RUNTIME_DIR=/run/user/\$u hyprctl -i 0 eval 'hl.dispatch(hl.dsp.exec_cmd(\"qs -p /usr/local/lib/muda-live\"))' >/dev/null
+            for i in {1..50}; do sleep .2; runuser -u live -- env XDG_RUNTIME_DIR=/run/user/\$u hyprctl -i 0 clients | grep -q 'title: Install Muda' && exit; done
+            echo 'vm: the installer does not open'; exit 1" ;;
+    shell)
+        tree shell prototype modules bin os
+        run 'cd /usr/lib/muda/current; cp -r shell/{assets,components,daemons,modules,profiles,services,shell.qml,start,utils} build/prefix/etc/xdg/quickshell/caelestia/
+            u=$(loginctl list-sessions --no-legend | awk "\$2 >= 1000 {print \$3; exit}")
+            [ "$u" ] || { echo "vm: nobody has signed in"; exit 1; }
+            runuser -u "$u" -- env XDG_RUNTIME_DIR=/run/user/$(id -u "$u") hyprctl -i 0 eval "hl.dispatch(hl.dsp.exec_cmd(\"muda shell restart\"))"' ;;
+    run) shift; run "$*" ;;
+    list) for d in "$kept"/*/; do [[ -d $d ]] && echo "$(basename "$d"): $(date -r "$d/state" '+%d %b %H:%M'), $(du -h "$d/ram" | cut -f1)"; done ;;
+    drop) step "${2:-}"; rm -rf "${kept:?}/$2" ;;
     shot)
-        mkdir -p "$root/build/shots"
+        mkdir -p "$main/build/shots"
         mon "screendump /shot.png -f png"
         sleep 2
-        docker exec $name cat /shot.png >"$root/build/shots/iso-$2.png" ;;
+        docker exec $name cat /shot.png >"$main/build/shots/iso-$2.png" ;;
     key) shift; for k; do mon "sendkey $k"; sleep 0.1; done ;;
     type)
         python3 - "$2" <<'PY' | while read -r k; do echo "sendkey $k"; sleep 0.06; done | docker exec -i $name socat - unix-connect:/run/mon >/dev/null
@@ -62,6 +218,6 @@ PY
         { echo '{"execute":"qmp_capabilities"}'; ev "$(axis x "$2" 1920),$(axis y "$3" 1080)"; sleep 0.3; for ((i = ${4:-1}; i--; )); do ev "$(left true)"; sleep $pause; ev "$(left false)"; sleep 0.05; done; sleep 0.3; } |
             docker exec -i $name socat - unix-connect:/run/qmp >/dev/null ;;
     log) docker exec $name cat /serial.log ;;
-    stop) docker rm -f $name >/dev/null ;;
-    *) sed -n '4,11p' "$0"; exit 2 ;;
+    stop) docker rm -f $name >/dev/null; rm -rf "$live" ;;
+    *) sed -n '4,23p' "$0"; exit 2 ;;
 esac

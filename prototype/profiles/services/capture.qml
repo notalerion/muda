@@ -5,6 +5,9 @@ QtObject {
 
     function screenshot(mode) {}
     function screenshotArea(x, y, w, h, edit, points) {}
+    property int cardHolders: 0
+    signal taken(file: string, area: rect, edit: bool)
+    function copyPicture(file) {}
     readonly property bool canReadText: false
     readonly property bool textBusy: false
     readonly property bool textFailed: false

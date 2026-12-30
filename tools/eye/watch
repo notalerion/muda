@@ -1,15 +1,16 @@
 #!/usr/bin/python3
 """The watch: which agent at work on Muda is stuck? No model, no messages: it reads their conversations and ends with one
-line as soon as somebody is. Started with run_in_background: true, that line wakes the one who looks after them.
+line as soon as somebody is, or as soon as we take too much memory. Started with run_in_background: true, that line wakes
+the one who looks after them.
 
     tools/eye/watch                 stays until somebody is stuck, or nobody works any more
     tools/eye/watch last NAME [N]   the last N (10) steps of that agent, short
-    tools/eye/watch now             one line for each agent
+    tools/eye/watch now             one line for each agent, and the memory
 
 What it has said is in build/eye/watch.log; the same thing is said again only after 20 minutes.
 From: build/claude-scratch/{flow4,waits,audit}.py (how waiting is counted), .agents-out/ask.py
 """
-import collections, glob, json, os, re, subprocess, sys, time
+import collections, difflib, glob, json, os, re, subprocess, sys, time
 from datetime import datetime
 
 sys.dont_write_bytecode = True
@@ -22,6 +23,8 @@ SAID, LOG = f"{MAIN}/build/eye/watch.json", f"{MAIN}/build/eye/watch.log"
 MIN = 60
 KEEP = 25 * MIN  # how far back a conversation is read
 SHARED = {"docs/goals/version-2.md"}  # everybody adds a line there
+FREE, BIG, MACHINE = 4, 3, 5  # GB: so much stays available; more for one process of ours is a fault; a virtual machine has 4
+CAP = f"{MAIN}/.agents-out/cap.log"  # what cap.py beside it has ended at 6 GB, often before a round here sees it
 
 Step = collections.namedtuple("Step", "tool text files writes commit later start end error", defaults=(0, ""))
 
@@ -77,13 +80,14 @@ def fault(text):
     """the line of an answer that says what went wrong, without the numbers that change"""
     lines = [l.strip() for l in re.sub(r"^Exit code \d+", "", text).splitlines() if l.strip()]
     bad = [l for l in lines if re.search(r"error|fail|cannot|not found|no such|denied|refused|invalid|traceback", l, re.I)]
-    return re.sub(r"\d+", "#", (bad or lines or [""])[-1])[:120]
+    return re.sub(r"\b\d+\b", "#", (bad or lines or [""])[-1])[:120]  # s3.png and s4.png are two
 
 
 class Agent:
     def __init__(self, path):
         self.path, self.pos, self.steps, self.back = path, None, {}, {}
         self.last = self.over = self.woke = 0  # the last word, the end of its turn (0: at work), since when at work
+        self.cwd = MAIN
         self.sub, self.heir = "/subagents/" in path, False  # an agent of the Agent tool; somebody else works on its ticket
         self.id = os.path.basename(path)[:-6]
         self.name, self.state = self.id[:12] if self.sub else self.id[:8], ""
@@ -139,6 +143,7 @@ class Agent:
         if kind == "user" and (self.over or not self.woke):
             self.woke = t
         self.last, self.over = t, t if kind == "assistant" and e["message"].get("stop_reason") == "end_turn" else 0
+        self.cwd = e.get("cwd") or self.cwd
         for b in blocks:
             if b.get("type") == "tool_use":
                 self.steps[b["id"]] = step(b["name"], b.get("input") or {}, e.get("cwd") or MAIN, t)
@@ -155,17 +160,18 @@ class Agent:
 
 
 def rules(a):
-    """how many rules of its ticket are open"""
-    n = 0
+    """how many rules of its ticket are open, and what the ticket waits for (the line the hook knows too)"""
+    n, waits, top = 0, "", re.match(re.escape(MAIN) + r"(/build/trees/[\w-]+)?", a.cwd)
     for p in a.tickets:
         try:
-            text = open(f"{MAIN}/{p}", encoding="utf-8").read()
+            text = open(f"{top[0] if top else MAIN}/{p}", encoding="utf-8").read()
         except OSError:
             continue
+        waits = waits or (re.search(r"^Waits: (\S.{9,})", text, re.M) or ["", ""])[1]
         for q in {p, *re.findall(r"docs/goals/[a-z-]+\.md", text)} - SHARED:
             if os.path.isfile(f"{MAIN}/{q}"):
                 n += len(re.findall(r"^- \[ \] ", open(f"{MAIN}/{q}", encoding="utf-8").read(), re.M))
-    return n
+    return n, waits
 
 
 def stuck(a, now):
@@ -176,15 +182,19 @@ def stuck(a, now):
         if not a.over:
             yield f"waits {short(runs_[-1].text)[:60]}" if runs_ else f"still {a.last}", (f"stands {quiet / MIN:.0f} min in the foreground: {short(runs_[-1].text)}" if runs_ else
                                       f"says nothing for {quiet / MIN:.0f} min, the model has the word") + (a.state and f" ({a.state})")
-        elif not a.sub and not a.heir and rules(a):
-            yield f"rests {a.last}", f"rests {quiet / MIN:.0f} min, {rules(a)} rules open in {a.tickets[0]}, in the background: " + \
-                ("; ".join(f"{c} ({(now - t) / MIN:.0f} min)" for t, c in a.back.values()) or "nothing")
+        elif not a.sub and not a.heir:
+            n, waits = rules(a)
+            back = "; ".join(f"{c} ({(now - t) / MIN:.0f} min)" for t, c in a.back.values())
+            if n and quiet > (10 if waits or back else 4) * MIN:  # something wakes it, or it said for whom it waits
+                yield f"rests {a.last}", f"rests {quiet / MIN:.0f} min, {n} rules open in {a.tickets[0]}, " + \
+                    (f"waits: {waits}; " if waits else "") + f"in the background: {back or 'nothing'}"
         return
     if a.over:
         return
     refused = [s for s in done if "hook error" in s.error[:60] and now - s.end < 10 * MIN]
-    said = [s for s in done if "# why:" in s.text and refused and s.start > refused[0].end]
-    if len(refused) > 1 or said:
+    said = [s for s in done if "# why:" in s.text and any(  # the refused one again, not just any with a reason
+        s.start > r.end and difflib.SequenceMatcher(None, r.text[:900], s.text[:900], False).ratio() > 0.6 for r in refused)]
+    if len(refused) > 2 or said:
         yield f"refused {short(refused[-1].text)}", f"refused by the hook {len(refused)} times in 10 min{', went on with # why' if said else ''}: {short(refused[-1].text)}"
     for key, n in collections.Counter(fault(s.error) for s in done if s.error and s not in refused).items():
         if key and n > 2:
@@ -209,24 +219,80 @@ def stuck(a, now):
     made = max([s.end for s in a.steps.values() if s.end and (s.writes or s.commit)] + [a.woke])
     if a.tickets and now - made > 15 * MIN and done:
         yield f"nothing {made}", f"{(now - made) / MIN:.0f} min without a commit or a file of the tree, {len(done)} steps, now: {short(done[-1].text)}"
-    uses = collections.Counter(f for s in done if now - s.end < 10 * MIN for f in set(s.files))
+    # six parts of a file read in one go are one time, and a commit is an end: what comes after it is new work
+    since = max([now - 10 * MIN] + [s.end for s in done if s.commit])
+    uses = collections.Counter(f for f, _ in {(f, s.end // MIN) for s in done if s.end > since for f in s.files})
     for f, k in uses.most_common(1):
         if k > 5:
-            w = sum(f in s.writes for s in done if now - s.end < 10 * MIN)
-            yield f"file {f}", f"{f} {k} times in 10 min ({w} times changed)"
+            w = sum(f in s.writes for s in done if s.end > since)
+            yield f"file {f}", f"{f} in {k} of the last 10 min, no commit ({w} times changed)"
 
 
 def pairs(agents, now):
-    """two agents that write the same file"""
-    by = collections.defaultdict(dict)
+    """two agents that write the same file in turn; once one after the other is only a relief"""
+    by = collections.defaultdict(list)
     for a in agents:
         for s in a.steps.values():
             for f in s.writes:
                 if s.end and now - s.end < 20 * MIN and f not in SHARED:
-                    by[f][a.name] = s.end
-    for f, who in by.items():
-        if len(who) > 1:
-            yield " + ".join(sorted(who)), f"two {f}", f"write the same file: {f}"
+                    by[f].append((s.end, a.name))
+    for f, times in by.items():
+        who = [n for _, n in sorted(times)]
+        if sum(x != y for x, y in zip(who, who[1:])) > 1:
+            yield " + ".join(sorted(set(who))), f"two {f}", f"write the same file in turn: {f}"
+
+
+def proc(pid, name):
+    with open(f"/proc/{pid}/{name}", errors="replace") as f:
+        return f.read()
+
+
+def starter(pid, listed):
+    """the agent that a process belongs to: the first one above it that knows its conversation"""
+    while pid > 1:
+        try:
+            m = re.search(r"(?:^|\0)CLAUDE_CODE_SESSION_ID=([\w-]+)", proc(pid, "environ"))
+            if m:
+                return listed.get(m[1], {}).get("name") or m[1][:8]
+        except OSError:
+            pass  # of root, or gone
+        try:
+            pid = int(re.search(r"PPid:\s*(\d+)", proc(pid, "status"))[1])
+        except (OSError, TypeError):
+            break
+    return "?"
+
+
+def memory(listed, now, all_=False):
+    """32 GB are for all of us and the owner: (who, what it is about, words)"""
+    group, rows = proc("self", "cgroup"), []  # all agents are in the group of one terminal
+    for p in filter(str.isdigit, os.listdir("/proc")):
+        try:
+            gb = sum(int(k) for k in re.findall(r"^Vm(?:RSS|Swap):\s*(\d+)", proc(p, "status"), re.M)) / (1 << 20)
+            if gb > 0.5:
+                rows.append((gb, int(p), proc(p, "comm").strip(), proc(p, "cmdline").replace("\0", " "), proc(p, "cgroup") == group))
+        except OSError:
+            pass
+    rows.sort(reverse=True)
+    for gb, p, name, cmd, near in rows:
+        try:
+            near = near or os.readlink(f"/proc/{p}/cwd").startswith(MAIN)
+        except OSError:
+            pass
+        if (near or "muda" in cmd.lower()) and gb > (MACHINE if name.startswith("qemu") else BIG):
+            yield starter(p, listed), f"process {p}", f"process {p} holds {gb:.1f} GB: {short(cmd)}"
+    free = int(re.search(r"MemAvailable:\s*(\d+)", open("/proc/meminfo").read())[1]) / (1 << 20)
+    if free < FREE or all_:
+        yield "memory", f"left {free:.0f}", f"{free:.1f} GB available, the biggest: " + \
+            "; ".join(f"{gb:.1f} {name} {p} ({starter(p, listed)})" for gb, p, name, *_ in rows[:6])
+    try:
+        clock = time.localtime(now)
+        for l in open(CAP, encoding="utf-8", errors="replace"):
+            h, m, s = map(int, l[:8].split(":"))
+            if ((clock.tm_hour - h) * 60 + clock.tm_min - m) % 1440 < 15 and now - os.path.getmtime(CAP) < 15 * MIN:
+                yield "memory", l.strip(), f"cap.py ended this at 6 GB, its agent sees only that it stopped: {short(l, 200)}"
+    except (OSError, ValueError):
+        pass
 
 
 def hcom():
@@ -241,7 +307,7 @@ def look(agents, listed, span=KEEP):
     """brings the list of the agents that work on Muda up to date"""
     me, now = os.environ.get("CLAUDE_CODE_SESSION_ID", "-"), time.time()
     for p in glob.glob(f"{TALKS}/*muda*/**/*.jsonl", recursive=True) + glob.glob(f"{TALKS}/{os.path.expanduser('~').replace('/', '-')}/*/subagents/*.jsonl"):
-        if p not in agents and me not in p and now - os.path.getmtime(p) < span:
+        if p not in agents and now - os.path.getmtime(p) < span:
             with open(p, "rb") as f:
                 if b"Projectos/muda" in f.read(1 << 20):  # the other work of the owner is not ours to read
                     agents[p] = Agent(p)
@@ -253,8 +319,8 @@ def look(agents, listed, span=KEEP):
         if now - a.last > 40 * MIN or (listed and not a.sub and not h) or (a.sub and a.over):
             del agents[p]  # gone or finished; comes back when it writes again
     for a in agents.values():
-        a.heir = any(b.tickets == a.tickets and not b.over for b in agents.values() if b is not a)
-    return list(agents.values())
+        a.heir = any(b.tickets == a.tickets and (not b.over or me in b.path) for b in agents.values() if b is not a)
+    return [a for a in agents.values() if me not in a.path]
 
 
 def last(a, n):
@@ -304,7 +370,7 @@ def main():
             print(f"{a.name:14} {'rests' if a.over else 'works'}, last word {now - a.last:.0f} s ago, "
                   f"last file {f'{(now - max(made)) / MIN:.0f} min ago' if made else 'none in 25 min'}, {len(a.steps)} steps | "
                   f"{a.about or ' '.join(a.tickets)} | " + " / ".join(w for _, w in stuck(a, now)))
-        return
+        return print("\n".join(f"{who}: {words}" for who, _, words in memory(listed, time.time(), True)))
     try:
         said = json.load(open(SAID))
     except (OSError, ValueError):
@@ -315,7 +381,7 @@ def main():
         if round_ % 6 == 0:
             listed = hcom()
         all_ = look(agents, listed)
-        found = [(a.name + (f" ({a.about})" if a.about else ""), k, w) for a in all_ for k, w in stuck(a, now)] + list(pairs(all_, now))
+        found = [(a.name + (f" ({a.about})" if a.about else ""), k, w) for a in all_ for k, w in stuck(a, now)] + list(pairs(all_, now)) + list(memory(listed, now))
         for who, key, words in found:
             if now - said.get(f"{who} {key}", 0) > 20 * MIN:
                 said = {k: t for k, t in said.items() if now - t < 3600} | {f"{who} {key}": now}

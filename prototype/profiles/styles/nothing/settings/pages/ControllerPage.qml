@@ -3,8 +3,8 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import ".."
+import "../.."
 
-// Game controllers: the list, and a test of the chosen one
 Column {
     id: root
 
@@ -18,7 +18,6 @@ Column {
     readonly property var pad: root.game?.pad ?? null
     readonly property var now: root.game?.now ?? null
     readonly property var down: root.now?.down ?? []
-    // What is written on the four buttons
     readonly property var letters: ({
             playstation: { north: "△", east: "○", south: "✕", west: "□" },
             nintendo: { north: "X", east: "A", south: "B", west: "Y" }
@@ -52,7 +51,6 @@ Column {
 
     Group {
         kit: root.kit
-        title: root.tr("Controllers")
 
         Line {
             kit: root.kit
@@ -87,8 +85,7 @@ Column {
         title: root.tr("Test")
 
         Item {
-            x: 18
-            width: parent.width - 36
+            width: parent.width
             height: 342
 
             Row {
@@ -185,9 +182,7 @@ Column {
             width: 120
             height: 120
             radius: 60
-            color: "transparent"
-            border.width: 1
-            border.color: root.kit?.switchOffBorder ?? "#9e9e9e"
+            color: root.kit?.tile ?? "#1a1a1a"
 
             Rectangle {
                 x: 60 + 48 * (stick.at[0] ?? 0) - width / 2
@@ -217,22 +212,24 @@ Column {
             soft: true
             text: trigger.name
         }
-        Rectangle {
-            width: 160
-            height: 8
-            radius: 4
-            color: root.kit?.trackBg ?? "#545454"
+        Row {
+            spacing: 6
 
-            Rectangle {
-                width: parent.width * trigger.level
-                height: 8
-                radius: 4
-                color: root.kit?.accent ?? "#d71921"
+            Repeater {
+                model: 16
+
+                Rectangle {
+                    required property int index
+
+                    width: 8
+                    height: 8
+                    radius: 4
+                    color: (index < Math.round(trigger.level * 16) ? root.kit?.fg : root.kit?.trackBg) ?? "#262626"
+                }
             }
         }
     }
 
-    // Four buttons around a middle
     component Cross: Item {
         id: cross
 
@@ -268,25 +265,20 @@ Column {
         width: Math.max(40, word.implicitWidth + 20)
         height: 32
         radius: Math.min(width, height) / 2
-        color: key.lit ? (root.kit?.accent ?? "#d71921") : "transparent"
-        border.width: 1
-        border.color: key.lit ? color : (root.kit?.switchOffBorder ?? "#9e9e9e")
+        color: (key.lit ? root.kit?.fg : root.kit?.tile) ?? "#1a1a1a"
 
         Label {
             id: word
 
             anchors.centerIn: parent
             text: key.name
-            color: (key.lit ? root.kit?.accentFg : root.kit?.fg) ?? "#ffffff"
+            color: (key.lit ? root.kit?.ink : root.kit?.fg) ?? "#ffffff"
         }
     }
 
-    component Label: Text {
+    component Label: GlyphLabel {
         property bool soft: false
 
-        textFormat: Text.PlainText
         color: (soft ? root.kit?.subfg : root.kit?.fg) ?? "#f2f2f2"
-        font.family: root.kit?.monoFont ?? "Space Mono"
-        font.pixelSize: 12
     }
 }

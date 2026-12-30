@@ -9,6 +9,7 @@
 #   muda uninstall [--yes]
 #   muda security [status|mode NAME|open APP|check]
 #   muda device new|check|share|list|use|job   add a device, see docs/DEVICES.md
+#   muda login [muda|windows|nothing|off]   the sign-in screen of this computer; asks first
 #   muda near [FILES]       send them to a phone or computer nearby
 #   muda phone              the window of the phone
 #   muda care [status|repair AREA|clean|backup|versions PATH]   repair, cleaning, backup
@@ -210,6 +211,7 @@ build() { # commit
         say "checking it in the sandbox"
         "$dir/tools/check-all" --release 9>&- || die "the checks failed, nothing changed"
     fi
+    sync -f "$dir" # a power cut must not leave a release that is "ok" with empty files
     touch "$dir/build/ok"
 }
 
@@ -1126,7 +1128,7 @@ awake() {
     [[ $what =~ ^(off|status|while|screen|lid)$ ]] || jq -e .awake <<<"$answer" >/dev/null
 }
 
-usage() { sed -n '4,14s/^# *//p' "${BASH_SOURCE[0]}"; }
+usage() { sed -n '4,15s/^# *//p' "${BASH_SOURCE[0]}"; }
 
 action=${1:-help}
 (($# == 0)) || shift
@@ -1145,6 +1147,7 @@ case $action in
     awake) awake "$@" ;;
     first-start) first_start ;;
     app) app "$@" ;;
+    login) exec bash "$tree/login/install" "${1:-muda}" ;;
     device) exec python3 "$tree/modules/devices/devices.py" "${1:-help}" "${@:2}" ;;
     updates) exec python3 "$tree/modules/updates/updates.py" "${@:-status}" ;;
     security) exec python3 "$tree/modules/security/security.py" "$@" ;;

@@ -2,7 +2,7 @@
 // Setups: what the user arranged, kept together under a name - widgets, wallpaper, colours, pointer, taskbar.
 // A style (theme) is how the desktop is built; a setup is how somebody lives in it. Each style wears one, and one may be worn by
 // several. What is changed while a setup is worn is kept in it; going to another style or setup brings that one's things.
-// The file: ~/.config/muda/setups.json { version, setups: [{ id, name, parts: [...], kept: { part: value } }], worn: { style: id } }
+// The file: ~/.config/muda/setups.json { version, setups: [{ id, name, parts: [...], kept: { part: value } }], worn: { style: id }, begun: { style: true } }
 // A new part: a name in `parts`, how it is now in now(), how it is put back in put().
 pragma ComponentBehavior: Bound
 
@@ -18,6 +18,7 @@ Scope {
     property string style: "default" // the one on the screen
     property var tr: text => text
     property var themes: () => [] // [{ name, label }]
+    property string layout: "" // of the widgets, the style on the screen begins with: "desktopWidgets" in the tokens of its profile
 
     readonly property list<string> parts: ["widgets", "wallpaper", "colours", "pointer", "taskbar"]
     readonly property var partNames: ({ widgets: root.tr("Widgets"), wallpaper: root.tr("Wallpaper"), colours: root.tr("Colors"), pointer: root.tr("Pointer"), taskbar: root.tr("Taskbar") })
@@ -26,6 +27,7 @@ Scope {
 
     property var list: []
     property var worn: ({})
+    property var begun: ({}) // styles whose own widgets were laid out, or had no place
     readonly property string current: root.worn[root.style] ?? ""
     readonly property string picker: `file://${Quickshell.shellPath("profiles/SetupPicker.qml")}`
 
@@ -51,10 +53,6 @@ Scope {
         return /\/(assets\/wallpapers|share\/caelestia)\/[^\/]*$/.test(path) ? "" : path;
     }
 
-    function stylePicture(): string {
-        return root.plain ? Wallpapers.defaultWallpaper() : Quickshell.shellPath(`assets/wallpapers/${root.style}-${root.services.profile.mode}-landscape.webp`);
-    }
-
     function now(part: string): var {
         if (part === "widgets")
             return root.engine?.ready ? root.engine.items : undefined;
@@ -67,7 +65,8 @@ Scope {
         if (part === "colours") {
             const a = root.services.accent.entry;
             const accent = { accent: a.accent ?? "", automatic: a.automatic === true, bars: a.bars === true, frames: a.frames === true,
-                surfaces: a.surfaces === true, tint: Number(a.tint) || 0, programs: a.programs !== false, glass: a.glass ?? {} };
+                surfaces: a.surfaces === true, tint: Number(a.tint) || 0, programs: a.programs !== false, glass: a.glass ?? {},
+                scheme: a.scheme ?? "", ramps: a.ramps ?? {} };
             return root.plain ? { mode: Colours.mode === ColoursImpl.Light ? "light" : "dark", scheme: [Colours.scheme, Colours.flavour], accent } : { mode: root.services.profile.mode, accent };
         }
         if (part === "pointer")
@@ -94,7 +93,7 @@ Scope {
                     Wallpapers.clearScreenWallpaper(s, false);
             for (const s in value.screens ?? {})
                 Wallpapers.setWallpaperForScreen(s, value.screens[s], false);
-            Wallpapers.setWallpaper(value.all || root.stylePicture(), true);
+            Wallpapers.setWallpaper(value.all || Wallpapers.stylePicture(), true);
         } else if (part === "colours") {
             if (root.plain) {
                 root.services.accent.change(value.accent);
@@ -147,9 +146,11 @@ Scope {
                 return;
             }
             const setup = root.find(root.current);
-            if (setup)
+            if (setup) {
                 root.bring(setup);
-            else if (!root.readOnly)
+                if (root.layout !== "")
+                    root.beginWidgets();
+            } else if (!root.readOnly)
                 root.first();
             calm.restart();
         }
@@ -177,8 +178,34 @@ Scope {
         }
     }
 
-    // A style that is worn for the first time keeps things as they are
+    function onDesktop(items: var): string {
+        return JSON.stringify((items ?? []).filter(i => i.desktop).map(i => [i.key, i.desktop]));
+    }
+
+    // Once for each style: its own widgets, where the desktop is empty or only came along from another setup. Those another style
+    // brought by itself stay with it. What the person arranged is never touched
+    function beginWidgets(): void {
+        const engine = root.engine;
+        if (!engine?.ready || root.readOnly || root.begun[root.style])
+            return;
+        root.begun = Object.assign({}, root.begun, { [root.style]: true });
+        const here = root.onDesktop(engine.items);
+        const strange = i => i.of && i.of !== root.style && i.desktop;
+        const cameAlong = here === "[]" || root.list.some(s => s.id !== root.current && root.onDesktop(s.kept.widgets) === here);
+        const alone = root.current === "" || root.stylesOf(root.current).length === 1;
+        const gives = root.layout !== "" && cameAlong && alone;
+        if (gives || engine.items.some(strange))
+            engine.bring(engine.items.map(i => gives || strange(i) ? Object.assign({}, i, { desktop: null }) : i).filter(i => i.board || i.desktop));
+        if (gives) {
+            const main = root.services.system?.firstDisplay;
+            engine.lay(root.layout, Quickshell.screens.find(s => s.name === main) ?? Quickshell.screens[0], root.style);
+        }
+        root.write();
+    }
+
+    // A style that is worn for the first time keeps things as they are, but for its own widgets
     function first(): void {
+        root.beginWidgets();
         const label = root.themes().find(t => t.name === root.style)?.label ?? root.style;
         const setup = root.made(label.charAt(0).toUpperCase() + label.slice(1), root.parts);
         root.worn = Object.assign({}, root.worn, { [root.style]: setup.id });
@@ -257,12 +284,15 @@ Scope {
     }
 
     function link(id: string, style: string): void {
-        if (!root.find(id) || root.readOnly)
+        const setup = root.find(id);
+        if (!setup || root.readOnly)
             return;
         if (style === root.style && id !== root.current && root.settled) {
             root.wear(id);
             return;
         }
+        if ((setup.kept.widgets ?? []).some(i => i.of && i.of !== style))
+            root.edit(id, { kept: Object.assign({}, setup.kept, { widgets: setup.kept.widgets.map(i => Object.assign({}, i, { of: undefined })) }) });
         root.worn = Object.assign({}, root.worn, { [style]: id });
         root.write();
     }
@@ -318,7 +348,7 @@ Scope {
 
     function write(): void {
         if (!root.readOnly)
-            file.setText(JSON.stringify({ version: 1, setups: root.list, worn: root.worn }, null, 1));
+            file.setText(JSON.stringify({ version: 1, setups: root.list, worn: root.worn, begun: root.begun }, null, 1));
     }
 
     FileView {
@@ -339,6 +369,7 @@ Scope {
             root.readOnly = Number(kept.version) > 1;
             root.list = kept.setups.filter(s => s && s.id && s.name && s.kept && Array.isArray(s.parts));
             root.worn = kept.worn ?? {};
+            root.begun = kept.begun ?? {};
         } catch (e) {
             root.readOnly = true;
             console.warn("[setups] setups.json is damaged: nothing is changed in it. Mend it or take it away");

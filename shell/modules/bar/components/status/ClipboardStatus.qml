@@ -28,7 +28,7 @@ MaterialIcon {
         if (root.panel || !screen)
             return;
         const dir = Quickshell.env("MUDA_PROFILES_ROOT") || Quickshell.shellPath("../prototype/profiles");
-        const part = Qt.createComponent(`file://${dir}/slots/clipboard/nothing/Surface.qml`);
+        const part = Qt.createComponent(`file://${dir}/slots/clipboard/nothing/Plain.qml`);
         const c = Colours.palette;
         root.panel = part.createObject(root, {
             screen: screen,

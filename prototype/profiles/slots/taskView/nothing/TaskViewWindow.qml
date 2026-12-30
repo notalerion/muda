@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Nothing/Glyph window card in Task View: monochrome card, live ScreencopyView,
+// From: upstream/glyph-rice/config/quickshell/glyph/clip/Clip.qml (`Entry`): the chosen one is white; live ScreencopyView,
 // drag feedback, and right-click Nothing context menu.
 pragma ComponentBehavior: Bound
 
@@ -8,6 +8,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import Quickshell.Wayland
 import "../../../styles/nothing"
+import "../../../styles/nothing/glyph"
 
 Item {
     id: winCard
@@ -18,10 +19,12 @@ Item {
     required property size previewSize
     property bool panelVisible: true
     property bool droppable: false
+    property bool selected: false
+    readonly property bool lit: winCard.selected && !winCard.Drag.active
 
     signal activateRequested()
 
-    readonly property int headerHeight: 38
+    readonly property int headerHeight: 52
     readonly property string address: String(winCard.toplevel?.address ?? "")
     readonly property string title: String(winCard.toplevel?.title ?? "")
     readonly property string appId: String(winCard.toplevel?.appId ?? "")
@@ -57,16 +60,8 @@ Item {
         id: frame
 
         anchors.fill: parent
-        radius: 20
-        color: winCard.Drag.active
-            ? "transparent"
-            : (cardMouse.containsMouse ? winCard.theme.s2 : winCard.theme.s1)
-        border {
-            width: cardMouse.containsMouse && !winCard.Drag.active ? 2 : 1
-            color: winCard.Drag.active
-                ? "transparent"
-                : (cardMouse.containsMouse ? winCard.theme.fg : winCard.theme.s3)
-        }
+        radius: Theme.corner(28)
+        color: winCard.Drag.active ? "transparent" : winCard.lit ? Theme.fg : cardMouse.containsMouse ? Theme.s3 : Theme.tile("panels")
         clip: true
 
         MouseArea {
@@ -94,25 +89,33 @@ Item {
             z: 1
             anchors {
                 fill: parent
-                margins: 2
+                margins: 8
+                topMargin: 0
             }
             spacing: 0
 
             RowLayout {
                 Layout.fillWidth: true
-                Layout.preferredHeight: winCard.headerHeight - 2
-                Layout.leftMargin: 10
-                Layout.rightMargin: 8
+                Layout.preferredHeight: winCard.headerHeight - 8
+                Layout.leftMargin: 4
+                Layout.rightMargin: 4
                 opacity: winCard.Drag.active ? 0 : 1
                 spacing: 8
 
-                GlyphAppIcon {
+                Rectangle {
                     Layout.alignment: Qt.AlignVCenter
-                    services: winCard.services
-                    iconName: winCard.appId
-                    plateColor: winCard.theme.bg
-                    borderColor: winCard.theme.s3
-                    badgeSize: 22
+                    implicitWidth: 34
+                    implicitHeight: 34
+                    radius: 17
+                    color: winCard.lit ? (Theme.light ? Theme.s1 : Theme.ink) : Theme.s3
+
+                    AppSign {
+                        anchors.centerIn: parent
+                        width: 21
+                        height: 21
+                        names: [winCard.appId]
+                        active: winCard.panelVisible
+                    }
                 }
 
                 Text {
@@ -122,10 +125,11 @@ Item {
                     elide: Text.ElideRight
                     maximumLineCount: 1
                     text: winCard.title || winCard.appId
-                    color: winCard.isMinimized ? winCard.theme.grey : winCard.theme.fg
+                    color: winCard.lit ? Theme.ink : winCard.isMinimized ? Theme.grey : Theme.fg
                     font {
-                        family: winCard.theme.fonts.ui
-                        pixelSize: 13
+                        family: Theme.ui
+                        weight: Font.Medium
+                        pixelSize: 15
                     }
                 }
 
@@ -156,24 +160,16 @@ Item {
 
                     visible: cardMouse.containsMouse || closePillMa.containsMouse
                     Layout.alignment: Qt.AlignVCenter
-                    implicitWidth: 22
-                    implicitHeight: 22
-                    radius: 11
-                    color: closePillMa.containsMouse ? winCard.theme.fg : winCard.theme.bg
-                    border {
-                        width: 1
-                        color: closePillMa.containsMouse ? winCard.theme.fg : winCard.theme.s3
-                    }
+                    implicitWidth: 28
+                    implicitHeight: 28
+                    radius: 14
+                    color: closePillMa.containsMouse ? Theme.red : winCard.lit ? "transparent" : Theme.s2
 
-                    Text {
+                    Icon {
                         anchors.centerIn: parent
-                        textFormat: Text.PlainText
-                        text: "×"
-                        color: closePillMa.containsMouse ? winCard.theme.ink : winCard.theme.fg
-                        font {
-                            family: winCard.theme.fonts.mono
-                            pixelSize: 13
-                        }
+                        text: "\u{F0156}"
+                        font.pixelSize: 16
+                        color: closePillMa.containsMouse ? Theme.on(Theme.red) : winCard.lit ? Theme.ink : Theme.fg
                     }
 
                     MouseArea {
@@ -188,13 +184,6 @@ Item {
                         }
                     }
                 }
-            }
-
-            Rectangle {
-                Layout.fillWidth: true
-                implicitHeight: 1
-                opacity: winCard.Drag.active ? 0 : 1
-                color: winCard.theme.s3
             }
 
             Item {
@@ -231,13 +220,10 @@ Item {
                         anchors.centerIn: parent
                         spacing: 8
 
-                        GlyphAppIcon {
+                        AppSign {
                             anchors.horizontalCenter: parent.horizontalCenter
-                            services: winCard.services
-                            iconName: winCard.appId
-                            plateColor: winCard.theme.s1
-                            borderColor: winCard.theme.s3
-                            badgeSize: 40
+                            names: [winCard.appId]
+                            active: winCard.panelVisible
                         }
 
                         GlyphLabel {
@@ -265,11 +251,11 @@ Item {
             padding: 6
             background: Rectangle {
                 implicitWidth: 210
-                radius: 16
+                radius: 26
                 color: winCard.theme.s1
                 border {
                     width: 1
-                    color: winCard.theme.s3
+                    color: winCard.theme.s2
                 }
             }
 
@@ -282,7 +268,7 @@ Item {
                         winCard.services.wm.pinWindow(winCard.address);
                 }
                 background: Rectangle {
-                    radius: 10
+                    radius: 20
                     color: pinItem.highlighted ? winCard.theme.s2 : "transparent"
                 }
                 contentItem: GlyphLabel {
@@ -301,7 +287,7 @@ Item {
                 text: winCard.services?.wm?.isProgramPinned?.(winCard.appId) ? winCard.tr("Unpin program") : winCard.tr("Pin program on all workspaces")
                 onTriggered: winCard.services.wm.pinProgram(winCard.address)
                 background: Rectangle {
-                    radius: 10
+                    radius: 20
                     color: programItem.highlighted ? winCard.theme.s2 : "transparent"
                 }
                 contentItem: GlyphLabel {
@@ -327,7 +313,7 @@ Item {
                         winCard.services.wm.minimizeWindow(winCard.address);
                 }
                 background: Rectangle {
-                    radius: 10
+                    radius: 20
                     color: minItem.highlighted ? winCard.theme.s2 : "transparent"
                 }
                 contentItem: GlyphLabel {
@@ -346,7 +332,7 @@ Item {
                 text: winCard.tr("Close")
                 onTriggered: winCard.closeWindow()
                 background: Rectangle {
-                    radius: 10
+                    radius: 20
                     color: closeItem.highlighted ? winCard.theme.s2 : "transparent"
                 }
                 contentItem: GlyphLabel {

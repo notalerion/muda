@@ -4,8 +4,17 @@ SDDM (Qt 6) greeter themes for `muda`. Because SDDM runs before the user
 session and requires root privileges, `muda` **never installs or activates
 these automatically** — installation is explicit and reversible.
 
+## Installing
+
+`login/install [muda|windows|nothing]` asks, then changes the sign-in screen of this computer; `login/install off`
+goes back. `login/install --system` is for `os/iso/setup` only and asks nothing.
+
+What the themes share is `login/common/Login.qml`; each theme has a link to it. Copy a theme with `cp -rL`.
+
 ## Available themes
 
+- **`login/muda/` (`muda`)**: the default of the installed system, in the look of the start menu (`os/grub`) and of
+  the disk password (`os/plymouth/muda`), with the same pictures at the same place. They are made by `os/grub/make.py`.
 - **`login/nothing/` (`muda-nothing`)**: Monochrome Nothing/Glyph login screen
   with a semicircular camera-dial session wheel, 32-glyph tachometer password
   feedback, keyboard-navigable power ring, responsive landscape and rotated
@@ -22,49 +31,15 @@ these automatically** — installation is explicit and reversible.
 
 `login/nothing/Main.qml` loads the bundled SIL OFL 1.1 Glyph fonts (`Doto`,
 `Space Grotesk`, `Space Mono`) from `fonts/` when present, and falls back to
-system fonts otherwise. Before copying `login/nothing/` to
-`/usr/share/sddm/themes/`, copy the OFL font files from
-`prototype/profiles/styles/nothing/fonts/` into
-`/usr/share/sddm/themes/muda-nothing/fonts/`.
+system fonts otherwise. `login/install nothing` puts them there.
 
 ## Preview without installing (no root)
 
 ```sh
+sddm-greeter-qt6 --test-mode --theme ./login/muda
 sddm-greeter-qt6 --test-mode --theme ./login/nothing
 sddm-greeter-qt6 --test-mode --theme ./login/windows
 ```
-
-## Manual installation (opt-in, requires root)
-
-For Nothing:
-
-```sh
-sudo install -d /usr/share/sddm/themes/muda-nothing/fonts
-sudo cp login/nothing/Main.qml login/nothing/metadata.desktop login/nothing/theme.conf \
-    /usr/share/sddm/themes/muda-nothing/
-sudo cp prototype/profiles/styles/nothing/fonts/* \
-    /usr/share/sddm/themes/muda-nothing/fonts/
-```
-
-For Windows:
-
-```sh
-sudo install -d /usr/share/sddm/themes/muda-windows/icons
-sudo cp login/windows/Main.qml login/windows/metadata.desktop login/windows/theme.conf \
-    /usr/share/sddm/themes/muda-windows/
-sudo cp login/windows/icons/* /usr/share/sddm/themes/muda-windows/icons/
-```
-
-Enable either theme in `/etc/sddm.conf.d/muda.conf`:
-
-```ini
-[Theme]
-Current=muda-nothing
-# or Current=muda-windows
-```
-
-To revert, remove `/etc/sddm.conf.d/muda.conf` and the copied folder under
-`/usr/share/sddm/themes/`.
 
 ## Theme options (`theme.conf`)
 

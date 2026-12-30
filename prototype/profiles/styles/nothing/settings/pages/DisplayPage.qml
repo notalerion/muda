@@ -44,7 +44,6 @@ Column {
 
     Group {
         kit: root.kit
-        title: root.tr("Display")
 
         // The answer that is waited for comes first
         Line {
@@ -161,23 +160,14 @@ Column {
         title: root.tr("Brightness & color")
         visible: bright.visible || night.visible
 
-        SliderRow {
+        Level {
             id: bright
 
-            width: parent?.width ?? 0
             kit: root.kit
             visible: root.light?.brightness > 0
-            control: QtObject {
-                readonly property bool enabled: true
-                readonly property string icon: "brightness"
-                readonly property string label: root.tr("Brightness")
-                readonly property real value: root.light?.brightness || 0
-                readonly property string valueLabel: Math.round(value * 100) + "%"
-
-                function moved(v: real): void {
-                    root.light.setBrightness(Math.max(0.01, v));
-                }
-            }
+            title: root.tr("Brightness")
+            level: root.light?.brightness || 0
+            onMoved: v => root.light.setBrightness(Math.max(0.01, v))
         }
         Toggle {
             id: night
@@ -194,20 +184,11 @@ Column {
         kit: root.kit
         title: root.tr("Desktops")
 
-        Item {
+        DesktopWays {
             width: parent?.width ?? 0
-            height: ways.height + 12
-
-            DesktopWays {
-                id: ways
-
-                x: 12
-                y: 6
-                width: parent.width - 24
-                kit: root.kit
-                value: root.services?.multitasking?.get("desktops") ?? "separate"
-                onPicked: value => root.services.multitasking.set("desktops", value)
-            }
+            kit: root.kit
+            value: root.services?.multitasking?.get("desktops") ?? "separate"
+            onPicked: value => root.services.multitasking.set("desktops", value)
         }
     }
 }

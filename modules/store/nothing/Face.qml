@@ -27,14 +27,33 @@ FocusScope {
     readonly property color dim: look.dim
     readonly property color dotOff: look.dotOff
     readonly property color red: look.red
+    readonly property color point: look.frame?.accent || look.red
+    readonly property color quiet: look.quiet
+    readonly property alias whole: form.whole
     readonly property string font: look.font
     readonly property string monoFont: look.monoFont
     readonly property string dotFont: look.dotFont
 
-    readonly property bool wide: width >= 860
     readonly property string page: model.page
     readonly property var places: [["home", root.model.tr("Home"), 0], ["library", root.model.tr("Library"), root.model.updatesCount], ["downloads", root.model.tr("Downloads"), root.model.busyCount], ["mine", root.model.tr("My apps"), 0]]
-    readonly property string title: page === "library" ? model.tr("Library") : page === "downloads" ? model.tr("Downloads") : page === "mine" ? model.tr("My apps") : page === "kind" ? model.kindName(model.kind) : page === "search" ? model.query : ""
+    readonly property string title: places.find(p => p[0] === page)?.[1] ?? (page === "kind" ? model.kindName(model.kind) : page === "search" ? model.query : model.appById[model.appId ?? ""]?.name ?? "")
+
+    property string place: "home"
+    readonly property string placeNow: page === "kind" ? `kind:${model.kind}` : places.some(p => p[0] === page) ? page : ""
+    onPlaceNowChanged: if (placeNow) place = placeNow
+
+    function back(): void {
+        if (root.model.canBack)
+            root.model.back();
+        else
+            root.look.frame.askClose();
+    }
+
+    Component.onCompleted: {
+        if (placeNow)
+            place = placeNow;
+        form.names.forceActiveFocus();
+    }
 
     function takeKeys(): void {
         const came = !view.activeFocus;
@@ -49,10 +68,14 @@ FocusScope {
         const ctrl = event.modifiers & Qt.ControlModifier, alt = event.modifiers & Qt.AltModifier;
         if (ctrl && event.key === Qt.Key_F)
             search.focusInput();
-        else if ((event.key === Qt.Key_Escape || event.key === Qt.Key_Back || alt && event.key === Qt.Key_Left) && root.model.canBack)
+        else if (event.key === Qt.Key_Escape)
+            root.back();
+        else if ((event.key === Qt.Key_Back || alt && event.key === Qt.Key_Left) && root.model.canBack)
             root.model.back();
         else if (event.key === Qt.Key_Down)
             root.takeKeys();
+        else if (form.typed(event))
+            search.begin(event.text);
         else
             return;
         event.accepted = true;
@@ -63,7 +86,7 @@ FocusScope {
 
         function onPageChanged(): void {
             // The last letter deleted leaves the search, but not its field
-            if (root.page !== "search" && !search.typing)
+            if (root.page !== "search" && !search.typing && !form.names.activeFocus)
                 root.takeKeys();
         }
 
@@ -83,312 +106,101 @@ FocusScope {
         }
     }
 
-    Rectangle {
+    Dots.Form {
+        id: form
+
         anchors.fill: parent
-        color: root.base
-    }
-
-    // A place at the left: a dot when it is the open one
-    component Place: Item {
-        id: place
-
-        property string word: ""
-        property int amount: 0
-        property bool current: false
-        signal clicked
-
-        width: parent?.width ?? 0
-        height: 36
-        activeFocusOnTab: true
-        Accessible.role: Accessible.Button
-        Accessible.name: amount ? `${word}, ${amount}` : word
-        Accessible.checked: current
-        Accessible.onPressAction: clicked()
-        Keys.onSpacePressed: clicked()
-        Keys.onReturnPressed: clicked()
-        Keys.onEnterPressed: clicked()
-
-        Rectangle {
-            visible: place.current
-            anchors.verticalCenter: parent.verticalCenter
-            width: 6
-            height: 6
-            radius: 3
-            color: root.text
-        }
-
-        Dots.Words {
-            x: place.current ? 16 : 0
-            anchors.verticalCenter: parent.verticalCenter
-            width: parent.width - x - number.width - 8
-            ui: root
-            size: 15
-            color: place.current || over.containsMouse ? root.text : root.dim
-            font.underline: place.activeFocus
-            text: place.word
-
-            Behavior on x {
-                NumberAnimation {
-                    duration: 120
-                    easing.type: Easing.OutCubic
-                }
-            }
-        }
-
-        Dots.Digits {
-            id: number
-
-            visible: place.amount > 0
-            anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            ui: root
-            size: 22
-            text: place.amount || ""
-        }
-
-        MouseArea {
-            id: over
-
-            anchors.fill: parent
-            hoverEnabled: true
-            onClicked: place.clicked()
-        }
-    }
-
-    Flickable {
-        id: side
-
-        visible: root.wide
-        y: 76
-        width: 232
-        height: parent.height - y
-        contentHeight: sideColumn.height + 24
-        boundsBehavior: Flickable.StopAtBounds
-        clip: true
-
-        Column {
-            id: sideColumn
-
-            x: 24
-            width: 184
-
-            Repeater {
-                model: root.places
-
-                Place {
-                    required property var modelData
-
-                    word: modelData[1]
-                    amount: modelData[2]
-                    current: root.page === modelData[0]
-                    onClicked: root.model.visit(modelData[0], "")
-                }
-            }
-
-            Item {
-                width: parent.width
-                height: 33
-
-                Rectangle {
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: parent.width
-                    height: 1
-                    color: root.line
-                }
-            }
-
-            Repeater {
-                model: root.model.kinds
-
-                Place {
-                    required property var modelData
-
-                    word: modelData.name
-                    current: root.page === "kind" && root.model.kind === modelData.id
-                    onClicked: root.model.visit("kind", modelData.id)
-                }
-            }
-        }
-    }
-
-    Rectangle {
-        visible: root.wide
-        x: side.width
-        width: 1
-        height: parent.height
-        color: root.line
-    }
-
-    Dots.Field {
-        id: search
-
-        property bool typing: false
-
-        x: root.wide ? 20 : 24
-        y: 22
-        width: root.wide ? 192 : parent.width - 48
         ui: root
-        placeholder: root.model.tr("Search")
-        Accessible.role: Accessible.EditableText
-        Accessible.name: placeholder
-        onEdited: value => {
-            typing = true;
-            root.model.search(value);
-            typing = false;
-        }
-        onAccepted: root.takeKeys()
-    }
+        win: root.look.frame
+        tr: text => root.model.tr(text)
+        entries: [...root.places.map(p => ({ id: p[0], word: p[1], mark: p[2] ? String(p[2]) : "" })), ...root.model.kinds.map(k => ({ id: `kind:${k.id}`, word: k.name }))]
+        current: root.place
+        headline: [root.model.tr("Store"), root.title].filter(Boolean).join(" · ")
+        deep: root.model.canBack
+        onPicked: id => id.startsWith("kind:") ? root.model.visit("kind", id.slice(5)) : root.model.visit(id, "")
+        onEntered: root.takeKeys()
+        onSearchAsked: search.focusInput()
+        onBackAsked: root.back()
 
-    Flickable {
-        id: strip
+        tools: [
+            Dots.Field {
+                id: search
 
-        visible: !root.wide
-        x: 24
-        y: 66
-        width: parent.width - 48
-        height: 32
-        contentWidth: pills.width
-        boundsBehavior: Flickable.StopAtBounds
-        clip: true
+                property bool typing: false
 
-        Row {
-            id: pills
-
-            spacing: 8
-
-            Repeater {
-                model: root.places
-
-                Parts.Key {
-                    required property var modelData
-
-                    ui: root
-                    current: root.page === modelData[0]
-                    text: modelData[2] ? `${modelData[1]} ${modelData[2]}` : modelData[1]
-                    onClicked: root.model.visit(modelData[0], "")
+                width: 260
+                ui: root
+                placeholder: root.model.tr("Search")
+                Accessible.role: Accessible.EditableText
+                Accessible.name: placeholder
+                onEdited: value => {
+                    typing = true;
+                    root.model.search(value);
+                    typing = false;
                 }
+                onAccepted: root.takeKeys()
+            },
+            Parts.Key {
+                visible: root.page === "library" && root.model.updatesCount > 0
+                enabled: !root.model.jobs.some(j => j.verb === "updateAll" && root.model.isActive(j))
+                ui: root
+                current: true
+                text: root.model.tr("Update all")
+                onClicked: root.model.updateAll()
+            },
+            Parts.Key {
+                visible: root.page === "downloads" && root.model.jobs.length > root.model.busyCount
+                ui: root
+                text: root.model.tr("Clear")
+                onClicked: root.model.clearJobs()
+            },
+            Parts.Key {
+                visible: root.page === "mine"
+                enabled: root.model.pickedCount > 0
+                ui: root
+                current: true
+                text: root.model.mineFile ? root.model.tr("Install %1").arg(root.model.pickedCount) : root.model.tr("Save")
+                onClicked: root.model.mineFile ? root.model.installPicked() : root.model.saveList()
+            },
+            Parts.Key {
+                visible: root.page === "mine"
+                ui: root
+                text: root.model.tr("Open a list")
+                onClicked: root.model.openList()
             }
-        }
-    }
+        ]
 
-    // --- Right ---
-    Item {
-        id: main
+        Item {
+            id: old
 
-        x: root.wide ? side.width + 1 : 0
-        y: root.wide ? 0 : 106
-        width: parent.width - x
-        height: parent.height - y
+            visible: root.model.tooOld
+            width: parent.width
+            height: visible ? 48 : 0
 
-        Column {
-            id: head
-
-            x: 24
-            width: parent.width - 48
-            topPadding: root.wide ? 20 : 4
-
-            Item {
-                visible: root.title !== "" || root.model.canBack
-                width: parent.width
-                height: 48
-
-                Parts.Key {
-                    id: goBack
-
-                    visible: root.model.canBack
-                    anchors.verticalCenter: parent.verticalCenter
-                    ui: root
-                    text: "←"
-                    about: root.model.tr("Back")
-                    onClicked: root.model.back()
-                }
-
-                Dots.Digits {
-                    x: goBack.visible ? goBack.width + 16 : 0
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: tools.x - x - 16
-                    elide: Text.ElideRight
-                    ui: root
-                    size: 30
-                    text: root.title
-                    Accessible.role: Accessible.Heading
-                }
-
-                Row {
-                    id: tools
-
-                    anchors.right: parent.right
-                    anchors.verticalCenter: parent.verticalCenter
-                    spacing: 8
-
-                    Parts.Key {
-                        visible: root.page === "library" && root.model.updatesCount > 0
-                        enabled: !root.model.jobs.some(j => j.verb === "updateAll" && root.model.isActive(j))
-                        ui: root
-                        current: true
-                        text: root.model.tr("Update all")
-                        onClicked: root.model.updateAll()
-                    }
-
-                    Parts.Key {
-                        visible: root.page === "downloads" && root.model.jobs.length > root.model.busyCount
-                        ui: root
-                        text: root.model.tr("Clear")
-                        onClicked: root.model.clearJobs()
-                    }
-
-                    Parts.Key {
-                        visible: root.page === "mine"
-                        ui: root
-                        text: root.model.tr("Open a list")
-                        onClicked: root.model.openList()
-                    }
-
-                    Parts.Key {
-                        visible: root.page === "mine"
-                        enabled: root.model.pickedCount > 0
-                        ui: root
-                        current: true
-                        text: root.model.mineFile ? root.model.tr("Install %1").arg(root.model.pickedCount) : root.model.tr("Save")
-                        onClicked: root.model.mineFile ? root.model.installPicked() : root.model.saveList()
-                    }
-                }
+            Dots.Words {
+                anchors.verticalCenter: parent.verticalCenter
+                width: parent.width - first.width - 12
+                ui: root
+                text: root.model.tr("Update first, then you can install new programs.")
             }
 
-            Item {
-                visible: root.model.tooOld
-                width: parent.width
-                height: 48
+            Parts.Key {
+                id: first
 
-                Dots.Words {
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: parent.width - first.width - 12
-                    ui: root
-                    text: root.model.tr("Update first, then you can install new programs.")
-                }
-
-                Parts.Key {
-                    id: first
-
-                    anchors.right: parent.right
-                    anchors.verticalCenter: parent.verticalCenter
-                    ui: root
-                    text: root.model.tr("Update")
-                    onClicked: root.model.updateAll()
-                }
-            }
-
-            Item {
-                width: 1
-                height: 8
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                ui: root
+                text: root.model.tr("Update")
+                onClicked: root.model.updateAll()
             }
         }
 
         Loader {
             id: view
 
-            y: head.height
-            width: parent.width
+            x: -24
+            y: old.height
+            width: parent.width + 48
             height: parent.height - y
             focus: true
             sourceComponent: root.page === "home" ? home : root.page === "app" ? app : root.page === "search" || root.page === "kind" ? found : lines
@@ -644,37 +456,8 @@ FocusScope {
                 }
             }
         }
-    }
 
-    component Nobody: Column {
-        id: nobody
-
-        property string mark: ""
-        property string says: ""
-
-        anchors.centerIn: parent
-        width: Math.min(360, (parent?.width ?? 0) - 48)
-        spacing: 16
-
-        Dots.Digits {
-            width: parent.width
-            horizontalAlignment: Text.AlignHCenter
-            ui: root
-            color: root.dim
-            text: nobody.mark
-        }
-
-        Dots.Words {
-            width: parent.width
-            horizontalAlignment: Text.AlignHCenter
-            wrapMode: Text.Wrap
-            ui: root
-            color: root.dim
-            text: nobody.says
-        }
-    }
-
-    // --- What went wrong, and short notes ---
+        over: [
     Rectangle {
         id: notice
 
@@ -682,10 +465,10 @@ FocusScope {
         readonly property bool wrong: root.model.error !== ""
 
         visible: wrong || said !== ""
-        anchors.horizontalCenter: main.horizontalCenter
+        anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 20
-        width: Math.min(noticeWords.implicitWidth + (wrong ? 58 + close.width : 44), main.width - 32)
+        width: Math.min(noticeWords.implicitWidth + (wrong ? 58 + close.width : 44), parent.width - 32)
         height: noticeWords.height + 24
         radius: 20
         color: root.text
@@ -746,17 +529,47 @@ FocusScope {
                 onClicked: root.model.error = ""
             }
         }
-    }
+    },
 
     Script {
         anchors.fill: parent
         ui: root
         onDone: root.takeKeys()
-    }
+    },
 
     Ask {
         anchors.fill: parent
         ui: root
         onDone: root.takeKeys()
+    }
+        ]
+    }
+
+    component Nobody: Column {
+        id: nobody
+
+        property string mark: ""
+        property string says: ""
+
+        anchors.centerIn: parent
+        width: Math.min(360, (parent?.width ?? 0) - 48)
+        spacing: 16
+
+        Dots.Digits {
+            width: parent.width
+            horizontalAlignment: Text.AlignHCenter
+            ui: root
+            color: root.dim
+            text: nobody.mark
+        }
+
+        Dots.Words {
+            width: parent.width
+            horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.Wrap
+            ui: root
+            color: root.dim
+            text: nobody.says
+        }
     }
 }

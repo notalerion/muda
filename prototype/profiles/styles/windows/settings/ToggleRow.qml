@@ -32,6 +32,7 @@ Rectangle {
     readonly property bool hovered: root.interactive ? rowMouse.containsMouse : Boolean(root.control?.hovered ?? false)
     readonly property string titleText: String(root.control?.text ?? "")
     readonly property string subText: String(root.control?.subtext ?? "")
+    readonly property string picture: String(root.control?.picture ?? "")
 
     color: root.drawCard
         ? (root.hovered ? root.cardHover : root.cardBg)
@@ -53,6 +54,18 @@ Rectangle {
         anchors.bottomMargin: 12
         spacing: 20
         opacity: root.rowEnabled ? 1.0 : 0.45
+
+        Image {
+            visible: root.picture !== ""
+            source: root.picture
+            sourceSize: Qt.size(64, 64)
+            asynchronous: root.picture.startsWith("file:") // image://icon/ only in the main thread: QIcon
+            fillMode: Image.PreserveAspectFit
+            Layout.preferredWidth: 32
+            Layout.preferredHeight: 32
+            Layout.rightMargin: -4
+            Layout.alignment: Qt.AlignVCenter
+        }
 
         SettingsIcon {
             visible: root.iconName !== ""

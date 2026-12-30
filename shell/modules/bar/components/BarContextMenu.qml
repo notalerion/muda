@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Right click on the bar: the same entries as the other styles, in the simple menu of the nothing style
-// with our colours.
+// with our colours and letters.
 pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
+import Caelestia.Config
 import Caelestia.Scheme
 import qs.modules.nexus
 
@@ -23,6 +24,7 @@ QtObject {
         readonly property color s3: Colours.palette.surfaceContainerHighest
         readonly property color fg: Colours.palette.onSurface
         readonly property color accent: Colours.palette.primary
+        readonly property font letters: root.bar.Tokens.font.body.small
     }
 
     function open(part: string, y: real): void {

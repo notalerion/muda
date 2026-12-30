@@ -24,8 +24,7 @@ Column {
         width: parent.width
 
         Text {
-            x: 18
-            width: parent.width - 36
+            width: parent.width
             text: root.file?.path.split("/").pop() ?? ""
             textFormat: Text.PlainText
             elide: Text.ElideMiddle

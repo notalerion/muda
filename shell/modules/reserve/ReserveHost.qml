@@ -4,6 +4,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Quickshell.Wayland
+import Caelestia
 import Caelestia.I18n
 import qs.modules.look
 import qs.modules.nexus
@@ -11,6 +12,7 @@ import qs.services
 
 // Backup power on the screen: the change once, the small panel behind the mark of the bar, and the last minute.
 // The mark itself belongs to the bar of each style. Nothing is loaded while the battery has enough.
+// Caelestia has its own places for the first two: a toast, and the popout of its bar (bar/popouts/Battery.qml).
 Scope {
     id: root
 
@@ -25,12 +27,27 @@ Scope {
         target: Reserve
 
         function onBegun(): void {
+            if (Look.own) {
+                measured.start();
+                return;
+            }
             root.telling = true;
             gone.restart();
         }
         function onOnChanged(): void {
             if (!Reserve.on)
                 root.telling = false;
+        }
+    }
+
+    // A toast does not change any more: the first look at the battery comes before it
+    Timer {
+        id: measured
+
+        interval: 1000
+        onTriggered: {
+            if (Reserve.on && !Reserve.ending)
+                Toaster.toast(Tr.tr("Backup power"), Reserve.timeText === "" ? Tr.tr("Save your work now, or plug in the charger.") : (Reserve.about ? Tr.tr("About %1 to save your work.") : Tr.tr("%1 to save your work.")).arg(Reserve.timeText), "battery_android_alert", Toast.Warning, 12000);
         }
     }
 
@@ -94,7 +111,7 @@ Scope {
     }
 
     LazyLoader {
-        active: Reserve.panel !== ""
+        active: Reserve.panel !== "" && !Look.own
 
         PanelWindow {
             id: panel

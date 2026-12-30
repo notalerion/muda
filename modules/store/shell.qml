@@ -57,6 +57,8 @@ ShellRoot {
     Frame {
         id: window
 
+        fullscreen: face.item?.whole ?? false
+
         name: engine.tr("Store")
         iconName: "muda-store"
         askClose: () => engine.askClose()

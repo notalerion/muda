@@ -658,10 +658,7 @@ Scope {
         // qmllint enable uncreatable-type
         id: desktopWin
 
-        property bool handedOver: true // programs that open with the session come first
-        property real restX: -1
-        property real restY: -1
-        property var known: [] // windows whose place is known
+        property bool asking: false
 
         screen: root.screen
         visible: root.committed
@@ -678,38 +675,12 @@ Scope {
         WlrLayershell.layer: WlrLayer.Bottom
         WlrLayershell.exclusionMode: ExclusionMode.Normal
         WlrLayershell.exclusiveZone: 0
-        WlrLayershell.keyboardFocus: desktopWin.handedOver ? WlrKeyboardFocus.None : WlrKeyboardFocus.OnDemand
+        WlrLayershell.keyboardFocus: desktopFocusScope.Window.active ? WlrKeyboardFocus.OnDemand : desktopWin.asking ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
 
-        // While the desktop holds the keyboard (at the start Qt does not even know that it does),
-        // Hyprland gives a window that opens none: hand it over,
-        // and take none until the mouse moves here, or the pointer resting above the desktop brings it back
-        Connections {
-            target: root.services?.wm ?? null
-
-            function onToplevelsChanged(): void {
-                const wm = root.services.wm;
-                const before = desktopWin.known;
-                desktopWin.known = wm.toplevels.filter(t => t.monitor !== "").map(t => t.address);
-                if (!desktopFocusScope.Window.active && wm.toplevels.some(t => t.activated))
-                    return;
-                const fresh = wm.toplevels.find(t => !before.includes(t.address) && !t.isMinimized && t.monitor === root.screenName && t.workspaceId === wm.activeWorkspaceId);
-                if (fresh) {
-                    desktopWin.handedOver = true;
-                    next.address = fresh.address;
-                    next.restart();
-                }
-            }
-        }
-
-        // First this layer and that of the widgets let go: Hyprland takes the window for focused already and moves no
-        // keyboard while one of them has it
         Timer {
-            id: next
-
-            property string address: ""
-
-            interval: 60
-            onTriggered: root.services.wm.focusWindow(next.address)
+            running: desktopWin.asking
+            interval: 500
+            onTriggered: desktopWin.asking = false
         }
 
         FocusScope {
@@ -718,18 +689,7 @@ Scope {
             anchors.fill: parent
             onActiveFocusChanged: root.desktopFocused = activeFocus
 
-            HoverHandler {
-                // Announced again at the same place is not moved
-                onPointChanged: {
-                    if (hovered && (point.position.x !== desktopWin.restX || point.position.y !== desktopWin.restY)) {
-                        const rests = desktopWin.restX < 0; // it lay here when the shell started
-                        desktopWin.restX = point.position.x;
-                        desktopWin.restY = point.position.y;
-                        if (!rests)
-                            desktopWin.handedOver = false;
-                    }
-                }
-            }
+            Window.onActiveChanged: desktopWin.asking = false
 
             onWidthChanged: root.files?.setCanvas?.(root.screenName, width, height)
             onHeightChanged: root.files?.setCanvas?.(root.screenName, width, height)
@@ -1083,6 +1043,18 @@ Scope {
                 MouseArea {
                     anchors.fill: parent
                     onClicked: root.noticeText = ""
+                }
+            }
+        }
+
+        Item {
+            anchors.fill: parent
+
+            PointHandler {
+                acceptedButtons: Qt.LeftButton
+                onActiveChanged: {
+                    if (active && !desktopFocusScope.Window.active)
+                        desktopWin.asking = true;
                 }
             }
         }

@@ -19,6 +19,8 @@ ColumnLayout {
         id: searchField
 
         Layout.fillWidth: true
+        // The list below reaches up behind it: without this its hidden row takes the click
+        z: 1
 
         placeholderText: Tr.tr("Search settings")
         font: Tokens.font.body.large

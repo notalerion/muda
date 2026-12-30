@@ -42,6 +42,10 @@ Singleton {
     readonly property color button: root.nothing ? root.fg : root.accent
     readonly property color buttonFg: root.nothing ? root.bg : root.accentFg
 
+    // Any other button
+    readonly property color quiet: root.own ? Colours.palette.secondaryContainer : root.windows ? root.field : "transparent"
+    readonly property color quietFg: root.own ? Colours.palette.onSecondaryContainer : root.fg
+
     readonly property string font: (root.neutral && SettingsKit.kit?.dotFont !== undefined ? undefined : SettingsKit.kit?.fontFamily) ?? Tokens.font.body.medium.family
     readonly property string titleFont: root.nothing ? root.kit.dotFont : root.windows ? root.font : Tokens.font.title.large.family
     readonly property string smallFont: root.nothing ? root.kit.monoFont ?? root.font : root.font

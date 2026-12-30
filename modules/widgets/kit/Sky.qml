@@ -2,6 +2,7 @@
 // The picture of the weather, from the name the weather service gives (Material Symbols)
 import QtQuick
 import QtQuick.Effects
+import "sky.js" as SkyKind
 
 Item {
     id: root
@@ -10,8 +11,7 @@ Item {
     property bool night: false
     property int size: 32
     property color color: Kit.look.fg
-    readonly property string kind: /thunder|storm/.test(root.name) ? "storm" : /snow/.test(root.name) ? "snow" : /rain|drizzle|shower/.test(root.name) ? "rain" : /fog|mist/.test(root.name) ? "fog"
-        : /partly/.test(root.name) ? "partly" : /clear|sunny/.test(root.name) ? "clear" : /^cloud(y)?$/.test(root.name) ? "cloudy" : "none"
+    readonly property string kind: SkyKind.kind(root.name)
     readonly property string file: ({
         fluent: ({ storm: "thunderstorm", snow: "snow", rain: "rain", fog: "cloudy", partly: root.night ? "partly-cloudy-night" : "partly-cloudy-day", clear: root.night ? "clear-night" : "sunny", cloudy: "cloudy" }),
         dots: ({ storm: "storm", snow: "snow", rain: "rain", fog: "fog", partly: "partly", clear: root.night ? "moon" : "sun", cloudy: "cloudy", none: "offline" })

@@ -94,8 +94,9 @@ changes, until it is dragged. "Add widgets" shows every one alive before it is p
 
 Right click on the desktop, "Edit desktop widgets" (or `ipc call widgets arrange`). Drag; the corner or the wheel changes
 the size; the small bar changes the ground (Card, Glass, Clear). "Layouts" has whole desktops ready: they are the list
-`layouts` in `engine/Arrange.qml`, `[widget, size, x, y, ground, zoom]`; x and y up to 1 are a share of the room, above
-that pixels, below 0 from the other side.
+`layouts` in `engine/Engine.qml`, `[widget, size, x, y, ground, zoom]`; x and y up to 1 are a share of the room, above
+that pixels, below 0 from the other side. With `stage` they are pixels of a screen of that size and grow with the real one;
+`upright` is the list for an upright screen. A style names the one it begins with: `desktopWidgets` in the tokens of its profile.
 
 A film as wallpaper: put it in the folder of the wallpapers. It stops while windows cover it.
 

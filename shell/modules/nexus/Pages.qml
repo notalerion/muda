@@ -14,6 +14,7 @@ Item {
     property Item currentItem
 
     property int loadTurn
+    property string sharedUrl // of the page that is open; "" when it is not one for all styles
 
     function loadPage(idx: int): void {
         const own = nState.plainPages ? -1 : SettingsKit.replacement(idx);
@@ -34,7 +35,8 @@ Item {
             currentItem.destroy();
         currentItem = null;
 
-        const comp = SettingsKit.pageUrl(idx) ? kitPageComp : (PageCompRegistry.pageComps[idx] ?? PageCompRegistry.placeholderComp);
+        sharedUrl = SettingsKit.sharedUrl(idx);
+        const comp = sharedUrl ? sharedPageComp : SettingsKit.pageUrl(idx) ? kitPageComp : (PageCompRegistry.pageComps[idx] ?? PageCompRegistry.placeholderComp);
         const incubator = comp.incubateObject(container, {
             nState
         }, Component.Asynchronous);
@@ -90,6 +92,14 @@ Item {
         KitPage {}
     }
 
+    Component {
+        id: sharedPageComp
+
+        StackPage {
+            pageUrls: [root.sharedUrl]
+        }
+    }
+
     // A page of a style is gone with the style
     Connections {
         function onKitChanged(): void {
@@ -97,6 +107,8 @@ Item {
                 root.nState.currentPageIdx = Math.max(0, SettingsKit.homePage);
             else if (!root.nState.plainPages && SettingsKit.replacement(root.nState.currentPageIdx) >= 0)
                 root.nState.currentPageIdx = SettingsKit.replacement(root.nState.currentPageIdx);
+            else if (root.currentItem && SettingsKit.sharedUrl(root.nState.currentPageIdx) !== root.sharedUrl)
+                root.loadPage(root.nState.currentPageIdx);
         }
 
         target: SettingsKit

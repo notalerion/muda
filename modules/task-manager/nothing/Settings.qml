@@ -9,7 +9,6 @@ Column {
     property var ui: null
     readonly property var monitor: ui?.monitor ?? null
 
-    padding: 24
     spacing: 24
 
     Repeater {

@@ -2,6 +2,9 @@
 Description=What the installation of Muda could not do without internet
 # With a battery at each start: its part for root comes along, and is renewed after an update of Muda
 ConditionPathExists=|/var/lib/muda/finish.json
+# An installation of packages was cut off, by a power cut for example
+ConditionPathExists=|/var/lib/pacman/db.lck
+ConditionPathExists=|/var/lib/muda-update/cut.json
 ConditionPathExistsGlob=|/sys/class/power_supply/BAT*
 Wants=network-online.target
 After=network-online.target muda-keys.service

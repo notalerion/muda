@@ -25,7 +25,16 @@ QtObject {
     readonly property int firstKitPage: 1000
     readonly property int homePage: Number(root.kit?.table?.homePage ?? -1)
 
+    // A page written once for all styles, in pages/: its table says `shared: "apps/StartupApps.qml"` in place of `file:`
+    function sharedUrl(idx: int): string {
+        const shared = idx >= root.firstKitPage ? root.kit?.table?.page(idx)?.shared : "";
+        return shared ? Qt.resolvedUrl(`pages/${shared}`).toString() : "";
+    }
+
     function pageUrl(idx: int): string {
+        const shared = root.sharedUrl(idx);
+        if (shared !== "")
+            return shared;
         const table = root.kit?.table;
         return idx >= root.firstKitPage && table ? String(table.pageUrl(idx) ?? "") : "";
     }

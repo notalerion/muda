@@ -2,8 +2,9 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import ".."
+import "../.."
 
-// Several of a few things: one stays at least. choices: [{ text, value }], values: the chosen ones
 Item {
     id: root
 
@@ -16,38 +17,25 @@ Item {
     signal picked(values: var)
 
     width: parent?.width ?? 0
-    height: pills.y + pills.height + 16
+    height: pills.y + pills.height + 18
 
-    component Chip: Pill {
-        property bool on: false
-
-        kit: root.kit
-        color: on || over ? ink : "transparent"
-        textColor: on || over ? (root.kit?.cardColor ?? "#0e0e0e") : ink
-    }
-
-    Text {
+    GlyphLabel {
         id: head
 
-        x: 18
-        y: 16
-        width: parent.width - 36
+        width: parent.width
         text: root.title
-        textFormat: Text.PlainText
         elide: Text.ElideRight
-        color: root.kit?.fg ?? "#f2f2f2"
-        font.family: root.kit?.fontFamily ?? "Space Grotesk"
-        font.pixelSize: 14
+        color: root.kit?.subfg ?? "#8c8c8c"
     }
     Flow {
         id: pills
 
-        x: 18
-        y: head.y + head.height + 12
-        width: parent.width - 36
+        y: head.height + 12
+        width: parent.width
         spacing: 8
 
-        Chip {
+        Pill {
+            kit: root.kit
             text: root.kit?.tr("All") ?? "All"
             on: root.all
             onClicked: root.picked(root.all ? [root.choices[0].value] : root.choices.map(c => c.value))
@@ -55,11 +43,12 @@ Item {
         Repeater {
             model: root.choices
 
-            Chip {
+            Pill {
                 id: one
 
                 required property var modelData
 
+                kit: root.kit
                 text: one.modelData.text
                 on: root.values.includes(one.modelData.value)
                 onClicked: {

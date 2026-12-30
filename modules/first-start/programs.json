@@ -1,10 +1,11 @@
 {
   "format": 1,
   "groups": [
-    { "id": "browser", "name": "Browser", "icon": "globe", "programs": [
+    { "id": "browser", "name": "Internet", "icon": "globe", "programs": [
       { "package": "firefox", "name": "Firefox", "about": "By Mozilla, blocks trackers", "preset": true },
       { "package": "chromium", "name": "Chromium", "about": "The free base of Chrome" },
-      { "package": "vivaldi", "name": "Vivaldi", "about": "Many functions built in" } ] },
+      { "package": "vivaldi", "name": "Vivaldi", "about": "Many functions built in" },
+      { "package": "ab-download-manager", "name": "AB Download Manager", "about": "Faster downloads in parts, goes on after a break" } ] },
     { "id": "office", "name": "Office", "icon": "edit", "programs": [
       { "package": "libreoffice-fresh", "name": "LibreOffice", "about": "Texts, tables, slides; opens Word and Excel", "preset": true },
       { "package": "thunderbird", "name": "Thunderbird", "about": "Mail and calendar" },

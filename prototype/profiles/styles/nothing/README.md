@@ -4,6 +4,14 @@ Shared QML primitives for `nothing` profile parts (`slots/*/{nothing}/Surface.qm
 
 Parts import `"../../../styles/nothing"`.
 
+## The pieces of the original: `glyph/`
+
+`import "../../../styles/nothing/glyph"`. Files of `upstream/glyph-rice` with their names and properties, so that its other files can be
+taken whole: `Theme` (singleton), `Num`, `Lb`, `Icon`, `Ring`, `Seg`, `Art`, `Controls`, `Dm`, `Stage`, `Notch`, `Pile`, `Orb`, `Wall`.
+Once in each Surface: `Skin { tokens: root.tokens; services: root.services }`. Instead of `Rules.moving`: `Theme.moving`; instead of `Sys`,
+`Media`, `Weather`: `Theme.services`. New parts use these; the `Glyph*` below stay until the last part has moved.
+`fonts/GlyphIcons.ttf`: the signs U+F0001 to F1AF0 of JetBrainsMono Nerd Font (OFL-1.1), Material Design Icons (Apache-2.0).
+
 ## Components
 
 - `GlyphFonts.qml` (`QtObject`)

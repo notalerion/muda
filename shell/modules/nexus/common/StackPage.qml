@@ -15,7 +15,11 @@ StackView {
     function openSubPage(idx: int, immediate: bool): void {
         const page = idx < pageUrls.length ? pageUrls[idx] : pages[idx];
         if (page) {
-            push(page, {
+            // The first one has nothing to go back to, also when it is a sub-page elsewhere
+            push(page, idx === 0 ? {
+                nState,
+                isSubPage: false
+            } : {
                 nState
             }, immediate ? StackView.Immediate : StackView.PushTransition);
         } else {

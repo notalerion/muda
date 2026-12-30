@@ -104,6 +104,8 @@ Scope {
     readonly property real memTotal: (root.active && statsHolders > 0) ? Memory.total * 1024 : 0
     readonly property real storagePercent: (root.active && statsHolders > 0) ? Storage.percentage : 0
     readonly property bool idleInhibit: root.active ? Power.awake : false
+    readonly property bool capsLock: root.active && Hypr.capsLock
+    readonly property bool numLock: root.active && Hypr.numLock
     readonly property bool gameMode: root.active ? RuntimeState.gameMode : false
 
     readonly property bool transparencyEffects: GlobalConfig.appearance.transparency.blurEnabled

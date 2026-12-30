@@ -16,6 +16,13 @@ QtObject {
     property var profileMemory: ({})
     // Canonical item shape: { id, path, relativePath, name, baseName, category, orientation, isImage }
     property var entries: []
+    readonly property string shipped: ""
+    readonly property string folder: ""
+    signal pickerAsked
+
+    function isShipped(path) {
+        return false;
+    }
 
     function _normKey(name) {
         const s = String(name ?? "").trim();

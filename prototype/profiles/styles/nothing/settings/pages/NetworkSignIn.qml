@@ -53,9 +53,8 @@ Item {
     Column {
         id: body
 
-        x: 18
         y: 18
-        width: parent.width - 36
+        width: parent.width
         spacing: 12
 
         Group {

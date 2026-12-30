@@ -16,6 +16,13 @@ Item {
     required property BarPopouts.Wrapper popouts
     property real horizontalStretch
     property matrix4x4 deformMatrix
+    property bool keys // it has the keyboard
+
+    onKeysChanged: {
+        if (keys)
+            forceActiveFocus();
+    }
+    Keys.onEscapePressed: screenState.utilities = false
 
     readonly property PersistentProperties props: PersistentProperties {
         property bool recordingListExpanded: false

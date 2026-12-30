@@ -4,7 +4,6 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import ".."
 
-// A row with a switch. It shows what the engine did, not what was asked
 ToggleRow {
     id: root
 
@@ -14,7 +13,7 @@ ToggleRow {
 
     signal moved(on: bool)
 
-    width: parent?.width ?? 0
+    width: root.ownWidth
     interactive: true
     control: QtObject {
         id: ctl

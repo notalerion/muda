@@ -70,6 +70,9 @@ cp win11/AUTHORS /usr/share/licenses/muda/Win11-icon-theme-AUTHORS
 XDG_DATA_HOME=/root/pointers PYTHONPATH=$dir/modules/pointer python3 -Bc 'import pointers, sys; sys.exit(not all([pointers.get(t) for t in pointers.FETCH]))'
 cp -r pointers/icons/. /usr/share/icons/
 
+echo "== kernels stay in /boot during an update"
+python3 -I "$dir/modules/updates/system/muda-update" protect
+
 echo "== first files of every user"
 cp -r skel/. /etc/skel
 share=/etc/skel/.local/share/muda
@@ -88,7 +91,7 @@ echo "== Muda Store"
 flatpak remote-add --system --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
 
 echo "== login screen"
-cp -r "$dir/login/windows" /usr/share/sddm/themes/muda-windows
+bash "$dir/login/install" --system
 
 echo "== tools without a place in the Start menu"
 mkdir -p /usr/local/share/applications

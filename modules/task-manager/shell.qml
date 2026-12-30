@@ -10,6 +10,8 @@ import Quickshell.Io
 // Not used by name: Quickshell only knows the files of folders it finds in an import
 import "windows" as Windows
 import "nothing" as Nothing
+import "default" as Default
+import "default/parts" as Parts
 
 ShellRoot {
     id: root
@@ -27,7 +29,7 @@ ShellRoot {
         const known = ["windows", "nothing"];
         root.look = state.look ?? { mode: "dark", accent: "" };
         // A style of the user's own looks like the one it is made from
-        root.style = known.find(s => s === state.name) ?? known.find(s => s === state.fallback) ?? "windows";
+        root.style = known.find(s => s === state.name) ?? known.find(s => s === state.fallback) ?? "default";
         root.styles = state.name && state.name !== root.style ? [root.style, state.name] : [root.style];
         loader.sync();
     }
@@ -58,6 +60,7 @@ ShellRoot {
 
         title: numbers.ownName
         color: "transparent"
+        fullscreen: loader.item?.whole ?? false
         implicitWidth: Math.min(940, (screen?.width ?? 1920) - 80)
         implicitHeight: Math.min(660, (screen?.height ?? 1080) - 120)
         minimumSize: Qt.size(480, 360)
@@ -74,12 +77,14 @@ ShellRoot {
                 item.dark = root.look.mode !== "light";
                 if ("accent" in item)
                     item.accent = root.look.accent || "";
+                if ("ramp" in item)
+                    item.ramp = root.look.ramp ? root.look.ramp.split(" ") : [];
                 if ("clear" in item)
                     item.clear = root.look.blur === true ? Math.max(0, Math.min(90, Number(root.look.clear) || 0)) / 100 : 0;
             }
 
             anchors.fill: parent
-            source: root.style === "" ? "" : root.style === "nothing" ? "nothing/Main.qml" : "windows/Main.qml"
+            source: root.style === "" ? "" : `${root.style}/Main.qml`
             onLoaded: {
                 sync();
                 (item as Item).forceActiveFocus();

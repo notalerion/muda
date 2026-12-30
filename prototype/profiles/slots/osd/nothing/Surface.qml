@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Nothing/Glyph right-edge volume, microphone, and brightness OSD:
-// visual design adapted from glyph-rice glyph/Glyph.qml and glyph/Lit.qml (GPL-3.0),
-// rewritten for muda tokens, services.audio, services.brightness, responsive geometry, and zero idle wakeups.
+// From: upstream/glyph-rice/config/quickshell/glyph/glyph/Glyph.qml
+// Volume, microphone and brightness at the right edge, from below
 pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
 import Quickshell.Wayland
-import "../../../styles/nothing"
+import "../../../styles/nothing/glyph"
 
 Scope {
     id: root
@@ -39,9 +38,7 @@ Scope {
         return fm === "" || fm === root.screenNameKey;
     }
 
-    readonly property int osdTimeoutMs: Math.max(800, Number(root.tokens?.osdTimeout ?? 2200))
-    readonly property int screenHeightHint: root.screen ? Math.max(360, root.screen.height) : 1080
-    readonly property int stripWindowHeight: Math.min(440, Math.max(220, Math.round(root.screenHeightHint * 0.42)))
+    readonly property int osdTimeoutMs: Math.max(800, Number(root.tokens?.osdTimeout ?? 3000))
 
     readonly property bool isMutedState: root.indicatorKind === "volume"
         ? Boolean(root.services?.audio?.muted)
@@ -63,17 +60,9 @@ Scope {
     readonly property real barFraction: Math.max(0, Math.min(1, root.rawLevel))
     readonly property int displayPercent: Math.round(root.rawLevel * 100)
 
-    readonly property string kindShortLabel: {
-        if (root.indicatorKind === "brightness")
-            return root.tr("bri");
-        if (root.indicatorKind === "mic")
-            return root.isMutedState ? root.tr("mute") : root.tr("mic");
-        return root.isMutedState ? root.tr("mute") : root.tr("vol");
-    }
-
-    function tr(text: string): string {
-        return root.services?.i18n ? root.services.i18n.tr(text) : text;
-    }
+    readonly property string sign: root.indicatorKind === "brightness" ? "\u{F00E0}"
+        : root.indicatorKind === "mic" ? (root.isMutedState ? "\u{F036D}" : "\u{F036C}")
+        : root.isMutedState ? "\u{F075F}" : "\u{F057E}"
 
     function refreshBrightness(): void {
         if (root.services?.brightness && typeof root.services.brightness.levelFor === "function")
@@ -81,6 +70,9 @@ Scope {
     }
 
     function showIndicator(kind: string, keepPinned: bool): void {
+        // Quick settings show the same value in their own sliders
+        if (!keepPinned && root.bus?.isOpen("quickSettings", root.screenNameKey))
+            return;
         const normalized = (kind === "brightness" || kind === "mic") ? kind : "volume";
         if (normalized === "brightness")
             root.refreshBrightness();
@@ -134,9 +126,7 @@ Scope {
         }
     }
 
-    GlyphPalette {
-        id: pal
-
+    Skin {
         tokens: root.tokens
         services: root.services
     }
@@ -211,8 +201,8 @@ Scope {
             screen: root.screen
             visible: root.committed && root.osdActive
             color: "transparent"
-            implicitWidth: 124
-            implicitHeight: root.stripWindowHeight
+            implicitWidth: Math.ceil(160 * stage.s)
+            implicitHeight: Math.ceil(520 * stage.s)
 
             anchors {
                 right: true
@@ -226,181 +216,30 @@ Scope {
             // Click-through overlay: pointer input passes entirely through OSD
             mask: Region {}
 
-            // Right-edge vertical 20-segment LED strip (fills bottom-up)
-            GlyphSegments {
-                id: edgeStrip
+            Stage {
+                id: stage
 
-                x: win.width - 10
-                y: 12
-                width: 5
-                height: Math.max(80, win.height - 24)
-                count: 20
-                gap: 4
-                vertical: true
-                value: root.barFraction
-                onColor: root.isMutedState ? pal.danger : pal.fg
-                offColor: pal.s3
-            }
+                screen: root.screen
 
-            // Floating vertical value capsule beside the LED strip
-            Rectangle {
-                id: valueTag
-
-                anchors {
-                    right: edgeStrip.left
-                    rightMargin: 16
-                    verticalCenter: edgeStrip.verticalCenter
+                Lit {
+                    x: 150
+                    y: 10
+                    width: 5
+                    height: 500
+                    n: 20
+                    vertical: true
+                    f: root.barFraction
                 }
-                width: Math.max(58, tagContent.implicitWidth + 24)
-                height: tagContent.implicitHeight + 28
-                radius: Math.round(width / 2)
-                color: pal.s1
-                border {
-                    width: 1
-                    color: root.isMutedState ? pal.danger : pal.s3
-                }
+                Tag {
+                    vertical: true
+                    anchors { right: parent.right; rightMargin: 26; verticalCenter: parent.verticalCenter }
 
-                Column {
-                    id: tagContent
-
-                    anchors.centerIn: parent
-                    spacing: 8
-
-                    // Geometric status glyph (speaker, mic, or 8-dot sun ring)
-                    Item {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        width: 18
-                        height: 18
-
-                        // Volume speaker glyph
-                        Item {
-                            visible: root.indicatorKind === "volume"
-                            anchors.centerIn: parent
-                            width: 16
-                            height: 14
-
-                            Rectangle {
-                                x: 1
-                                y: 5
-                                width: 3
-                                height: 4
-                                radius: 1
-                                color: root.isMutedState ? pal.grey : pal.fg
-                            }
-
-                            Rectangle {
-                                x: 4
-                                y: 3
-                                width: 3
-                                height: 8
-                                radius: 1.5
-                                color: root.isMutedState ? pal.grey : pal.fg
-                            }
-
-                            Rectangle {
-                                visible: root.isMutedState
-                                x: 10
-                                y: 5
-                                width: 4
-                                height: 4
-                                radius: 2
-                                color: pal.danger
-                            }
-
-                            Rectangle {
-                                visible: !root.isMutedState
-                                x: 9
-                                y: 6
-                                width: 2
-                                height: 2
-                                radius: 1
-                                color: root.barFraction > 0.05 ? pal.fg : pal.s3
-                            }
-
-                            Rectangle {
-                                visible: !root.isMutedState
-                                x: 13
-                                y: 4
-                                width: 2
-                                height: 6
-                                radius: 1
-                                color: root.barFraction > 0.55 ? pal.fg : pal.s3
-                            }
-                        }
-
-                        // Microphone capsule glyph
-                        Item {
-                            visible: root.indicatorKind === "mic"
-                            anchors.centerIn: parent
-                            width: 14
-                            height: 16
-
-                            Rectangle {
-                                anchors.horizontalCenter: parent.horizontalCenter
-                                y: 1
-                                width: 6
-                                height: 9
-                                radius: 3
-                                color: root.isMutedState ? pal.grey : pal.fg
-                            }
-
-                            Rectangle {
-                                anchors.horizontalCenter: parent.horizontalCenter
-                                y: 11
-                                width: 10
-                                height: 2
-                                radius: 1
-                                color: root.isMutedState ? pal.grey : pal.fg
-                            }
-
-                            Rectangle {
-                                visible: root.isMutedState
-                                x: 10
-                                y: 1
-                                width: 4
-                                height: 4
-                                radius: 2
-                                color: pal.danger
-                            }
-                        }
-
-                        // Brightness 8-dot sun ring
-                        Item {
-                            visible: root.indicatorKind === "brightness"
-                            anchors.fill: parent
-
-                            GlyphRing {
-                                anchors.fill: parent
-                                count: 8
-                                dotSize: 2.5
-                                value: 1.0
-                                onColor: pal.fg
-                                offColor: pal.s3
-                                animated: false
-                            }
-
-                            Rectangle {
-                                anchors.centerIn: parent
-                                width: 5
-                                height: 5
-                                radius: 2.5
-                                color: pal.fg
-                            }
-                        }
+                    Icon {
+                        text: root.sign
                     }
-
-                    GlyphNum {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        text: String(root.displayPercent)
-                        px: 26
-                        color: root.isMutedState ? pal.danger : pal.fg
-                    }
-
-                    GlyphLabel {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        text: root.kindShortLabel
-                        px: 9
-                        color: pal.grey
+                    Num {
+                        text: root.displayPercent
+                        font.pixelSize: 30
                     }
                 }
             }

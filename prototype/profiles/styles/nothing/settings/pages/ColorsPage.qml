@@ -2,6 +2,8 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import "../.."
+import "../schemes.js" as Schemes
 
 Column {
     id: root
@@ -14,7 +16,6 @@ Column {
     readonly property var service: root.services?.accent ?? null
     readonly property string accent: String(root.service?.value ?? "#d71921").toLowerCase()
     readonly property var colors: root.kit?.accentColors ?? []
-    readonly property bool own: !root.service?.automatic && !root.colors.includes(root.accent)
 
     spacing: 18
 
@@ -31,6 +32,89 @@ Column {
         return root.kit ? root.kit.tr(text) : text;
     }
 
+    function wear(scheme: var): void {
+        root.service.setScheme(scheme.id, scheme.accent, Schemes.rampsOf(scheme.id));
+        root.services.profile.setMode(scheme.light ? "light" : "dark");
+    }
+
+    Group {
+        kit: root.kit
+        title: root.tr("Palette")
+
+        Flow {
+            width: parent?.width ?? 0
+            spacing: 40
+
+            Column {
+                spacing: 6
+
+                GlyphLabel {
+                    text: "nothing"
+                    color: root.kit?.subfg ?? "#8c8c8c"
+                }
+                Swatch {
+                    kit: root.kit
+                    name: root.tr("none")
+                    fill: root.kit?.dark ? "#000000" : "#e9e9e9"
+                    now: root.service?.scheme === ""
+                    onPicked: root.service.setScheme("", "", {})
+                }
+            }
+            Repeater {
+                model: Schemes.groups
+
+                Column {
+                    id: block
+
+                    required property string modelData
+
+                    spacing: 6
+
+                    GlyphLabel {
+                        text: block.modelData === "more" ? root.tr("more") : block.modelData
+                        color: root.kit?.subfg ?? "#8c8c8c"
+                    }
+                    Row {
+                        Repeater {
+                            model: Schemes.all.filter(s => s.group === block.modelData)
+
+                            Swatch {
+                                id: swatch
+
+                                required property var modelData
+
+                                kit: root.kit
+                                name: swatch.modelData.name
+                                fill: swatch.modelData.ramp[1]
+                                dot: swatch.modelData.accent
+                                now: root.service?.scheme === swatch.modelData.id
+                                onPicked: root.wear(swatch.modelData)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Group {
+        kit: root.kit
+        title: root.tr("Wallpaper")
+
+        Choice {
+            kit: root.kit
+            title: root.tr("look")
+            choices: ["dots", "vivid", "mono", "color"].map(value => ({ value: value, text: root.tr(value) }))
+            value: root.services?.taskbar?.get("wallLook")
+            onPicked: value => root.services.taskbar.set("wallLook", value)
+        }
+        Pill {
+            kit: root.kit
+            text: root.tr("Choose wallpaper")
+            onClicked: root.services.wallpaper.pickerAsked()
+        }
+    }
+
     Group {
         kit: root.kit
         title: root.tr("Accent color")
@@ -40,7 +124,6 @@ Column {
             height: 92
 
             Row {
-                x: 18
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 14
 
@@ -98,82 +181,25 @@ Column {
                 settle.restart();
             }
         }
-        Item {
-            width: parent?.width ?? 0
-            height: 58
+        Entry {
+            id: hex
 
-            Text {
-                x: 18
-                anchors.verticalCenter: parent.verticalCenter
-                text: root.tr("Own color")
-                color: root.kit?.fg ?? "#f2f2f2"
-                font.family: root.kit?.fontFamily ?? "Space Grotesk"
-                font.pixelSize: 14
-                font.weight: Font.Medium
-            }
-            Row {
-                anchors.right: parent.right
-                anchors.rightMargin: 18
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: 8
-
-                Rectangle {
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: 14
-                    height: 14
-                    radius: 7
-                    visible: root.own
-                    color: root.accent
-                }
-                Rectangle {
-                    width: 116
-                    height: 30
-                    radius: 15
-                    color: root.kit?.inputBg ?? "#0a0a0a"
-                    border.width: 1
-                    border.color: (!hex.valid ? root.kit?.danger : hex.activeFocus ? root.kit?.inputFocusBorder : root.kit?.inputBorder) ?? "#2a2a2a"
-
-                    TextInput {
-                        id: hex
-
-                        activeFocusOnTab: true
-                        readonly property bool valid: /^#[0-9a-f]{6}$/i.test(hex.text)
-
-                        anchors.fill: parent
-                        horizontalAlignment: TextInput.AlignHCenter
-                        verticalAlignment: TextInput.AlignVCenter
-                        text: root.accent
-                        maximumLength: 7
-                        selectByMouse: true
-                        color: root.kit?.fg ?? "#f2f2f2"
-                        selectionColor: root.kit?.accent ?? "#d71921"
-                        font.family: root.kit?.monoFont ?? "Space Mono"
-                        font.pixelSize: 12
-                        onAccepted: {
-                            if (hex.valid)
-                                root.service.pick(hex.text);
-                        }
-                    }
-                }
-                Pill {
-                    kit: root.kit
-                    text: root.tr("Apply")
-                    enabled: hex.valid && hex.text.toLowerCase() !== root.accent
-                    onClicked: hex.accepted()
-                }
+            kit: root.kit
+            title: root.tr("Own color")
+            hint: "#d71921"
+            fieldWidth: 150
+            text: root.accent
+            input.maximumLength: 7
+            wrong: !/^#[0-9a-f]{6}$/i.test(text)
+            onAccepted: {
+                if (!wrong)
+                    root.service.pick(text);
             }
         }
-        Line {
+        ResetPill {
             kit: root.kit
-            title: root.tr("Reset")
-            sub: root.tr("The color this style comes with")
-            actions: [
-                {
-                    text: root.tr("Reset"),
-                    off: !root.service?.changed && !(root.service?.tint > 0),
-                    run: () => root.service.reset()
-                }
-            ]
+            usable: Boolean(root.service?.changed) || root.service?.tint > 0
+            onClicked: root.service.reset()
         }
     }
 }

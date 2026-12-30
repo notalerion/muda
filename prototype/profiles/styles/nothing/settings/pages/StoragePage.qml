@@ -78,7 +78,6 @@ Column {
         spacing: 8
 
         Text {
-            x: 18
             text: root.tr("%1 free").arg(root.st?.size(root.st.free) ?? "")
             color: root.kit?.fg ?? "#f2f2f2"
             font {
@@ -89,8 +88,7 @@ Column {
             }
         }
         Dots {
-            x: 18
-            width: parent.width - 36
+            width: parent.width
             kit: root.kit
             level: 1 - (root.st?.free ?? 0) / Math.max(1, root.st?.total ?? 1)
         }
@@ -344,8 +342,7 @@ Column {
                 readonly property var parts: disk.modelData.parts
                 readonly property real room: width - spacing * (parts.length - 1) - 24 * parts.length
 
-                x: 18
-                width: parent.width - 36
+                width: parent.width
                 height: 44
                 spacing: 4
 

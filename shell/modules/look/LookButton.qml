@@ -9,7 +9,7 @@ Rectangle {
     property bool primary: false
     // Only words, no plate
     property bool plain: false
-    readonly property color ink: root.primary ? Look.buttonFg : Look.fg
+    readonly property color ink: root.primary ? Look.buttonFg : root.plain ? Look.fg : Look.quietFg
 
     signal clicked
 
@@ -18,7 +18,7 @@ Rectangle {
     radius: Look.buttonRadius
     opacity: root.enabled ? 1 : 0.4
     activeFocusOnTab: true
-    color: root.primary ? (area.containsMouse ? Qt.tint(Look.button, Qt.alpha(Look.bg, 0.12)) : Look.button) : area.containsMouse ? Look.cardHover : root.plain ? "transparent" : Look.nothing ? "transparent" : Look.windows ? Look.field : Look.card
+    color: root.primary ? (area.containsMouse ? Qt.tint(Look.button, Qt.alpha(Look.bg, 0.12)) : Look.button) : root.plain ? (area.containsMouse ? Look.cardHover : "transparent") : area.containsMouse ? (Look.own ? Qt.tint(Look.quiet, Qt.alpha(Look.quietFg, 0.08)) : Look.cardHover) : Look.quiet
     border.width: root.activeFocus && !root.primary ? 2 : root.primary || root.plain ? 0 : 1
     border.color: root.activeFocus ? Look.fg : Look.fieldLine
 

@@ -170,7 +170,6 @@ Column {
         text: root.care?.error ?? ""
     }
     Pill {
-        x: 18
         kit: root.kit
         enabled: root.complete && !root.care?.connecting
         text: root.care?.connecting ? root.tr("Connecting...") : root.tr("Start the backup")

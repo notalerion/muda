@@ -225,7 +225,7 @@ def cmd_check(payload: dict) -> int:
         print(f"missing managed fetch runner: {runner}", file=sys.stderr)
         return 1
 
-    for name in ("default.json", "nothing.json", "windows.json"):
+    for name in sorted({"default.json", *(p.name for p in (fetch_dir / "configs").glob("*.json"))}):
         cf = fetch_dir / "configs" / name
         if not cf.is_file():
             print(f"missing fetch config: {cf}", file=sys.stderr)
@@ -237,7 +237,7 @@ def cmd_check(payload: dict) -> int:
             return 1
 
     env = os.environ.copy()
-    env["MUDA_PROFILE"] = "windows"
+    env["MUDA_PROFILE"] = "default"
     proc = subprocess.run(["bash", str(runner), "--pipe", "true"], env=env, capture_output=True, text=True)
     if proc.returncode != 0:
         msg = (proc.stderr or proc.stdout or "fastfetch check failed").strip().splitlines()

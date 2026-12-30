@@ -32,8 +32,9 @@ Scope {
         if (root.lastPercentage >= 0 && !Reserve.on) {
             for (const level of root.warnLevels) {
                 if (p <= level.level && root.lastPercentage > level.level) {
-                    // A style of its own does not show these; and the joke of Caelestia at 10 % hides that it is serious
-                    if (Look.kit || String(level.title).includes("Did you see the previous message?")) {
+                    // A style of its own does not show these, with backup power nobody does: it says itself when it begins.
+                    // And the joke of Caelestia at 10 % hides that it is serious
+                    if (Look.kit || Reserve.enabled || String(level.title).includes("Did you see the previous message?")) {
                         root.tell(level.level, level.critical);
                         break;
                     }

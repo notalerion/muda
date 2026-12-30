@@ -51,10 +51,12 @@ ShellRoot {
     Frame {
         id: window
 
+        fullscreen: face.item?.whole ?? false
+
         name: engine.tr("Services")
         iconName: "preferences-system-services"
-        // The other styles have the title bar of the compositor, or none
-        titleShown: root.style === "windows"
+        // The face draws its own, or the compositor does
+        titleShown: false
         base: look.base
         implicitWidth: Math.min(1080, (screen?.width ?? 1920) - 80)
         implicitHeight: Math.min(720, (screen?.height ?? 1080) - 120)

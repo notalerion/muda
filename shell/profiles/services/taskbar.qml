@@ -14,6 +14,9 @@ QtObject {
     // The order of the buttons after dragging, for this session. The pinned apps keep theirs on disk
     property var order: []
 
+    // What the style on screen begins with where it differs from the table: "taskbar" in the tokens of its profile
+    property var usual: ({})
+
     // The one table: a key that is not here does not exist, a value that does not fit gives the default
     readonly property var defaults: {
         const all = {
@@ -39,6 +42,12 @@ QtObject {
             appsOn: "main", // "all", "main" (and where the window is open) or "open"
             mainScreen: "",
             place: "bottom",
+            barAt: "left", // of a bar that can stand upright
+            deck: ["clock", "weather", "perf", "net", "media"], // the parts of the panel at the lower edge, where the style has it
+            deckHover: true,
+            wallLook: "color",
+            wallPitch: 10,
+            wallBright: 85,
             autoHide: false,
             autoHideMaximised: false,
 
@@ -76,6 +85,10 @@ QtObject {
             all[`color.${s}`] = "#000000";
             all[`strength.${s}`] = 40;
         }
+        for (const [key, value] of Object.entries(root.usual)) {
+            if (key in all)
+                all[key] = value;
+        }
         return all;
     }
     // From weak to strong: the last one that holds decides
@@ -83,7 +96,9 @@ QtObject {
     readonly property var choices: ({
             alignment: ["center", "left"],
             appsOn: ["all", "main", "open"],
+            wallLook: ["dots", "vivid", "mono", "color"],
             place: ["bottom", "top"],
+            barAt: ["left", "top"],
             shape: ["full", "floating", "islands"],
             height: ["small", "normal", "large"],
             combine: ["always", "full", "never"],
@@ -98,9 +113,11 @@ QtObject {
             look: ["same", "normal", "clear", "tint", "blur", "acrylic", "opaque"]
         })
     readonly property var ranges: ({
+            wallPitch: [4, 32],
+            wallBright: [10, 100],
             iconSize: [16, 40],
             spacing: [0, 16],
-            radius: [0, 30],
+            radius: [0, 32],
             margin: [0, 24],
             plateStrength: [0, 300],
             previewDelay: [0, 2000],
@@ -108,10 +125,12 @@ QtObject {
         })
     readonly property var groups: ({
             look: ["line"].concat(...root.states.map(s => [`look.${s}`, `color.${s}`, `strength.${s}`])),
-            shape: ["shape", "height", "iconSize", "spacing", "radius", "margin"],
+            shape: ["shape", "barAt", "height", "iconSize", "spacing", "radius", "margin"],
             place: ["place", "alignment", "allScreens", "hiddenScreens", "appsOn", "mainScreen", "autoHide", "autoHideMaximised"],
             parts: ["search", "start", "taskView", "widgets", "weather", "clipboard", "system", "bell", "corner", "startPicture", "startFile", "startAll", "leftOrder", "rightOrder"],
             buttons: ["locked", "combine", "combineOther", "badges", "plate", "plateStrength", "plateSystem", "indicator", "indicatorColor", "previews", "previewDelay", "wheel", "middleClick"],
+            deck: ["deck", "deckHover"],
+            wall: ["wallLook", "wallPitch", "wallBright"],
             clock: ["seconds", "weekday", "hours12", "clockLines", "dateForm", "secondZone"]
         })
 

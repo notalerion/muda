@@ -13,6 +13,7 @@ QtObject {
             snap: true,
             snapTop: true, // dragged to the top: maximize
             snapLayouts: true, // Super+Z
+            snapBar: true, // the layouts, when a window is dragged to the top
             snapResize: true, // the neighbour follows
             taskbarWindows: "all", // or "current": only the desktop in use
             altTabWindows: "all",

@@ -1,0 +1,96 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// From: upstream/glyph-rice/config/quickshell/glyph/Theme.qml
+// Colours, letters, sizes and times of glyph-rice by their names there, filled from our services through Skin
+pragma Singleton
+
+import QtQuick
+import Quickshell
+import ".."
+
+Singleton {
+    id: root
+
+    property var tokens: ({})
+    property var services: null
+
+    readonly property GlyphTheme own: GlyphTheme {
+        tokens: root.tokens
+        services: root.services
+    }
+    readonly property bool light: root.own.light
+    readonly property color bg: root.own.bg
+    readonly property color s1: root.own.s1
+    readonly property color s2: root.own.s2
+    readonly property color s3: root.own.s3
+    readonly property color mute: root.own.mute
+    readonly property color grey: root.own.grey
+    readonly property color fg: root.own.fg
+    readonly property color ink: root.own.ink
+    readonly property color accent: root.own.accent
+    readonly property color red: root.own.danger
+    readonly property color nothingRed: "#d71921"
+    readonly property color glow: root.light ? Qt.rgba(0, 0, 0, 0.3) : Qt.rgba(1, 1, 1, 0.6)
+    readonly property color scrim: root.fade(root.bg, root.light ? 0.8 : 0.74)
+
+    readonly property string dot: GlyphFontStore.dot
+    readonly property string ui: GlyphFontStore.ui
+    readonly property string mono: GlyphFontStore.mono
+    readonly property string nf: GlyphFontStore.icons
+
+    function scaleOf(screen: var): real {
+        return screen ? Math.min(Math.max(screen.width, screen.height) / 1920, Math.min(screen.width, screen.height) / 1080) : 1;
+    }
+    readonly property real s: root.scaleOf(Quickshell.screens[0])
+
+    readonly property list<real> glide: [0.25, 1, 0.5, 1, 1, 1]
+    readonly property bool moving: !Motion.off
+    readonly property int t: root.moving ? Math.round(350 * Motion.factor) : 0
+
+    readonly property list<string> looks: ["dots", "mono", "color", "vivid"]
+    readonly property QtObject state: QtObject {
+        readonly property bool light: root.light
+        readonly property bool clock24: root.services?.taskbar?.get("hours12") !== true
+        readonly property bool dnd: root.services?.notifications?.dnd === true
+        readonly property int corners: 100
+        readonly property string barAt: root.barAt
+        readonly property int wallLook: Math.max(0, root.looks.indexOf(root.services?.taskbar?.get("wallLook") ?? "color"))
+        readonly property int wallPitch: root.services?.taskbar?.get("wallPitch") ?? 10
+        readonly property int wallBright: root.services?.taskbar?.get("wallBright") ?? 100
+    }
+    readonly property string barAt: root.services?.taskbar?.get("barAt") ?? "left"
+
+    function fade(c: color, a: real): color {
+        return Qt.rgba(c.r, c.g, c.b, a);
+    }
+    function corner(px: real): real {
+        return px * root.state.corners / 100;
+    }
+    function surf(part: string): color {
+        return root.s1;
+    }
+    function tile(part: string): color {
+        return root.s2;
+    }
+    function rim(part: string): color {
+        return root.s2;
+    }
+    function lum(c: color): real {
+        const f = v => v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+        return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b);
+    }
+    function on(c: color): color {
+        return root.lum(c) > 0.18 ? "#000000" : "#ffffff";
+    }
+    function hh(d: date): string {
+        const h = d.getHours();
+        return root.state.clock24 ? String(h).padStart(2, "0") : String(h % 12 || 12);
+    }
+    function url(p: string): string {
+        return p.startsWith("/") ? "file://" + p.split("/").map(encodeURIComponent).join("/") : p;
+    }
+
+    onServicesChanged: {
+        if (root.services)
+            Motion.services = root.services;
+    }
+}

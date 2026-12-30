@@ -14,6 +14,22 @@ Item {
     property string activeWindowTitle: ""
     property string hoveredZone: ""
 
+    property bool dragged: false
+    property Item cellUnderDrag: null
+
+    function dragTo(x: real, y: real): void {
+        const at = root.mapToItem(layoutGrid, x, y);
+        const thumb = layoutGrid.childAt(at.x, at.y);
+        const inThumb = thumb ? layoutGrid.mapToItem(thumb, at.x, at.y) : null;
+        root.cellUnderDrag = thumb ? thumb.childAt(inThumb.x, inThumb.y) : null;
+        root.hoveredZone = String(root.cellUnderDrag?.modelData?.zone ?? "");
+    }
+
+    function dragEnd(): void {
+        root.cellUnderDrag = null;
+        root.hoveredZone = "";
+    }
+
     signal zoneSelected(zone: string)
     signal closeRequested()
 
@@ -117,7 +133,7 @@ Item {
     readonly property var layouts: root.portrait ? root.portraitLayouts : root.landscapeLayouts
     readonly property real thumbW: root.portrait ? 74 : 108
     readonly property real thumbH: root.portrait ? 96 : 64
-    readonly property int gridColumns: root.portrait ? 3 : 3
+    readonly property int gridColumns: root.dragged ? root.layouts.length : 3
 
     implicitWidth: card.implicitWidth
     implicitHeight: card.implicitHeight
@@ -152,6 +168,7 @@ Item {
 
             RowLayout {
                 Layout.fillWidth: true
+                visible: !root.dragged
                 spacing: 8
 
                 WText {
@@ -205,7 +222,7 @@ Item {
                                 required property var modelData
 
                                 readonly property real cellGap: 3
-                                readonly property bool cellHovered: cellMouse.containsMouse
+                                readonly property bool cellHovered: cellMouse.containsMouse || root.cellUnderDrag === cellRect
 
                                 x: Math.round(cellRect.modelData.x * layoutThumb.implicitWidth) + (cellRect.modelData.x > 0 ? cellGap / 2 : 0)
                                 y: Math.round(cellRect.modelData.y * layoutThumb.implicitHeight) + (cellRect.modelData.y > 0 ? cellGap / 2 : 0)

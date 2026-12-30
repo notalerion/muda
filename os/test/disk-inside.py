@@ -211,6 +211,65 @@ def power():
                 return
 
 
+def fails(p, name, watch=False):
+    """An installation whose image breaks while it is copied. watch: says on the serial line when it begins to take its partitions away"""
+    pathlib.Path("/run/p.json").write_text(json.dumps(p))
+    log = pathlib.Path("/run/muda-install/log")
+    log.unlink(missing_ok=True)
+    with open(OUT / f"{name}.txt", "w") as out:
+        work = subprocess.Popen([TOOL, "run", "/run/p.json", "--image", "/run/half.sfs"], stdin=subprocess.PIPE, stdout=out, stderr=out, text=True)
+        work.stdin.write(json.dumps(SECRET)); work.stdin.close()
+        while watch and work.poll() is None:
+            if log.exists() and "-- Taking away" in log.read_text(errors="replace"):
+                sh("echo TAKING > /dev/ttyS0")
+                break
+            time.sleep(.005)
+        code = work.wait()
+    if log.exists():
+        sh(f"cp {log} /out/{name}.log; chmod a+r /out/{name}.log")
+    if watch:
+        sh("echo TAKEN > /dev/ttyS0; sync")
+        time.sleep(20)
+    return code, (OUT / f"{name}.txt").read_text()
+
+
+def again():
+    """The advanced way fails after its partitions were made: only those go, and the next try works"""
+    results = []
+    say = lambda good, text: results.append(("ok   " if good else "WRONG ") + text)
+    was = {n: [p["part"] for p in d["partitions"]] for n, d in disks().items()}
+    code, out = fails(steps_plan(smaller_windows(), None), "again-room")
+    told = json.loads(out.strip().splitlines()[-1])
+    say(code == 2 and told["event"] == "error" and "smaller" in told["changes"].lower() and "new" not in told["changes"].lower(), f"told: {told['changes']}")
+    say(len(told["undone"]) >= 4 and len(told["done"]) == 1, f"done {told['done']}, not done {len(told['undone'])}")
+    seen = disks()
+    now = [p["part"] for p in seen["WIN"]["partitions"]]
+    say([p["id"] for p in now] == [p["id"] for p in was["WIN"]] and now[2]["size"] == 8 << 30 and [now[0], now[1], now[3]] == [was["WIN"][0], was["WIN"][1], was["WIN"][3]], "Windows is smaller, nothing else is another, no new partition stays")
+    say(not seen["WIN"]["beside"], "the disk can be used again: " + (seen["WIN"]["beside"] or "free space beside Windows"))
+    code, out = fails(steps_plan(*by_hand()), "again-steps")
+    told = json.loads(out.strip().splitlines()[-1])
+    seen = disks()
+    now, old = [p["part"]["id"] for p in seen["MIX"]["partitions"]], [p["id"] for p in was["MIX"]]
+    say(code == 2 and now == [i for n, i in enumerate(old, 1) if n != 5], "by hand: what was there stays, also the one that was formatted; only the deleted one is gone")
+    say(not seen["NEW"]["partitions"] and not seen["NEW"]["why"] and not seen["MIX"]["why"], f"by hand: the new ones are gone. {told['changes']}")
+    for name in ("again-room", "again-steps"):
+        text = (OUT / f"{name}.log").read_text() + (OUT / f"{name}.txt").read_text()
+        say("while putting back" not in text and not any(w in text for w in SECRET.values()), f"{name}: nothing went wrong while putting back, no password in the log")
+    (OUT / "again.txt").write_text("\n".join(results) + "\n")
+    code, _ = install(plan(disks(), "WIN"), "again")
+    assert code == 0, "the second try did not work"
+
+
+def again_cut():
+    fails(steps_plan(smaller_windows(), None), "again-cut", watch=True)
+
+
+def again_after():
+    seen = disks()["WIN"]
+    good, text = files_same(DISK["WIN"] + "3", "/img/win.sha")
+    (OUT / "again_after.txt").write_text(("ok   " if good and not seen["why"] and len(seen["partitions"]) in (4, 5, 6) else "WRONG ") + f"files of Windows {'are the same' if good else 'DAMAGED ' + text}, {len(seen['partitions'])} partitions, disk usable: {seen['why'] or 'yes'}\n")
+
+
 def after_power():
     d = DISK["WIN"]
     size = json.loads(subprocess.run(["sfdisk", "--json", d], capture_output=True, text=True, check=True).stdout)["partitiontable"]["partitions"][2]["size"] * 512
@@ -348,10 +407,10 @@ def broken():
 
 def main(what):
     pathlib.Path("/run/muda-live").touch()
-    sh("head -c 300M /img/root.sfs > /run/half.sfs; sha512sum /run/half.sfs > /run/half.sfs.sha512") if what == "power" else None
+    sh("head -c 300M /img/root.sfs > /run/half.sfs; sha512sum /run/half.sfs > /run/half.sfs.sha512") if what in ("power", "again", "again_cut") else None
     if what == "windows":
         windows()
-    elif what in ("advanced_refused", "asleep", "power", "after_power", "torn"):
+    elif what in ("advanced_refused", "asleep", "power", "after_power", "torn", "again", "again_cut", "again_after"):
         globals()[what]()
     elif what in ("steps", "room"):
         code, out = install(steps_plan(*by_hand()) if what == "steps" else steps_plan(smaller_windows(), None), what)

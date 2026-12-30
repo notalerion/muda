@@ -180,6 +180,7 @@ return {
             for _, key in ipairs(require("hyprland.windows_keys").shared()) do
                 ctx.replace_bind(key[1], key[2], key[3], key[4])
             end
+            ctx.replace_bind("SUPER + SHIFT + D", hl.dsp.event("muda-shell>>toggle>>deck"), nil, "System|Deck: clock, weather, load, network and music")
         end
 
         if not paint(ctx) then

@@ -73,7 +73,7 @@ QtObject {
     function show(idx: int, subs: list<int>): void {
         if (idx !== currentPageIdx) {
             currentPageIdx = idx;
-            subPageIdxStack = subs;
+            subPageIdxStack = [...subs];
             return;
         }
         while (subPageIdxStack.length > 0)

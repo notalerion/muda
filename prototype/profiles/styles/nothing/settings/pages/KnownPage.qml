@@ -38,7 +38,6 @@ Column {
 
     Group {
         kit: root.kit
-        title: root.tr("Places")
 
         Line {
             visible: !root.known?.place
@@ -236,25 +235,17 @@ Column {
                     actions: Object.keys(device.own).length > 0 ? [{ text: root.tr("Like all others"), run: () => root.known.forgetInput(device.name) }] : []
                     onClicked: root.turn(device.name)
                 }
-                Column {
+                Flow {
                     width: parent.width
                     visible: root.opened === device.name
 
-                    SliderRow {
-                        width: parent.width
+                    Level {
                         kit: root.kit
                         visible: device.pointer
-                        control: QtObject {
-                            readonly property bool enabled: true
-                            readonly property string icon: ""
-                            readonly property string label: root.tr("Pointer speed")
-                            readonly property real value: ((device.own.speed ?? root.services?.inputs?.values.speed ?? 0) + 1) / 2
-                            readonly property string valueLabel: Math.round(value * 20 - 10)
-
-                            function moved(v: real): void {
-                                root.known.setInput(device.name, { speed: Math.round(v * 20 - 10) / 10 });
-                            }
-                        }
+                        title: root.tr("Pointer speed")
+                        level: ((device.own.speed ?? root.services?.inputs?.values.speed ?? 0) + 1) / 2
+                        words: part => String(Math.round(part * 20 - 10))
+                        onMoved: v => root.known.setInput(device.name, { speed: Math.round(v * 20 - 10) / 10 })
                     }
                     Toggle {
                         kit: root.kit

@@ -74,7 +74,7 @@ QtObject {
             label: Tr.tr("Apps"),
             icon: "apps",
             description: Tr.tr("Default apps, favourites, hidden apps"),
-            words: Tr.tr("browser terminal"),
+            words: Tr.tr("browser terminal store install remove programs"),
             category: "shell"
         },
         {
@@ -123,7 +123,7 @@ QtObject {
             label: Tr.tr("Devices & storage"),
             icon: "hard_drive",
             description: Tr.tr("Drives, printers, mouse, touchpad, storage"),
-            words: Tr.tr("keyboard pointer cursor lights fans special keys disk usb"),
+            words: Tr.tr("keyboard pointer cursor lights fans special keys disks usb"),
             category: "system"
         },
 

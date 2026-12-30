@@ -1,2 +1,4 @@
 Surface 1.0 Surface.qml
+LauncherPanel 1.0 LauncherPanel.qml
+TrayMenu 1.0 TrayMenu.qml
 FileHits 1.0 FileHits.qml

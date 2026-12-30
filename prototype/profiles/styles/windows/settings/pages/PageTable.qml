@@ -10,6 +10,7 @@ QtObject {
 
     readonly property int homePage: 1000
 
+    // shared: a page written once for all styles, in shell/modules/nexus/pages
     readonly property var own: [
         { index: 1000, name: "home", file: "HomePage.qml", label: tr("Home"), nav: true, words: "" },
         { index: 1001, name: "system", file: "SystemPage.qml", label: tr("System"), nav: true, words: "display sound notifications focus power battery storage multitasking snap clipboard shared desk services about" },
@@ -44,7 +45,7 @@ QtObject {
         { index: 1040, name: "installed-apps", file: "AppsInstalledPage.qml", label: tr("Installed apps"), parent: 1005 },
         { index: 1041, name: "app-details", file: "AppDetailsPage.qml", label: tr("App details"), parent: 1040 },
         { index: 1042, name: "default-apps", file: "DefaultAppsPage.qml", label: tr("Default apps"), parent: 1005 },
-        { index: 1043, name: "startup", file: "StartupPage.qml", label: tr("Startup"), parent: 1005 },
+        { index: 1043, name: "startup", shared: "apps/StartupApps.qml", label: tr("Startup"), parent: 1005 },
         { index: 1044, name: "volume-mixer", file: "MixerPage.qml", label: tr("Volume mixer"), parent: 1024 },
         { index: 1047, name: "sound-device", file: "SoundDevicePage.qml", label: tr("Properties"), parent: 1024 },
         { index: 1048, name: "controllers", file: "ControllerPage.qml", label: tr("Game controllers"), parent: 1008, words: "gamepad joystick controller test vibration battery" },

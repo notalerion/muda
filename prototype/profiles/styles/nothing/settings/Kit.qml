@@ -38,37 +38,46 @@ QtObject {
     }
     readonly property color danger: "#d71921"
 
+    readonly property bool schemed: root.tokens?.quiet !== undefined
+    function own(name: string, usual: var): color {
+        return root.schemed ? root.tokens[name] : usual;
+    }
+
     // 7-step Nothing monochrome ramp (black, white, neutral greys)
-    readonly property color bg: root.dark ? "#000000" : "#e9e9e9"
-    readonly property color navBg: root.dark ? "#000000" : "#e9e9e9"
-    readonly property color navHover: root.tinted(root.dark ? "#141414" : "#dedede")
-    readonly property color navActive: root.tinted(root.dark ? "#1a1a1a" : "#ffffff")
-    readonly property color cardColor: root.tinted(root.dark ? "#0e0e0e" : "#ffffff")
-    readonly property color cardHover: root.tinted(root.dark ? "#1a1a1a" : "#f4f4f4")
-    readonly property color cardPressed: root.tinted(root.dark ? "#222222" : "#e6e6e6")
-    readonly property color cardBorderColor: root.tinted(root.dark ? "#262626" : "#d4d4d4")
-    readonly property color windowBorder: root.tinted(root.dark ? "#2a2a2a" : "#c8c8c8")
-    readonly property color dividerColor: root.tinted(root.dark ? "#1f1f1f" : "#d8d8d8")
+    readonly property color bg: root.own("bg", root.dark ? "#000000" : "#e9e9e9")
+    readonly property color navBg: root.own("bg", root.dark ? "#000000" : "#e9e9e9")
+    readonly property color navHover: root.own("surface", root.tinted(root.dark ? "#141414" : "#dedede"))
+    readonly property color navActive: root.own("raised", root.tinted(root.dark ? "#1a1a1a" : "#ffffff"))
+    readonly property color cardColor: "transparent"
+    readonly property color cardHover: root.own("raised", root.tinted(root.dark ? "#1a1a1a" : "#f4f4f4"))
+    readonly property color cardPressed: root.own("border", root.tinted(root.dark ? "#222222" : "#e6e6e6"))
+    readonly property color cardBorderColor: root.own("border", root.tinted(root.dark ? "#262626" : "#d4d4d4"))
+    readonly property color windowBorder: root.own("border", root.tinted(root.dark ? "#2a2a2a" : "#c8c8c8"))
+    readonly property color dividerColor: root.own("raised", root.tinted(root.dark ? "#1f1f1f" : "#d8d8d8"))
 
-    readonly property color fg: root.dark ? "#f2f2f2" : "#0b0b0b"
-    readonly property color ink: root.dark ? "#000000" : "#ffffff"
-    readonly property color subfg: root.dark ? "#8c8c8c" : "#666666"
-    readonly property color mutedFg: root.dark ? "#8c8c8c" : "#666666"
-    readonly property color sectionColor: root.dark ? "#8c8c8c" : "#5c5c5c"
+    readonly property color fg: root.own("fg", root.dark ? "#f2f2f2" : "#0b0b0b")
+    readonly property color ink: root.own("bg", root.dark ? "#000000" : "#ffffff")
+    readonly property color subfg: root.own("muted", root.dark ? "#8c8c8c" : "#666666")
+    readonly property color mutedFg: root.own("muted", root.dark ? "#8c8c8c" : "#666666")
+    readonly property color sectionColor: root.own("muted", root.dark ? "#8c8c8c" : "#5c5c5c")
 
-    readonly property color inputBg: root.tinted(root.dark ? "#0a0a0a" : "#ffffff")
-    readonly property color inputBorder: root.tinted(root.dark ? "#2a2a2a" : "#cfcfcf")
-    readonly property color inputFocusBorder: root.dark ? "#f2f2f2" : "#0b0b0b"
+    readonly property color plate: root.own("surface", root.tinted(root.dark ? "#0e0e0e" : "#ffffff"))
+    readonly property color tile: root.own("raised", root.tinted(root.dark ? "#1a1a1a" : "#f1f1f1"))
+    readonly property color quiet: root.own("quiet", root.dark ? "#4a4a4a" : "#b8b8b8")
 
-    readonly property color trackBg: root.tinted(root.dark ? "#262626" : "#d4d4d4")
-    readonly property color trackFill: root.dark ? "#f2f2f2" : "#0b0b0b"
-    readonly property color thumbOuter: root.dark ? "#f2f2f2" : "#0b0b0b"
-    readonly property color thumbInner: root.dark ? "#000000" : "#ffffff"
-    readonly property color switchOnBg: root.dark ? "#f2f2f2" : "#0b0b0b"
-    readonly property color switchOnKnob: root.dark ? "#000000" : "#ffffff"
-    readonly property color switchOffBg: root.tinted(root.dark ? "#0e0e0e" : "#e9e9e9")
-    readonly property color switchOffBorder: root.dark ? "#5c5c5c" : "#848484"
-    readonly property color switchOffKnob: root.dark ? "#8c8c8c" : "#5c5c5c"
+    readonly property color inputBg: root.own("surface", root.tinted(root.dark ? "#0a0a0a" : "#ffffff"))
+    readonly property color inputBorder: root.own("border", root.tinted(root.dark ? "#2a2a2a" : "#cfcfcf"))
+    readonly property color inputFocusBorder: root.own("fg", root.dark ? "#f2f2f2" : "#0b0b0b")
+
+    readonly property color trackBg: root.own("border", root.tinted(root.dark ? "#262626" : "#d4d4d4"))
+    readonly property color trackFill: root.own("fg", root.dark ? "#f2f2f2" : "#0b0b0b")
+    readonly property color thumbOuter: root.own("fg", root.dark ? "#f2f2f2" : "#0b0b0b")
+    readonly property color thumbInner: root.own("bg", root.dark ? "#000000" : "#ffffff")
+    readonly property color switchOnBg: root.own("fg", root.dark ? "#f2f2f2" : "#0b0b0b")
+    readonly property color switchOnKnob: root.own("bg", root.dark ? "#000000" : "#ffffff")
+    readonly property color switchOffBg: root.own("surface", root.tinted(root.dark ? "#0e0e0e" : "#e9e9e9"))
+    readonly property color switchOffBorder: root.own("muted", root.dark ? "#5c5c5c" : "#848484")
+    readonly property color switchOffKnob: root.own("muted", root.dark ? "#8c8c8c" : "#5c5c5c")
     readonly property color closeHover: root.accent
 
     // Typography: Doto (dot-matrix headings), Space Grotesk (UI), Space Mono (metadata/readouts)
@@ -79,13 +88,20 @@ QtObject {
     readonly property string fontFamily: GlyphFontStore.ui
     readonly property string monoFont: GlyphFontStore.mono
 
+    readonly property bool wholeScreen: true
+    readonly property color markColor: root.fg
+    readonly property color markInk: root.ink
+    readonly property int pointWidth: 12
+    readonly property int pointHeight: 12
+    readonly property bool bareCards: true
+
     // Layout metrics consumed by shell/modules/nexus/common/*
     readonly property int cardRadius: 16
     readonly property int groupedRadius: 6
-    readonly property int cardBorderWidth: 1
+    readonly property int cardBorderWidth: 0
     readonly property int navWidth: 268
-    readonly property int maxContentWidth: 960
-    readonly property int sectionSpacing: 16
+    readonly property int maxContentWidth: 900
+    readonly property int sectionSpacing: 28
 
     readonly property var controls: ({
         WindowFrame: Qt.resolvedUrl("WindowFrame.qml"),

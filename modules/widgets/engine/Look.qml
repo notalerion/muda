@@ -21,16 +21,18 @@ QtObject {
         surfaceContainerHighest: root.dark ? "#3a3f59" : "#dcd9e0", outlineVariant: root.dark ? "#363a4f" : "#cac4d0", error: "#ed8796"
     })
 
-    function pick(win: var, winLight: var, dots: var, dotsLight: var, own: var): color {
-        return root.windows ? (root.dark ? win : winLight) : root.nothing ? (root.dark ? dots : dotsLight) : own;
+    readonly property var ramp: root.nothing ? String(root.services?.accent?.ramp ?? "").split(" ") : []
+
+    function pick(win: var, winLight: var, dots: var, dotsLight: var, own: var, step = -1): color {
+        return root.windows ? (root.dark ? win : winLight) : root.nothing ? (root.ramp[step] || (root.dark ? dots : dotsLight)) : own;
     }
 
     function fade(c: color, alpha: real): color {
         return Qt.rgba(c.r, c.g, c.b, alpha);
     }
 
-    readonly property color fg: root.pick("#ffffff", "#1a1a1a", "#f2f2f2", "#0b0b0b", root.p.onSurface)
-    readonly property color sub: root.pick("#c8c8c8", "#5c5c5c", "#8c8c8c", "#6e6e6e", root.p.onSurfaceVariant)
+    readonly property color fg: root.pick("#ffffff", "#1a1a1a", "#f2f2f2", "#0b0b0b", root.p.onSurface, 6)
+    readonly property color sub: root.pick("#c8c8c8", "#5c5c5c", "#8c8c8c", "#6e6e6e", root.p.onSurfaceVariant, 5)
     readonly property color accent: {
         if (root.style === "default")
             return root.p.primary;
@@ -41,16 +43,16 @@ QtObject {
         return Qt.hsla(Math.max(0, root.accentBase.hslHue), root.accentBase.hslSaturation, root.dark ? Math.max(root.accentBase.hslLightness, 0.65) : Math.min(root.accentBase.hslLightness, 0.38), 1);
     }
     readonly property color accentInk: root.style === "default" ? root.p.onPrimary : 0.299 * root.accent.r + 0.587 * root.accent.g + 0.114 * root.accent.b > 0.5 ? "#000000" : "#ffffff"
-    readonly property color card: root.pick("#2d2d2d", "#fbfbfb", "#0e0e0e", "#ffffff", root.p.surfaceContainer)
-    readonly property color cardLine: root.pick("#3a3a3a", "#e5e5e5", "#2a2a2a", "#d9d9d9", "transparent")
+    readonly property color card: root.pick("#2d2d2d", "#fbfbfb", "#0e0e0e", "#ffffff", root.p.surfaceContainer, 1)
+    readonly property color cardLine: root.pick("#3a3a3a", "#e5e5e5", "#2a2a2a", "#d9d9d9", "transparent", 3)
     // A plate inside a card
-    readonly property color tile: root.pick("#1f1f1f", "#f0f0f0", "#1a1a1a", "#f1f1f1", root.p.surfaceContainerHigh)
-    readonly property color hover: root.pick("#3d3d3d", "#e9e9e9", "#2a2a2a", "#e2e2e2", root.p.surfaceContainerHighest)
-    readonly property color line: root.pick("#434343", "#dcdcdc", "#2a2a2a", "#d9d9d9", root.p.outlineVariant)
+    readonly property color tile: root.pick("#1f1f1f", "#f0f0f0", "#1a1a1a", "#f1f1f1", root.p.surfaceContainerHigh, 2)
+    readonly property color hover: root.pick("#3d3d3d", "#e9e9e9", "#2a2a2a", "#e2e2e2", root.p.surfaceContainerHighest, 3)
+    readonly property color line: root.pick("#434343", "#dcdcdc", "#2a2a2a", "#d9d9d9", root.p.outlineVariant, 3)
     readonly property color bad: root.pick("#ff99a4", "#c42b1c", "#d71921", "#d71921", root.p.error)
     // Behind a menu and a page that lies over the board
-    readonly property color over: root.pick("#2c2c2c", "#f9f9f9", "#0e0e0e", "#ffffff", root.p.surfaceContainerHigh)
-    readonly property color board: root.pick("#202020", "#f3f3f3", "#000000", "#e9e9e9", root.p.surface)
+    readonly property color over: root.pick("#2c2c2c", "#f9f9f9", "#0e0e0e", "#ffffff", root.p.surfaceContainerHigh, 1)
+    readonly property color board: root.pick("#202020", "#f3f3f3", "#000000", "#e9e9e9", root.p.surface, 0)
 
     readonly property int radius: root.windows ? 12 : root.nothing ? 24 : 20
     readonly property int tileRadius: root.windows ? 6 : 12

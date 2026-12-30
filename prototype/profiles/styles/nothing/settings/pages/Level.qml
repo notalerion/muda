@@ -1,29 +1,29 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-pragma ComponentBehavior: Bound
-
 import QtQuick
 import ".."
 
-// A row with a slider, 0 to 1
-SliderRow {
+Item {
     id: root
 
+    property var kit: null
     property string icon: ""
     property string title: ""
     property real level: 0
+    property var words: null
 
     signal moved(level: real)
 
-    width: parent?.width ?? 0
-    control: QtObject {
-        readonly property bool enabled: root.enabled
-        readonly property string icon: root.icon
-        readonly property string label: root.title
-        readonly property real value: root.level
-        readonly property string valueLabel: Math.round(root.level * 100) + "%"
+    width: Math.min(parent?.width ?? 0, dial.width + 36)
+    height: dial.height + 18
 
-        function moved(v: real): void {
-            root.moved(v);
-        }
+    Dial {
+        id: dial
+
+        kit: root.kit
+        enabled: root.enabled
+        label: root.title
+        value: Math.round(root.level * 100)
+        text: typeof root.words === "function" ? root.words(dial.v / 100) : String(Math.round(dial.v))
+        onMoved: v => root.moved(v / 100)
     }
 }

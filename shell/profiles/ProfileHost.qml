@@ -277,7 +277,7 @@ Scope {
         const mode = shellServices.profile.mode;
         const accent = shellServices.accent;
         moduleManager.reapplyAll(name, mode, manager.currentSpec?.tokens ?? ({}));
-        const look = `{ mode = ${Hypr.luaString(mode)}, accent = ${Hypr.luaString(accent.value)}, accent_frame = ${accent.onFrames}, tint = ${accent.tint}${root.luaGlass(accent.glass)} }`;
+        const look = `{ mode = ${Hypr.luaString(mode)}, accent = ${Hypr.luaString(accent.value)}, accent_frame = ${accent.onFrames}, tint = ${accent.tint}, ramp = ${Hypr.luaString(accent.ramp)}${root.luaGlass(accent.glass)} }`;
         Hypr.extras.message(`eval require("hyprland.profiles").apply(${Hypr.luaString(name)}, ${fallback ? Hypr.luaString(fallback) : "nil"}, ${look})`);
         root.enqueueThemeTask({
             action: "apply",
@@ -288,6 +288,14 @@ Scope {
             tint: accent.programs ? accent.tint : 0,
             hue: accent.value
         });
+    }
+
+    Connections {
+        target: shellServices.wallpaper
+
+        function onPickerAsked(): void {
+            shellBus.open("wallpaper", Hypr.focusedMonitor?.name ?? "");
+        }
     }
 
     Connections {
@@ -374,6 +382,9 @@ Scope {
                         });
                     }
                 }
+            } else if (data.startsWith("muda-snap>>layouts>>")) {
+                const [screen, x, y, address] = data.slice("muda-snap>>layouts>>".length).split(",");
+                shellBus.emit("snap.layouts", address ? screen : "", address ? { x: Number(x), y: Number(y), address: address } : { drop: screen === "drop" });
             } else if (data.startsWith("muda-shell>>toggle>>")) {
                 const slot = data.slice("muda-shell>>toggle>>".length).trim();
                 if (slot !== "" && manager.providesSlot(slot))

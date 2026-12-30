@@ -15,7 +15,16 @@ import qs.modules.nexus.common
 PageBase {
     id: root
 
-    readonly property var apps: [...(SettingsData.startupApps ?? [])].sort((a, b) => a.name.localeCompare(b.name))
+    property bool byState: false
+    readonly property var apps: [...(SettingsData.startupApps ?? [])].sort((a, b) => (root.byState ? b.on - a.on : 0) || a.name.localeCompare(b.name))
+    readonly property list<MenuItem> orders: [
+        MenuItem {
+            text: Tr.tr("Name")
+        },
+        MenuItem {
+            text: Tr.tr("Status")
+        }
+    ]
     property bool waited: false
 
     title: Tr.tr("Startup apps")
@@ -35,6 +44,16 @@ PageBase {
         NoteText {
             bad: true
             text: SettingsData.appsError
+        }
+
+        SelectRow {
+            visible: root.apps.length > 1
+            first: true
+            last: true
+            label: Tr.tr("Sort by")
+            menuItems: root.orders
+            active: root.orders[root.byState ? 1 : 0]
+            onSelected: item => root.byState = item === root.orders[1]
         }
 
         InfoRow {
@@ -57,6 +76,7 @@ PageBase {
                 last: index === root.apps.length - 1
                 text: modelData.name
                 subtext: modelData.comment !== modelData.name ? modelData.comment : ""
+                picture: SettingsKit.services?.apps?.iconForAny([modelData.icon, modelData.id.replace(/\.desktop$/, "")]) ?? ""
                 checked: modelData.on
                 onToggled: SettingsData.setStartup(modelData.id, checked)
             }

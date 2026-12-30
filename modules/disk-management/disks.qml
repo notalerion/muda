@@ -10,6 +10,7 @@ import QtQuick.Controls.Basic
 import Quickshell
 import Quickshell.Io
 import "kit"
+import "nothing" as Nothing
 
 ShellRoot {
     Frame {
@@ -35,7 +36,7 @@ ShellRoot {
         }
 
         function called(p: var): string {
-            return (p.mounts?.includes("/") ? window.tr("Local Disk (C:)") : p.label) || p.kind || p.device.replace("/dev/", "");
+            return (p.mounts?.includes("/") ? (face.item?.rootName ?? window.tr("Local Disk (C:)")) : p.label) || p.kind || p.device.replace("/dev/", "");
         }
 
         function status(p: var): string {
@@ -114,9 +115,51 @@ ShellRoot {
 
         name: tr("Disk Management")
         iconName: "drive-harddisk"
+        readonly property bool dotted: styleFile.style === "nothing"
+
+        titleShown: !dotted
+        fullscreen: face.item?.whole ?? false
         implicitWidth: 960
         implicitHeight: 640
         minimumSize: Qt.size(640, 420)
+
+        FileView {
+            id: styleFile
+
+            property string style: ""
+
+            function read(): void {
+                let state = {};
+                try {
+                    state = JSON.parse(styleFile.text());
+                } catch (e) {}
+                styleFile.style = [state.name, state.fallback].includes("nothing") && state.name !== "windows" ? "nothing" : "";
+            }
+
+            path: Quickshell.env("MUDA_HYPR_PROFILE_STATE") || `${Quickshell.env("XDG_RUNTIME_DIR")}/hypr/${Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE")}/muda-profile.json`
+            blockLoading: true
+            watchChanges: true
+            printErrors: false
+            onFileChanged: reload()
+            onLoaded: read()
+        }
+
+        Look {
+            id: look
+
+            style: window.dotted ? "nothing" : "windows"
+            frame: window
+        }
+
+        Loader {
+            id: face
+
+            anchors.fill: parent
+            active: window.dotted
+            focus: active
+            Component.onCompleted: setSource("nothing/Face.qml", { model: window, look: look })
+            onLoaded: (item as Item).forceActiveFocus()
+        }
 
         Process {
             id: reader
@@ -176,7 +219,8 @@ ShellRoot {
 
         FocusScope {
             anchors.fill: parent
-            focus: true
+            visible: !window.dotted
+            focus: visible
             Keys.onPressed: event => {
                 if (event.key === Qt.Key_F5)
                     reader.running = true;
@@ -545,7 +589,7 @@ ShellRoot {
             id: question
 
             parent: window.overlay
-            ui: window
+            ui: window.dotted ? look : window
         }
     }
 }

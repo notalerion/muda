@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Nothing/Glyph workspace tile in Task View dock: Doto number, single red active dot,
+// From: upstream/glyph-rice/config/quickshell/glyph/clip/Clip.qml (`Entry`): the desktop in use is white;
 // schematic/live mini layout preview, and + NEW workspace card.
 pragma ComponentBehavior: Bound
 
@@ -8,6 +8,7 @@ import QtQuick.Layouts
 import Quickshell
 import Quickshell.Wayland
 import "../../../styles/nothing"
+import "../../../styles/nothing/glyph"
 
 Item {
     id: wsCard
@@ -41,6 +42,7 @@ Item {
         nameEdit.forceActiveFocus();
     }
 
+    readonly property bool lit: wsCard.isActiveWorkspace && !wsCard.newWorkspace && !wsCard.droppable
     readonly property real safeScreenHeight: Math.max(1, wsCard.screenHeight)
 
     function tr(text: string): string {
@@ -63,16 +65,9 @@ Item {
 
     Rectangle {
         anchors.fill: parent
-        radius: 18
-        color: wsCard.droppable
-            ? wsCard.theme.s2
-            : (wsMouse.containsMouse ? wsCard.theme.s2 : wsCard.theme.bg)
-        border {
-            width: (wsCard.isActiveWorkspace || wsCard.droppable) ? 2 : 1
-            color: wsCard.droppable
-                ? wsCard.theme.accent
-                : (wsCard.isActiveWorkspace ? wsCard.theme.fg : (wsMouse.containsMouse ? wsCard.theme.mute : wsCard.theme.s3))
-        }
+        radius: Theme.corner(28)
+        color: wsCard.lit ? Theme.fg : wsCard.droppable || wsMouse.containsMouse ? Theme.s3 : Theme.tile("panels")
+        border { width: wsCard.droppable ? 2 : 0; color: Theme.accent }
 
         ColumnLayout {
             anchors {
@@ -85,16 +80,6 @@ Item {
                 Layout.fillWidth: true
                 spacing: 6
 
-                // Single Nothing red live dot on the active workspace
-                Rectangle {
-                    visible: wsCard.isActiveWorkspace && !wsCard.newWorkspace
-                    Layout.alignment: Qt.AlignVCenter
-                    implicitWidth: 6
-                    implicitHeight: 6
-                    radius: 3
-                    color: wsCard.theme.accent
-                }
-
                 GlyphLabel {
                     Layout.fillWidth: true
                     Layout.alignment: Qt.AlignVCenter
@@ -103,15 +88,17 @@ Item {
                         ? wsCard.tr("new workspace")
                         : (wsCard.name || `${wsCard.tr("ws")} ${String(wsCard.number).padStart(2, "0")}`) + (wsCard.screenLabel ? ` · ${wsCard.screenLabel}` : "")
                     px: 10
-                    color: wsCard.isActiveWorkspace ? wsCard.theme.fg : wsCard.theme.grey
+                    Layout.leftMargin: 6
+                    color: wsCard.lit ? Theme.ink : Theme.fg
                 }
 
                 GlyphLabel {
                     visible: !wsCard.newWorkspace && !(wsMouse.containsMouse && wsCard.canClose)
                     Layout.alignment: Qt.AlignVCenter
+                    Layout.rightMargin: 6
                     text: String(wsCard.workspaceToplevels.length)
                     px: 10
-                    color: wsCard.theme.grey
+                    color: wsCard.lit ? Theme.ink : Theme.grey
                 }
             }
 
@@ -120,12 +107,8 @@ Item {
 
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                radius: 10
-                color: wsCard.theme.s1
-                border {
-                    width: 1
-                    color: wsCard.theme.s3
-                }
+                radius: 18
+                color: Theme.bg
                 clip: true
 
                 Loader {
@@ -243,7 +226,7 @@ Item {
                 visible: wsMouse.containsMouse && wsCard.canClose && !wsCard.newWorkspace
                 text: "×"
                 px: 14
-                color: wsCard.theme.fg
+                color: wsCard.lit ? Theme.ink : Theme.fg
             }
         }
 

@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Nothing/Glyph screenshot & screen-record overlay surface: spans all monitors,
-// unmaps cleanly before invoking services.capture.* so the overlay is never captured.
+// From: upstream/glyph-rice/config/quickshell/glyph/shot/Shot.qml, its windows (GPL-3.0)
 pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
 import Quickshell.Wayland
-import "../../../styles/nothing"
+import "../../../styles/nothing/glyph"
 
 Scope {
     id: root
@@ -18,81 +17,81 @@ Scope {
     property bool committed: false
 
     property bool open: false
-    property string openedScreenName: ""
-    property var pendingAction: null
+    property bool alive: false
+    property string openedOn: ""
+    property var action: null
+    property int delay: 0
+
+    property string shot: ""
+    property rect shotArea
+    property bool editing: false
 
     readonly property bool surfaceReady: true
     readonly property bool mustMap: false
     readonly property string surfaceNamespace: "muda-proto-screenshot-nothing"
     readonly property int reportedExclusiveZone: 0
-    readonly property string screenName: root.screen ? root.screen.name : ""
-    readonly property bool visible: Boolean((winLoader.item as PanelWindow)?.visible)
-    readonly property bool backingWindowVisible: Boolean((winLoader.item as PanelWindow)?.backingWindowVisible)
+    readonly property string screenName: root.screen?.name ?? ""
+    readonly property bool locked: root.services?.session?.locked === true
+    readonly property bool visible: root.alive
+    readonly property bool mapped: Boolean((aim.item as PanelWindow)?.backingWindowVisible)
+    readonly property bool showsCards: root.committed && !root.locked
 
-    function runPendingAction(): void {
-        const fn = root.pendingAction;
-        root.pendingAction = null;
-        if (typeof fn === "function" && !Boolean(root.services?.session?.locked))
-            fn();
+    function close(): void {
+        root.bus.close("screenshot", root.openedOn);
+        root.bus.close("screenshot", root.screenName);
     }
 
-    function closeAllMonitors(): void {
-        const opened = root.openedScreenName;
-        root.openedScreenName = "";
-        root.open = false;
-        root.bus.close("screenshot", "");
-        if (opened !== "")
-            root.bus.close("screenshot", opened);
-        if (root.screenName !== "" && root.screenName !== opened)
-            root.bus.close("screenshot", root.screenName);
+    function closeAndRun(seconds: int, action: var): void {
+        root.action = action;
+        root.delay = seconds;
+        root.alive = false;
+        root.close();
+        if (!root.mapped)
+            gone.restart();
     }
 
-    function closeAndRun(fn): void {
-        root.pendingAction = fn;
-        root.closeAllMonitors();
-        if (!root.backingWindowVisible)
-            unmapRunTimer.restart();
-        else
-            unmapFallbackTimer.restart();
+    function forget(): void {
+        root.action = null;
+        root.alive = root.editing = false;
+        root.shot = "";
+        gone.stop();
     }
 
-    onCommittedChanged: {
-        if (!root.committed) {
-            root.pendingAction = null;
-            unmapRunTimer.stop();
-            unmapFallbackTimer.stop();
-            root.open = false;
-        }
+    function hold(on: bool): void {
+        root.services.capture.cardHolders += on ? 1 : -1;
     }
 
-    onBackingWindowVisibleChanged: {
-        if (!root.backingWindowVisible && root.pendingAction !== null) {
-            unmapFallbackTimer.stop();
-            unmapRunTimer.restart();
-        }
+    onMappedChanged: {
+        if (!root.mapped && root.action)
+            gone.restart();
+    }
+    onShowsCardsChanged: {
+        root.hold(root.showsCards);
+        if (root.showsCards)
+            return;
+        root.forget();
+        if (root.open)
+            root.close();
+    }
+    Component.onDestruction: {
+        if (root.showsCards)
+            root.hold(false);
     }
 
-    Timer {
-        id: unmapRunTimer
-
-        interval: 50
-        repeat: false
-        onTriggered: root.runPendingAction()
-    }
-
-    Timer {
-        id: unmapFallbackTimer
-
-        interval: 250
-        repeat: false
-        onTriggered: root.runPendingAction()
-    }
-
-    GlyphTheme {
-        id: glyphTheme
-
+    Skin {
         tokens: root.tokens
         services: root.services
+    }
+
+    Timer {
+        id: gone
+
+        interval: 50 + root.delay * 1000
+        onTriggered: {
+            const action = root.action;
+            root.action = null;
+            action?.();
+        }
     }
 
     Connections {
@@ -101,63 +100,98 @@ Scope {
         function onSlotOpenChanged(slot: string, screenName: string, isOpen: bool): void {
             if (slot !== "screenshot")
                 return;
-            if (isOpen) {
-                root.openedScreenName = screenName;
-                root.open = true;
-            } else {
-                root.openedScreenName = "";
-                root.open = false;
+            root.open = isOpen && root.showsCards;
+            root.openedOn = isOpen ? screenName : "";
+            if (root.open) {
+                root.forget();
+                root.alive = true;
             }
         }
     }
 
     Connections {
-        target: root.services?.session ?? null
+        target: root.services?.capture ?? null
 
-        function onLockedChanged(): void {
-            if (root.services?.session?.locked) {
-                root.pendingAction = null;
-                unmapRunTimer.stop();
-                unmapFallbackTimer.stop();
-                if (root.open)
-                    root.closeAllMonitors();
+        function onTaken(file: string, area: rect, edit: bool): void {
+            const x = area.x + area.width / 2 - root.screen.x;
+            const y = area.y + area.height / 2 - root.screen.y;
+            if (!root.showsCards || x < 0 || y < 0 || x >= root.screen.width || y >= root.screen.height)
+                return;
+            root.shot = "";
+            root.shotArea = Qt.rect(area.x - root.screen.x, area.y - root.screen.y, area.width, area.height);
+            root.editing = edit;
+            root.shot = file;
+        }
+    }
+
+    LazyLoader {
+        id: aim
+
+        active: root.committed && root.alive
+
+        component: PanelWindow {
+            id: win
+
+            property real shown: 0
+
+            Component.onCompleted: win.shown = Qt.binding(() => root.open ? 1 : 0)
+            onShownChanged: {
+                if (win.shown === 0 && !root.open)
+                    root.alive = false;
+            }
+
+            Behavior on shown {
+                NumberAnimation {
+                    duration: Theme.t
+                    easing.type: Easing.BezierSpline
+                    easing.bezierCurve: Theme.glide
+                }
+            }
+
+            screen: root.screen
+            anchors { left: true; right: true; top: true; bottom: true }
+            color: "transparent"
+            exclusionMode: ExclusionMode.Ignore
+            WlrLayershell.layer: WlrLayer.Overlay
+            WlrLayershell.namespace: root.surfaceNamespace
+            WlrLayershell.keyboardFocus: root.open && root.openedOn === root.screenName ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+
+            Aim {
+                screen: root.screen
+                services: root.services
+                t: win.shown
+                onCancelled: root.close()
+                onFired: (seconds, action) => root.closeAndRun(seconds, action)
             }
         }
     }
 
-    Loader {
-        id: winLoader
+    LazyLoader {
+        active: root.shot !== "" && !root.editing
 
-        active: root.committed && root.open
-
-        // qmllint disable uncreatable-type
-        sourceComponent: PanelWindow {
-            // qmllint enable uncreatable-type
-            id: win
-
+        component: Fired {
             screen: root.screen
-            visible: root.committed && root.open
-            color: "transparent"
+            services: root.services
+            shot: root.shot
+            area: root.shotArea
+            surfaceNamespace: root.surfaceNamespace
+            onEdit: root.editing = true
+            onDone: root.shot = ""
+        }
+    }
 
-            anchors {
-                top: true
-                bottom: true
-                left: true
-                right: true
-            }
+    LazyLoader {
+        active: root.shot !== "" && root.editing
 
-            WlrLayershell.namespace: root.surfaceNamespace
-            WlrLayershell.layer: WlrLayer.Overlay
-            WlrLayershell.exclusionMode: ExclusionMode.Ignore
-            WlrLayershell.keyboardFocus: win.visible ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
-
-            NothingRegionSelection {
-                anchors.fill: parent
-                services: root.services
-                theme: glyphTheme
-                targetScreen: root.screen
-                onCloseRequested: root.closeAllMonitors()
-                onDeferredActionRequested: fn => root.closeAndRun(fn)
+        component: Editor {
+            screen: root.screen
+            services: root.services
+            shot: root.shot
+            ratioWidth: root.shotArea.width
+            surfaceNamespace: root.surfaceNamespace
+            onDone: {
+                root.shot = "";
+                root.editing = false;
             }
         }
     }

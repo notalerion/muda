@@ -88,6 +88,9 @@ for name, width, light in (("track", 460, 40), ("run", 92, 230)):  # the quiet s
     ImageDraw.Draw(line).rounded_rectangle((0, 0, width * 4 - 1, 11), radius=6, fill=(255, 255, 255, light))
     line.resize((width, 3), Image.Resampling.LANCZOS).save(SPLASH + name + ".png")
 
+# The sign of the system (LOGO in os/iso/system/etc/os-release)
+ring(256).save(HERE + "/../iso/system/usr/share/pixmaps/muda.png", optimize=True)
+
 # The bar on the chosen line: white glass that fades to the right.
 parts = {n: Image.open(f"{SRC}select_{n}.png").convert("RGBA").getchannel("A") for n in "wce"}
 full, x = sum(p.width for p in parts.values()), 0

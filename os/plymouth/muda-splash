@@ -15,9 +15,12 @@ build() {
     for file in "$theme" "$BUILDROOT$theme"; do
         [[ ! -w $file ]] || sed -i -e "s|^language = .*|language = \"$language\";|" -e "s|^keyboard = .*|keyboard = \"$name\";|" "$file"
     done
-    # Without a UTF-8 locale every letter outside English is an empty box
+    # Without a UTF-8 locale every letter outside English is an empty box, and accents cannot be typed. plymouthd takes a
+    # locale at all only when it finds this one translation (main.c: "if they are available (!initrd)")
     add_full_dir /usr/lib/locale/C.utf8
-    printf 'LANG=C.UTF-8\n' >"$BUILDROOT/etc/locale.conf"
+    [[ ! -e /usr/share/locale/nl/LC_MESSAGES/plymouth.mo ]] || add_file /usr/share/locale/nl/LC_MESSAGES/plymouth.mo
+    mkdir -p "$BUILDROOT/etc/systemd/system/plymouth-start.service.d"
+    printf '[Service]\nEnvironment=LANG=C.UTF-8\n' >"$BUILDROOT/etc/systemd/system/plymouth-start.service.d/muda.conf"
 }
 
 help() {

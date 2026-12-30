@@ -1,0 +1,10 @@
+[Trigger]
+Type = Path
+Operation = Remove
+Target = usr/lib/modules/*/vmlinuz
+
+[Action]
+Description = Removing kernels that are gone from the start menu...
+When = PostTransaction
+Exec = /usr/local/lib/muda/muda-kernels clean
+NeedsTargets

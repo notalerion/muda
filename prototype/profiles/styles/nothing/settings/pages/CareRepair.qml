@@ -26,8 +26,7 @@ Column {
         width: parent.width
 
         Text {
-            x: 18
-            width: parent.width - 36
+            width: parent.width
             text: root.care?.current?.title ?? ""
             wrapMode: Text.Wrap
             color: root.kit?.fg ?? "#f2f2f2"
@@ -44,7 +43,6 @@ Column {
             font.pixelSize: 14
         }
         Row {
-            x: 18
             spacing: 8
 
             Pill {

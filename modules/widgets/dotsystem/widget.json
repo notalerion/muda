@@ -1,0 +1,1 @@
+{ "name": "Dot system", "description": "Processor, memory, temperature and disk, and the last minute", "symbol": "monitoring", "group": "dots", "free": true, "width": 700, "height": 220 }

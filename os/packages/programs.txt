@@ -1,6 +1,7 @@
 # One program for each job. What Muda does itself is not here: screenshots, clock, weather, notes on the
 # desktop, disk management, task manager. PDF opens in the browser.
 librewolf
+ab-download-manager
 kitty
 zsh
 zsh-autosuggestions

@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
+import Caelestia.Config
+import qs.components.controls
 
 // A line to choose: icon, title, one line below, and a mark at the right
 Rectangle {
@@ -21,7 +23,7 @@ Rectangle {
     signal clicked
 
     implicitHeight: Math.max(root.sub !== "" ? 56 : 44, words.implicitHeight + (Look.own ? 24 : 16))
-    radius: Look.small
+    radius: Look.own ? Tokens.rounding.extraLarge : Look.small
     color: root.picked && Look.neutral ? Look.cardHover : root.picked ? Qt.alpha(Look.nothing ? Look.fg : Look.accent, 0.14) : area.containsMouse ? Look.cardHover : Look.card
     border.width: root.activeFocus ? 2 : 1
     border.color: root.activeFocus ? Look.fg : root.picked && !Look.neutral ? Look.button : Look.line
@@ -95,17 +97,29 @@ Rectangle {
     Rectangle {
         id: mark
 
+        readonly property bool own: Look.own && root.toggle
+
         visible: root.marks && extra.children.length === 0 && (root.chosen || root.box || root.toggle || !Look.neutral)
         anchors.right: parent.right
         anchors.rightMargin: 16
         anchors.verticalCenter: parent.verticalCenter
-        width: root.toggle ? 40 : 20
-        height: 20
+        width: mark.own ? ownSwitch.width : root.toggle ? 40 : 20
+        height: mark.own ? ownSwitch.height : 20
         radius: root.toggle ? 10 : root.box ? (Look.windows ? 4 : 6) : 10
-        color: root.chosen && !(root.picked && Look.neutral) ? Look.button : "transparent"
-        border.width: root.chosen ? 0 : 1
+        color: root.chosen && !mark.own && !(root.picked && Look.neutral) ? Look.button : "transparent"
+        border.width: root.chosen || mark.own ? 0 : 1
         border.color: Look.subfg
 
+        // Caelestia's switch, only as a picture: the row takes the click
+        Loader {
+            id: ownSwitch
+
+            active: mark.own
+            enabled: false
+            sourceComponent: StyledSwitch {
+                checked: root.chosen
+            }
+        }
         LookIcon {
             anchors.centerIn: parent
             visible: root.chosen && !root.toggle
@@ -114,7 +128,7 @@ Rectangle {
             size: root.picked && Look.neutral ? 18 : 12
         }
         Rectangle {
-            visible: root.toggle
+            visible: root.toggle && !mark.own
             x: root.chosen ? 24 : 4
             y: 4
             width: 12

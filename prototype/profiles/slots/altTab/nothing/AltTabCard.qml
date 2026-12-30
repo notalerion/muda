@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Nothing/Glyph window card inside Alt+Tab: monochrome tile, crisp 2px active ring,
-// single Nothing red focus dot, live ScreencopyView preview.
+// From: upstream/glyph-rice/config/quickshell/glyph/clip/Clip.qml (`Entry`): the chosen one is white
 pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
 import Quickshell.Wayland
 import "../../../styles/nothing"
+import "../../../styles/nothing/glyph"
 
 Item {
     id: card
@@ -55,12 +55,8 @@ Item {
         id: cardFrame
 
         anchors.fill: parent
-        radius: 18
-        color: card.selected ? card.theme.s2 : (card.hovered ? card.theme.s2 : card.theme.bg)
-        border {
-            width: card.selected ? 2 : 1
-            color: card.selected ? card.theme.fg : (card.hovered ? card.theme.mute : card.theme.s3)
-        }
+        radius: Theme.corner(28)
+        color: card.selected ? Theme.fg : card.hovered ? Theme.s3 : Theme.tile("panels")
         clip: true
 
         MouseArea {
@@ -82,34 +78,32 @@ Item {
             z: 1
             anchors {
                 fill: parent
-                margins: 2
+                margins: 8
+                topMargin: 0
             }
             spacing: 0
 
             RowLayout {
                 Layout.fillWidth: true
-                Layout.preferredHeight: card.headerHeight - 2
-                Layout.leftMargin: 10
-                Layout.rightMargin: 8
+                Layout.preferredHeight: card.headerHeight
+                Layout.leftMargin: 4
+                Layout.rightMargin: 4
                 spacing: 8
 
-                // Single Nothing red live focus dot on the selected card only
                 Rectangle {
-                    visible: card.selected
                     Layout.alignment: Qt.AlignVCenter
-                    implicitWidth: 6
-                    implicitHeight: 6
-                    radius: 3
-                    color: card.theme.accent
-                }
+                    implicitWidth: 36
+                    implicitHeight: 36
+                    radius: 18
+                    color: card.selected ? (Theme.light ? Theme.s1 : Theme.ink) : Theme.s3
 
-                GlyphAppIcon {
-                    Layout.alignment: Qt.AlignVCenter
-                    services: card.services
-                    iconName: card.appId
-                    plateColor: card.theme.s1
-                    borderColor: card.theme.s3
-                    badgeSize: 22
+                    AppSign {
+                        anchors.centerIn: parent
+                        width: 22
+                        height: 22
+                        names: [card.appId]
+                        active: card.panelVisible
+                    }
                 }
 
                 Text {
@@ -119,11 +113,11 @@ Item {
                     elide: Text.ElideRight
                     maximumLineCount: 1
                     text: card.displayTitle
-                    color: card.isMinimized && !card.selected ? card.theme.grey : card.theme.fg
+                    color: card.selected ? Theme.ink : card.isMinimized ? Theme.grey : Theme.fg
                     font {
                         family: card.theme.fonts.ui
-                        pixelSize: 13
-                        weight: card.selected ? Font.Medium : Font.Normal
+                        pixelSize: 15
+                        weight: Font.Medium
                     }
                 }
 
@@ -154,24 +148,16 @@ Item {
 
                     visible: card.hovered || card.selected
                     Layout.alignment: Qt.AlignVCenter
-                    implicitWidth: 22
-                    implicitHeight: 22
-                    radius: 11
-                    color: closeMa.containsMouse ? card.theme.fg : card.theme.s1
-                    border {
-                        width: 1
-                        color: closeMa.containsMouse ? card.theme.fg : card.theme.s3
-                    }
+                    implicitWidth: 28
+                    implicitHeight: 28
+                    radius: 14
+                    color: closeMa.containsMouse ? Theme.red : card.selected ? "transparent" : Theme.s2
 
-                    Text {
+                    Icon {
                         anchors.centerIn: parent
-                        textFormat: Text.PlainText
-                        text: "×"
-                        color: closeMa.containsMouse ? card.theme.ink : card.theme.fg
-                        font {
-                            family: card.theme.fonts.mono
-                            pixelSize: 13
-                        }
+                        text: "\u{F0156}"
+                        font.pixelSize: 16
+                        color: closeMa.containsMouse ? Theme.on(Theme.red) : card.selected ? Theme.ink : Theme.fg
                     }
 
                     MouseArea {
@@ -186,12 +172,6 @@ Item {
                         }
                     }
                 }
-            }
-
-            Rectangle {
-                Layout.fillWidth: true
-                implicitHeight: 1
-                color: card.theme.s3
             }
 
             Item {
@@ -210,6 +190,7 @@ Item {
 
                 Rectangle {
                     anchors.fill: parent
+                    radius: 20
                     color: card.theme.bg
                     opacity: card.isMinimized ? 0.72 : 1.0
                 }
@@ -237,13 +218,10 @@ Item {
                         anchors.centerIn: parent
                         spacing: 8
 
-                        GlyphAppIcon {
+                        AppSign {
                             anchors.horizontalCenter: parent.horizontalCenter
-                            services: card.services
-                            iconName: card.appId
-                            plateColor: card.theme.s1
-                            borderColor: card.theme.s3
-                            badgeSize: 42
+                            names: [card.appId]
+                            active: card.panelVisible
                         }
 
                         GlyphLabel {

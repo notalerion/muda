@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// From: upstream/glyph-rice/config/quickshell/glyph/prefs/Prefs.qml, component Page (GPL-3.0)
 import QtQuick
-import QtQuick.Layouts
+import ".."
 import "pages"
 
 Item {
@@ -10,82 +11,44 @@ Item {
     property var kit: null
     property var tokens: ({})
 
-    readonly property color fgColor: root.kit?.fg ?? "#f2f2f2"
-    readonly property color subfgColor: root.kit?.subfg ?? "#8c8c8c"
-    readonly property color hoverColor: root.kit?.navHover ?? "#141414"
-    readonly property color borderColor: root.kit?.cardBorderColor ?? "#262626"
-    readonly property color dividerColor: root.kit?.dividerColor ?? "#1f1f1f"
-    readonly property color accentColor: root.kit?.accent ?? "#d71921"
-    readonly property string dotFont: root.kit?.dotFont ?? "Doto"
     readonly property bool isSubPage: Boolean(root.control?.isSubPage ?? false)
     readonly property string pageTitle: String(root.kit?.table?.pageTitle(root.control?.nState?.currentPageIdx ?? -1) || root.control?.title || "")
 
-    implicitWidth: headerCol.implicitWidth
-    implicitHeight: Math.max(48, headerCol.implicitHeight + 10)
+    implicitWidth: line.implicitWidth
+    implicitHeight: root.isSubPage ? 44 : line.implicitHeight
 
-    ColumnLayout {
-        id: headerCol
+    Rectangle {
+        id: back
 
-        anchors.left: parent.left
-        anchors.right: parent.right
+        visible: root.isSubPage
+        width: 44
+        height: 44
+        radius: 22
+        color: (area.containsMouse ? root.kit?.trackBg : root.kit?.tile) ?? "#1a1a1a"
+
+        SettingsIcon {
+            anchors.centerIn: parent
+            name: "arrow_back"
+            size: 16
+            color: root.kit?.fg ?? "#f2f2f2"
+            accentColor: root.kit?.accent ?? "#d71921"
+        }
+        Tap {
+            id: area
+
+            anchors.fill: parent
+            cursorShape: Qt.PointingHandCursor
+            onClicked: root.control?.nState?.closeSubPage()
+        }
+    }
+    GlyphLabel {
+        id: line
+
+        x: root.isSubPage ? 60 : 0
+        width: parent.width - x
         anchors.verticalCenter: parent.verticalCenter
-        spacing: 10
-
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: 12
-
-            Rectangle {
-                visible: root.isSubPage
-                implicitWidth: 34
-                implicitHeight: 34
-                radius: 17
-                color: backArea.containsMouse ? root.hoverColor : "transparent"
-                border.width: 1
-                border.color: root.borderColor
-
-                SettingsIcon {
-                    anchors.centerIn: parent
-                    name: "arrow_back"
-                    size: 14
-                    color: root.fgColor
-                    accentColor: root.accentColor
-                }
-
-                Tap {
-                    id: backArea
-
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: {
-                        if (root.control?.nState && typeof root.control.nState.closeSubPage === "function")
-                            root.control.nState.closeSubPage();
-                    }
-                }
-            }
-
-            // Dot-matrix uppercase page heading (Doto)
-            Text {
-                Layout.fillWidth: true
-                text: root.pageTitle
-                textFormat: Text.PlainText
-                color: root.fgColor
-                font {
-                    family: root.dotFont
-                    pixelSize: 28
-                    weight: Font.Black
-                    capitalization: Font.AllUppercase
-                    letterSpacing: 1.0
-                    variableAxes: ({ "ROND": 100, "wght": 900 })
-                }
-                elide: Text.ElideRight
-            }
-        }
-
-        Rectangle {
-            Layout.fillWidth: true
-            implicitHeight: 1
-            color: root.dividerColor
-        }
+        text: root.pageTitle
+        elide: Text.ElideRight
+        color: root.kit?.subfg ?? "#8c8c8c"
     }
 }

@@ -6,6 +6,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Wayland
 import "../../../styles/nothing"
+import "../../../styles/nothing/glyph"
 
 Scope {
     id: root
@@ -133,6 +134,11 @@ Scope {
         interval: 150
         repeat: false
         onTriggered: root.runPendingFocus()
+    }
+
+    Skin {
+        tokens: root.tokens
+        services: root.services
     }
 
     GlyphTheme {

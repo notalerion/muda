@@ -64,12 +64,12 @@ def palette(style, mode):
     return None
 
 
-def font(style):
-    names = ["Cascadia Mono NF", "Cascadia Mono"] if style == "windows" else []
-    for name in [*names, "JetBrainsMono Nerd Font"]:
-        if output("fc-list", f":family={name}", "family").strip():
-            return name
-    return "monospace"
+def looks(style):
+    """What the style's profile file says under "terminal"; what is not there is as in modules/terminal"""
+    own = json.loads(read(HERE.parents[1] / "themes/profiles" / f"{style}.json") or "{}").get("terminal", {})
+    names = [*own.get("font", []), "JetBrainsMono Nerd Font"]
+    font = next((n for n in names if output("fc-list", f":family={n}", "family").strip()), "monospace")
+    return {"font": font, "pad": own.get("padding", 10), "opacity": own.get("opacity", 0.88)}
 
 
 def foot(c, look):
@@ -221,7 +221,7 @@ def apply(payload, folder, state):
     if not re.fullmatch(r"[A-Za-z0-9_-]+", style):
         raise ValueError("not a style")
     colours = None if style == "default" else palette(style, mode)
-    look = {"font": font(style), "pad": 8 if style == "windows" else 10, "opacity": "1.0" if style == "windows" else "0.88"}
+    look = looks(style)
     agreed = payload.get("consentedPaths") or []
     problems = []
     for command, (ours, theirs, consent, content, line, empty) in PROGRAMS.items():
@@ -279,7 +279,7 @@ def main(action):
     elif action == "undo":
         undo(folder, state)
     elif action == "check":
-        if not palette("windows", "dark"):
+        if not palette("default", "dark"):
             raise ValueError("no colours: modules/terminal is missing")
     else:
         raise ValueError("apply, undo or check")

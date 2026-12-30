@@ -14,6 +14,12 @@ Rectangle {
         input.focus = false;
     }
 
+    function begin(first: string): void {
+        input.forceActiveFocus();
+        input.text = first;
+        root.edited(first);
+    }
+
     function focusInput(): void {
         input.forceActiveFocus();
         input.selectAll();

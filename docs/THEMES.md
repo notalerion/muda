@@ -51,7 +51,7 @@ Make only what you want to be different. Copy the file of the theme you extend, 
 |The line you type in|`modules/shell-prompt/zsh/prompts/ember.zsh`|
 |**The picture and facts of a new terminal** (fastfetch)|`modules/fetch/configs/ember.json`, `modules/fetch/logos/ember.txt`|
 |Names and icons of programs, which one opens for what|`modules/apps/styles/ember.json`|
-|Icons, pointer, letters and colours of other programs (GTK, Qt)|`themes/profiles/ember.json`|
+|Icons, pointer, letters and colours of other programs (GTK, Qt), and under `terminal` the letters, edge and opacity in foot, Alacritty, WezTerm and Ghostty|`themes/profiles/ember.json`|
 |The file manager|`modules/files/styles/`|
 
 The terminal, the line and fastfetch fall back to `default`, not to the theme you extend: a theme made from `windows`

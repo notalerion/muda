@@ -12,3 +12,7 @@ InfoRow 1.0 InfoRow.qml
 SelectRow 1.0 SelectRow.qml
 StepperRow 1.0 StepperRow.qml
 TextFieldRow 1.0 TextFieldRow.qml
+Search 1.0 Search.qml
+PillRow 1.0 PillRow.qml
+FieldPill 1.0 FieldPill.qml
+Dial 1.0 Dial.qml

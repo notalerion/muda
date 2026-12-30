@@ -8,6 +8,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Caelestia
 
 Scope {
     id: root
@@ -31,6 +32,16 @@ Scope {
     property var names: []
     property var texts: []
     property bool busy: false
+
+    // The answer of reckon(): sums, units and currencies. Nothing of the calculator is loaded before the first question
+    property bool reckons: false
+    readonly property string sum: root.reckons ? Qalculator.rawResult : ""
+
+    function reckon(words: string): void {
+        root.reckons = words.trim() !== "";
+        if (root.reckons)
+            Qalculator.evalAsync(words.trim());
+    }
 
     property int lastId: 0
     property int nameId: 0

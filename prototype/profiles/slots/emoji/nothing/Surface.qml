@@ -1,15 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Emoji, symbols and kaomoji. Typing searches, the arrows choose, Enter writes and closes, a click writes and stays.
-// The default style uses it too.
+// From: upstream/glyph-rice/config/quickshell/glyph/launcher/Launcher.qml (pill, chips, discs), filled from services.emoji
 pragma ComponentBehavior: Bound
 
 import QtQuick
 import "../../../styles/nothing"
+import "../../../styles/nothing/glyph"
 
 KeyPanel {
     id: root
 
     readonly property var source: root.services.emoji
+    readonly property var tabs: ["emoji", "kaomoji", "symbols"]
 
     slot: "emoji"
     keyboard: !root.source.busy
@@ -18,9 +19,10 @@ KeyPanel {
     card: Item {
         id: panel
 
-        property string tab: "emoji"
-        readonly property int columns: panel.tab === "kaomoji" && search.text === "" ? 3 : 10
-        readonly property var lines: root.source.lines(panel.tab, search.text, panel.columns)
+        property int tab: 0
+        readonly property bool faces: root.tabs[panel.tab] === "kaomoji" && search.text === ""
+        readonly property int columns: panel.faces ? 3 : 10
+        readonly property var lines: root.source.lines(root.tabs[panel.tab], search.text, panel.columns)
         property var place: ({ line: 0, at: 0 })
         readonly property var chosen: panel.lines[panel.place.line]?.items[panel.place.at] ?? null
 
@@ -36,104 +38,63 @@ KeyPanel {
             list.positionViewAtIndex(panel.place.line, ListView.Contain);
         }
 
-        width: 460
-        height: Math.min(480, root.height - 80)
+        function show(tab: int): void {
+            search.text = "";
+            panel.tab = tab;
+            search.input.forceActiveFocus();
+        }
+
+        width: Math.min(728, root.width - 32)
+        height: Math.min(640, root.height - 160)
         focus: true
         onLinesChanged: Qt.callLater(panel.start)
         Component.onCompleted: search.input.forceActiveFocus()
 
-        Keys.onPressed: event => {
-            event.accepted = true;
-            if (event.key === Qt.Key_Escape)
-                root.dismiss();
-            else if (event.key === Qt.Key_Up || event.key === Qt.Key_Down)
-                panel.go(0, event.key === Qt.Key_Up ? -1 : 1);
-            else if (event.key === Qt.Key_Tab)
-                panel.tab = ({ emoji: "kaomoji", kaomoji: "symbols" })[panel.tab] ?? "emoji";
-            else if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && panel.chosen) {
-                root.source.write(panel.chosen);
-                root.dismiss();
-            } else
-                event.accepted = false;
+        Skin {
+            tokens: root.tokens
+            services: root.services
         }
 
-        KeySearch {
+        SearchPill {
             id: search
 
-            x: 20
-            y: 20
-            width: parent.width - 40
-            tokens: root.tokens
-            theme: root.theme
-            hint: root.tr("Search emoji and symbols")
-            // Left and right belong to the emoji
-            input.Keys.onLeftPressed: panel.go(-1, 0)
-            input.Keys.onRightPressed: panel.go(1, 0)
-        }
+            x: 34
+            y: 30
+            width: parent.width - 68
+            hint: root.tr("Search emoji")
+            chips: root.tabs.map(t => root.tr(t))
+            at: panel.tab
+            onPicked: i => panel.show(i)
 
-        Row {
-            id: tabs
-
-            x: 20
-            y: 70
-            spacing: 6
-
-            Repeater {
-                model: [{ id: "emoji", text: "Emoji" }, { id: "kaomoji", text: "Kaomoji" }, { id: "symbols", text: "Symbols" }]
-
-                Rectangle {
-                    id: tab
-
-                    required property var modelData
-                    readonly property bool lit: panel.tab === tab.modelData.id
-
-                    width: tabText.implicitWidth + 28
-                    height: 30
-                    radius: 15
-                    color: tab.lit ? (root.tokens?.plain ? root.theme.accent : root.theme.fg) : tabArea.containsMouse ? root.theme.s3 : root.theme.s2
-
-                    KeyText {
-                        id: tabText
-
-                        anchors.centerIn: parent
-                        tokens: root.tokens
-                        text: root.tr(tab.modelData.text)
-                        color: tab.lit ? root.theme.bg : root.theme.grey
-                        px: 11
-                    }
-
-                    MouseArea {
-                        id: tabArea
-
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        onClicked: {
-                            search.text = "";
-                            panel.tab = tab.modelData.id;
-                        }
-                    }
-                }
+            input.Keys.onPressed: event => {
+                const key = event.key;
+                if (key === Qt.Key_Escape)
+                    root.dismiss();
+                else if (key === Qt.Key_Up || key === Qt.Key_Down)
+                    panel.go(0, key === Qt.Key_Up ? -1 : 1);
+                else if (key === Qt.Key_Left || key === Qt.Key_Right)
+                    panel.go(key === Qt.Key_Left ? -1 : 1, 0);
+                else if (key === Qt.Key_Tab || key === Qt.Key_Backtab)
+                    panel.show((panel.tab + (key === Qt.Key_Tab ? 1 : 2)) % 3);
+                else if ((key === Qt.Key_Return || key === Qt.Key_Enter) && panel.chosen) {
+                    root.source.write(panel.chosen);
+                    root.dismiss();
+                } else
+                    return;
+                event.accepted = true;
             }
         }
 
-        KeyText {
+        Lb {
             anchors.centerIn: list
             visible: search.text !== "" && panel.lines.length === 0
-            tokens: root.tokens
-            text: root.tr("Nothing found")
-            color: root.theme.grey
+            text: root.tr("no matches")
         }
 
         ListView {
             id: list
 
-            anchors {
-                fill: parent
-                topMargin: 110
-                leftMargin: 20
-                rightMargin: 20
-                bottomMargin: 44
-            }
+            anchors { fill: parent; topMargin: 116; leftMargin: 34; rightMargin: 34; bottomMargin: 72 }
             clip: true
             model: panel.lines
             boundsBehavior: Flickable.StopAtBounds
@@ -145,49 +106,52 @@ KeyPanel {
                 required property int index
 
                 width: ListView.view.width
-                height: line.modelData.title ? 32 : 42
+                height: line.modelData.title ? 44 : 66
 
-                KeyText {
-                    visible: line.modelData.title !== ""
-                    anchors.bottom: parent.bottom
-                    anchors.bottomMargin: 6
-                    tokens: root.tokens
+                Lb {
+                    visible: Boolean(line.modelData.title)
+                    anchors { left: parent.left; leftMargin: 8; bottom: parent.bottom; bottomMargin: 10 }
                     text: root.tr(line.modelData.title)
-                    color: root.theme.grey
-                    px: 10
                 }
 
                 Repeater {
                     model: line.modelData.items
 
-                    Rectangle {
+                    Item {
                         id: cell
 
                         required property var modelData
                         required property int index
-                        readonly property bool current: panel.place.line === line.index && panel.place.at === cell.index
+                        readonly property bool on: panel.place.line === line.index && panel.place.at === cell.index
 
                         x: cell.index * width
                         width: line.width / panel.columns
-                        height: 42
-                        radius: 14
-                        color: cell.current ? root.theme.s3 : "transparent"
+                        height: 66
 
-                        Text {
+                        Rectangle {
                             anchors.centerIn: parent
-                            width: Math.min(implicitWidth, parent.width - 8)
-                            fontSizeMode: Text.HorizontalFit
-                            minimumPixelSize: 7
-                            text: cell.modelData[0]
-                            textFormat: Text.PlainText
-                            color: root.theme.fg
-                            font.pixelSize: panel.columns === 3 ? 13 : 23
+                            width: panel.faces ? parent.width - 8 : height
+                            height: Math.min(58, line.width / 10 - 4)
+                            radius: height / 2
+                            color: cell.on ? Theme.fg : Theme.tile("panels")
+
+                            Text {
+                                anchors.centerIn: parent
+                                width: Math.min(implicitWidth, parent.width - 16)
+                                fontSizeMode: Text.HorizontalFit
+                                minimumPixelSize: 8
+                                text: cell.modelData[0]
+                                textFormat: Text.PlainText
+                                color: cell.on ? Theme.ink : Theme.fg
+                                font.pixelSize: panel.faces ? 15 : 27
+                            }
                         }
 
                         MouseArea {
                             anchors.fill: parent
                             hoverEnabled: true
-                            onEntered: panel.place = { line: line.index, at: cell.index }
+                            cursorShape: Qt.PointingHandCursor
+                            onPositionChanged: panel.place = { line: line.index, at: cell.index }
                             onClicked: root.source.write(cell.modelData)
                         }
                     }
@@ -195,15 +159,26 @@ KeyPanel {
             }
         }
 
-        KeyText {
-            x: 24
-            y: parent.height - 31
-            width: parent.width - 48
+        Lb {
+            anchors { left: parent.left; leftMargin: 42; right: parent.right; rightMargin: 42; bottom: parent.bottom; bottomMargin: 30 }
             elide: Text.ElideRight
-            tokens: root.tokens
             text: panel.chosen?.[1] ?? ""
-            color: root.theme.grey
-            px: 10
+            color: Theme.fg
+        }
+
+        Row {
+            anchors { horizontalCenter: parent.horizontalCenter; top: parent.bottom; topMargin: 28 }
+            spacing: 34
+
+            Repeater {
+                model: [`←↑↓→ ${root.tr("select")}`, `↵ ${root.tr("write")}`, `tab ${root.tr("filter")}`, `esc ${root.tr("close")}`]
+
+                Lb {
+                    required property string modelData
+
+                    text: modelData
+                }
+            }
         }
     }
 }

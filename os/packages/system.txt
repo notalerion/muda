@@ -49,6 +49,8 @@ udisks2
 cups
 fprintd
 sddm
+keyutils
+xorg-setxkbmap
 polkit
 sudo
 pacman-contrib

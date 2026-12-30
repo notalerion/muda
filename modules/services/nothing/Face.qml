@@ -25,12 +25,28 @@ FocusScope {
     readonly property color dim: look.dim
     readonly property color dotOff: look.dotOff
     readonly property color red: look.red
+    readonly property color point: look.frame?.accent || look.red
+    readonly property color quiet: look.quiet
+    readonly property alias whole: form.whole
     readonly property string font: look.font
     readonly property string monoFont: look.monoFont
     readonly property string dotFont: look.dotFont
 
-    readonly property bool wide: width >= 860
     readonly property bool ports: model.page === "ports"
+    readonly property var names: [
+        { id: "services", word: root.model.tr("Services"), mark: root.model.services.length ? String(root.model.services.length) : "" },
+        { id: "ports", word: root.model.tr("Ports"), mark: root.model.summary.ports ? String(root.model.summary.ports) : "" },
+        ...root.model.kinds.map(k => ({ id: k.id, word: root.model.kindNames[k.id], mark: String(k.count) }))
+    ]
+
+    function visit(id: string): void {
+        const m = root.model;
+        m.page = id === "ports" ? "ports" : "services";
+        m.kind = ["services", "ports"].includes(id) ? "" : id;
+        m.reach = "";
+        m.show = "all";
+    }
+
     readonly property bool logOpen: model.logId !== ""
     readonly property string chosen: ports ? model.selectedPort : model.selected
     property string opened: ""             // the line that shows more
@@ -84,7 +100,7 @@ FocusScope {
     }
 
     focus: true
-    Component.onCompleted: list.forceActiveFocus()
+    Component.onCompleted: form.names.forceActiveFocus()
     onLogOpenChanged: if (!logOpen) takeKeys()
     Keys.onPressed: event => {
         const m = root.model, ctrl = event.modifiers & Qt.ControlModifier;
@@ -100,10 +116,14 @@ FocusScope {
             m.openLog(m.selected);
         else if (event.key === Qt.Key_Escape && root.logOpen)
             m.closeLog();
-        else if (event.key === Qt.Key_Escape && list.activeFocus)
+        else if (event.key === Qt.Key_Escape && root.opened)
             root.opened = "";
-        else if (event.key === Qt.Key_Escape || event.key === Qt.Key_Down)
+        else if (event.key === Qt.Key_Escape)
+            root.look.frame.askClose();
+        else if (event.key === Qt.Key_Down)
             root.takeKeys();
+        else if (!root.logOpen && form.typed(event))
+            search.begin(event.text);
         else
             return;
         event.accepted = true;
@@ -136,128 +156,74 @@ FocusScope {
         onTriggered: root.settled = true
     }
 
-    Rectangle {
-        anchors.fill: parent
-        color: root.base
-    }
-
     readonly property var figures: [
         { id: "running", word: root.model.tr("Running") },
         { id: "failed", word: root.model.tr("Failed") },
         { id: "ports", word: root.model.tr("Open ports") },
-        { id: "outside", word: root.width < 480 ? root.model.tr("Outside") : root.model.tr("From outside") }
+        { id: "outside", word: root.model.tr("From outside") }
     ]
 
     function isCurrent(id: string): bool {
         return id === "ports" ? root.ports && model.reach === "" : id === "outside" ? root.ports && model.reach === "outside" : !root.ports && model.show === id;
     }
 
-    // --- Left: the instrument ---
-    Flickable {
-        id: side
+    Parts.Form {
+        id: form
 
-        visible: root.wide
-        width: 304
-        height: parent.height
-        contentHeight: sideColumn.height + 48
-        boundsBehavior: Flickable.StopAtBounds
-        clip: true
-
-        Column {
-            id: sideColumn
-
-            x: 24
-            y: 24
-            width: 256
-            spacing: 20
-
-            Loader {
-                width: parent.width
-                active: root.wide
-
-                sourceComponent: Dots {
-                    ui: root
-                    onPicked: id => root.find(id)
-                }
-            }
-
-            Rectangle {
-                width: parent.width
-                height: 1
-                color: root.line
-            }
-
-            Grid {
-                columns: 2
-                columnSpacing: 24
-                rowSpacing: 16
-
-                Repeater {
-                    model: root.figures
-
-                    Figure {
-                        required property var modelData
-
-                        width: 116
-                        ui: root
-                        word: modelData.word
-                        amount: root.model.summary[modelData.id]
-                        alarm: modelData.id === "failed" && amount > 0
-                        current: root.isCurrent(modelData.id)
-                        onClicked: root.count(modelData.id)
-                    }
-                }
-            }
-
-            Rectangle {
-                width: parent.width
-                height: 1
-                color: root.line
-            }
-
-            Kinds {
-                width: parent.width
-                ui: root
-                upright: true
-            }
+        anchors.fill: parent
+        ui: root
+        win: root.look.frame
+        tr: text => root.model.tr(text)
+        entries: root.names
+        current: root.ports ? "ports" : root.model.kind || "services"
+        headline: root.ports ? root.model.tr("Open ports") : root.model.tr("Services")
+        deep: root.logOpen || root.opened !== ""
+        onPicked: id => root.visit(id)
+        onEntered: root.takeKeys()
+        onSearchAsked: search.focusInput()
+        onBackAsked: {
+            if (root.logOpen)
+                root.model.closeLog();
+            else if (root.opened)
+                root.opened = "";
+            else
+                root.look.frame.askClose();
         }
-    }
 
-    Rectangle {
-        visible: root.wide
-        x: side.width
-        width: 1
-        height: parent.height
-        color: root.line
-    }
+        tools: Parts.Field {
+            id: search
 
-    // --- Right: the list ---
-    Item {
-        id: main
+            width: 260
+            ui: root
+            placeholder: root.model.tr("Search")
+            Accessible.role: Accessible.EditableText
+            Accessible.name: placeholder
+            onEdited: value => root.model.query = value
+            onAccepted: root.takeKeys()
+        }
 
-        x: root.wide ? side.width + 1 : 0
-        width: parent.width - x
-        height: parent.height
+        Dots {
+            id: dots
 
-        // In a narrow window the numbers stand on top
+            width: parent.width
+            ui: root
+            onPicked: id => root.find(id)
+        }
+
         Row {
             id: band
 
-            visible: !root.wide
-            x: 24
-            y: 16
-            width: parent.width - 48
-            height: visible ? 66 : 0
+            y: dots.height + 12
+            width: parent.width
 
             Repeater {
-                model: root.wide ? [] : root.figures
+                model: root.figures
 
                 Figure {
                     required property var modelData
 
                     width: band.width / 4
                     ui: root
-                    size: 34
                     word: modelData.word
                     amount: root.model.summary[modelData.id]
                     alarm: modelData.id === "failed" && amount > 0
@@ -267,75 +233,14 @@ FocusScope {
             }
         }
 
-        Row {
-            id: pages
-
-            x: 24
-            y: root.wide ? 20 : band.y + band.height + 14
-            spacing: 24
-
-            Repeater {
-                model: ["services", "ports"]
-
-                Tag {
-                    required property string modelData
-
-                    ui: root
-                    dots: true
-                    text: modelData === "services" ? root.model.tr("Services") : root.model.tr("Ports")
-                    current: root.model.page === modelData
-                    onClicked: {
-                        root.model.page = modelData;
-                        root.model.reach = "";
-                        root.model.show = "all";
-                    }
-                }
-            }
-        }
-
-        Parts.Field {
-            id: search
-
-            x: parent.width - width - 24
-            y: pages.y
-            width: Math.min(260, parent.width - pages.width - 72)
-            ui: root
-            placeholder: root.model.tr("Search")
-            Accessible.role: Accessible.EditableText
-            Accessible.name: placeholder
-            onEdited: value => root.model.query = value
-            onAccepted: root.takeKeys()
-        }
-
-        Flickable {
-            id: strip
-
-            visible: !root.wide && !root.ports
-            x: 24
-            y: pages.y + 44
-            width: parent.width - 48
-            height: visible ? 32 : 0
-            contentWidth: kinds.width
-            boundsBehavior: Flickable.StopAtBounds
-            flickableDirection: Flickable.HorizontalFlick
-            clip: true
-
-            Kinds {
-                id: kinds
-
-                ui: root
-            }
-        }
-
         Flow {
             id: order
 
             readonly property var m: root.model
             readonly property string by: root.ports ? m.portSort : m.sortBy
 
-            x: 24
-            y: (strip.visible ? strip.y + strip.height : pages.y + 34) + 12
-            width: parent.width - 48
+            y: band.y + band.height + 20
+            width: parent.width
             spacing: 18
 
             Repeater {
@@ -357,9 +262,8 @@ FocusScope {
         Rectangle {
             id: rule
 
-            x: 24
             y: order.y + order.height + 10
-            width: parent.width - 48
+            width: parent.width
             height: 1
             color: root.line
         }
@@ -391,10 +295,10 @@ FocusScope {
 
             property bool keyed: false
 
-            x: 10
+            x: -14
             anchors.top: rule.bottom
             anchors.bottom: parent.bottom
-            width: parent.width - 18
+            width: parent.width + 28
             topMargin: 6
             bottomMargin: 16
             clip: true
@@ -560,8 +464,8 @@ FocusScope {
                 }
             }
         }
-    }
 
+        over: [
     Loader {
         id: log
 
@@ -572,9 +476,8 @@ FocusScope {
         sourceComponent: Log {
             ui: root
         }
-    }
+    },
 
-    // --- What went wrong, and "copied" ---
     Rectangle {
         id: notice
 
@@ -646,11 +549,12 @@ FocusScope {
                 onClicked: root.model.error = ""
             }
         }
-    }
-
+    },
     Ask {
         anchors.fill: parent
         ui: root
         onDone: root.takeKeys()
+    }
+        ]
     }
 }

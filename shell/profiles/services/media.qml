@@ -12,6 +12,16 @@ QtObject {
     readonly property string title: root.active ? (Players.active?.trackTitle ?? "") : ""
     readonly property string artist: root.active ? (Players.active?.trackArtist ?? "") : ""
     readonly property string artUrl: root.active ? Players.getArtUrl(Players.active) : ""
+    readonly property string identity: root.active && Players.active ? Players.getIdentity(Players.active) : ""
+    readonly property bool canNext: root.active ? Boolean(Players.active?.canGoNext) : false
+    readonly property bool canPrevious: root.active ? Boolean(Players.active?.canGoPrevious) : false
+    // Seconds; 0 when the program does not tell
+    readonly property real length: root.active && Players.active?.lengthSupported ? Players.active.length : 0
+
+    // Where it is now. It tells nothing by itself: ask again while it is seen
+    function position(): real {
+        return root.active && Players.active?.positionSupported ? Players.active.position : 0;
+    }
 
     function playPause() {
         if (Players.active?.canTogglePlaying)

@@ -29,8 +29,7 @@ Column {
         title: root.tr("Text size")
 
         Text {
-            x: 18
-            width: parent.width - 36
+            width: parent.width
             topPadding: 14
             bottomPadding: 10
             text: root.tr("The quick brown fox jumps over the lazy dog")

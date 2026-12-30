@@ -36,7 +36,6 @@ Column {
 
     Group {
         kit: root.kit
-        title: root.tr("Bluetooth")
 
         Toggle {
             kit: root.kit
@@ -74,7 +73,6 @@ Column {
             ]
         }
         Text {
-            x: 18
             visible: text !== ""
             text: root.pairing?.code ?? ""
             color: root.kit?.fg ?? "#f2f2f2"

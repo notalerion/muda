@@ -154,6 +154,8 @@ PORTS = {
     41641: ("Tailscale", False), 51820: ("WireGuard", False),
 }
 SECURE = {443, 8443, 9443, 47990}
+PRINTERS = range(9100, 9108)
+GIVEN_BY_THE_KERNEL = int(Path("/proc/sys/net/ipv4/ip_local_port_range").read_text().split()[0])
 RUNNERS = re.compile(r"(python|perl|ruby|node|bash|sh|zsh|env|java|bun|deno|uv|npx|npm|electron)[\d.]*")
 
 
@@ -412,6 +414,10 @@ class Services:
 
 # --- Ports ---
 
+def may_be_a_website(port):
+    return port < GIVEN_BY_THE_KERNEL and port not in PRINTERS
+
+
 class Ports:
     def __init__(self):
         self.answers = {}  # (address, port, holder) -> url, "" when it is no website
@@ -486,7 +492,7 @@ class Ports:
             if row["id"] in used:
                 row["id"] += f"#{row['pid'] or row['service']}"
             used.add(row["id"])
-            name, web = PORTS.get(row["port"], ("", True))
+            name, web = PORTS.get(row["port"], ("", may_be_a_website(row["port"])))
             row["name"] = name
             if row["program"] in VITAL_PROGRAMS:
                 row["vital"] = "The desktop, or a part of it, closes."

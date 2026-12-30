@@ -3,7 +3,6 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
-import Caelestia
 import Caelestia.I18n
 import qs.components
 import qs.modules.look
@@ -38,10 +37,7 @@ Scope {
                 if (!visible && !window.aside)
                     root.diag.asking = false;
             }
-            Component.onDestruction: {
-                root.diag?.discard();
-                Qt.callLater(() => CUtils.trimHeap());
-            }
+            Component.onDestruction: root.diag?.discard()
 
             FeedbackView {
                 anchors.fill: parent

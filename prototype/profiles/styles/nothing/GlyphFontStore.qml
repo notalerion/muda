@@ -53,6 +53,30 @@ QtObject {
         }
     }
 
+    readonly property LazyLoader groteskLightLoader: LazyLoader {
+        active: root.active
+
+        FontLoader {
+            source: Qt.resolvedUrl("fonts/SpaceGrotesk-Light.otf")
+        }
+    }
+
+    readonly property LazyLoader groteskSemiBoldLoader: LazyLoader {
+        active: root.active
+
+        FontLoader {
+            source: Qt.resolvedUrl("fonts/SpaceGrotesk-SemiBold.otf")
+        }
+    }
+
+    readonly property LazyLoader iconsLoader: LazyLoader {
+        active: root.active
+
+        FontLoader {
+            source: Qt.resolvedUrl("fonts/GlyphIcons.ttf")
+        }
+    }
+
     readonly property string dot: dotoLoader.item?.status === FontLoader.Ready
         ? dotoLoader.item.name
         : (monoRegularLoader.item?.status === FontLoader.Ready ? monoRegularLoader.item.name : "Space Mono")
@@ -64,4 +88,6 @@ QtObject {
     readonly property string mono: monoRegularLoader.item?.status === FontLoader.Ready
         ? monoRegularLoader.item.name
         : "Space Mono"
+
+    readonly property string icons: iconsLoader.item?.status === FontLoader.Ready ? iconsLoader.item.name : "JetBrainsMono Nerd Font"
 }

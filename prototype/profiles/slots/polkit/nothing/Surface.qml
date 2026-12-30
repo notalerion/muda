@@ -7,6 +7,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Wayland
 import "../../../styles/nothing"
+import "../../../styles/nothing/glyph"
 
 Scope {
     id: root
@@ -97,6 +98,11 @@ Scope {
     onCommittedChanged: {
         if (!root.committed)
             root.busOpen = false;
+    }
+
+    Skin {
+        tokens: root.tokens
+        services: root.services
     }
 
     GlyphTheme {

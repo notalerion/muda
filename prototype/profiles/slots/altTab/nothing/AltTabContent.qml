@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Nothing/Glyph Alt+Tab overlay body: MRU ordering, address-backed selection,
+// From: upstream/glyph-rice/config/quickshell/glyph/clip/Clip.qml (panel, number, white choice, keys below). MRU ordering, address-backed selection,
 // stationary pointer guard, responsive multi-row grid, and dot-matrix chrome.
 pragma ComponentBehavior: Bound
 
@@ -7,6 +7,7 @@ import QtQuick
 import QtQuick.Layouts
 import Quickshell
 import "../../../styles/nothing"
+import "../../../styles/nothing/glyph"
 
 Item {
     id: contentRoot
@@ -45,13 +46,13 @@ Item {
     readonly property bool portrait: contentRoot.width < contentRoot.height
     readonly property int outerMarginX: Math.max(20, Math.round(contentRoot.width * 0.04))
     readonly property int outerMarginY: Math.max(24, Math.round(contentRoot.height * 0.06))
-    readonly property int panePaddingX: contentRoot.portrait ? 20 : 28
-    readonly property int panePaddingY: 20
+    readonly property int panePaddingX: contentRoot.portrait ? 24 : 34
+    readonly property int panePaddingY: 30
     readonly property int tileSpacing: contentRoot.portrait ? 14 : 18
     readonly property int previewHeight: Math.round(
         Math.max(108, Math.min(contentRoot.height * 0.22, contentRoot.width * (contentRoot.portrait ? 0.24 : 0.18)))
     )
-    readonly property int headerHeight: 40
+    readonly property int headerHeight: 56
     readonly property int minPreviewWidth: contentRoot.portrait ? 156 : 180
     readonly property int maxPreviewWidth: Math.round(contentRoot.previewHeight * 1.82)
 
@@ -478,7 +479,7 @@ Item {
     // Subtle monochrome scrim; clicking outside dismisses.
     Rectangle {
         anchors.fill: parent
-        color: contentRoot.theme.fade(contentRoot.theme.bg, contentRoot.theme.light ? 0.62 : 0.72)
+        color: Theme.scrim
         opacity: motion.fade
 
         MouseArea {
@@ -499,23 +500,19 @@ Item {
             ? Math.min(contentRoot.totalRowsHeight + 16, contentRoot.maxInnerHeight)
             : 124
 
-        anchors.centerIn: parent
+        anchors { centerIn: parent; verticalCenterOffset: 24 * (1 - contentRoot.openProgress) }
         width: Math.min(
             contentRoot.width - contentRoot.outerMarginX * 2,
             switcherCard.bodyWidth + contentRoot.panePaddingX * 2
         )
         height: Math.min(
             contentRoot.height - contentRoot.outerMarginY * 2,
-            headerRow.implicitHeight + footerRow.implicitHeight + switcherCard.bodyHeight + contentRoot.panePaddingY * 2 + 28
+            headerRow.height + 18 + switcherCard.bodyHeight + contentRoot.panePaddingY * 2
         )
-        radius: 28
-        color: contentRoot.theme.s1
-        border {
-            width: 1
-            color: contentRoot.theme.s3
-        }
+        radius: Theme.corner(44)
+        color: Theme.surf("panels")
+        border { width: 1; color: Theme.rim("panels") }
         opacity: motion.fade
-        scale: 0.96 + 0.04 * contentRoot.openProgress
 
         MouseArea {
             anchors.fill: parent
@@ -530,45 +527,30 @@ Item {
                 topMargin: contentRoot.panePaddingY
                 bottomMargin: contentRoot.panePaddingY
             }
-            spacing: 14
+            spacing: 18
 
-            // Top bar: DotMark + WINDOWS + dot-matrix count
-            RowLayout {
+            Item {
                 id: headerRow
 
                 Layout.fillWidth: true
-                spacing: 10
+                Layout.leftMargin: 8
+                implicitHeight: 34
 
-                DotMark {
-                    Layout.alignment: Qt.AlignVCenter
-                    dotColor: contentRoot.theme.fg
-                    centerColor: contentRoot.theme.accent
-                }
+                Row {
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 14
 
-                GlyphLabel {
-                    Layout.alignment: Qt.AlignVCenter
-                    text: contentRoot.tr("window switcher")
-                    px: 11
-                    color: contentRoot.theme.grey
-                }
+                    Num {
+                        anchors.baseline: unit.baseline
+                        text: contentRoot.orderedWindows.length
+                        font.pixelSize: 34
+                    }
 
-                Item {
-                    Layout.fillWidth: true
-                }
+                    Lb {
+                        id: unit
 
-                GlyphLabel {
-                    Layout.alignment: Qt.AlignVCenter
-                    visible: switcherCard.hasWindows
-                    text: `${contentRoot.selectedIndex + 1} / ${contentRoot.orderedWindows.length}`
-                    px: 11
-                    color: contentRoot.theme.grey
-                }
-
-                GlyphNum {
-                    Layout.alignment: Qt.AlignVCenter
-                    text: String(contentRoot.orderedWindows.length).padStart(2, "0")
-                    px: 22
-                    color: contentRoot.theme.fg
+                        text: contentRoot.orderedWindows.length === 1 ? contentRoot.tr("window") : contentRoot.tr("windows")
+                    }
                 }
             }
 
@@ -582,18 +564,15 @@ Item {
                     anchors.centerIn: parent
                     spacing: 10
 
-                    GlyphNum {
+                    Num {
                         anchors.horizontalCenter: parent.horizontalCenter
                         text: "00"
-                        px: 42
-                        color: contentRoot.theme.grey
+                        color: Theme.grey
                     }
 
-                    GlyphLabel {
+                    Lb {
                         anchors.horizontalCenter: parent.horizontalCenter
                         text: contentRoot.tr("no open windows")
-                        px: 11
-                        color: contentRoot.theme.grey
                     }
                 }
             }
@@ -660,42 +639,19 @@ Item {
                     }
                 }
             }
+        }
 
-            // Bottom monospace key legend
-            RowLayout {
-                id: footerRow
+        Row {
+            anchors { horizontalCenter: parent.horizontalCenter; top: parent.bottom; topMargin: 28 }
+            spacing: 34
 
-                Layout.fillWidth: true
-                spacing: 14
+            Repeater {
+                model: [`tab ${contentRoot.tr("select")}`, `↵ ${contentRoot.tr("switch")}`, `del ${contentRoot.tr("close")}`, `esc ${contentRoot.tr("cancel")}`]
 
-                GlyphLabel {
-                    text: `tab ${contentRoot.tr("cycle")}`
-                    px: 10
-                    color: contentRoot.theme.grey
-                }
+                Lb {
+                    required property string modelData
 
-                GlyphLabel {
-                    visible: !contentRoot.portrait
-                    text: `↵ ${contentRoot.tr("switch")}`
-                    px: 10
-                    color: contentRoot.theme.grey
-                }
-
-                GlyphLabel {
-                    visible: !contentRoot.portrait
-                    text: `del ${contentRoot.tr("close")}`
-                    px: 10
-                    color: contentRoot.theme.grey
-                }
-
-                Item {
-                    Layout.fillWidth: true
-                }
-
-                GlyphLabel {
-                    text: `esc ${contentRoot.tr("cancel")}`
-                    px: 10
-                    color: contentRoot.theme.grey
+                    text: modelData
                 }
             }
         }

@@ -1,0 +1,7 @@
+NAME="Muda"
+PRETTY_NAME="Muda"
+ID=muda
+ID_LIKE=arch
+BUILD_ID=rolling
+ANSI_COLOR="38;2;201;201;204"
+LOGO=muda

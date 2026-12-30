@@ -1,0 +1,4 @@
+{ "name": "Dot ring", "description": "Battery, or how busy the computer is, as a ring of dots", "symbol": "donut_large", "group": "dots", "free": true, "width": 220, "height": 220,
+  "settings": [
+    { "key": "what", "type": "choice", "default": "auto", "label": "Show", "choices": [{ "value": "auto", "label": "Automatic" }, { "value": "battery", "label": "Battery" }, { "value": "cpu", "label": "CPU" }, { "value": "memory", "label": "Memory" }, { "value": "gpu", "label": "GPU" }, { "value": "disk", "label": "Disk" }] }
+  ] }

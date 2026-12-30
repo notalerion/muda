@@ -50,6 +50,10 @@ Page {
             title: root.tr("Show snap layouts when I press Win + Z")
         }
         Option {
+            key: "snapBar"
+            title: root.tr("Show snap layouts when I drag a window to the top of my screen")
+        }
+        Option {
             key: "snapTop"
             enabled: true
             title: root.tr("Maximize a window when I drag it to the top of the screen")

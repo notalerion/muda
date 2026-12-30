@@ -1,0 +1,9 @@
+{
+    "general": {
+        "power": {
+            "version": 1,
+            "ac": { "dim": 0, "screenOff": 0, "lock": 0, "sleep": 0, "hibernate": 0, "sleepButton": "nothing", "lidClosed": "nothing" },
+            "battery": { "dim": 0, "screenOff": 0, "lock": 0, "sleep": 0, "hibernate": 0, "sleepButton": "nothing", "lidClosed": "nothing" }
+        }
+    }
+}

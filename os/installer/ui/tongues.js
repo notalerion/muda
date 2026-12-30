@@ -289,6 +289,8 @@ const words = {
     "Still to come": ["Lo que falta", "O que falta", "Kommt noch"],
     "Take out the USB, then restart.": ["Saca el USB y reinicia.", "Retire a USB e reinicie.", "Zieh den USB-Stick ab und starte neu."],
     "Keyboard and time follow it. You can change them below.": ["El teclado y la hora lo siguen. Puedes cambiarlos abajo.", "O teclado e a hora seguem-no. Pode alterá-los em baixo.", "Tastatur und Uhrzeit richten sich danach. Unten kannst du sie ändern."],
+    "Then the desktop opens": ["Después se abre el escritorio", "Depois abre-se o ambiente de trabalho", "Dann öffnet sich der Desktop"],
+    "You type it once, when the PC starts, and the desktop opens.": ["La escribes una vez, al encender el PC, y se abre el escritorio.", "Escreve-a uma vez, ao ligar o PC, e o ambiente de trabalho abre-se.", "Du tippst es einmal beim Start des PCs, und der Desktop öffnet sich."],
     "Then sign in": ["Después inicia sesión", "Depois inicie sessão", "Dann melde dich an"],
     "The password has at least 8 signs": ["La contraseña tiene al menos 8 caracteres", "A palavra-passe tem pelo menos 8 caracteres", "Das Passwort hat mindestens 8 Zeichen"],
     "The PC asks for it before anything else.": ["El PC la pide antes que nada.", "O PC pede-a antes de tudo.", "Der PC fragt danach vor allem anderen."],
