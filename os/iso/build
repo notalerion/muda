@@ -79,6 +79,7 @@ mount --bind /out/cache "$work/x86_64/airootfs/var/cache/muda"
 
 echo "== image"
 mkarchiso -v -w "$work" -o "$work/out" "$profile"
+bash "$here/bios-words" "$work"/out/muda-*.iso
 rm -f /out/muda-*.iso
 mv "$work"/out/muda-*.iso /out
 cp "$work/iso/muda/pkglist.x86_64.txt" /out/packages.txt

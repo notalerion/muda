@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# New: archiso's bios.syslinux (a whole second start menu), GRUB's boot.img (needs a GRUB behind it).
+# What a PC says that starts the stick as BIOS: os/iso/bios-words IMAGE writes it into the unused start of the first sector
+set -euo pipefail
+image=$1
+text=$'\r\n Muda needs UEFI, and this PC started the USB in the old way (BIOS).\r\n Nothing was changed.\r\n\r\n Open the settings of the PC (F2 or Del at the start), look for\r\n CSM or Legacy, and choose UEFI only. Then start the USB again.\r\n A PC from before 2012 may not have UEFI.\r\n'
+[[ $(head -c 440 "$image" | tr -d '\0' | wc -c) == 0 ]] || { echo "bios-words: the first sector of $image is in use" >&2; exit 1; }
+{
+    # xor ax,ax; mov ds,ax; cld; mov si,text; next: lodsb; test al,al; jz end; mov ah,0eh; mov bx,7; int 10h; jmp next; end: hlt; jmp end
+    printf '\x31\xc0\x8e\xd8\xfc\xbe\x19\x7c\xac\x84\xc0\x74\x09\xb4\x0e\xbb\x07\x00\xcd\x10\xeb\xf2\xf4\xeb\xfd%s\0' "$text"
+} | head -c 440 | dd of="$image" conv=notrunc status=none
