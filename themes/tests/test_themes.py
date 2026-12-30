@@ -88,7 +88,6 @@ class TestThemes(unittest.TestCase):
 
             theme_apply.apply_profile("windows", config_dir=cfg, state_dir=state, search_paths=paths, live=False)
             self.assertFalse((cfg / "qt5ct").exists())
-            self.assertFalse((cfg / "qt6ct").exists())
 
             qt_after = json.loads(qt_path.read_text(encoding="utf-8"))
             self.assertEqual(qt_after["theme"]["style"], "kvantum")

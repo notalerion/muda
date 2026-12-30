@@ -157,7 +157,9 @@ def main():
         fcntl.flock(lock, fcntl.LOCK_EX)
         battery()
         try:
-            update.protect()
+            # This is the copy the computer was installed with; what an update of Muda has put there since is newer
+            if not os.path.lexists("/etc/pacman.d/hooks/90-mkinitcpio-install.hook"):
+                update.protect()
         except OSError as e:
             print(f"the kernels are not protected: {e}")
         try:

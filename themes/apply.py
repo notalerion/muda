@@ -44,6 +44,19 @@ LOCK_FILENAME = "theme.lock"
 
 ABSENT = {"__muda_absent__": True}
 OWN_SCHEME = "qtengine/muda.colors"
+QT6CT_PALETTE = "qt6ct/muda.conf"
+# In the order of QPalette::ColorRole, as qt6ct reads them: https://doc.qt.io/qt-6/qpalette.html#ColorRole-enum
+QT6CT_ROLES = (
+    ("Window", "ForegroundNormal"), ("Button", "BackgroundNormal"), ("Button", "BackgroundAlternate"),
+    ("Button", "BackgroundAlternate"), ("Window", "BackgroundAlternate"), ("Window", "BackgroundAlternate"),
+    ("View", "ForegroundNormal"), ("View", "ForegroundActive"), ("Button", "ForegroundNormal"),
+    ("View", "BackgroundNormal"), ("Window", "BackgroundNormal"), None,
+    ("Selection", "BackgroundNormal"), ("Selection", "ForegroundNormal"), ("View", "ForegroundLink"),
+    ("View", "ForegroundVisited"), ("View", "BackgroundAlternate"), ("Window", "BackgroundNormal"),
+    ("Tooltip", "BackgroundNormal"), ("Tooltip", "ForegroundNormal"), ("View", "ForegroundInactive"),
+    ("Selection", "BackgroundNormal"),
+)
+QT6CT_TEXT_ROLES = (0, 6, 8, 13)
 TERMINAL_TINT = "muda/terminal/tint.conf"
 MANAGED_CSS_HEADER = "/* Managed by muda themes/apply.py */\n"
 
@@ -1126,6 +1139,23 @@ def terminal_tint(resolved: dict[str, Any], profile: str) -> str | None:
     return "background #%02x%02x%02x\n" % tint_rgb(rgb, resolved["hue"], resolved["tint"])
 
 
+def qt6ct_palette(scheme: dict[str, dict[str, str]]) -> str | None:
+    """A KDE colour scheme as the palette file of qt6ct; None when a colour is missing."""
+
+    def colour(section: str, key: str) -> str:
+        red, green, blue = (int(v) for v in scheme[f"Colors:{section}"][key].split(",")[:3])
+        return f"#ff{red:02x}{green:02x}{blue:02x}"
+
+    try:
+        normal = [colour(*role) if role else "#ff000000" for role in QT6CT_ROLES]
+        faint = colour("View", "ForegroundInactive")
+    except (KeyError, ValueError):
+        return None
+    disabled = [faint if i in QT6CT_TEXT_ROLES else c for i, c in enumerate(normal)]
+    lines = (("active", normal), ("disabled", disabled), ("inactive", normal))
+    return "[ColorScheme]\n" + "".join(f"{name}_colors={', '.join(colours)}\n" for name, colours in lines)
+
+
 def accent_css(accent: str, dark: bool, gtk4: bool) -> str:
     """Accent for GTK: the names themes and libadwaita use, and the controls that have it built in."""
     line_colour = "#%02x%02x%02x" % shade(accent, dark)
@@ -1197,6 +1227,7 @@ def build_desired_targets(
         kde_general["fixed"] = qt_font(resolved["mono_font"], resolved["mono_font_size"])
 
     own_scheme: str | None = None
+    palette: str | None = None
     cs_file_str = resolved.get("kde_color_scheme_file")
     cs_path = Path(cs_file_str) if cs_file_str else None
     if resolved.get("kde_color_scheme") and cs_path and cs_path.is_file():
@@ -1217,6 +1248,10 @@ def build_desired_targets(
             own_scheme = cs_text
             name = cs_sections.get("General", {}).get("ColorScheme", name)
         kde_general["ColorScheme"] = name
+        palette = qt6ct_palette(cs_sections)
+        # Without a name here KDE programs outside Plasma take Breeze Light:
+        # https://github.com/KDE/kcolorscheme/blob/v6.33.0/src/kcolorschememanager.cpp
+        kde_desired["UiSettings"] = {"ColorScheme": name}
         for sec_name, kvs in cs_sections.items():
             if (sec_name.startswith("Colors:") or sec_name == "WM" or sec_name.startswith("ColorEffects:")) and kvs:
                 kde_desired.setdefault(sec_name, {}).update(kvs)
@@ -1228,6 +1263,22 @@ def build_desired_targets(
         kde_desired["General"] = kde_general
     if kde_desired:
         ini_targets["kdeglobals"] = kde_desired
+
+    qt6ct_look: dict[str, str] = {}
+    if palette:
+        qt6ct_look.update(color_scheme_path=str(config_dir / QT6CT_PALETTE), custom_palette="true")
+    if resolved.get("qt_style"):
+        qt6ct_look["style"] = resolved["qt_style"]
+    if resolved.get("icon_theme"):
+        qt6ct_look["icon_theme"] = resolved["icon_theme"]
+    qt6ct_fonts: dict[str, str] = {}
+    if resolved.get("font"):
+        qt6ct_fonts["general"] = f'"{qt_font(resolved["font"], resolved["font_size"])}"'
+    if resolved.get("mono_font"):
+        qt6ct_fonts["fixed"] = f'"{qt_font(resolved["mono_font"], resolved["mono_font_size"])}"'
+    qt6ct_desired = {name: keys for name, keys in (("Appearance", qt6ct_look), ("Fonts", qt6ct_fonts)) if keys}
+    if qt6ct_desired:
+        ini_targets["qt6ct/qt6ct.conf"] = qt6ct_desired
 
     json_targets: dict[str, dict[str, Any]] = {}
     qtengine_desired: dict[str, Any] = {}
@@ -1260,6 +1311,7 @@ def build_desired_targets(
         "gtk-4.0/gtk.css": None,
         "gtk-4.0/gtk-dark.css": None,
         OWN_SCHEME: own_scheme,
+        QT6CT_PALETTE: palette,
     }
     if resolved.get("gtk4_css") and resolved.get("gtk_theme_dir"):
         src_gtk4 = Path(resolved["gtk_theme_dir"]) / "gtk-4.0"
