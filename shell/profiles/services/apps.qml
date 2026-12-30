@@ -236,7 +236,7 @@ Scope {
     function identity(appId) {
         const _rev = identityRevision;
         const raw = String(appId ?? "").trim();
-        const entry = raw ? (DesktopEntries.byId(raw) ?? DesktopEntries.heuristicLookup(raw) ?? DesktopEntries.byId(icons.idOf(raw))) : null;
+        const entry = raw && normalizeKey(raw) !== "muda" /* else its phone window is found */ ? (DesktopEntries.byId(raw) ?? DesktopEntries.heuristicLookup(raw) ?? DesktopEntries.byId(icons.idOf(raw))) : null;
         const own = !entry && normalizeKey(raw) === "muda-settings" ? ownSettings : null;
         const origName = String(entry?.name ?? own?.name ?? raw);
         const origIcon = String(entry?.icon ?? own?.icon ?? "");

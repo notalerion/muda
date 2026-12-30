@@ -34,7 +34,7 @@ MouseArea {
         }
         return null;
     }
-    readonly property string displayAppName: String(root.appIdentity?.name || root.rawAppName)
+    readonly property string displayAppName: String(root.appIdentity?.name || (root.rawAppName.toLowerCase() === "muda" ? "System" : root.rawAppName))
     readonly property string displayAppIcon: String(root.appIdentity?.iconPath || root.services?.apps?.iconForAny?.([root.rawAppIcon, root.rawAppName]) || root.rawAppIcon)
     property bool expanded: false
     property real dragDismissThreshold: 100
