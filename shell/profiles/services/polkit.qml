@@ -139,12 +139,30 @@ Scope {
         }
     }
 
+    // What the system tells besides the question, as that the account is locked and for how many minutes: that comes in two lines
+    property string told: ""
+
+    Connections {
+        target: root.polkitAgent?.flow ?? null
+
+        function onSupplementaryMessageChanged(): void {
+            const f = root.polkitAgent?.flow;
+            const line = String(f?.supplementaryMessage ?? "").trim();
+            if (line !== "" && !f.supplementaryIsError && !root.told.includes(line))
+                root.told = (root.told + " " + line).trim();
+        }
+    }
+
+    onActiveChanged: root.told = ""
+
     readonly property string error: {
         if (!active)
             return "";
         const f = root.polkitAgent.flow;
         if (f.supplementaryIsError && f.supplementaryMessage)
             return String(f.supplementaryMessage);
+        if (root.told !== "")
+            return root.told;
         if (f.failed)
             return Tr.tr("Authentication failed");
         return "";
@@ -162,8 +180,10 @@ Scope {
 
     function submit(pw) {
         const f = root.polkitAgent ? root.polkitAgent.flow : null;
-        if (f && f.isResponseRequired)
+        if (f && f.isResponseRequired) {
+            root.told = "";
             f.submit(String(pw ?? ""));
+        }
     }
 
     function cancel() {

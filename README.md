@@ -14,7 +14,7 @@ You can also mix parts of them into a style of your own.
 |---|---|
 | ![The windows style with Start open](pictures/windows.jpg) | ![The nothing style with its quick settings open](pictures/nothing.jpg) |
 
-> **In development.** It runs as the daily session of one PC with two screens. Laptops and other graphics cards have not been tried yet, so keep another session to log in to.
+> **In development.** It runs as the daily session of one PC with two screens. On a laptop (ASUS ROG G513) it builds, passes its checks and reaches the lights, fans, power modes and charge limit, but nobody has worked in it there yet, so keep another session to log in to.
 
 ## What is in it
 - Minimise, snap, Alt+Tab, Task View, a taskbar with previews, a desktop with icons and a bin.

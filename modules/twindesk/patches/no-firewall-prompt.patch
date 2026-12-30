@@ -1,0 +1,41 @@
+diff --git a/linux/system.js b/linux/system.js
+index 31ef361..40343c1 100644
+--- a/linux/system.js
++++ b/linux/system.js
+@@ -54,8 +54,10 @@ async function checkFirewall(fixed) {
+   }
+   const fwd = await run('firewall-cmd', ['--state']);
+   if (fwd.out === 'running') {
+-    const ok = await firewalldOpen();
+-    return { ok, tool: 'firewalld', message: ok ? 'firewalld lets TwinDesk in' : 'firewalld blocks TwinDesk.' };
++    // Its ports can't be read without a password prompt; one that nobody answers counts as a wrong
++    // password, and three of them lock the account (pam_faillock)
++    return fixed ? { ok: true, tool: 'firewalld', message: 'firewalld lets TwinDesk in' }
++      : { ok: false, tool: 'firewalld', message: 'firewalld is on and may block TwinDesk.' };
+   }
+   return { ok: true, tool: '', message: 'No firewall is on' };
+ }
+@@ -83,23 +85,6 @@ function portsCover(list, port, proto) {
+   });
+ }
+ 
+-// Both ports open in every active zone, as a port or inside a range (Fedora Workstation's zone opens
+-// 1025-65535, which --query-port doesn't count) (#267).
+-async function firewalldOpen() {
+-  const zones = await firewalldZones();
+-  if (!zones.length) {
+-    const tcp = await run('firewall-cmd', ['--query-port=' + PORTS.tcp + '/tcp']);
+-    const udp = await run('firewall-cmd', ['--query-port=' + PORTS.udp + '/udp']);
+-    return tcp.out === 'yes' && udp.out === 'yes';
+-  }
+-  for (const z of zones) {
+-    const r = await run('firewall-cmd', ['--zone=' + z, '--list-ports']);
+-    if (!r.ok) return false;
+-    if (!portsCover(r.out, PORTS.tcp, 'tcp') || !portsCover(r.out, PORTS.udp, 'udp')) return false;
+-  }
+-  return true;
+-}
+-
+ // Also mDNS (5353/udp): adb finds a phone's wireless debugging with it (phone-bridge.js).
+ async function fixFirewall(tool) {
+   if (fs.existsSync('/etc/NIXOS')) {
