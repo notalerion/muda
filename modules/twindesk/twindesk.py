@@ -18,6 +18,7 @@ import os
 import pathlib
 import re
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -140,6 +141,24 @@ def stop():
     systemctl("reset-failed", UNIT)
     if running():
         raise Problem("TwinDesk does not stop")
+    left = own_pid()
+    for sign, wait in ((signal.SIGTERM, 4), (signal.SIGKILL, 1)):
+        until = time.monotonic() + wait
+        if left and left == own_pid():
+            os.kill(left, sign)
+        while left and left == own_pid() and time.monotonic() < until:
+            time.sleep(0.05)
+
+
+def own_pid():
+    """TwinDesk itself, or 0. Chromium moves into a systemd scope of its own, where stopping our unit does not reach it."""
+    try:
+        pid = int(os.readlink(data_dir() / "SingletonLock").rpartition("-")[2])
+        words = pathlib.Path("/proc/%d/cmdline" % pid).read_bytes()
+        state = pathlib.Path("/proc/%d/stat" % pid).read_text().rpartition(")")[2].split()[0]
+    except (OSError, ValueError):
+        return 0
+    return pid if ("--user-data-dir=%s" % data_dir()).encode() in words and state != "Z" else 0
 
 
 def compositor_answers():
@@ -171,18 +190,23 @@ def command():
     program = app_dir() / "twindesk"
     if not program.is_file():
         raise Problem("TwinDesk is not built yet: run muda twindesk build")
-    # Chromium fetches spelling dictionaries from there at every start, unasked
-    return [str(program.resolve()), "--host-rules=MAP *.gvt1.com ~NOTFOUND", "--user-data-dir=%s" % data_dir()]
+    # Chromium fetches spelling dictionaries from there at every start, unasked. The last one: when its GPU process
+    # dies twice, as when it is stopped, it does not start itself again as an X11 program, which knows no monitors here
+    return [str(program.resolve()), "--host-rules=MAP *.gvt1.com ~NOTFOUND", "--user-data-dir=%s" % data_dir(),
+            "--twindesk-gpu-fallback"]
 
 
 def start():
     keep = ("WAYLAND_DISPLAY", "DISPLAY", "HYPRLAND_INSTANCE_SIGNATURE", "XDG_CURRENT_DESKTOP", "XDG_SESSION_TYPE",
             "XDG_RUNTIME_DIR", "XDG_STATE_HOME", "MUDA_STATE_DIR", "MUDA_TWINDESK_DIR", "PATH")
     env = ["--setenv=%s=%s" % (k, os.environ[k]) for k in keep if os.environ.get(k)]
+    # Without it TwinDesk takes the session for X11 and gets the monitors and the pointer wrong
+    if os.environ.get("WAYLAND_DISPLAY"):
+        env.append("--setenv=XDG_SESSION_TYPE=wayland")
     done = subprocess.run(
         ["systemd-run", "--user", "--quiet", "--collect", "--unit=" + UNIT, "--description=Shared desk (TwinDesk)",
          "--property=Restart=on-failure", "--property=RestartSec=2", "--property=StartLimitIntervalSec=60",
-         "--property=StartLimitBurst=5", "--property=TimeoutStopSec=5", *env,
+         "--property=StartLimitBurst=5", "--property=TimeoutStopSec=5", "--property=KillMode=mixed", *env,
          "--", sys.executable, "-I", str(pathlib.Path(__file__).resolve()), "run"],
         capture_output=True, text=True, timeout=8)
     if done.returncode:
@@ -200,7 +224,10 @@ def run():
         if time.monotonic() > until:
             raise Problem("the compositor does not answer")
         time.sleep(0.25)
-    code = subprocess.run(command() + ["--hidden"], env=environment(), check=False).returncode
+    program = subprocess.Popen(command() + ["--hidden"], env=environment())
+    # Only we are told to stop (KillMode); it then ends its own processes in order
+    signal.signal(signal.SIGTERM, lambda *_: program.terminate())
+    code = program.wait()
     # The compositor went first: the next session starts it again
     return 0 if compositor_answers() is False else code
 

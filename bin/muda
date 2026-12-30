@@ -384,12 +384,12 @@ update() { # both install and update
         [[ $old || -e $state/first-start.json ]] || { mkdir -p "$state"; echo '{"version": 1, "wanted": true}' >"$state/first-start.json"; }
         say "ready: ${built##*/} ($channel). It is used from the next login."
     fi
+    outside
     # Only who has it gets the version of this release
     if [[ -e $share/twindesk/current && -e $built/modules/twindesk/build ]]; then
         MUDA_TWINDESK_BUILD=$share/twindesk nice "$built/modules/twindesk/build" 9>&- >/dev/null ||
             say "TwinDesk was not built again, the one from before stays"
     fi
-    outside
 }
 
 rollback() {
