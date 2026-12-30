@@ -331,6 +331,7 @@ Item {
     property int percent
     property string doing: "verify"
     property var later: []
+    property var fetching: null
     property var fault: ({ text: "", changed: false, changes: "" })
     signal install
     signal restart
@@ -342,8 +343,11 @@ Item {
 
     function tell(event: var): void {
         root.percent = event.percent ?? root.percent;
-        if (event.event === "step")
+        if (event.event === "step") {
             root.doing = event.id;
+            root.fetching = null;
+        } else if (event.event === "fetch")
+            root.fetching = event;
         else if (event.event === "later")
             root.later = [...root.later, event.text];
         else if (event.event === "error")
@@ -1490,6 +1494,21 @@ Item {
                             width: 16
                             text: line.ahead < 0 ? "✓" : line.ahead === 0 ? "•" : ""
                             font.pixelSize: 16
+
+                            SequentialAnimation on opacity {
+                                running: line.ahead === 0
+                                loops: Animation.Infinite
+                                alwaysRunToEnd: true
+
+                                NumberAnimation {
+                                    to: 0.2
+                                    duration: 700
+                                }
+                                NumberAnimation {
+                                    to: 1
+                                    duration: 700
+                                }
+                            }
                         }
                         Words {
                             text: T.tr(line.modelData)
@@ -1498,6 +1517,16 @@ Item {
                         }
                     }
                 }
+            }
+            Words {
+                readonly property var names: ({ lists: "Fetching the list of programs", programs: "Fetching programs", driver: "Fetching the driver of the graphics card" })
+
+                visible: root.fetching !== null
+                width: parent.width
+                text: !root.fetching ? "" : !root.fetching.what ? T.tr("Installing what was fetched") : `${T.tr(names[root.fetching.what])}: ${(root.fetching.size / 1e6).toFixed(1)} MB. ` + T.tr("At most %1 min more, the rest comes later by itself.").replace("%1", root.fetching.minutes)
+                color: "#b9b9bc"
+                font.pixelSize: 14
+                wrapMode: Text.WordWrap
             }
         }
     }

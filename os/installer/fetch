@@ -1,0 +1,21 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# fetch FILE URL : what pacman calls for each file while Muda is installed (XferCommand). All of them have one time limit
+# together, so a slow line never holds up an installation: pacman ends before it has installed anything
+# New: looked at XferCommand in pacman.conf(5) and at the lists that chwd fetches a second time
+here=${0%/*} name=${2##*/} limit=all
+[[ $name != *.db ]] || limit=lists
+if [[ $limit == lists && -s $here/$name ]]; then exec cp "$here/$name" "$1"; fi
+read -r up _ </proc/uptime # the clock of the day may be set right in the middle
+left=$(($(<"$here/$limit") - ${up%.*}))
+((left > 0)) || exit 1
+more=()
+[[ $limit == lists ]] || more=(--continue-at -)
+echo "$name $1" >"$here/now"
+curl --silent --show-error --fail --location --connect-timeout 10 --speed-limit 20000 --speed-time 15 --max-time "$left" "${more[@]}" --output "$1" "$2"
+code=$?
+rm -f "$here/now"
+((code == 0)) || exit $code
+stat -c %s "$1" >>"$here/fetched"
+if [[ $limit == lists ]]; then cp "$1" "$here/$name"; fi
+exit 0

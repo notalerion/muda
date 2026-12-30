@@ -47,6 +47,7 @@ import socket
 import struct
 import subprocess
 import sys
+import threading
 import time
 import unicodedata
 import uuid
@@ -66,6 +67,7 @@ SYSTEM_SIZE = 30 * 10**9  # what the system keeps for itself before the swap fil
 ESP, LINUX, LUKS, MSR = "C12A7328-F81F-11D2-BA4B-00A0C93EC93B", "0FC63DAF-8483-4772-8E79-3D69D8477DE4", "CA7D7CCB-63ED-4C53-861C-1742536059CC", "E3C9E316-0B5C-4DB8-817D-F92DF00215AE"
 PLACES = {"projects": "Projects", "machines": "Machines", "backups": "Backups", "memory": "extra memory"}
 BTRFS = "noatime,compress=zstd:1,discard=async"
+LISTS_TIME, FETCH_TIME = 90, 300  # seconds for what comes from the internet; the rest comes after the first start
 SOFT = "nofail,x-systemd.device-timeout=10s"
 ENV = {"PATH": "/usr/local/sbin:/usr/local/bin:/usr/bin:/usr/sbin:/bin", "LC_ALL": "C.UTF-8", "HOME": "/root"}
 
@@ -97,6 +99,24 @@ def run(*cmd, send=None, ok=(0,), fds=()):
         said = [line for line in (err or out).splitlines() if line.strip() and "dmesg(1)" not in line]
         raise Refused(f"{cmd[0]} did not work: {said[-1].strip() if said else done.returncode}")
     return out
+
+
+@contextlib.contextmanager
+def moving(tell):
+    """Calls tell every two seconds as long as the work goes on"""
+    end = threading.Event()
+
+    def go():
+        while not end.wait(2):
+            with contextlib.suppress(OSError, ValueError):
+                tell()
+    thread = threading.Thread(target=go, daemon=True)
+    thread.start()
+    try:
+        yield
+    finally:
+        end.set()
+        thread.join()
 
 
 def human(size):
@@ -586,6 +606,8 @@ class Install:
         self.added = []    # (disk, id, start, size) of each partition the advanced way put into a table in this run
         self.answered = ["keyboard", "language", "you"]  # what the first start of the desktop need not ask again
         self.efi_added = []
+        self.graphics = False  # the driver of the graphics card is fetched now
+        self.fetching = ["lists"]  # what was fetched at the last looks
         self.entries_before = None
         self.keys, self.on_demand, self.finished = {}, [], []  # key files; units that open a locked disk later; steps done
 
@@ -901,6 +923,38 @@ class Install:
                 self.write(file.relative_to("/"), file.read_bytes(), 0o600)
                 self.answered.append("network")
 
+    @contextlib.contextmanager
+    def limited(self):
+        """pacman, also the one that chwd calls, fetches with a time limit for all together. Its settings are only covered, never changed"""
+        there, conf = ROOT / "run/muda-fetch", ROOT / "etc/pacman.conf"
+        there.mkdir()
+        there.chmod(0o777)  # pacman may fetch as a user of its own; only this installation runs in there
+        for name, seconds in (("lists", LISTS_TIME), ("all", FETCH_TIME)):
+            (there / name).write_text(f"{int(time.clock_gettime(time.CLOCK_BOOTTIME)) + seconds}\n")
+        shutil.copyfile(HERE / "fetch", there / "fetch")
+        (there / "fetch").chmod(0o755)
+        (there / "pacman.conf").write_text(conf.read_text().replace("[options]\n", "[options]\nXferCommand = /usr/bin/bash /run/muda-fetch/fetch %o %u\n", 1))
+        run("mount", "--bind", there / "pacman.conf", conf)
+        try:
+            yield
+        finally:
+            run("umount", "--lazy", conf)  # at once, also while somebody still reads it
+
+    def fetched(self):
+        """What is fetched, how much of it is there, and for how many minutes at most"""
+        there = ROOT / "run/muda-fetch"
+        left = int((there / "all").read_text()) - time.clock_gettime(time.CLOCK_BOOTTIME)
+        done = there / "fetched"
+        size = sum(map(int, done.read_text().split())) if done.exists() else 0
+        now = there / "now"
+        name, _, file = now.read_text().strip().partition(" ") if now.exists() else ("", "", "")
+        if file:
+            with contextlib.suppress(OSError):
+                size += (ROOT / file[1:]).stat().st_size
+        self.fetching.append("" if not name else "lists" if name.endswith(".db") else "driver" if self.graphics else "programs")
+        what = next(filter(None, reversed(self.fetching[-4:])), "")  # between two files nothing is fetched for a moment
+        say("fetch", what=what, size=size, minutes=max(0, math.ceil(left / 60)), percent=min(84, 60 + int(24 * (1 - left / FETCH_TIME))))
+
     def drivers(self):
         needs = json.loads(run("python3", "-I", REPO / "modules/devices/devices.py", "needs"))
         packages = list(needs["packages"])
@@ -922,12 +976,14 @@ class Install:
                 self.inside("pacman-key", "--init")
                 self.inside("pacman-key", "--populate")
                 self.write("etc/pacman.d/gnupg/muda-done", "")
-            self.inside("pacman", "-Syu", "--noconfirm", "--needed", *packages)
-            self.later["choices"] = []
-            packages = []
-            if chwd:
-                self.inside("chwd", "-a")
-                chwd = False
+            with self.limited(), moving(self.fetched):
+                self.inside("pacman", "-Syu", "--noconfirm", "--needed", *packages)
+                self.later["choices"] = []
+                packages = []
+                if chwd:
+                    self.graphics = True
+                    self.inside("chwd", "-a")
+                    chwd = False
         except Refused as problem:
             note(f"later: {problem}")
             self.later |= {"packages": packages, "chwd": chwd}
