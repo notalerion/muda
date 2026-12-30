@@ -6,8 +6,12 @@ themes (no proprietary Windows fonts, icons, or cursors).
 
 ## Profiles (`themes/profiles/*.json`)
 
-`default` uses the shell's own theme (`apply default` delegates directly to
-`reset`). Each non-default profile defines `dark` and `light` modes with ordered
+`default` is the shell's own look: `apply default` takes back what a profile set
+and gives Qt and KDE programs the colours the shell shows now
+(`$XDG_STATE_HOME/caelestia/scheme.json` through `profiles/default.colors`,
+Caelestia's own template); without such colours it is a `reset`. The shell runs it
+at each change of them. In every style links, visited links and grey text are moved
+to a contrast of 4.5 on their grounds, in a copy of the Kvantum theme too. Each non-default profile defines `dark` and `light` modes with ordered
 preference lists; only themes actually installed on the machine are applied
 (otherwise the user's setting is left untouched with a warning):
 
@@ -29,8 +33,10 @@ python3 themes/apply.py apply windows-custom --mode light --fallback windows
 # Check current state
 python3 themes/apply.py status
 
-# Revert to the shell's own look (apply default == reset)
+# The shell's own look, with its colours in Qt programs
 python3 themes/apply.py apply default
+
+# Take everything back
 python3 themes/apply.py reset
 ```
 

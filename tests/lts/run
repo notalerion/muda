@@ -75,6 +75,7 @@ chmod +x "$T"/bin/*
 src=$T/src
 mkdir -p "$src"/{bin,tools/build,plugins/broken,hypr,themes,prototype/profiles}
 cp "$root/bin/muda" "$src/bin/"
+cp -r "$root"/themes/{apply.py,profiles} "$src/themes/"
 echo 'all: ; false' >"$src/plugins/broken/Makefile"
 touch "$src/hypr/hyprland.lua" "$src/prototype/profiles/x"
 printf '/build/\n' >"$src/.gitignore"
@@ -342,6 +343,17 @@ cp "$XDG_CONFIG_HOME/muda/modules.json" "$T/list"; echo '{ broken' >"$XDG_CONFIG
 stops "the list of modules is damaged" "cannot read"
 cp "$T/list" "$XDG_CONFIG_HOME/muda/modules.json"
 
+mkdir -p "$XDG_STATE_HOME/caelestia"
+printf '[General]\nColorScheme=Mine\n\n[Recent]\nx=1\n' >"$XDG_CONFIG_HOME/kdeglobals"; cp "$XDG_CONFIG_HOME/kdeglobals" "$T/kdeglobals"
+python3 - "$root" >"$XDG_STATE_HOME/caelestia/scheme.json" <<'P'
+import json, pathlib, re, sys
+names = re.findall(r"(\w+)\.hex", (pathlib.Path(sys.argv[1]) / "themes/profiles/default.colors").read_text())
+print(json.dumps({"mode": "dark", "colours": {name: "336699" for name in names}}))
+P
+python3 "$root/themes/apply.py" apply default --no-live >/dev/null
+ok "programs wear the colours of default" grep -q MudaDefault "$XDG_CONFIG_HOME/kdeglobals"
+says "uninstall names the look of programs" "undo   the look of GTK" muda uninstall
+ok "and leaves it for now" grep -q MudaDefault "$XDG_CONFIG_HOME/kdeglobals"
 says "uninstall without --yes only shows" "remove $share/releases" muda uninstall
 ok "and changes nothing" test -e "$share/current/build/ok"
 mkdir -p "$share/private"; echo icon >"$share/private/x"
@@ -354,6 +366,8 @@ ok "uninstall --yes" "$HOME/.local/bin/muda" uninstall --yes
 ok "the modules are undone, the user's own line stays" is "$(cat "$HOME/.zshrc")" "own line"
 ok "the old folder is back" is "$(cat "$hypr/hyprland.conf")" mine
 ok "the user's own style stays" is "$(cat "$XDG_CONFIG_HOME/muda/styles/mine/x")" mine
+ok "programs look as before Muda" cmp "$T/kdeglobals" "$XDG_CONFIG_HOME/kdeglobals"
+no "and have no file of ours" test -e "$XDG_CONFIG_HOME/qt6ct" -o -e "$XDG_CONFIG_HOME/qtengine" -o -e "$XDG_STATE_HOME/muda/theme-backup.json"
 ok "private files stay" is "$(cat "$share/private/x")" icon
 ok "nothing of ours is left" bash -c '! [[ -e $1/current || -e $1/releases || -L $2 ]]' _ "$share" "$HOME/.local/bin/muda"
 
@@ -361,6 +375,8 @@ mkdir -p "$HOME/dots"; echo linked >"$HOME/dots/hyprland.conf"
 rm -r "$hypr" "$hypr".*; ln -s "$HOME/dots" "$hypr"
 "$src/bin/muda" install --channel dev --yes >/dev/null 2>&1
 ok "a linked folder is not written through" is "$(ls "$HOME/dots")" hyprland.conf
-"$HOME/.local/bin/muda" uninstall --yes >/dev/null 2>&1
+echo '{ broken' >"$XDG_STATE_HOME/muda/theme-backup.json"
+says "a damaged copy of the look does not stop uninstall" "$XDG_STATE_HOME/muda/theme-backup.json" "$src/bin/muda" uninstall --yes
+ok "and it stays" grep -q broken "$XDG_STATE_HOME/muda/theme-backup.json"
 ok "and the link comes back" is "$(readlink "$hypr")" "$HOME/dots"
 exit "$failed"

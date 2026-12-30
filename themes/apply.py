@@ -10,7 +10,8 @@ writes finish so a SIGKILL at any os.replace never loses user settings), adopts
 out-of-band user edits as the new baseline on re-apply/switch, uses real files
 (never symlinks) for GTK 3/4 CSS, skips symlinked user config paths with a
 warning, and disables caelestia-lib's gtk/qt targets while a profile owns them.
-Applying profile "default" delegates directly to reset.
+Applying "default" takes back what a profile set and gives Qt programs the colours
+the shell shows; without such colours it is a reset.
 """
 
 from __future__ import annotations
@@ -57,6 +58,10 @@ QT6CT_ROLES = (
     ("Selection", "BackgroundNormal"),
 )
 QT6CT_TEXT_ROLES = (0, 6, 8, 13)
+QT6CT_UNFOCUSED = {12: ("Button", "BackgroundAlternate"), 13: ("View", "ForegroundNormal")}
+SHELL_SCHEME = "caelestia/scheme.json"
+KVANTUM_ROOT = Path("/usr/share/Kvantum")
+READABLE = 4.5
 TERMINAL_TINT = "muda/terminal/tint.conf"
 MANAGED_CSS_HEADER = "/* Managed by muda themes/apply.py */\n"
 
@@ -395,20 +400,20 @@ def find_color_scheme_file(name: str, paths: SearchPaths) -> Path | None:
     return None
 
 
-def has_kvantum_theme(name: str, paths: SearchPaths) -> bool:
+def find_kvantum_theme(name: str, paths: SearchPaths) -> Path | None:
     kv_name = f"{name}.kvconfig"
     for base in paths.kvantum_dirs:
         if not base.is_dir():
             continue
         if (base / name / kv_name).is_file():
-            return True
+            return base / name / kv_name
         try:
             for child in base.iterdir():
                 if child.is_dir() and (child / kv_name).is_file():
-                    return True
+                    return child / kv_name
         except OSError:
             continue
-    return False
+    return None
 
 
 def has_qt_style(name: str, paths: SearchPaths) -> bool:
@@ -511,8 +516,9 @@ def resolve_profile(
 
     kvantum_theme, kv_found = pick_installed(
         mode_cfg.get("kvantum_theme", ()),
-        lambda n: has_kvantum_theme(n, paths),
+        lambda n: find_kvantum_theme(n, paths) is not None,
     )
+    kvantum_file = find_kvantum_theme(kvantum_theme, paths) if kvantum_theme else None
     qt_style, qt_found = pick_installed(
         mode_cfg.get("qt_style", ()),
         lambda n: has_qt_style(n, paths) and (n.lower() != "kvantum" or kv_found),
@@ -552,6 +558,7 @@ def resolve_profile(
         "gtk_extra_css_alone": bool(mode_cfg.get("gtk_extra_css_alone", False)),
         "qt_style": qt_style,
         "kvantum_theme": kvantum_theme if (qt_style and qt_style.lower() == "kvantum" and kv_found) else None,
+        "kvantum_file": str(kvantum_file) if kvantum_file else None,
         "kde_color_scheme": kde_color_scheme,
         "kde_color_scheme_file": str(kde_cs_file) if kde_cs_file else None,
         "icon_theme": icon_theme,
@@ -917,7 +924,7 @@ def execute_text_op(config_dir: Path, rel: str, content: str | None, existed: bo
                 path.parent.rmdir()
             except OSError:
                 pass
-    else:
+    elif not path.is_file() or path.read_text(encoding="utf-8") != content:
         atomic_write_text(path, content)
 
 
@@ -933,7 +940,7 @@ def execute_json_op(
                 path.parent.rmdir()
             except OSError:
                 pass
-    else:
+    elif read_json(path) != data:
         # Preserve original key order and UTF-8 characters for user JSON files.
         atomic_write_json(path, data, sort_keys=False)
 
@@ -1139,6 +1146,81 @@ def terminal_tint(resolved: dict[str, Any], profile: str) -> str | None:
     return "background #%02x%02x%02x\n" % tint_rgb(rgb, resolved["hue"], resolved["tint"])
 
 
+def luminance(rgb: Sequence[float]) -> float:
+    red, green, blue = (c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in (v / 255 for v in rgb))
+    return 0.2126 * red + 0.7152 * green + 0.0722 * blue
+
+
+def contrast(one: Sequence[float], other: Sequence[float]) -> float:
+    dark, light = sorted((luminance(one), luminance(other)))
+    return (light + 0.05) / (dark + 0.05)
+
+
+def readable(rgb: Sequence[int], grounds: Sequence[Sequence[int]]) -> tuple[int, ...]:
+    """The nearest lightness of a colour that can be read on all these grounds, else the best there is."""
+    hue, light, saturation = colorsys.rgb_to_hls(*(c / 255 for c in rgb))
+    best, best_contrast = tuple(rgb), 0.0
+    for step in range(101):
+        for near in (light + step / 100, light - step / 100):
+            tried = colorsys.hls_to_rgb(hue, max(0.0, min(1.0, near)), saturation)
+            colour = tuple(round(c * 255) for c in tried) if step else tuple(rgb)
+            least = min(contrast(colour, ground) for ground in grounds)
+            if least >= READABLE:
+                return colour
+            if least > best_contrast:
+                best, best_contrast = colour, least
+    return best
+
+
+def rgb_of(value: str) -> tuple[int, ...]:
+    return tuple(int(v) for v in value.split(",")[:3])
+
+
+def readable_scheme(text: str) -> str:
+    """Links, visited links and grey text of a KDE colour scheme, readable where programs put them."""
+    sections = read_ini_keys(text)
+    changes: dict[str, dict[str, str | None]] = {}
+    for section, keys in sections.items():
+        if not section.startswith("Colors:"):
+            continue
+        shared_grounds = () if section == "Colors:Selection" else ("Colors:View", "Colors:Window")
+        grounds = [rgb_of(keys[key]) for key in ("BackgroundNormal", "BackgroundAlternate")]
+        grounds += [rgb_of(sections[other]["BackgroundNormal"]) for other in shared_grounds]
+        for key in ("ForegroundLink", "ForegroundVisited", "ForegroundInactive"):
+            changes.setdefault(section, {})[key] = ",".join(map(str, readable(rgb_of(keys[key]), grounds)))
+    return patch_ini_text(text, changes)
+
+
+def filled_scheme(text: str, colours: dict[str, str], dark: bool) -> str:
+    """Caelestia's own template for Qt, with the colours the shell has now."""
+
+    def value(match: re.Match[str]) -> str:
+        wanted = match[1].strip()
+        if wanted.startswith("mode ?"):
+            for_dark, for_light = wanted.removeprefix("mode ? dark=").split(" | ")
+            wanted = for_dark if dark else for_light
+        if not wanted.endswith(".hex"):
+            return wanted
+        colour = colours[wanted.removesuffix(".hex")]
+        return ",".join(str(int(colour[i : i + 2], 16)) for i in (0, 2, 4))
+
+    return re.sub(r"#?\{\{(.*?)\}\}", value, text)
+
+
+def kvantum_copy(text: str, scheme: dict[str, dict[str, str]]) -> str:
+    """A Kvantum theme with the links of our colour scheme: it has its own, and they win over the palette."""
+    general = read_ini_keys(text).get("GeneralColors", {})
+    grounds = [
+        tuple(int(general[key][i : i + 2], 16) for i in (1, 3, 5))
+        for key in ("window.color", "base.color", "alt.base.color")
+        if re.match(r"#[0-9a-fA-F]{6}", general.get(key, ""))
+    ] or [rgb_of(scheme["Colors:Window"]["BackgroundNormal"])]
+    links = {"link.color": "ForegroundLink", "link.visited.color": "ForegroundVisited"}
+    return patch_ini_text(text, {"GeneralColors": {
+        key: "#%02x%02x%02x" % readable(rgb_of(scheme["Colors:View"][role]), grounds) for key, role in links.items()
+    }})
+
+
 def qt6ct_palette(scheme: dict[str, dict[str, str]]) -> str | None:
     """A KDE colour scheme as the palette file of qt6ct; None when a colour is missing."""
 
@@ -1149,10 +1231,11 @@ def qt6ct_palette(scheme: dict[str, dict[str, str]]) -> str | None:
     try:
         normal = [colour(*role) if role else "#ff000000" for role in QT6CT_ROLES]
         faint = colour("View", "ForegroundInactive")
+        unfocused = [colour(*QT6CT_UNFOCUSED[i]) if i in QT6CT_UNFOCUSED else c for i, c in enumerate(normal)]
     except (KeyError, ValueError):
         return None
     disabled = [faint if i in QT6CT_TEXT_ROLES else c for i, c in enumerate(normal)]
-    lines = (("active", normal), ("disabled", disabled), ("inactive", normal))
+    lines = (("active", normal), ("disabled", disabled), ("inactive", unfocused))
     return "[ColorScheme]\n" + "".join(f"{name}_colors={', '.join(colours)}\n" for name, colours in lines)
 
 
@@ -1177,40 +1260,12 @@ def accent_css(accent: str, dark: bool, gtk4: bool) -> str:
     )
 
 
-def build_desired_targets(
+def build_qt_targets(
     config_dir: Path,
     resolved: dict[str, Any],
-    warnings: list[str],
 ) -> tuple[dict[str, dict[str, dict[str, str]]], dict[str, dict[str, Any]], dict[str, str | None]]:
-    """Build desired INI, JSON, and CSS edits using only installed themes."""
-    installed = resolved["installed"]
-    for field in ("gtk_theme", "qt_style", "icon_theme", "cursor_theme", "font", "mono_font"):
-        if not installed.get(field):
-            warnings.append(f"{field}: no installed theme matched; leaving user setting unchanged")
-
-    prefer_dark = "1" if resolved["gtk_prefer_dark"] else "0"
-    gtk_settings: dict[str, str] = {
-        "gtk-application-prefer-dark-theme": prefer_dark,
-        "gtk-decoration-layout": resolved["gtk_decoration_layout"],
-    }
-    if resolved.get("gtk_theme"):
-        gtk_settings["gtk-theme-name"] = resolved["gtk_theme"]
-    if resolved.get("icon_theme"):
-        gtk_settings["gtk-icon-theme-name"] = resolved["icon_theme"]
-    if resolved.get("cursor_theme"):
-        gtk_settings["gtk-cursor-theme-name"] = resolved["cursor_theme"]
-        gtk_settings["gtk-cursor-theme-size"] = str(resolved["cursor_size"])
-    if resolved.get("font"):
-        gtk_settings["gtk-font-name"] = f"{resolved['font']} {resolved['font_size']}"
-
-    ini_targets: dict[str, dict[str, dict[str, str]]] = {
-        "gtk-3.0/settings.ini": {"Settings": dict(gtk_settings)},
-        "gtk-4.0/settings.ini": {"Settings": dict(gtk_settings)},
-    }
-
-    if resolved.get("kvantum_theme"):
-        ini_targets["Kvantum/kvantum.kvconfig"] = {"General": {"theme": resolved["kvantum_theme"]}}
-
+    """What Qt and KDE programs read: kdeglobals, qt6ct, qtengine and Kvantum."""
+    ini_targets: dict[str, dict[str, dict[str, str]]] = {}
     kde_desired: dict[str, dict[str, str]] = {}
     if resolved.get("qt_style"):
         kde_desired["KDE"] = {"widgetStyle": resolved["qt_style"]}
@@ -1239,12 +1294,14 @@ def build_desired_targets(
         name = str(resolved["kde_color_scheme"]).removesuffix(".colors")
         if cs_text and cs_path.parent == DEFAULT_PROFILES_DIR:
             # Ours: a copy, so that no path of a release gets into the user's files
+            if resolved.get("colours"):
+                cs_text = filled_scheme(cs_text, resolved["colours"], resolved["mode"] == "dark")
             if resolved.get("tint"):
                 cs_text = tint_greys(cs_text, resolved["hue"], resolved["tint"])
-                cs_sections = read_ini_keys(cs_text)
             if resolved.get("accent"):
                 cs_text = tint_scheme(cs_text, resolved["accent"], resolved["mode"] == "dark")
-                cs_sections = read_ini_keys(cs_text)
+            cs_text = readable_scheme(cs_text)
+            cs_sections = read_ini_keys(cs_text)
             own_scheme = cs_text
             name = cs_sections.get("General", {}).get("ColorScheme", name)
         kde_general["ColorScheme"] = name
@@ -1297,6 +1354,55 @@ def build_desired_targets(
     if qtengine_desired:
         json_targets["qtengine/config.json"] = qtengine_desired
 
+    css_targets: dict[str, str | None] = {OWN_SCHEME: own_scheme, QT6CT_PALETTE: palette}
+    if resolved.get("kvantum_theme"):
+        worn, source = resolved["kvantum_theme"], Path(resolved["kvantum_file"])
+        # NAME# is the user's copy of a theme, its pictures stay those of the system:
+        # https://github.com/tsujan/Kvantum/blob/master/Kvantum/style/Kvantum.cpp (setTheme)
+        if own_scheme and source.is_relative_to(KVANTUM_ROOT):
+            worn += "#"
+            css_targets[f"Kvantum/{worn}/{worn}.kvconfig"] = kvantum_copy(
+                source.read_text(encoding="utf-8"), cs_sections
+            )
+        ini_targets["Kvantum/kvantum.kvconfig"] = {"General": {"theme": worn}}
+
+    return ini_targets, json_targets, css_targets
+
+
+def build_desired_targets(
+    config_dir: Path,
+    resolved: dict[str, Any],
+    warnings: list[str],
+) -> tuple[dict[str, dict[str, dict[str, str]]], dict[str, dict[str, Any]], dict[str, str | None]]:
+    """Build desired INI, JSON, and CSS edits using only installed themes."""
+    installed = resolved["installed"]
+    for field in ("gtk_theme", "qt_style", "icon_theme", "cursor_theme", "font", "mono_font"):
+        if not installed.get(field):
+            warnings.append(f"{field}: no installed theme matched; leaving user setting unchanged")
+
+    prefer_dark = "1" if resolved["gtk_prefer_dark"] else "0"
+    gtk_settings: dict[str, str] = {
+        "gtk-application-prefer-dark-theme": prefer_dark,
+        "gtk-decoration-layout": resolved["gtk_decoration_layout"],
+    }
+    if resolved.get("gtk_theme"):
+        gtk_settings["gtk-theme-name"] = resolved["gtk_theme"]
+    if resolved.get("icon_theme"):
+        gtk_settings["gtk-icon-theme-name"] = resolved["icon_theme"]
+    if resolved.get("cursor_theme"):
+        gtk_settings["gtk-cursor-theme-name"] = resolved["cursor_theme"]
+        gtk_settings["gtk-cursor-theme-size"] = str(resolved["cursor_size"])
+    if resolved.get("font"):
+        gtk_settings["gtk-font-name"] = f"{resolved['font']} {resolved['font_size']}"
+
+    ini_targets: dict[str, dict[str, dict[str, str]]] = {
+        "gtk-3.0/settings.ini": {"Settings": dict(gtk_settings)},
+        "gtk-4.0/settings.ini": {"Settings": dict(gtk_settings)},
+    }
+
+    qt_ini, json_targets, qt_css = build_qt_targets(config_dir, resolved)
+    ini_targets.update(qt_ini)
+
     # Disable caelestia-lib's gtk/qt writers while a profile owns GTK/Qt themes.
     json_targets["caelestia/config.json"] = {
         "theme.targets.gtk": False,
@@ -1310,8 +1416,7 @@ def build_desired_targets(
         "gtk-3.0/gtk.css": MANAGED_CSS_HEADER if resolved.get("gtk_theme") else None,
         "gtk-4.0/gtk.css": None,
         "gtk-4.0/gtk-dark.css": None,
-        OWN_SCHEME: own_scheme,
-        QT6CT_PALETTE: palette,
+        **qt_css,
     }
     if resolved.get("gtk4_css") and resolved.get("gtk_theme_dir"):
         src_gtk4 = Path(resolved["gtk_theme_dir"]) / "gtk-4.0"
@@ -1512,6 +1617,23 @@ def restore_live_settings(backup: dict[str, Any], run_cmd: CmdRunner) -> list[st
     return warnings
 
 
+def shell_look(state_dir: Path) -> dict[str, Any] | None:
+    """For "default": the colours the shell shows now, and nothing else of the programs."""
+    scheme = read_json(state_dir.parent / SHELL_SCHEME) or {}
+    colours, template = scheme.get("colours"), DEFAULT_PROFILES_DIR / "default.colors"
+    if not isinstance(colours, dict) or scheme.get("mode") not in VALID_MODES or not template.is_file():
+        return None
+    wanted = re.findall(r"(\w+)\.hex", template.read_text(encoding="utf-8"))
+    if not all(re.fullmatch(r"[0-9a-fA-F]{6}", str(colours.get(name))) for name in wanted):
+        return None
+    return {
+        "mode": scheme["mode"],
+        "colours": colours,
+        "kde_color_scheme": "MudaDefault",
+        "kde_color_scheme_file": str(template),
+    }
+
+
 def apply_profile(
     profile: str,
     *,
@@ -1535,21 +1657,22 @@ def apply_profile(
     if accent and not re.fullmatch(r"#[0-9a-fA-F]{6}", accent):
         raise ValueError(f"invalid accent colour: {accent!r}; expected #rrggbb")
 
-    # "default" means the shell's own look: revert any active profile overrides.
-    if profile == "default":
-        return reset_profile(config_dir=config_dir, state_dir=state_dir, live=live, run_cmd=run_cmd)
-    if fallback == "default" and not (profiles_dir / f"{profile}.json").is_file():
-        return reset_profile(config_dir=config_dir, state_dir=state_dir, live=live, run_cmd=run_cmd)
-
-    spec, spec_path = load_profile_spec(profile, fallback=fallback, profiles_dir=profiles_dir)
-    paths = search_paths or SearchPaths.system_defaults(config_dir)
-    resolved = resolve_profile(spec, mode=mode, paths=paths, run_cmd=run_cmd)
-    if accent:
-        resolved["accent"] = accent.lower()
-    hue = hue or accent
-    if tint > 0 and hue and re.fullmatch(r"#[0-9a-fA-F]{6}", hue):
-        resolved.update(tint=min(tint, 100), hue=hue.lower(), profile=profile)
-    own_fonts(resolved, state_dir, paths, run_cmd)
+    plain = profile == "default" or (fallback == "default" and not (profiles_dir / f"{profile}.json").is_file())
+    if plain:
+        look = shell_look(state_dir)
+        if look is None:
+            return reset_profile(config_dir=config_dir, state_dir=state_dir, live=live, run_cmd=run_cmd)
+        profile, fallback, mode, resolved, spec_path = "default", None, look["mode"], look, None
+    else:
+        spec, spec_path = load_profile_spec(profile, fallback=fallback, profiles_dir=profiles_dir)
+        paths = search_paths or SearchPaths.system_defaults(config_dir)
+        resolved = resolve_profile(spec, mode=mode, paths=paths, run_cmd=run_cmd)
+        if accent:
+            resolved["accent"] = accent.lower()
+        hue = hue or accent
+        if tint > 0 and hue and re.fullmatch(r"#[0-9a-fA-F]{6}", hue):
+            resolved.update(tint=min(tint, 100), hue=hue.lower(), profile=profile)
+        own_fonts(resolved, state_dir, paths, run_cmd)
 
     with state_lock(state_dir):
         backup_path = state_dir / BACKUP_FILENAME
@@ -1560,7 +1683,11 @@ def apply_profile(
         final_backup = copy.deepcopy(base_backup)
         warnings: list[str] = []
 
-        ini_targets, json_targets, css_targets = build_desired_targets(config_dir, resolved, warnings)
+        if plain:
+            ini_targets, json_targets, css_targets = build_qt_targets(config_dir, resolved)
+            json_targets["caelestia/config.json"] = {"theme.targets.qt": False}
+        else:
+            ini_targets, json_targets, css_targets = build_desired_targets(config_dir, resolved, warnings)
 
         # Phase 1: plan every file mutation into pending_backup ([prev, new]) and final_backup ([new]).
         ini_ops = plan_ini_updates(config_dir, ini_targets, pending_backup, final_backup, warnings)
@@ -1581,14 +1708,18 @@ def apply_profile(
         # Phase 4: commit final_backup (narrowing `ours` to [new] and dropping reverted entries).
         atomic_write_json(backup_path, final_backup, sort_keys=True)
 
-        if live:
+        if live and plain:
+            warnings.extend(restore_live_settings(final_backup, run_cmd))
+            final_backup["gsettings"] = {}
+            atomic_write_json(backup_path, final_backup, sort_keys=True)
+        elif live:
             warnings.extend(apply_live_settings(resolved, final_backup, backup_path, run_cmd))
 
         state_payload = {
             "active": profile,
             "fallback": fallback,
             "mode": mode,
-            "spec_file": str(spec_path),
+            "spec_file": str(spec_path) if spec_path else None,
             "applied": True,
             "resolved": resolved,
             "warnings": warnings,

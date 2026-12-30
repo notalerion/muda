@@ -573,6 +573,15 @@ modules_off() {
     done <<<"$modules"
 }
 
+programs_as_before() {
+    local answer
+    [[ -e $state/theme-backup.json ]] || return 0
+    echo "  undo   the look of GTK, Qt and KDE programs"
+    [[ $yes ]] || return 0
+    answer=$(python3 "$tree/themes/apply.py" reset 2>&1) ||
+        echo "  left   the look of programs, it could not be undone: $answer. What it was before is in $state/theme-backup.json"
+}
+
 near() { # FILES: the window of the running shell
     local pid files
     pid=$(cat "$runtime/muda-shell.up" 2>/dev/null) || die "the shell is not running"
@@ -590,6 +599,7 @@ uninstall() {
         die "$hypr.after-muda already exists; move it away first"
     fi
     modules_off
+    programs_as_before
     if is_ours; then
         if [[ -e $hypr.before-muda || -L $hypr.before-muda ]]; then
             echo "  move   $hypr -> $hypr.after-muda"

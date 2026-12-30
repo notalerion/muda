@@ -196,8 +196,8 @@ Scope {
         runningThemeTask = task;
 
         let cmd;
-        if (task.action === "reset") {
-            cmd = ["python3", script, "reset"];
+        if (task.action === "reset" || task.action === "colours") {
+            cmd = ["python3", script, "apply", "default"];
         } else {
             cmd = ["python3", script, "apply", task.name, "--mode", task.mode || "dark"];
             if (task.fallback && task.fallback !== "") {
@@ -350,6 +350,24 @@ Scope {
         onTriggered: {
             if (manager.active)
                 root.applyOutside(manager.currentProfile, manager.currentSpec?.parentName || "");
+        }
+    }
+
+    Timer {
+        id: shellColours
+
+        interval: 1000
+        onTriggered: {
+            if (!manager.active && !root.pendingThemeTask)
+                root.enqueueThemeTask({ action: "colours" });
+        }
+    }
+
+    Connections {
+        target: manager.active ? null : Colours.palette
+
+        function onChanged(): void {
+            shellColours.restart();
         }
     }
 
@@ -660,6 +678,7 @@ Scope {
             // Reset GTK/Qt/icon/cursor theme only if theme-state.json names a non-default active profile.
             if (root.hasActiveNonDefaultTheme())
                 root.enqueueThemeTask({ action: "reset" });
+            shellColours.restart();
         }
     }
 }
