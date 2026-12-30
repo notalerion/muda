@@ -9,6 +9,7 @@ local repeating = { repeating = true }
 local tools     = require("hyprland.tools")
 local desktops  = require("hyprland.desktops")
 local menu      = require("hyprland.window_menu")
+local switcher  = require("hyprland.switcher")
 
 local function shell(text)
     return hl.dsp.event("muda-shell>>" .. text)
@@ -29,9 +30,9 @@ local function shared()
         { "SUPER + KP_Subtract",   function() tools.magnify(-1) end, repeating, "Accessibility|Magnifier: smaller" },
         { "SUPER + Escape",        function() tools.magnify(0) end, nil, "Accessibility|Magnifier: off" },
         { "CTRL + SUPER + O",      function() tools.screen_keyboard() end, nil, "Accessibility|On-screen keyboard" },
-        { "ALT + TAB",             shell("event>>altTab.next"), repeating, "Windows|Next window" },
-        { "SHIFT + ALT + TAB",     shell("event>>altTab.prev"), repeating, "Windows|Previous window" },
-        { "ALT + ALT_L",           shell("event>>altTab.commit"), { release = true, non_consuming = true } },
+        { "ALT + TAB",             function() switcher.step(1) end, repeating, "Windows|Next window" },
+        { "SHIFT + ALT + TAB",     function() switcher.step(-1) end, repeating, "Windows|Previous window" },
+        { "ALT + ALT_L",           switcher.release, { release = true, non_consuming = true, ignore_mods = true, transparent = true } },
     }
 end
 
