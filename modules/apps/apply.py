@@ -39,6 +39,9 @@ DEFAULT_CONFIGS_DIR = MODULE_ROOT / "configs"
 # The optional module beside this one; without it the role goes to the next program in the list
 TASK_MANAGER = MODULE_ROOT.parent / "task-manager" / "open"
 SERVICES = MODULE_ROOT.parent / "services" / "open"
+STORE = MODULE_ROOT.parent / "store" / "open"
+# Pictures of our own programs that no icon theme has: name -> file. The folder pixmaps is searched after the themes
+OWN_ICONS = {"muda-store": MODULE_ROOT.parent / "store" / "windows" / "icons" / "store.svg"}
 TWIN = MODULE_ROOT.parent / "twins" / "open"
 # Our own programs: id -> (command, comment, more lines of the desktop entry)
 OWN_APPS = {
@@ -46,6 +49,8 @@ OWN_APPS = {
                           "Categories=System;Monitor;\nKeywords=task;process;monitor;cpu;memory;performance;taskmgr;\n"),
     "muda-services": ((SERVICES,), "What runs on this computer and which ports are open",
                       "Categories=System;Monitor;\nKeywords=services;ports;systemd;daemon;server;log;network;services.msc;\n"),
+    "muda-store": ((STORE,), "Find, install, update and remove programs",
+                   "Categories=System;PackageManager;\nKeywords=store;shop;install;uninstall;download;programs;apps;software;updates;\n"),
     "muda-calculator": ((TWIN, "calculator"), "Standard, scientific and programmer calculator, dates and units",
                         "Categories=Utility;Calculator;\nKeywords=calc;math;converter;\n"),
     "muda-notepad": ((TWIN, "notepad"), "Write and change plain text",
@@ -724,6 +729,11 @@ def apply_style(
                     if norm_id not in generated_ids:
                         generated_ids.append(norm_id)
                     break
+
+            for icon_name, picture in OWN_ICONS.items():
+                if picture.is_file():
+                    (stage_dir / "pixmaps").mkdir(exist_ok=True)
+                    shutil.copy2(picture, stage_dir / "pixmaps" / f"{icon_name}.svg")
 
             # Expose private Windows icon/cursor and sound themes if present on this machine (never inside repo)
             is_windows_family = style == "windows" or fallback == "windows"

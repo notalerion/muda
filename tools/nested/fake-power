@@ -7,10 +7,14 @@ bus, so that sleep, lid, battery and power modes can be tried. Nothing real is r
 
 Every call that would do something is one line in LOG, such as "Suspend" or "inhibit block
 handle-power-key...". Steer it over the bus: object /test, interface test.Power on
-org.freedesktop.login1: Battery(percent, on_battery), Lid(closed), Sleep(), Wake(), Block(on).
+org.freedesktop.login1: Battery(percent, on_battery), Lid(closed), Sleep(), Wake(), Block(on),
+Discharge(Wh when full, percent, watts, watts in power saver): from now on it empties by itself, in real time,
+so a small battery is fast motion; Plug(on). With MUDA_POWER_SUPPLY=FOLDER it also writes FOLDER/BAT0/uevent like the
+kernel. Every 5 s one line "truth PERCENT SECONDS": what is left until 2.2 %. "DEAD" when it is empty.
 Suspend waits for delay inhibitors like the real one, at most 5 s, then sleeps until Wake().
 """
 import os
+import random
 import sys
 import time
 
@@ -201,11 +205,50 @@ class Asusd(Thing):
         self.set(ChargeControlEndThreshold=dbus.Byte(100))
 
 
+cellar = {}
+
+
+def drain():
+    b = cellar
+    b["n"] = b.get("n", 0) + 1
+    use = b["low"] if profiles[0].props["ActiveProfile"] == "power-saver" else b["high"]
+    b["energy"] = max(0, min(b["full"], b["energy"] + (-use if b["on"] else 40) / 3600))
+    percent = 100 * b["energy"] / b["full"]
+    shown = use * random.uniform(0.85, 1.15)
+    display.set(Percentage=percent, State=dbus.UInt32(2 if b["on"] else 1), Energy=b["energy"], EnergyFull=b["full"], EnergyRate=shown)
+    folder = os.environ.get("MUDA_POWER_SUPPLY")
+    if folder:
+        os.makedirs(folder + "/BAT0", exist_ok=True)
+        volt = 4 * (3.45 + 0.007 * percent)
+        with open(folder + "/BAT0/new", "w") as file:
+            file.write("DEVTYPE=power_supply\nPOWER_SUPPLY_NAME=BAT0\nPOWER_SUPPLY_TYPE=Battery\n" + "".join(f"POWER_SUPPLY_{k}={int(v * 1e6)}\n" for k, v in {
+                "VOLTAGE_MIN_DESIGN": 15.48, "VOLTAGE_NOW": volt, "POWER_NOW": shown, "ENERGY_FULL": b["full"], "ENERGY_NOW": round(b["energy"], 3)}.items()))
+        os.replace(folder + "/BAT0/new", folder + "/BAT0/uevent")
+    if b["on"] and b["n"] % 5 == 0:
+        say(f"truth {percent:.2f} {max(0, (b['energy'] - b['full'] * 0.022) * 3600 / use):.0f}")
+    if percent <= 0 and not b.get("dead"):
+        b["dead"] = True
+        say("DEAD")
+    return True
+
+
 class Test(dbus.service.Object):
     @dbus.service.method("test.Power", in_signature="db")
     def Battery(self, percent, on_battery):
         display.set(Percentage=percent, State=dbus.UInt32(2 if on_battery else 1))
         upower.set(OnBattery=on_battery)
+
+    @dbus.service.method("test.Power", in_signature="dddd")
+    def Discharge(self, full, percent, high, low):
+        cellar.update(full=full, energy=full * percent / 100, high=high, low=low, on=True)
+        upower.set(OnBattery=True)
+        if not cellar.get("runs"):
+            cellar["runs"] = GLib.timeout_add(1000, drain)
+
+    @dbus.service.method("test.Power", in_signature="b")
+    def Plug(self, on):
+        cellar["on"] = not on
+        upower.set(OnBattery=not on)
 
     @dbus.service.method("test.Power", in_signature="b")
     def Lid(self, closed):

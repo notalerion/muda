@@ -303,7 +303,7 @@ PanelWindow {
                             px: actionColumn.baseWordPx
                             transformOrigin: Item.Left
                             scale: actionRow.selected ? 1.0 : actionColumn.idleScale
-                            color: actionRow.selected ? pal.fg : pal.mute
+                            color: actionRow.selected ? pal.fg : pal.grey
 
                             Behavior on scale {
                                 enabled: root.visible

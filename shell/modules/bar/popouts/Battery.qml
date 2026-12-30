@@ -7,6 +7,7 @@ import Caelestia.I18n
 import Caelestia.Scheme
 import qs.components
 import qs.modules.nexus
+import qs.services
 
 Column {
     id: root
@@ -60,7 +61,7 @@ Column {
 
     StyledText {
         visible: UPower.displayDevice.isLaptopBattery
-        text: Tr.trCtx("Remaining: %1%", "battery remaining").arg(Math.round(UPower.displayDevice.percentage * 100))
+        text: Tr.trCtx("Remaining: %1%", "battery remaining").arg(Reserve.percent) + (Reserve.showReal && Reserve.enabled ? ` (${Tr.tr("Really %1%").arg(Reserve.realPercent)})` : "")
     }
 
     StyledText {
@@ -72,8 +73,10 @@ Column {
             if (!dev.isLaptopBattery)
                 return Tr.tr("Power profile: %1").arg(root.powerProfileToString(PowerProfiles.profile));
 
+            if (Reserve.on)
+                return Reserve.leftText;
             if (UPower.onBattery) {
-                const time = root.formatSeconds(dev.timeToEmpty);
+                const time = root.formatSeconds(Reserve.secondsLeft);
                 if (time)
                     return Tr.tr("Time remaining: %1").arg(time);
                 return Tr.tr("Calculating remaining battery life...");

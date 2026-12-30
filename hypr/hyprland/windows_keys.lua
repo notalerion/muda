@@ -64,7 +64,7 @@ function M.windows(snap, floating)
     add("SUPER + Tab", shell("toggle>>taskView"), nil, "Desktops|Task View")
     add("SUPER + D", function() floating.show_desktop() end, nil, "Desktops|Show the desktop, and back")
     add("SUPER + Comma", function() tools.peek(true) end, nil, "Desktops|Look at the desktop while held")
-    add("SUPER + Comma", function() tools.peek(false) end, { release = true, ignore_mods = true })
+    add("SUPER + Comma", function() tools.peek(false) end, { release = true, ignore_mods = true, non_consuming = true }) -- else no comma can be written
 
     add("ALT + TAB", shell("event>>altTab.next"), repeating, "Windows|Next window")
     add("SHIFT + ALT + TAB", shell("event>>altTab.prev"), repeating, "Windows|Previous window")

@@ -34,6 +34,9 @@ Rectangle {
     readonly property string identity: String(contentRoot.ask?.identity ?? "")
     readonly property string programPath: String(contentRoot.ask?.programPath ?? "")
     readonly property string programName: String(contentRoot.ask?.programName ?? "")
+    // Only for our own programs, checked by the service: what is wanted, in words
+    readonly property string says: String(contentRoot.ask?.says ?? "")
+    readonly property string command: String(contentRoot.ask?.command ?? "")
 
     onRawMessageChanged: contentRoot.detailsShown = false
 
@@ -273,7 +276,7 @@ Rectangle {
                                 font.pixelSize: 18
                                 font.weight: Looks.font.weight.regular
                                 color: Looks.colors.fg
-                                text: contentRoot.programName || contentRoot.programPath || contentRoot.tr("Authentication Required")
+                                text: (contentRoot.says !== "" ? String(contentRoot.ask?.ours?.name ?? "") : "") || contentRoot.programName || contentRoot.programPath || contentRoot.tr("Authentication Required")
                             }
                         }
 
@@ -286,7 +289,8 @@ Rectangle {
                             lineHeight: 20
                             lineHeightMode: Text.FixedHeight
                             color: Looks.colors.fg
-                            text: contentRoot.rawMessage !== ""
+                            textFormat: Text.PlainText
+                            text: contentRoot.says !== "" ? contentRoot.says : contentRoot.rawMessage !== ""
                                 ? contentRoot.rawMessage
                                 : contentRoot.tr("Administrator privileges are required to perform this action.")
                         }
@@ -300,7 +304,10 @@ Rectangle {
                             lineHeight: 20
                             lineHeightMode: Text.FixedHeight
                             color: Looks.colors.fg
-                            text: [contentRoot.programPath !== "" ? `${contentRoot.tr("Program location:")} ${contentRoot.programPath}` : "", contentRoot.actionId !== "" ? `${contentRoot.tr("Action:")} ${contentRoot.actionId}` : ""].filter(Boolean).join("\n")
+                            textFormat: Text.PlainText
+                            maximumLineCount: 12
+                            elide: Text.ElideRight
+                            text: [contentRoot.command !== "" ? `${contentRoot.tr("Command:")} ${contentRoot.command}` : contentRoot.programPath !== "" ? `${contentRoot.tr("Program location:")} ${contentRoot.programPath}` : "", contentRoot.actionId !== "" ? `${contentRoot.tr("Action:")} ${contentRoot.actionId}` : ""].filter(Boolean).join("\n")
                         }
 
                         AbstractButton {

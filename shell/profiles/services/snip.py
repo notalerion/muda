@@ -5,7 +5,6 @@
 #                                                     list of points inside the area, the rest is clear
 #   snip.py text PICTURE X Y W H                      parts 0-1 of the picture; prints the lines found
 #                                                     as JSON and deletes the picture
-#   snip.py can-read                                  prints true when tesseract is there
 import csv
 import ctypes
 import io
@@ -196,9 +195,7 @@ def text(file, x, y, w, h):
 
 
 def main(args):
-    if args[0] == "can-read":
-        print("true" if shutil.which("tesseract") else "false")
-    elif args[0] == "text":
+    if args[0] == "text":
         text(args[1], *(float(v) for v in args[2:6]))
     elif args[0] == "image":
         try:

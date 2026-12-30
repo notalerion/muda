@@ -30,6 +30,11 @@ cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}/muda/fetch"
 cache_cfg="$cache_dir/${profile}.json"
 settings_mark="$cache_dir/.${profile}.has-settings"
 
+# Lines that wrap around the logo are a mess: a small window shows only the text
+cols=0
+[[ ! -t 1 ]] || read -r _ cols < <(stty size </dev/tty 2>/dev/null) || true
+((cols == 0 || cols >= 94)) || set -- --logo none "$@"
+
 # Zero-fork fast path when the cached config is already up to date.
 if [[ -r "$cache_cfg" && ! "$base_cfg" -nt "$cache_cfg" && ! "$src" -nt "$cache_cfg" ]]; then
     if [[ -f "$settings_file" ]]; then

@@ -12,7 +12,8 @@ Item {
     property var w
     readonly property var list: UPower.devices.values.filter(d => d.ready && d.isPresent !== false && d.type !== UPowerDeviceType.LinePower && (d.percentage > 0 || d.isLaptopBattery)).map(d => ({
                 name: d.isLaptopBattery ? root.w.tr("This PC") : d.model || root.w.tr("Device"),
-                part: d.percentage,
+                // Without the backup power, like everywhere else
+                part: d.isLaptopBattery && root.w.services?.power?.hasBattery ? root.w.services.power.batteryPercent / 100 : d.percentage,
                 charging: d.state === UPowerDeviceState.Charging,
                 icon: d.isLaptopBattery ? "laptop" : d.type === UPowerDeviceType.Mouse || d.type === UPowerDeviceType.Touchpad ? "mouse" : d.type === UPowerDeviceType.Keyboard ? "keyboard" : d.type === UPowerDeviceType.GamingInput ? "sports_esports" : d.type === UPowerDeviceType.Phone ? "smartphone" : [UPowerDeviceType.Headset, UPowerDeviceType.Headphones].includes(d.type) ? "headphones" : "battery_full"
             }))

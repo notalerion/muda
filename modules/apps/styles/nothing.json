@@ -123,8 +123,14 @@
       "desktopIds": ["org.kde.partitionmanager", "org.gnome.DiskUtility"],
       "wmClasses": ["partitionmanager", "org.kde.partitionmanager", "gnome-disks"]
     },
+    "store": {
+      "name": "Store",
+      "icon": "muda-store",
+      "desktopIds": ["muda-store"],
+      "wmClasses": ["muda-store"]
+    },
     "software": {
-      "name": "Apps",
+      "name": "",
       "icon": "system-software-install",
       "desktopIds": ["org.manjaro.pamac.manager", "org.kde.discover"],
       "wmClasses": ["pamac-manager", "org.manjaro.pamac.manager", "plasma-discover", "org.kde.discover"]

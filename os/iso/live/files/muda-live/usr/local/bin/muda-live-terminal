@@ -1,6 +1,8 @@
 #!/bin/sh
-# A terminal as root over the installer. Shift+F10 and Ctrl+Alt+T open it too
-exec kitty --class muda-live-terminal --title "Terminal" --start-as=fullscreen sudo -H bash -c '
-cd
-echo "Tools: lsblk, cfdisk, gdisk, parted, gparted, cryptsetup, btrfs, testdisk, smartctl, nmtui. Close it to go back."
+# A terminal as root over the installer. Shift+F10 and Ctrl+Alt+T open it too. While the installer writes it can only look
+if pgrep -f 'muda-install run' >/dev/null; then
+    exec kitty --class muda-live-terminal --title "Terminal" --start-as=fullscreen sh -c '
+echo "Muda is being installed: this terminal can only look. Close it to go back."
 exec bash'
+fi
+exec kitty --class muda-live-terminal --title "Terminal" --start-as=fullscreen sudo -n /usr/local/bin/muda-live-root

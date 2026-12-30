@@ -123,7 +123,7 @@ VerticalFadeFlickable {
                     onClicked: root.nState.currentPageIdx = item.modelData.at
 
                     // One stop for Tab, the arrows go through the list
-                    activeFocusOnTab: tab && (item.isCurrentPage || item.index === 0 && !root.found.some(p => p.at === root.nState.currentPageIdx))
+                    activeFocusOnTab: tab && (activeFocus || item.isCurrentPage || item.index === 0 && !root.found.some(p => p.at === root.nState.currentPageIdx))
                     onActiveFocusChanged: {
                         if (activeFocus)
                             root.reveal(item);

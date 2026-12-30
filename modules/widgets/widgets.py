@@ -29,17 +29,12 @@ import local
 if __name__ == "__main__" and sys.argv[1:] and sys.argv[1] in local.WAYS:
     local.main(sys.argv[1:])
 
-import html
 import json
 import os
 import re
 import urllib.parse
-import urllib.request
-import xml.etree.ElementTree as ET
 from datetime import date, datetime, timedelta, timezone
-from email.utils import parsedate_to_datetime
 from pathlib import Path
-from zoneinfo import ZoneInfo, available_timezones
 
 LIMIT = 5 * 1024 * 1024
 HOME = Path.home()
@@ -52,11 +47,6 @@ class Problem(Exception):
 
 # --- Network ---
 
-class WebOnly(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return super().redirect_request(req, fp, code, msg, headers, web(newurl))
-
-
 def web(address):
     if urllib.parse.urlsplit(address).scheme not in ("http", "https"):
         raise Problem("Only web addresses can be read")
@@ -64,6 +54,12 @@ def web(address):
 
 
 def fetch(address):
+    import urllib.request  # here and not above, like html, xml and zoneinfo: `list` runs at every start
+
+    class WebOnly(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
+            return super().redirect_request(req, fp, code, msg, headers, web(newurl))
+
     ask = urllib.request.Request(web(address), headers={"User-Agent": "muda-widgets/1"})
     try:
         with urllib.request.build_opener(WebOnly).open(ask, timeout=12) as answer:
@@ -96,8 +92,9 @@ def widgets(shipped, own):
                 print(f"widgets: {file}: {e}", file=sys.stderr)
                 continue
             icon = next((str(file.parent / i) for i in ("icon.svg", "icon.png") if (file.parent / i).is_file()), "")
+            preview = file.parent / "preview.png"
             found[ident] = {"id": ident, "name": name, "description": str(w.get("description", "")), "sizes": ["medium"] if free else sizes, "symbol": str(w.get("symbol", "widgets")),
-                            "group": str(w.get("group", "")), "free": free, "width": measure[0], "height": measure[1], "grid": grid, "effect": str(w.get("effect", "")), "settings": settings, "icon": icon, "folder": str(file.parent), "user": user}
+                            "group": str(w.get("group", "")), "free": free, "width": measure[0], "height": measure[1], "grid": grid, "effect": str(w.get("effect", "")), "settings": settings, "icon": icon, "preview": str(preview) if preview.is_file() else "", "folder": str(file.parent), "user": user}
     # The user's widgets reach the kit as ../kit, like the shipped ones
     link, kit = Path(own) / "kit", Path(shipped) / "kit"
     if Path(own).is_dir() and (link.is_symlink() or not link.exists()) and (not link.is_symlink() or os.readlink(link) != str(kit)):
@@ -140,11 +137,15 @@ def pictures(folder, count):
 # --- News ---
 
 def words(text, most):
+    import html
     text = re.sub(r"<[^>]*>", " ", html.unescape(html.unescape(text or "")))  # last, so that no tag comes out of it
     return " ".join(text.split())[:most]
 
 
 def feed(address):
+    import html
+    import xml.etree.ElementTree as ET
+    from email.utils import parsedate_to_datetime
     data = fetch(address)
     if re.search(rb"<!(DOCTYPE|ENTITY)", data[:4096], re.I):
         raise Problem("This is not a news feed")
@@ -195,6 +196,7 @@ def when(value, params):
     at = datetime.strptime(value.rstrip("Z"), "%Y%m%dT%H%M%S")
     zone = timezone.utc if value.endswith("Z") else None
     if zone is None and params.get("TZID"):
+        from zoneinfo import ZoneInfo
         try:
             zone = ZoneInfo(params["TZID"].strip('"'))
         except (KeyError, ValueError, OSError):
@@ -298,6 +300,7 @@ def ics(place, first, last):
 # --- Clocks and matches ---
 
 def zones(names):
+    from zoneinfo import ZoneInfo, available_timezones
     known, out = sorted(available_timezones()), []
     for name in (n.strip() for n in names.split(",")):
         plain = name.lower().replace(" ", "_")

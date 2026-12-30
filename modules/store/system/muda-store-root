@@ -1,0 +1,322 @@
+#!/usr/bin/python3 -I
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""The part of the store that needs the administrator. Asked for through pkexec, one password per call.
+
+  muda-store-root install NAME...          packages of the system's own lists
+  muda-store-root needed NAME...           the same, noted as "came along with something else"
+  muda-store-root files NAME=FILE...       packages that the user built; NAME is what has to be in FILE, `+NAME` only came along
+  muda-store-root remove NAME...           and what nothing else needs any more
+  muda-store-root look NAME...             what `remove` would take, or why not. Needs no rights
+  muda-store-root kept                     the installed packages that always stay. Needs no rights
+
+It never fetches new lists: that is a whole update, modules/updates. It says one JSON object a line, the last one has "ok".
+`cancel` on its input, or the end of it, stops it as long as nothing was changed. After that it goes on to the end,
+also when the store is closed: half a transaction is worse than one nobody wanted.
+"""
+
+import importlib.machinery
+import importlib.util
+import json
+import os
+import pwd
+import re
+import shutil
+import signal
+import stat
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+sys.dont_write_bytecode = True  # nothing of root's is left beside the programs of the user
+LOCK, LOG = Path("/var/lib/pacman/db.lck"), Path("/var/log/muda-store.log")
+LISTS = Path(__file__).resolve().parents[3] / "os/packages"
+NAME = re.compile(r"[a-z0-9@_+][a-z0-9@._+-]{0,127}")
+# Without these it does not start, or nobody can log in or repair it. Libraries need no line: pacman keeps what others need
+KEPT = re.compile(r"base|filesystem|glibc|pacman|systemd.*|linux(-(lts|zen|hardened|rt|rt-lts|cachyos[a-z0-9-]*))?|linux-firmware.*|.*-ucode|mkinitcpio.*|dracut|booster"
+                  r"|grub|limine.*|refind|efibootmgr|shim-signed|cryptsetup|btrfs-progs|e2fsprogs|xfsprogs|lvm2|mdadm|snapper|timeshift"
+                  r"|sudo|polkit|dbus.*|bash|zsh|coreutils|util-linux|shadow|pam|networkmanager|iwd|wpa_supplicant|.*-keyring|.*-mirrorlist|archlinux-appstream-data"
+                  r"|hyprland|quickshell.*|xdg-desktop-portal.*|sddm|greetd.*|pipewire.*|wireplumber|mesa|nvidia.*|vulkan-(radeon|intel|nouveau)|python|qt6-(base|declarative|wayland|svg)|flatpak|muda.*")
+ENV = {"PATH": "/usr/bin:/usr/sbin:/bin:/sbin", "LC_ALL": "C.UTF-8", "HOME": "/root"}
+
+
+class Problem(Exception):
+    def __init__(self, word, detail=""):
+        super().__init__(word)
+        self.word, self.detail = word, detail
+
+
+class Stop:
+    """What the store says on the input"""
+
+    def __init__(self):
+        self.asked, self.late, self.proc, self.lock = False, False, None, threading.Lock()
+        threading.Thread(target=self.listen, daemon=True).start()
+
+    def listen(self):
+        for line in sys.stdin:
+            if line.strip() == "cancel":
+                break
+        with self.lock:
+            if self.late:
+                return
+            self.asked = True
+            if self.proc and self.proc.poll() is None:
+                os.killpg(self.proc.pid, signal.SIGINT)
+
+    def go(self):
+        """From here on nothing is stopped"""
+        with self.lock:
+            if self.asked:
+                raise Problem("cancelled")
+            self.late = True
+
+
+def tell(**what):
+    try:
+        print(json.dumps(what), flush=True)
+    except OSError:
+        pass  # the store was closed; the work goes on
+
+
+def ask(*args):
+    done = subprocess.run(["pacman", *args], capture_output=True, text=True, errors="replace", stdin=subprocess.DEVNULL, env=ENV)
+    return done.returncode, done.stdout, done.stderr
+
+
+def kept():
+    names = set()
+    for name in ("muda.txt", "system.txt"):
+        try:
+            names |= {x.split("#")[0].strip() for x in (LISTS / name).read_text().splitlines()}
+        except OSError:
+            pass
+    # Kernels, the shells people log in with, and what shows the login
+    needed = {str(p) for p in Path("/usr/lib/modules").glob("*/vmlinuz")}
+    needed |= {os.path.realpath(u.pw_shell) for u in pwd.getpwall() if (u.pw_uid == 0 or u.pw_uid >= 1000) and u.pw_shell}
+    needed.add(os.path.realpath("/etc/systemd/system/display-manager.service"))
+    for path in needed:
+        if os.path.exists(path):
+            names |= set(ask("-Qqo", "--", path)[1].split())
+    return names - {""}
+
+
+def trouble(text):
+    """pacman's last words as one of ours (the words of modules/store/PROTOCOL.md)"""
+    known = [("needed", r"breaks dependency"), ("conflict", r"unresolvable package conflicts|are in conflict"), ("files", r"exists in filesystem|conflicting files"),
+             ("space", r"not enough free disk space|No space left"), ("keys", r"signature|PGP|keyring|invalid or corrupted"),
+             ("stale", r"returned error: 404"), ("gone", r"target not found"), ("conflict", r"could not satisfy dependencies"),
+             ("offline", r"Could not resolve host|Failed to connect|timed out|Connection"), ("download", r"failed retrieving|failed to retrieve"),
+             ("locked", r"unable to lock database")]
+    word = next((w for w, find in known if re.search(find, text, re.I)), "other")
+    return Problem(word, "\n".join(x for x in text.splitlines() if re.match(r"error|::|warning|.*exists in filesystem", x))[-900:] or text[-600:])
+
+
+def caches():
+    return ask_conf("CacheDir") or ["/var/cache/pacman/pkg/"]
+
+
+def ask_conf(key):
+    return subprocess.run(["pacman-conf", key], capture_output=True, text=True, env=ENV).stdout.split()
+
+
+def pacman(stop, step, *args):
+    """Runs it and tells how far it is"""
+    lines, since, over, total, phase = [], time.time(), threading.Event(), 0, step
+    folders = caches()
+
+    def loaded():
+        found = 0
+        for folder in [p for c in folders for p in (Path(c), *Path(c).glob("download-*"))]:
+            try:
+                for f in os.scandir(folder):
+                    if ".pkg.tar" in f.name and not f.name.endswith(".sig") and f.is_file(follow_symlinks=False):
+                        s = f.stat(follow_symlinks=False)
+                        found += s.st_size if s.st_ctime >= since else 0
+            except OSError:
+                pass
+        return found
+
+    def watch():
+        while not over.wait(0.4):
+            if phase == "download" and total:
+                tell(phase="download", done=min(loaded(), total), total=total)
+
+    with stop.lock:
+        if stop.asked and not stop.late:
+            raise Problem("cancelled")
+        # A group of its own: what ends the store must not end pacman in the middle
+        proc = stop.proc = subprocess.Popen(["pacman", "--noconfirm", *args], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                            text=True, errors="replace", env=ENV, start_new_session=True, cwd="/")
+    threading.Thread(target=watch, daemon=True).start()
+    count = packages = 0
+    with open(LOG, "a") as log:
+        for line in proc.stdout:
+            log.write(line)
+            line = line.strip()
+            lines.append(line)
+            if m := re.match(r"Packages? \((\d+)\)", line):
+                packages = int(m[1])
+            elif m := re.match(r"Total Download Size:\s+([\d.,]+) (B|KiB|MiB|GiB)", line):
+                total = int(float(m[1].replace(",", "")) * 1024 ** ("B", "KiB", "MiB", "GiB").index(m[2]))
+            elif m := re.match(r"(?:\(\d+/\d+\) )?(?:upgrading|installing|reinstalling|downgrading|removing) (\S+?)\.\.\.", line):
+                count += 1
+                tell(phase=step, done=min(count, packages), total=packages, name=m[1])
+            elif "Running post-transaction hooks" in line:
+                tell(phase="finish", done=0, total=0)
+    over.set()
+    if proc.wait():
+        if stop.asked and not stop.late:
+            raise Problem("cancelled")
+        raise trouble("\n".join(lines[-80:]))
+
+
+def wait_lock(stop):
+    """Never two at once"""
+    end = time.time() + 900
+    while LOCK.exists():
+        if time.time() > end:
+            raise Problem("locked")
+        tell(phase="lock")
+        for _ in range(4):
+            time.sleep(0.5)
+            if stop.asked:
+                raise Problem("cancelled")
+
+
+def point(stop):
+    """A restore point, the way modules/updates makes it, where that takes a moment: snapper, not timeshift. Without one it goes on"""
+    if stop.asked:
+        raise Problem("cancelled")
+    path = Path(__file__).resolve().parents[2] / "updates/system/muda-update"
+    try:
+        loader = importlib.machinery.SourceFileLoader("muda_update", str(path))
+        update = importlib.util.module_from_spec(importlib.util.spec_from_loader("muda_update", loader))
+        loader.exec_module(update)
+        if update.kind() == "snapper":
+            update.TITLE = "Muda: before a change in the store"
+            tell(phase="finish", point=update.point())
+    except Exception as e:  # also what the other program calls a Problem
+        tell(phase="", point="", detail=f"no restore point: {type(e).__name__}: {e} {getattr(e, 'detail', '')}"[:300])
+
+
+def fresh():
+    """Lists newer than the programs: installing one now, or what it needs, is half an update"""
+    if not any(Path("/var/lib/pacman/sync").glob("*.db")):
+        raise Problem("stale", "no lists yet")
+    held = set(ask_conf("IgnorePkg"))
+    if waiting := [x for x in ask("-Qu")[1].splitlines() if x and "[ignored]" not in x and x.split()[0] not in held]:
+        raise Problem("stale", "\n".join(waiting[:20]))
+
+
+def install(stop, names, needed):
+    fresh()
+    for n in names:
+        if "/" in n or ask("-Si", "--", n)[0]:
+            raise Problem("gone", n)
+    how = ["-S", "--needed", *(["--asdeps"] if needed else [])]
+    wait_lock(stop)
+    pacman(stop, "download", *how, "-w", "--", *names)
+    wait_lock(stop)
+    stop.go()
+    pacman(stop, "install", *how, "--", *names)
+
+
+def files(stop, given):
+    """What the user built is copied first: a file that its owner can still change is not looked at, it is read once"""
+    user = int(os.environ.get("PKEXEC_UID") or os.environ.get("SUDO_UID") or -1)
+    fresh()
+    guard = kept()
+    with tempfile.TemporaryDirectory(prefix="muda-store-", dir="/var/tmp") as place:
+        ready, extra = [], []
+        for one in given:
+            name, _, path = one.partition("=")
+            along, name = name.startswith("+"), name.removeprefix("+")
+            if not NAME.fullmatch(name) or not path.startswith("/") or not re.search(r"\.pkg\.tar(\.\w+)?$", path):
+                raise Problem("request", one)
+            fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+            with os.fdopen(fd, "rb") as source:
+                s = os.fstat(source.fileno())
+                if not stat.S_ISREG(s.st_mode) or s.st_uid != user:
+                    raise Problem("request", path)
+                target = Path(place) / f"{len(ready)}-{Path(path).name}"
+                with open(target, "xb") as copy:
+                    shutil.copyfileobj(source, copy)
+            code, out, err = ask("-Qp", "--", str(target))
+            if code or out.split()[:1] != [name]:
+                raise Problem("changed", err or out)
+            # A package made by a stranger must not take the place of one of the system
+            if KEPT.fullmatch(name) or name in guard:
+                raise Problem("protected", name)
+            ready.append(str(target))
+            extra += [name] if along else []
+        wait_lock(stop)
+        point(stop)
+        stop.go()
+        pacman(stop, "install", "-U", "--", *ready)
+        if extra:
+            ask("-D", "--asdeps", "--", *extra)
+
+
+def look(names):
+    code, out, err = ask("-Rs", "--print", "--print-format", "%n", "--", *names)
+    if code:
+        raise trouble(out + err)
+    guard = kept()
+    if bad := [n for n in out.split() if KEPT.fullmatch(n) or n in guard]:
+        raise Problem("protected", " ".join(bad))
+    return out.split()
+
+
+def remove(stop, names):
+    more = set(look(names)) - set(names)
+    wait_lock(stop)
+    if more:
+        point(stop)
+    stop.go()
+    pacman(stop, "remove", "-Rs", "--", *names)
+
+
+def main(args):
+    os.umask(0o022)
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    signal.signal(signal.SIGHUP, signal.SIG_IGN)
+    verb, things = args[0] if args else "", args[1:]
+    if verb not in ("install", "needed", "files", "remove") or not things or len(things) > 500:
+        raise Problem("request")
+    if verb != "files" and not all(NAME.fullmatch(n) for n in things):
+        raise Problem("request")
+    stop = Stop()
+    tell(phase="lock" if LOCK.exists() else "")
+    if verb == "files":
+        files(stop, things)
+    elif verb == "remove":
+        remove(stop, things)
+    else:
+        install(stop, things, verb == "needed")
+
+
+if __name__ == "__main__":
+    if sys.argv[1:2] == ["kept"]:
+        names = kept()
+        tell(ok=True, kept=[n for n in ask("-Qq")[1].split() if KEPT.fullmatch(n) or n in names])
+        sys.exit()
+    if sys.argv[1:2] == ["look"] and sys.argv[2:] and all(NAME.fullmatch(n) for n in sys.argv[2:]):
+        try:
+            tell(ok=True, removes=look(sys.argv[2:]))
+        except Problem as e:
+            tell(ok=False, error=e.word, detail=e.detail)
+        sys.exit()
+    if os.geteuid():
+        sys.exit("muda-store-root: needs the administrator")
+    try:
+        main(sys.argv[1:])
+        tell(ok=True)
+    except Problem as e:
+        tell(ok=False, error=e.word, detail=e.detail)
+        sys.exit(1)
+    except Exception as e:
+        tell(ok=False, error="other", detail=f"{type(e).__name__}: {e}")
+        sys.exit(1)

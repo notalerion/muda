@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Runs one of the .py files beside this one and hands over its answer, one call after the other.
+// Runs one of the .py files beside this one, or another program, and hands over its answer, one call after the other.
 // Same file in shell/profiles/services and prototype/profiles/services.
 pragma ComponentBehavior: Bound
 
@@ -38,7 +38,8 @@ Scope {
         proc.last = { ok: false, error: "No answer" };
         root.queue = root.queue.slice(1);
         root.running = proc.task.args[0];
-        proc.command = ["python3", Qt.resolvedUrl(root.script).toString().replace(/^file:\/\//, ""), ...proc.task.args];
+        const program = Qt.resolvedUrl(root.script).toString().replace(/^file:\/\//, "");
+        proc.command = [...(program.endsWith(".py") ? ["python3"] : []), program, ...proc.task.args];
         proc.running = true;
     }
 

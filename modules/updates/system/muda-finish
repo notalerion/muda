@@ -1,0 +1,188 @@
+#!/usr/bin/python3 -I
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""What the installation could not do without internet: programs, drivers, services, groups. Run by muda-finish.service
+as root, at the start and whenever a network comes up; may be cut off at any time and run again.
+
+  /var/lib/muda/finish.json   what is left, written by os/installer/muda-install; gone when all is done. Any key may be missing:
+      { "packages": [], "choices": ["code"], "services": ["x.service"], "groups": [], "chwd": true }
+  /run/muda/finish.json       how far it is, for the desktop (services/updates.qml): state is waiting, working, done or failed
+"""
+
+import fcntl
+import glob
+import importlib.machinery
+import importlib.util
+import json
+import os
+import re
+import socket
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+JOB, STATE = Path("/var/lib/muda/finish.json"), Path("/run/muda/finish.json")
+LISTS = HERE.parents[2] / "os/packages"
+
+sys.dont_write_bytecode = True
+_loader = importlib.machinery.SourceFileLoader("muda_update", str(HERE / "muda-update"))
+update = importlib.util.module_from_spec(importlib.util.spec_from_loader("muda_update", _loader))
+_loader.exec_module(update)
+update.STATUS, update.LOG, update.TITLE = STATE, Path("/var/log/muda-finish.log"), "Before the rest of the installation"
+tell, Problem = update.tell, update.Problem
+
+
+def online():
+    servers = re.findall(r"^Server\s*=\s*(https?)://([^/\s:]+)", "".join(Path(p).read_text() for p in glob.glob("/etc/pacman.d/*mirrorlist")), re.M)
+    for kind, host in servers[:4]:
+        try:
+            socket.create_connection((host, 443 if kind == "https" else 80), 5).close()
+            return True
+        except OSError:
+            continue
+    return False
+
+
+def names(job):
+    found = list(job.get("packages") or [])
+    for choice in job.get("choices") or []:
+        file = LISTS / f"choice-{choice}.txt"
+        if re.fullmatch(r"[a-z]+", str(choice)) and file.is_file():
+            found += [x.strip() for x in file.read_text().splitlines() if x.strip() and not x.startswith("#")]
+    return list(dict.fromkeys(found))
+
+
+def repair(job):
+    """A pacman that was cut off, by a power cut or the end of this service, leaves its lock behind, and maybe a package that
+    is half there: files on the disk, but no description. That one is installed again over its files"""
+    if not update.LOCK.exists():
+        return
+    for maps in glob.glob("/proc/[0-9]*/maps"):
+        try:
+            if "libalpm" in Path(maps).read_text():
+                raise Problem("locked")
+        except OSError:
+            continue
+    half = [d for d in Path("/var/lib/pacman/local").iterdir() if d.is_dir() and not (d / "desc").exists()]
+    if half:
+        job["packages"] = [*(job.get("packages") or []), *(d.name.rsplit("-", 2)[0] for d in half)]
+        job["over"] = True
+        save(job)
+        for folder in half:
+            update.shutil.rmtree(folder)
+    update.LOCK.unlink(missing_ok=True)
+
+
+def packages(job):
+    """Everything in one transaction. A name that no longer exists is left out and told"""
+    wanted = names(job)
+    if not wanted:
+        return
+    if "point" not in job:
+        tell(step="point")
+        try:
+            job["point"] = update.point()
+        except Problem as e:
+            print("no restore point:", e.detail)
+            job["point"] = ""
+        save(job)
+    tell(point=job["point"])
+    while wanted:
+        code, text, _ = update.upgrade("--needed", *(["--overwrite", "*"] if job.get("over") else []), "--", *wanted, env={"SNAP_PAC_SKIP": "y", "SKIP_AUTOSNAP": "1"} if job["point"] else None)
+        gone = [n for n in re.findall(r"target not found: (\S+)", text) if n in wanted]
+        if not code:
+            return
+        if not gone:
+            raise update.trouble(text)
+        wanted = [n for n in wanted if n not in gone]
+        job["missing"] = [*job.get("missing", []), *gone]
+
+
+def drivers(job):
+    if not job.get("chwd") or not update.shutil.which("chwd"):
+        return
+    tell(step="finish", name="", done=0, total=0)
+    code, out, err = update.run("chwd", "-a")
+    with open(update.LOG, "a") as log:
+        log.write(f"{out}\n{err}\n")
+    if code:
+        raise Problem("offline" if not online() else "drivers", (err or out)[-600:])
+    job["restart"] = True
+
+
+def units(job):
+    tell(step="finish", name="", done=0, total=0)
+    for unit in job.get("services") or []:
+        if update.run("systemctl", "enable", "--now", "--", unit)[0]:
+            job["missing"] = [*job.get("missing", []), unit]
+
+
+def groups(job):
+    first = next((x.split(":")[0] for x in Path("/etc/passwd").read_text().splitlines() if 1000 <= int(x.split(":")[2]) < 60000), None)
+    for group in job.get("groups") or []:
+        update.run("groupadd", "-r", "-f", "--", group)
+        if first:
+            update.must("groups", "usermod", "-aG", group, "--", first)
+        job["restart"] = True
+
+
+def battery():
+    """The backup power of computers with a battery has a part that belongs to root (modules/devices/system)"""
+    parts = HERE.parents[1] / "devices/system"
+    here, there = parts / "muda-low", Path("/usr/local/lib/muda/muda-low")
+    if glob.glob("/sys/class/power_supply/BAT*") and here.is_file() and not (there.is_file() and there.read_bytes() == here.read_bytes()):
+        update.run(str(parts / "setup"), "install")
+
+
+def save(job):
+    update.write(JOB, job)
+    with open(JOB) as f:
+        os.fsync(f.fileno())
+
+
+def finish():
+    job = json.loads(JOB.read_text())
+    if not any(job.get(k) for k in ("packages", "choices", "chwd", "services", "groups")):
+        JOB.unlink()
+        return
+    # For the sentence that tells what comes
+    tell(state="waiting", step="", name="", done=0, total=0, error="", detail="", choices=job.get("choices") or [], drivers=bool(job.get("chwd")), missing=[], restart=False, point="")
+    if not online():
+        return
+    tell(state="working", step="start")
+    repair(job)
+    # Each part leaves the list as soon as it is done
+    for part, keys in ((packages, ("packages", "choices")), (drivers, ("chwd",)), (units, ("services",)), (groups, ("groups",))):
+        if any(job.get(k) for k in keys):
+            part(job)
+            for key in keys:
+                job.pop(key, None)
+            save(job)
+    restart = bool(job.get("restart")) or not Path("/usr/lib/modules", os.uname().release).is_dir()
+    tell(state="done", step="", name="", missing=job.get("missing", []), restart=restart)
+    JOB.unlink()
+
+
+def main():
+    os.umask(0o022)
+    for folder in (update.RUN, update.KEPT):
+        folder.mkdir(mode=0o755, exist_ok=True)
+    with update.lock_file() as lock:  # the updates of the desktop hold the same one
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        battery()
+        if not JOB.exists():
+            return
+        try:
+            finish()
+        except Problem as e:
+            # The connection went away, or it is a page to sign in: the next one starts this again
+            tell(state="waiting" if e.word == "offline" else "failed", error=e.word, detail=e.detail)
+            print(f"{e.word}: {e.detail}")
+        except Exception as e:
+            tell(state="failed", error="other", detail=f"{type(e).__name__}: {e}")
+            raise
+
+
+if __name__ == "__main__":
+    if os.geteuid():
+        sys.exit("muda-finish: needs the administrator")
+    main()

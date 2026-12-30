@@ -359,7 +359,7 @@ Item {
             anchors.horizontalCenter: parent.horizontalCenter
             text: "00"
             px: 64
-            color: contentRoot.theme.mute
+            color: contentRoot.theme.grey
         }
 
         GlyphLabel {

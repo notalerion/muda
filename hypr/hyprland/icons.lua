@@ -1,6 +1,6 @@
 -- SPDX-License-Identifier: GPL-3.0-or-later
 --
--- Icon file of a window's app for the title bar. The shell decides (AppIcons.qml and app_icons.py)
+-- Icon file of a window's app for the title bar. The shell decides (AppIcons.qml and plugins/muda-core)
 -- and writes app-icons.json, so the same app has the same picture everywhere. This only reads it.
 -- No file yet, or an app that is not in it: no icon.
 

@@ -94,7 +94,9 @@ PanelWindow {
             return "";
         const rawTitle = String(chosen.title ?? "").trim();
         const rawApp = String(chosen.appId ?? "").trim();
-        const shortApp = rawApp.includes(".") ? rawApp.split(".").pop() : rawApp;
+        // The name people know, else what the window calls itself
+        const known = String((rawApp !== "" ? root.services?.apps?.identity?.(rawApp)?.name : "") ?? "");
+        const shortApp = known !== "" && known !== rawApp ? known : rawApp.includes(".") ? rawApp.split(".").pop() : rawApp;
         if (shortApp !== "" && rawTitle !== "" && rawTitle.toLowerCase() !== shortApp.toLowerCase())
             return `${shortApp} · ${rawTitle}`;
         return rawTitle !== "" ? rawTitle : shortApp;
@@ -110,6 +112,16 @@ PanelWindow {
     readonly property int batteryPercent: Math.max(0, Math.min(100, Math.round(Number(root.services?.power?.batteryPercent ?? 100))))
     readonly property bool batteryCharging: Boolean(root.services?.power?.charging)
     readonly property bool batteryLow: !root.batteryCharging && root.batteryPercent < 15
+    // Backup power: { on, shortText, togglePanel }, null without a battery
+    readonly property var reserve: root.services?.power?.reserve ?? null
+    readonly property bool backup: Boolean(root.reserve?.on)
+
+    function openBattery(): void {
+        if (root.backup)
+            root.reserve.togglePanel(root.screenNameKey, root.vertical ? "left" : "top");
+        else
+            root.bus.toggle("quickSettings", root.screenNameKey);
+    }
     readonly property string powerProfile: String(root.services?.power?.profile ?? "balanced")
     readonly property int powerProfileRank: root.powerProfile === "performance"
         ? 2
@@ -862,7 +874,18 @@ PanelWindow {
                                 color: pal.fg
                             }
 
+                            // Backup power: the one red point, and the minutes in place of the percent
                             Rectangle {
+                                visible: root.backup
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 7
+                                height: 7
+                                radius: 3.5
+                                color: pal.danger
+                            }
+
+                            Rectangle {
+                                visible: !root.backup
                                 anchors.verticalCenter: parent.verticalCenter
                                 width: 22
                                 height: 11
@@ -885,11 +908,11 @@ PanelWindow {
 
                             GlyphLabel {
                                 anchors.verticalCenter: parent.verticalCenter
-                                width: fullBatteryMeasure.implicitWidth
+                                width: root.backup ? undefined : fullBatteryMeasure.implicitWidth
                                 horizontalAlignment: Text.AlignHCenter
-                                text: String(root.batteryPercent)
+                                text: root.backup ? root.reserve.shortText.replace(/m$/, " min").toUpperCase() : String(root.batteryPercent)
                                 px: barBody.metaPx
-                                color: root.batteryLow ? pal.danger : pal.fg
+                                color: root.batteryLow && !root.backup ? pal.danger : pal.fg
                             }
 
                             GlyphLabel {
@@ -904,7 +927,7 @@ PanelWindow {
                         MouseArea {
                             anchors { fill: parent; margins: -3 }
                             cursorShape: Qt.PointingHandCursor
-                            onClicked: root.bus.toggle("quickSettings", root.screenNameKey)
+                            onClicked: root.openBattery()
                         }
                     }
                 }
@@ -1112,7 +1135,7 @@ PanelWindow {
                 // Vertical battery capsule
                 Rectangle {
                     objectName: "menu:battery"
-                    visible: root.hasBattery
+                    visible: root.hasBattery && !root.backup
                     anchors.horizontalCenter: parent.horizontalCenter
                     width: 11
                     height: 22
@@ -1127,6 +1150,31 @@ PanelWindow {
                         y: parent.height - 2.5 - height
                         radius: 3
                         color: root.batteryLow ? pal.danger : pal.fg
+                    }
+                }
+
+                Column {
+                    visible: root.backup
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    spacing: 4
+
+                    Rectangle {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        width: 7
+                        height: 7
+                        radius: 3.5
+                        color: pal.danger
+                    }
+                    GlyphLabel {
+                        text: root.reserve?.shortText ?? ""
+                        px: 11
+                        color: pal.fg
+
+                        MouseArea {
+                            anchors { fill: parent; margins: -6 }
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: root.openBattery()
+                        }
                     }
                 }
 

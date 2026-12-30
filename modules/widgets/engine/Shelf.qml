@@ -16,6 +16,20 @@ Item {
 
     signal done()
 
+    // One preview after the other, each in a picture of its own: the first time a shader is drawn it is compiled, and all
+    // of them in one picture let the whole shell stand
+    property var waiting: []
+
+    FrameAnimation {
+        running: root.waiting.length > 0
+        onTriggered: {
+            if (currentFrame % 2)
+                return;
+            root.waiting[0].turn = true;
+            root.waiting = root.waiting.slice(1);
+        }
+    }
+
     Row {
         id: head
 
@@ -65,6 +79,13 @@ Item {
             id: cell
 
             required property var modelData
+            property bool turn: false
+
+            Component.onCompleted: {
+                if (!cell.modelData.preview)
+                    root.waiting = [...root.waiting, cell];
+            }
+            Component.onDestruction: root.waiting = root.waiting.filter(c => c !== cell)
 
             width: grid.cellWidth
             height: grid.cellHeight
@@ -97,19 +118,33 @@ Item {
                         }
                     }
 
-                    Card {
-                        readonly property size whole: root.engine.measure(cell.modelData.id, cell.modelData.sizes[0])
+                    // Those whose shaders take a second and more without a good graphics card (README.md)
+                    Image {
+                        anchors.fill: parent
+                        asynchronous: true
+                        fillMode: Image.PreserveAspectFit
+                        mipmap: true
+                        source: cell.modelData.preview ? "file://" + cell.modelData.preview : ""
+                    }
+                    Loader {
+                        anchors.fill: parent
+                        active: cell.turn && !cell.modelData.preview
+                        sourceComponent: Item {
+                            Card {
+                                readonly property size whole: root.engine.measure(cell.modelData.id, cell.modelData.sizes[0])
 
-                        engine: root.engine
-                        key: "shelf"
-                        screen: root.screen
-                        trial: ({ id: cell.modelData.id, size: cell.modelData.sizes[0] })
-                        live: true
-                        onDesktop: true
-                        dress: "card"
-                        zoom: Math.min(1, (stage.width - 12) / whole.width, (stage.height - 12) / whole.height)
-                        x: (stage.width - shownWidth) / 2
-                        y: (stage.height - shownHeight) / 2
+                                engine: root.engine
+                                key: "shelf"
+                                screen: root.screen
+                                trial: ({ id: cell.modelData.id, size: cell.modelData.sizes[0] })
+                                live: true
+                                onDesktop: true
+                                dress: "card"
+                                zoom: Math.min(1, (stage.width - 12) / whole.width, (stage.height - 12) / whole.height)
+                                x: (stage.width - shownWidth) / 2
+                                y: (stage.height - shownHeight) / 2
+                            }
+                        }
                     }
                 }
                 Txt {

@@ -20,7 +20,9 @@ Item {
     readonly property var on: root.app.now.find(d => d.serial === root.disk) ?? null
     readonly property var part: root.on?.partitions.find(p => p.start === root.start) ?? null
     readonly property var hole: root.on && !root.part ? root.on.gaps.find(g => g.start === root.start) ?? null : null
-    readonly property var limits: root.doing === "new" ? [64 * Steps.MIB, root.hole?.size ?? 0] : root.part ? [Steps.smallest(root.part), root.part.size + (root.on.gaps.find(g => Math.abs(g.start - root.part.start - root.part.size) < Steps.MIB)?.size ?? 0)] : [0, 0]
+    // What "muda-install room" says of the chosen part; null while it looks
+    property var room: null
+    readonly property var limits: root.doing === "new" ? [64 * Steps.MIB, root.hole?.size ?? 0] : root.doing === "resize" && root.room ? [root.room.why ? root.part.size : root.room.min, root.room.max] : [0, 0]
 
     // At first the biggest free space, else the first part
     Component.onCompleted: {
@@ -40,11 +42,12 @@ Item {
         root.hint = "";
     }
     function add(step: var): void {
-        const why = root.app.add(Object.assign({ disk: root.disk }, root.part ? { part: root.part.id } : {}, step));
-        if (!why)
-            root.doing = "";
-        root.hint = T.tr(why);
-        root.hold();
+        root.app.add(Object.assign({ disk: root.disk }, root.part ? { part: root.part.part } : {}, step), why => {
+            if (!why)
+                root.doing = "";
+            root.hint = T.tr(why);
+            root.hold();
+        });
     }
     // The button that was used may be gone: the keyboard goes to the first one that is there
     function hold(): void {
@@ -59,6 +62,8 @@ Item {
     function why(what: string): string {
         if (!root.on)
             return "Choose a part or a free space first";
+        if (root.app.asking)
+            return "One moment";
         if (root.on.why)
             return root.on.why;
         if (what === "table")
@@ -72,9 +77,9 @@ Item {
         if (!root.part)
             return "";
         if (what === "resize")
-            return root.part.fresh ? "It is new: delete it and make it as big as you like" : root.part.cannot?.resize || (["ntfs", "ext4", "btrfs"].includes(root.part.fs) ? root.limits[0] < root.part.size || root.limits[1] > root.part.size ? "" : "There is no room to make it smaller or larger" : "Only NTFS, ext4 and btrfs can change their size");
+            return root.part.fresh ? "It is new: delete it and make it as big as you like" : root.part.cannot.resize;
         if (what === "lock")
-            return root.part.lock ? "" : !root.part.fresh ? "Only a new or formatted part can be locked" : ["/efi", "/boot"].includes(root.part.use) ? "EFI and /boot stay open: the PC starts from them" : ["btrfs", "ext4", "swap"].includes(root.part.fs) ? "" : "Only btrfs, ext4 and swap can be locked";
+            return !root.part.fresh ? "Only a new or formatted part can be locked" : root.part.lock ? "" : ["/efi", "/boot"].includes(root.part.use) ? "EFI and /boot stay open: the PC starts from them" : ["btrfs", "ext4", "swap"].includes(root.part.fs) ? "" : "Only btrfs, ext4 and swap can be locked";
         if (root.part.cannot?.[what])
             return root.part.cannot[what];
         if (what === "use" && !root.part.fresh && root.part.windows)
@@ -84,7 +89,7 @@ Item {
     function press(what: string): void {
         root.hint = "";
         if (what === "usual") {
-            root.add({ do: what, start: root.start, lock: true, id: root.app.todo.length * 3 + 1 });
+            root.add({ do: what, start: root.start, });
             return;
         }
         if (what === "delete" || what === "lock") {
@@ -92,25 +97,32 @@ Item {
             return;
         }
         root.doing = what;
+        if (what === "resize") {
+            const start = root.start;
+            root.room = null;
+            root.app.measure(root.on, root.part, told => {
+                if (root.doing === "resize" && root.start === start)
+                    root.room = told;
+            });
+        }
         root.size = what === "new" ? root.limits[1] : root.part?.size ?? 0;
         if (what === "name")
             title.value = root.part.label;
         Qt.callLater(root.ready);
     }
     function ready(): void {
-        const first = root.doing === "name" ? title.input : root.doing === "new" || root.doing === "resize" ? amount.input : cancel;
+        const first = root.doing === "name" ? title.input : root.doing === "new" ? amount.input : cancel;
         first.forceActiveFocus();
     }
     // Why the answer cannot be taken
-    readonly property string wrong: root.doing === "new" || root.doing === "resize" ? (root.size < root.limits[0] ? T.tr("At least %1", root.app.human(root.limits[0])) : root.size > root.limits[1] ? T.tr("At most %1", root.app.human(root.limits[1])) : root.doing === "resize" && root.size === root.part?.size ? T.tr("Move the slider or type a size") : "") : ""
+    readonly property string wrong: root.doing === "resize" && !root.room ? T.tr("Looking how small it can get. This takes up to a minute") : root.doing === "new" || root.doing === "resize" ? (root.size < root.limits[0] ? T.tr("At least %1", root.app.human(root.limits[0])) : root.size > root.limits[1] ? T.tr("At most %1", root.app.human(root.limits[1])) : root.doing === "resize" && root.size === root.part?.size ? T.tr("Move the slider or type a size") : "") : ""
 
     function take(): void {
         if (root.wrong)
             return;
-        const size = Math.min(Steps.whole(root.limits[1]), Math.round(root.size / Steps.MIB) * Steps.MIB), what = root.doing;
+        const size = Math.min(Steps.whole(root.limits[1]), Math.max(Math.ceil(root.limits[0] / Steps.MIB), Math.round(root.size / Steps.MIB)) * Steps.MIB), what = root.doing;
         if (what === "new") {
-            const id = `new${root.app.todo.length * 3 + 1}`, from = root.start;
-            root.add({ do: "new", start: from, size: size, fs: root.fs, id: id });
+            root.add({ do: "new", start: root.start, size: size, fs: root.fs });
         } else if (what === "resize")
             root.add({ do: what, size: size });
         else if (what === "format")
@@ -122,7 +134,7 @@ Item {
     }
     function use(id: string): void {
         const fits = Steps.fits[id] ?? (id ? ["btrfs", "ext4"] : null);
-        if (fits && !fits.includes(root.part.fs))
+        if (fits && !fits.map(f => f === "fat32" ? "vfat" : f).includes(root.part.fs))
             root.hint = T.tr("%1 needs %2. Format it first", T.tr(Steps.uses[id]), fits.map(f => Steps.kinds[f]).join(T.tr(" or ")));
         else if (["/", "/boot"].includes(id) && !root.part.fresh)
             root.hint = T.tr("What is in it now would mix with Muda. Format it first");
@@ -226,7 +238,7 @@ Item {
 
                                 Repeater {
                                     // Name and what is on it, size, free, kind, use
-                                    model: row.modelData.free ? [T.tr("Free space"), "", root.app.human(row.modelData.size), "", "", ""] : [row.modelData.label || T.tr(row.modelData.what), row.modelData.label ? T.tr(row.modelData.what) : "", root.app.human(row.modelData.size), row.modelData.used === null || row.modelData.used === undefined ? "" : T.tr("%1 free", root.app.human(row.modelData.size - row.modelData.used)), Steps.kinds[row.modelData.fs] ?? "", row.modelData.use ? T.tr(Steps.uses[row.modelData.use]) + (row.modelData.lock ? ", " + T.tr("locked") : "") : ""]
+                                    model: row.modelData.free ? [T.tr("Free space"), "", root.app.human(row.modelData.size), "", "", ""] : [row.modelData.label || T.tr(row.modelData.what), row.modelData.label ? T.tr(row.modelData.what) : "", root.app.human(row.modelData.size), row.modelData.used === null || row.modelData.used === undefined ? "" : T.tr("%1 free", root.app.human(row.modelData.size - row.modelData.used)), Steps.names[row.modelData.fs] ?? "", row.modelData.use ? T.tr(Steps.uses[row.modelData.use]) + (row.modelData.lock ? ", " + T.tr("locked") : "") : ""]
 
                                     Words {
                                         required property int index
@@ -246,17 +258,17 @@ Item {
                 }
             }
             Words {
-                visible: !root.aside && root.app.todo.length > 0
+                visible: !root.aside && root.app.past.length > 0
                 text: T.tr("What will happen")
                 font.weight: Font.Medium
             }
             Todo {
-                visible: !root.aside && root.app.todo.length > 0
-                says: root.app.result.says
+                visible: !root.aside && root.app.past.length > 0
+                says: root.app.says
             }
             Undo {
                 app: root.app
-                visible: !root.aside && root.app.todo.length > 0
+                visible: !root.aside && root.app.past.length > 0
             }
         }
     }
@@ -290,12 +302,12 @@ Item {
                 text: root.doing === "table" ? T.tr("%1 gets a new table. Everything on it is lost.", root.app.called(root.on)) + " " + root.app.content(root.on)
                     : root.doing === "format" ? T.tr("Everything in this part is lost. Format it with:")
                     : root.doing === "use" ? T.tr("What is this part used for?")
-                    : root.doing === "resize" ? T.tr("What is in it stays. From %1 to %2:", root.app.human(root.limits[0]), root.app.human(root.limits[1])) : ""
+                    : root.doing === "resize" ? (root.room ? (root.room.why ? T.tr(root.room.why) + ". " : "") + T.tr("What is in it stays. From %1 to %2:", root.app.human(root.limits[0]), root.app.human(root.limits[1])) + " " : "") + T.tr(Steps.danger(root.part)) + "." : ""
                 visible: text !== ""
                 font.pixelSize: 14
             }
             Row {
-                visible: root.doing === "new" || root.doing === "resize"
+                visible: root.doing === "new" || root.doing === "resize" && !!root.room
                 width: parent.width
                 spacing: 18
 

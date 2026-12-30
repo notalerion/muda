@@ -66,6 +66,7 @@ tagged_rule(opaque_tag, {
     "org.quickshell",                -- Quickshell
     "muda-task-manager",             -- modules/task-manager
     "muda-services",                 -- modules/services
+    "muda-store",                    -- modules/store
     "muda-(calculator|notepad|properties)", -- modules/twins
     "muda-filetools",                -- modules/filetools
     "feh|imv|swappy",                -- Image viewers
@@ -87,6 +88,7 @@ tagged_rule(float_tag, {
     "org.quickshell",                     -- Quickshell
     "muda-task-manager",                  -- modules/task-manager
     "muda-services",                      -- modules/services
+    "muda-store",                         -- modules/store
     "muda-(calculator|notepad|properties)", -- modules/twins
     "muda-filetools",                -- modules/filetools
 }, "class")

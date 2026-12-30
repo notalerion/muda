@@ -9,7 +9,7 @@
 # Never on the real GPU: many sandboxes at once made its driver reset, which hits the
 # real desktop. Hyprland needs a render node all the same, so the only one it may have is
 # that of the kernel's vgem module, which has no hardware (root loads it: modprobe vgem).
-# At most three sessions run at once, and none next to another with under 7 GB of free memory:
+# At most nine sessions run at once, and none next to another with under 7 GB of free memory:
 # drawing on the CPU takes up to 2 GB each, and the owner works on this machine.
 #
 # With MUDA_SESSION_LIMIT=SECONDS it is stopped (status 124) after that time. Waiting for a
@@ -25,6 +25,7 @@ set -euo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 here=$root/tools/nested
+main=$(dirname "$(realpath -m "$root/build")") # the copy of an agent (tools/tree) shares build/ with the main tree
 config=$here/hyprland.lua
 
 while (($#)); do
@@ -53,13 +54,13 @@ done
 mkdir -p "$root/build/nested" "$root/build/shots"
 
 # The lock lasts as long as the session, because its programs inherit it
-alone() { for n in {1..4}; do flock -n "$root/build/nested/session.$n.lock" true || return 1; done; }
+alone() { for n in {1..9}; do flock -n "$root/build/nested/session.$n.lock" true || return 1; done; }
 place=
 for i in {1..3000}; do
     ((i != 5)) || echo "session: waiting for a place" >&2
     # Next to other sessions only with 7 GB free; one alone always starts
     if (($(awk '/^MemAvailable/{print $2}' /proc/meminfo) < 7000000)) && ! alone; then sleep 0.2; continue; fi
-    for n in {1..4}; do
+    for n in {1..9}; do
         exec 9>"$root/build/nested/session.$n.lock"
         flock -n 9 && { place=$n; break 2; }
     done
@@ -80,7 +81,7 @@ exec timeout --kill-after=5 "$limit" bwrap \
     --tmpfs /run --tmpfs /tmp --tmpfs /home --tmpfs /root \
     --perms 0700 --dir /run/nested --perms 0700 --dir /run/kwin --file 3 /run/muda-nested \
     --dir /home/user --ro-bind-data 4 /etc/passwd \
-    --ro-bind "$root" "$root" --bind "$root/build" "$root/build" \
+    --ro-bind "$main" "$main" --bind "$main/build" "$main/build" --ro-bind "$root/tools" "$root/tools" \
     --chdir "$dir" \
     --clearenv --setenv LIBGL_ALWAYS_SOFTWARE 1 --setenv VK_LOADER_DRIVERS_SELECT '*lvp*' \
     "${own_qs[@]}" --setenv PATH "$here/bin:$qs_path/usr/bin" --setenv HOME /home/user --setenv USER user --setenv SHELL /bin/bash \

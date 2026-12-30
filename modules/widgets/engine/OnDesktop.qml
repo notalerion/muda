@@ -68,22 +68,45 @@ Variants {
         readonly property string screenName: win.modelData.split(" ").slice(2).join(" ")
         readonly property var own: Quickshell.screens.find(s => s.name === win.screenName) ?? Quickshell.screens[0]
 
-        // Only a text field needs the keyboard: while the pointer is on one, and while one is written in. Else a window
-        // that opens gets none from Hyprland, as this one could have it
-        property bool overText: false
+        // Only a text field needs the keyboard, from the press on it until something else has it. Else a window that opens gets
+        // none from Hyprland, as this one could have it
+        property bool asking: false
         readonly property bool writing: cards.Window.active && root.isText(cards.Window.activeFocusItem)
+
+        onWritingChanged: win.asking = false
+
+        Timer {
+            running: win.asking
+            interval: 500
+            onTriggered: win.asking = false
+        }
 
         // After a note the keyboard stays in it, also when the wallpaper is clicked: a program that opens takes it
         Connections {
-            target: win.writing ? Hyprland : null
+            target: cards.Window.active ? Hyprland : null
 
             function onRawEvent(event: HyprlandEvent): void {
                 const [address, workspace] = event.name === "openwindow" ? event.data.split(",") : [];
                 if (!address || workspace !== Hyprland.focusedWorkspace?.name)
                     return;
-                cards.Window.activeFocusItem.focus = false;
-                root.engine.services?.wm?.focusWindow(address);
+                if (cards.Window.activeFocusItem)
+                    cards.Window.activeFocusItem.focus = false;
+                // With a desktop below (windows, nothing) that one says who is next
+                if (root.engine.services?.wm?.active === false) {
+                    next.address = address;
+                    next.restart();
+                }
             }
+        }
+
+        // Hyprland takes the window for focused already and moves no keyboard, unless this layer has let go before
+        Timer {
+            id: next
+
+            property string address: ""
+
+            interval: 60
+            onTriggered: root.engine.services.wm.focusWindow(next.address)
         }
 
         screen: win.own
@@ -101,7 +124,7 @@ Variants {
         // Blurred: hypr/hyprland/rules.lua
         WlrLayershell.namespace: win.modelData.startsWith("glass") ? "muda-widget-glass" : "muda-widget"
         WlrLayershell.layer: WlrLayer.Bottom
-        WlrLayershell.keyboardFocus: win.overText || win.writing ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
+        WlrLayershell.keyboardFocus: win.writing ? WlrKeyboardFocus.OnDemand : win.asking ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
 
         Variants {
             id: places
@@ -122,14 +145,6 @@ Variants {
             id: cards
 
             anchors.fill: parent
-
-            HoverHandler {
-                onPointChanged: win.overText = hovered && root.textAt(cards, point.position.x, point.position.y)
-                onHoveredChanged: {
-                    if (!hovered)
-                        win.overText = false;
-                }
-            }
 
             Repeater {
                 model: ScriptModel {
@@ -173,7 +188,7 @@ Variants {
                         key: place.modelData
                         screen: win.own?.name ?? ""
                         onDesktop: true
-                        live: !place.hidden
+                        live: !place.hidden && (!root.engine.still || root.engine.item(place.modelData)?.id === "clock") // a clock that stands would lie
                         dress: place.spot.dress ?? "card"
                         wears: place.spot.effect
                         zoom: place.spot.zoom ?? 1
@@ -210,6 +225,18 @@ Variants {
                             }
                         }
                     }
+                }
+            }
+        }
+
+        // Sees each press before the widgets do and leaves it to them
+        Item {
+            anchors.fill: parent
+
+            PointHandler {
+                onActiveChanged: {
+                    if (active && !win.writing)
+                        win.asking = root.textAt(cards, point.position.x, point.position.y);
                 }
             }
         }

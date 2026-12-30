@@ -43,7 +43,7 @@ QtObject {
     readonly property color mute: root.tinted(root.light ? "#b8b8b8" : "#4a4a4a")
     readonly property color grey: (root.tokensMatchMode && root.tokens?.muted !== undefined)
         ? root.tokens.muted
-        : (root.light ? "#6e6e6e" : "#8c8c8c")
+        : (root.light ? "#666666" : "#8c8c8c")
     readonly property color fg: (root.tokensMatchMode && root.tokens?.fg !== undefined)
         ? root.tokens.fg
         : (root.light ? "#0b0b0b" : "#f2f2f2")

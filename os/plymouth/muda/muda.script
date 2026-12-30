@@ -1,0 +1,217 @@
+// Start, shutdown, updates and the disk password, in the look of os/grub. The pictures come from os/grub/make.py; the
+// sign-in (login/muda) has the same ones at the same place. Sizes are those of a 1920 x 1080 screen.
+// The mkinitcpio hook "muda-splash" writes the next two lines for this computer.
+language = "en";
+keyboard = "";
+
+if (language == "es") {
+    say.boot = "Iniciando";
+    say.shutdown = "Apagando";
+    say.reboot = "Reiniciando";
+    say.updates = "Actualizando. No apagues el equipo";
+    say.title = "Contraseña de este equipo";
+    say.other = "Contraseña de otro disco";
+    say.keyboard = "Teclado";
+    say.key = "También sirve tu clave de recuperación";
+    say.caps = "Bloq Mayús está activado";
+    say.wrong = "Esa contraseña no es correcta. Prueba otra vez.";
+} else if (language == "pt") {
+    say.boot = "A iniciar";
+    say.shutdown = "A desligar";
+    say.reboot = "A reiniciar";
+    say.updates = "A atualizar. Não desligue o computador";
+    say.title = "Palavra-passe deste computador";
+    say.other = "Palavra-passe de outro disco";
+    say.keyboard = "Teclado";
+    say.key = "A sua chave de recuperação também serve";
+    say.caps = "Caps Lock está ligado";
+    say.wrong = "Essa palavra-passe não está certa. Tente outra vez.";
+} else if (language == "de") {
+    say.boot = "Startet";
+    say.shutdown = "Wird ausgeschaltet";
+    say.reboot = "Startet neu";
+    say.updates = "Wird aktualisiert. Bitte nicht ausschalten";
+    say.title = "Passwort für diesen Computer";
+    say.other = "Passwort für eine andere Festplatte";
+    say.keyboard = "Tastatur";
+    say.key = "Dein Wiederherstellungsschlüssel geht auch";
+    say.caps = "Die Feststelltaste ist an";
+    say.wrong = "Das Passwort stimmt nicht. Versuch es noch einmal.";
+} else {
+    say.boot = "Starting";
+    say.shutdown = "Shutting down";
+    say.reboot = "Restarting";
+    say.updates = "Updating. Do not turn off the computer";
+    say.title = "Password for this computer";
+    say.other = "Password for another disk";
+    say.keyboard = "Keyboard";
+    say.key = "Your recovery key works here too";
+    say.caps = "Caps Lock is on";
+    say.wrong = "That password is not right. Try again.";
+}
+
+left = Window.GetX();  // the part that every screen shows
+top = Window.GetY();
+width = Window.GetWidth();
+height = Window.GetHeight();
+unit = Math.Min(width / 1400, height / 1080);
+side = left + width / 2 - 550 * unit;  // left edge of the password field
+up = top + height / 2 - 540 * unit;
+
+Window.SetBackgroundTopColor(0.043, 0.043, 0.047);
+Window.SetBackgroundBottomColor(0.043, 0.043, 0.047);
+
+fun scaled(name, by) {
+    local.picture = Image(name);
+    return picture.Scale(Math.Int(picture.GetWidth() * by), Math.Int(picture.GetHeight() * by));
+}
+fun put(picture, x, y, z) {
+    local.sprite = Sprite(picture);
+    sprite.SetPosition(Math.Int(x), Math.Int(y), z);
+    return sprite;
+}
+fun text(words, grey, size) {
+    return Image.Text(words, grey, grey, grey, 1, "Inter Variable " + Math.Int(Math.Max(size * unit, 8)));
+}
+
+// The sky covers the largest screen too
+all.width = width + 2 * left;
+all.height = height + 2 * top;
+sky.image = scaled("sky.png", Math.Max(all.width / 1920, all.height / 1080));
+sky.sprite = put(sky.image, all.width / 2 - sky.image.GetWidth() / 2, all.height / 2 - sky.image.GetHeight() / 2, 0);
+window.sprite = put(scaled("window.png", unit), side - 170 * unit, up + 60 * unit, 1);
+
+// What is going on
+mode = Plymouth.GetMode();
+if (mode == "shutdown")
+    busy.words = say.shutdown;
+else if (mode == "reboot")
+    busy.words = say.reboot;
+else if (mode == "updates" || mode == "system-upgrade" || mode == "firmware-upgrade")
+    busy.words = say.updates;
+else
+    busy.words = say.boot;
+busy.title = put(text(busy.words, 1, 14), side, up + 444 * unit, 2);
+busy.track = put(scaled("track.png", unit), side, up + 494 * unit, 2);
+busy.image = scaled("run.png", unit);
+busy.run = put(busy.image, side, up + 494 * unit, 3);
+busy.on = 1;
+busy.turn = 0;
+busy.done = -1;  // part of an update, -1 = not known
+
+ask.made = 0;
+ask.open = 0;
+ask.dots = 0;
+
+fun show_busy(on) {
+    global.busy.on = on;
+    busy.title.SetOpacity(on);
+    busy.track.SetOpacity(on);
+    busy.run.SetOpacity(on);
+}
+
+fun show_ask(on) {
+    global.ask.open = on;
+    ask.title.SetOpacity(on);
+    ask.field.SetOpacity(on);
+    ask.keyboard.SetOpacity(on);
+    ask.key.SetOpacity(on);
+    if (!on) {
+        ask.wrong.SetOpacity(0);
+        ask.caps.SetOpacity(0);
+        dots(0);
+    }
+}
+
+fun dots(count) {
+    local.i = 0;
+    count = Math.Min(count, 24);
+    while (i < count) {
+        if (i >= ask.dots) {
+            global.ask.row[i] = put(ask.dot, side + (18 + i * 17) * unit, up + 491 * unit, 4);
+            global.ask.dots = i + 1;
+        }
+        ask.row[i].SetOpacity(1);
+        i++;
+    }
+    while (i < ask.dots) {
+        ask.row[i].SetOpacity(0);
+        i++;
+    }
+}
+
+fun make_ask() {
+    global.ask.title = put(text(say.title, 1, 19), side, up + 406 * unit, 3);
+    global.ask.field = put(scaled("field.png", unit), side, up + 470 * unit, 3);
+    global.ask.dot = scaled("dot.png", unit);
+    local.name = "";
+    if (keyboard != "")
+        name = say.keyboard + ": " + keyboard;
+    global.ask.keyboard = put(text(name, 0.72, 11), side, up + 538 * unit, 3);
+    global.ask.key = put(text(say.key, 0.72, 11), side, up + 562 * unit, 3);
+    global.ask.wrong = put(text(say.wrong, 1, 13), side, up + 594 * unit, 3);
+    global.ask.caps = put(text(say.caps, 1, 13), side, up + 622 * unit, 3);
+    global.ask.made = 1;
+}
+
+fun password(prompt, count) {
+    if (!ask.made) {
+        make_ask();
+        show_ask(0);
+        global.ask.first = prompt;
+    }
+    if (!ask.open) {
+        if (prompt != ask.first)
+            ask.title.SetImage(text(say.other, 1, 19));
+        else
+            ask.title.SetImage(text(say.title, 1, 19));
+        show_busy(0);
+        show_ask(1);
+        // The same question again: what was typed did not open the disk
+        if (ask.last == prompt)
+            ask.wrong.SetOpacity(1);
+        global.ask.last = prompt;
+    }
+    if (count > 0)
+        ask.wrong.SetOpacity(0);
+    dots(count);
+}
+Plymouth.SetDisplayPasswordFunction(password);
+
+fun normal() {
+    if (ask.open) {
+        show_ask(0);
+        show_busy(1);
+    }
+}
+Plymouth.SetDisplayNormalFunction(normal);
+
+fun refresh() {
+    if (ask.open)
+        ask.caps.SetOpacity(Plymouth.GetCapslockState());
+    if (busy.on) {
+        local.room = 460 * unit - busy.image.GetWidth();
+        if (busy.done >= 0)
+            busy.run.SetX(Math.Int(side + room * busy.done));
+        else {
+            global.busy.turn = busy.turn + 0.03;
+            busy.run.SetX(Math.Int(side + room * (0.5 - Math.Cos(busy.turn) / 2)));
+        }
+    }
+}
+Plymouth.SetRefreshFunction(refresh);
+
+fun update(percent) {
+    global.busy.done = Math.Min(percent / 100, 1);
+}
+Plymouth.SetSystemUpdateFunction(update);
+
+fun message(words) {
+    global.note.sprite = put(text(words, 0.8, 12), side, up + 700 * unit, 5);
+}
+Plymouth.SetDisplayMessageFunction(message);
+
+fun hide(words) {
+    note.sprite.SetOpacity(0);
+}
+Plymouth.SetHideMessageFunction(hide);

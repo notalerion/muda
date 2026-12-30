@@ -7,6 +7,7 @@ qml_module(caelestia-core
         requests.cpp
         toaster.cpp
         circularbuffer.cpp
+        qtonce.cpp
     LIBRARIES
         Qt::Gui
         Qt::Quick

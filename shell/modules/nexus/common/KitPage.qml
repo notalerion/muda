@@ -51,6 +51,8 @@ PageBase {
         onLoaded: {
             item.services = Qt.binding(() => SettingsKit.services);
             item.kit = Qt.binding(() => SettingsKit.kit);
+            if (root.nState.intoPage)
+                item.nextItemInFocusChain(true)?.forceActiveFocus(Qt.TabFocusReason);
         }
     }
 }

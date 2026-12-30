@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
 import QtQuick.Layouts
+import "pages"
 
 Rectangle {
     id: root
@@ -140,13 +141,22 @@ Rectangle {
         }
     }
 
-    MouseArea {
+    // Inside a row of the shell, which has the keyboard itself
+    Rectangle {
+        anchors.fill: parent
+        visible: root.control?.visualFocus ?? false
+        color: "transparent"
+        radius: root.radius
+        border.width: 2
+        border.color: root.fgColor
+    }
+
+    Tap {
         id: rowMouse
 
         anchors.fill: parent
         visible: root.interactive
         enabled: root.interactive && root.rowEnabled
-        hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
         onClicked: {
             if (!root.control)

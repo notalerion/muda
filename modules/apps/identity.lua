@@ -337,6 +337,10 @@ function M.load(style, modules_dir, fallback_style)
         if winner == "" or norm == normalize_key(rk) or norm == winner or norm == short_stem(winner) then
             return true
         end
+        -- Our own programs have the name of their role, as in shell/profiles/services/apps.qml
+        if norm:sub(1, 5) == "muda-" then
+            return true
+        end
         for _, did in ipairs(spec.desktopIds or {}) do
             local d = normalize_key(did)
             if d ~= "" and d ~= winner then

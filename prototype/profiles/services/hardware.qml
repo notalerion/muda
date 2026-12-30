@@ -21,6 +21,8 @@ Scope {
     property bool locked: false
     property bool onBattery: false
     property bool lidClosed: false
+    // Backup power: no light at all
+    property bool low: false
     property var stylePalette: []
     // 0 to 1, below 0: not known
     property real volume: -1
@@ -49,7 +51,7 @@ Scope {
     readonly property bool darkLid: root.stored.darkLid === true
     readonly property var looks: (root.perStyle ? root.stored.styles?.[root.style] : null) ?? root.stored.looks ?? ({})
     readonly property var curves: root.stored.curves ?? ({})
-    readonly property bool dark: (root.darkAfter > 0 && idle.isIdle) || (root.darkOnBattery && root.onBattery) || (root.darkLocked && root.locked) || (root.darkLid && root.lidClosed)
+    readonly property bool dark: root.low || (root.darkAfter > 0 && idle.isIdle) || (root.darkOnBattery && root.onBattery) || (root.darkLocked && root.locked) || (root.darkLid && root.lidClosed)
 
     // The curves the device has in the mode that is on: { fan: points }
     property var deviceCurves: ({})

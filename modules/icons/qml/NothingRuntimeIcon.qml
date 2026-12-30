@@ -75,7 +75,7 @@ Item {
         anchors.fill: parent
         source: root.source
         fillMode: Image.PreserveAspectFit
-        asynchronous: true
+        asynchronous: String(source).startsWith("file:") // image://icon/ only in the main thread: QIcon
         smooth: true
         mipmap: true
         sourceSize.width: Math.max(24, Math.ceil(root.width * 2))

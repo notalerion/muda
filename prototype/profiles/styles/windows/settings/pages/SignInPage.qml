@@ -112,10 +112,13 @@ Page {
         visible: Boolean(root.accounts?.login.can || root.accounts?.login.why)
         enabled: Boolean(root.accounts?.login.can) && !root.accounts.busy
         icon: "person"
-        title: root.tr("Sign in automatically")
-        sub: root.accounts?.login.why ? root.tr(root.accounts.login.why) : root.tr("After the start, without a password. Anybody who turns this device on gets in")
-        on: Boolean(root.accounts?.login.on)
-        onMoved: v => root.accounts.setLogin(v)
+        // With a locked disk the start has asked already: the same switch, seen from the other side
+        readonly property bool disk: Boolean(root.accounts?.login.disk)
+
+        title: disk ? root.tr("Ask for my password after the disk password") : root.tr("Sign in automatically")
+        sub: root.accounts?.login.why ? root.tr(root.accounts.login.why) : disk ? root.tr("Off: the disk password is enough, so whoever knows it also gets into your account") : root.tr("After the start, without a password. Anybody who turns this device on gets in")
+        on: Boolean(root.accounts?.login.on) !== disk
+        onMoved: v => root.accounts.setLogin(v !== disk)
     }
     LockRows { page: root }
 

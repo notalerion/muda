@@ -64,7 +64,7 @@ MouseArea {
 
     anchors.fill: parent
     enabled: !disabled
-    activeFocusOnTab: tab
+    activeFocusOnTab: tab && height > 0 // A row that is folded away is none
 
     Keys.onPressed: event => {
         if (event.key !== Qt.Key_Space && event.key !== Qt.Key_Return && event.key !== Qt.Key_Enter)

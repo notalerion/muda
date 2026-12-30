@@ -25,6 +25,18 @@ Column {
 
     Group {
         kit: root.kit
+        title: root.tr("Programs")
+
+        Line {
+            kit: root.kit
+            title: root.tr("Store")
+            sub: root.tr("Find, install, update and remove programs")
+            actions: [{ text: root.tr("Open"), run: () => root.services.session.execApp("store") }]
+        }
+    }
+
+    Group {
+        kit: root.kit
         title: root.tr("After sign-in")
 
         Words {

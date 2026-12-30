@@ -44,12 +44,17 @@ MouseArea {
                 if (i === attachTo) {
                     back = at;
                     repeater.itemAt(Math.max(0, items.indexOf(active)))?.surface.forceActiveFocus();
-                    break;
+                    return;
                 }
             }
+            // Opened with the mouse: Escape closes it too, in windows whose keyboard is free (as components/StateLayer.qml)
+            if (attachTo.QsWindow.window?.["tabs"])
+                root.forceActiveFocus();
         } else if (back) {
             back.forceActiveFocus();
             back = null;
+        } else {
+            focus = false;
         }
     }
 
@@ -60,6 +65,7 @@ MouseArea {
                 return;
             }
         }
+        repeater.itemAt(by > 0 ? 0 : repeater.count - 1)?.surface.forceActiveFocus();
     }
 
     Keys.onUpPressed: step(-1)
@@ -81,6 +87,7 @@ MouseArea {
     onClicked: expanded = false
 
     opacity: expanded ? 1 : 0
+    visible: expanded || opacity > 0 // Closed it is no stop for Tab
     layer.enabled: opacity < 1
 
     Behavior on opacity {

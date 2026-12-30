@@ -7,7 +7,8 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import "../../../styles/windows"
 
-// "All" of Windows 11 25H2: one card for each category with its first apps; the fourth place opens the rest
+// "All" of Windows 11 25H2, in the way chosen at its right: Category (a card for each with its first apps, the
+// fourth place opens the rest), Grid or List by letter
 ColumnLayout {
     id: root
 
@@ -17,6 +18,29 @@ ColumnLayout {
     required property var entries
     required property StartPins pins
     required property Item popupParent
+    property int gridColumns: 6
+
+    readonly property var ways: [
+        { id: "category", name: root.services.i18n.tr("Category") },
+        { id: "grid", name: root.services.i18n.tr("Grid") },
+        { id: "list", name: root.services.i18n.tr("List") }
+    ]
+    readonly property string way: root.services.taskbar?.get("startAll") ?? "category"
+
+    // [{ letter, entries }], only while one of the two needs it
+    readonly property var letters: {
+        const groups = [];
+        if (root.way === "category")
+            return groups;
+        for (const entry of root.entries) {
+            const first = String(entry?.displayName ?? "").trim().charAt(0).normalize("NFD").charAt(0).toUpperCase();
+            const letter = first.toLowerCase() !== first ? first : "#";
+            if (groups[groups.length - 1]?.letter !== letter)
+                groups.push({ letter: letter, entries: [] });
+            groups[groups.length - 1].entries.push(entry);
+        }
+        return groups;
+    }
 
     // The first line that fits wins. Names of Windows, words of the freedesktop menu
     readonly property var kinds: [
@@ -76,20 +100,143 @@ ColumnLayout {
 
     spacing: 13
 
-    WText {
+    RowLayout {
         Layout.fillWidth: true
-        text: root.services.i18n.tr("All")
-        font.pixelSize: Looks.font.pixelSize.large
-        font.weight: Looks.font.weight.strong
+        Layout.leftMargin: 32
+        Layout.rightMargin: 32
+
+        WText {
+            Layout.fillWidth: true
+            text: root.services.i18n.tr("All")
+            font.pixelSize: Looks.font.pixelSize.large
+            font.weight: Looks.font.weight.strong
+        }
+
+        WBorderlessButton {
+            id: wayButton
+
+            implicitHeight: 28
+            implicitWidth: wayRow.implicitWidth + 20
+            onClicked: wayMenu.active = true
+
+            contentItem: Item {
+                Row {
+                    id: wayRow
+
+                    anchors.centerIn: parent
+                    spacing: 8
+
+                    WText {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: root.services.i18n.tr("View: %1").arg(root.ways.find(w => w.id === root.way)?.name ?? "")
+                    }
+
+                    FluentIcon {
+                        anchors.verticalCenter: parent.verticalCenter
+                        icon: "chevron-down"
+                        implicitSize: 12
+                    }
+                }
+            }
+
+            Loader {
+                id: wayMenu
+
+                active: false
+
+                sourceComponent: WMenu {
+                    id: menu
+
+                    x: wayButton.width - implicitWidth
+                    y: wayButton.height
+                    downDirection: true
+                    Component.onCompleted: open()
+                    onClosed: wayMenu.active = false
+
+                    Instantiator {
+                        model: root.ways
+                        onObjectAdded: (at, item) => menu.insertItem(at, item)
+                        onObjectRemoved: (at, item) => menu.removeItem(item)
+
+                        delegate: WMenuItem {
+                            required property var modelData
+
+                            text: modelData.name
+                            checked: modelData.id === root.way
+                            onTriggered: root.services.taskbar?.set("startAll", modelData.id)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Repeater {
+        model: root.letters
+
+        ColumnLayout {
+            id: part
+
+            required property var modelData
+
+            Layout.fillWidth: true
+            Layout.topMargin: -9
+            spacing: 0
+
+            WText {
+                Layout.leftMargin: 32
+                Layout.preferredHeight: 36
+                text: part.modelData.letter
+                font.weight: Looks.font.weight.strong
+                verticalAlignment: Text.AlignVCenter
+            }
+
+            GridLayout {
+                Layout.fillWidth: true
+                Layout.leftMargin: root.way === "list" ? 22 : 0
+                Layout.rightMargin: root.way === "list" ? 22 : 0
+                columns: root.way === "list" ? 1 : root.gridColumns
+                columnSpacing: 0
+                rowSpacing: 0
+                uniformCellWidths: true
+
+                Repeater {
+                    model: part.modelData.entries
+
+                    StartAppButton {
+                        required property var modelData
+
+                        Layout.fillWidth: true
+                        inRow: root.way === "list"
+                        appEntry: modelData
+                        services: root.services
+                        bus: root.bus
+                        screenName: root.screenName
+                        pins: root.pins
+                    }
+                }
+
+                // Few apps stand in the columns of the many
+                Repeater {
+                    model: root.way === "list" ? 0 : Math.max(0, root.gridColumns - part.modelData.entries.length)
+
+                    Item {
+                        Layout.fillWidth: true
+                    }
+                }
+            }
+        }
     }
 
     GridLayout {
+        visible: root.way === "category"
+        Layout.leftMargin: 32
         columns: 3
         columnSpacing: 21
         rowSpacing: 12
 
         Repeater {
-            model: root.categories
+            model: root.way === "category" ? root.categories : []
 
             ColumnLayout {
                 id: card

@@ -82,11 +82,10 @@ Group {
                     font.pixelSize: 13
                 }
 
-                MouseArea {
+                Tap {
                     id: chipArea
 
                     anchors.fill: parent
-                    hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
                     onClicked: root.eq.pick(root.key, chip.modelData.id)
                 }

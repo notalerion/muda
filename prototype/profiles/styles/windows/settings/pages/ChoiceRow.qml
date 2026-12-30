@@ -61,11 +61,10 @@ InnerRow {
         page: root.page
         text: root.name
     }
-    MouseArea {
+    Tap {
         id: area
 
         anchors.fill: parent
-        hoverEnabled: true
         onClicked: root.picked()
     }
     MenuButton {

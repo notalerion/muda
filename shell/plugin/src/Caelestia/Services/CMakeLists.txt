@@ -31,6 +31,7 @@ qml_module(caelestia-services
         lyrics.cpp
         sessionmanager.cpp
         powermanager.cpp
+        buswatch.cpp
         networkusage.cpp
         hyprdevices.cpp
         hyprextras.cpp

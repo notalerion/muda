@@ -108,6 +108,7 @@ private:
     void refresh();
     void loadBucket(const QSize& bucket);
     void watchWindow(QQuickWindow* window);
+    void onPictureStored();
     void onPreviewStored();
     void onFirstVideoFrame();
     void onStreamUnloaded();

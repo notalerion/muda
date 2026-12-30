@@ -53,7 +53,7 @@ Item {
         }
     }
 
-    MouseArea {
+    Tap {
         anchors.fill: parent
         cursorShape: Qt.PointingHandCursor
         onClicked: root.moved(!root.on)

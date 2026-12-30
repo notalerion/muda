@@ -11,6 +11,29 @@ QtObject {
     property bool hasPerformanceProfile: false
     property string profile: "balanced"
     property int saverBelow: 20
+    // Backup power (services/Reserve.qml): this stands in for it
+    property QtObject reserve: QtObject {
+        property bool on: false
+        property bool enabled: true
+        property bool showReal: false
+        property int held: 8
+        property int realPercent: 100
+        property bool urgent: false
+        property bool ending: false
+        property string panel: ""
+        property string shortText: "18m"
+        property string timeText: "18 min"
+        property string leftText: "18 min left"
+
+        function setEnabled(on) {
+            enabled = on;
+        }
+        function setShowReal(on) {
+            showReal = on;
+        }
+        function togglePanel(screen, edge) {
+        }
+    }
     property bool canSuspend: true
     property bool canHibernate: true
     property bool hasLid: false

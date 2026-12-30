@@ -14,6 +14,8 @@
 set -euo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+# Compiled code is one for all. From the copy of an agent it would take away the installed shell and then fail
+[[ ! -L $root/build ]] || { echo "build.sh: this is a copy. tools/tree give, then $(dirname "$(realpath "$root/build")")/tools/build/build.sh" >&2; exit 2; }
 src=$root/build/src
 name=tree ref=
 
@@ -24,6 +26,9 @@ while (($#)); do
         *) echo "usage: build.sh [--ref REF] [-- CMAKE_ARGS...]" >&2; exit 2 ;;
     esac
 done
+
+# Said now and not after minutes of building
+[[ $ref ]] || command -v cargo >/dev/null || { echo "build.sh: cargo is missing, the helpers of the shell need it (package rust)" >&2; exit 1; }
 
 prefix=$root/build/prefix
 [[ $name == tree ]] || prefix+=-$name
@@ -94,6 +99,7 @@ build "$shell_src" shell \
     "$@"
 
 if [[ ! $ref ]]; then
+    bash "$root/plugins/muda-core/build.sh"
     python3 "$root/tools/build/local-qml.py" "$prefix"
     bash "$root/tools/build/warm-qmlc.sh" "$root" "$root/build/run/cache" || true
 fi

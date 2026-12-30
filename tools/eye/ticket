@@ -1,0 +1,41 @@
+#!/usr/bin/python3 -I
+"""ticket FILE...: may an agent start with it? Else says what is missing (status 1). Asked by the launch scripts; format: docs/goals/README.md"""
+import glob, os, re, sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
+
+
+def real(text):
+    """a link, or a file of the tree"""
+    return re.search(r"https?://\S+", text) or any(glob.glob(f"{ROOT}/{p}") for p in re.findall(r"[\w./*-]*/[\w.*-]+", text))
+
+
+def missing(path):
+    try:
+        text = open(f"{ROOT}/{path}", encoding="utf-8").read()
+    except OSError:
+        return ["the file itself"]
+    said = {k: " ".join(re.findall(rf"^{k}:(.*)$", text, re.M)) for k in ("Original", "Use")}
+    pages = {p for p in re.findall(r"docs/goals/[\w-]+\.md", text) if not p.endswith(("README.md", "version-2.md", "BASE.md", path))}
+    for p in pages:
+        if os.path.isfile(f"{ROOT}/{p}"):
+            text += "\n" + open(f"{ROOT}/{p}", encoding="utf-8").read()
+    rules = re.findall(r"^- \[ \] \S", text, re.M)
+    out = []
+    if not (real(said["Original"]) or re.search(r"\d", said["Original"])):
+        out.append("`Original:` the picture of the goal (link or file that exists), or the number for what has no look")
+    if not real(said["Use"]):
+        out.append("`Use:` the pieces to build from (files of this tree or links that exist)")
+    if not rules:
+        out.append("`- [ ] ...` closed yes/no rules, here or in the page of docs/goals it names; none is open")
+    elif len(rules) > 40:
+        out.append(f"at most 40 rules, these are {len(rules)}")
+    return out
+
+
+bad = 0
+for path in sys.argv[1:]:
+    for m in missing(path):
+        print(f"{path}: missing {m}")
+        bad = 1
+sys.exit(bad)

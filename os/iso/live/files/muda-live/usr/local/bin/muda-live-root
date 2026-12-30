@@ -1,0 +1,6 @@
+#!/bin/bash
+# The only shell that the live user gets as root (etc/sudoers.d/zz-live)
+cd /root || exit
+export HOME=/root
+echo "Tools: lsblk, cfdisk, gdisk, parted, gparted, cryptsetup, btrfs, testdisk, smartctl, nmtui. Close it to go back."
+exec bash

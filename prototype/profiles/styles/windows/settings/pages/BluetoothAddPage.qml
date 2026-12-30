@@ -144,11 +144,10 @@ Page {
                 text: entry.modelData.name
                 textFormat: Text.PlainText
             }
-            MouseArea {
+            Tap {
                 id: area
 
                 anchors.fill: parent
-                hoverEnabled: true
                 onClicked: root.bt.pair(entry.modelData.id)
             }
         }

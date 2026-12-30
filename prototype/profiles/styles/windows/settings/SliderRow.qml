@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
 import QtQuick.Layouts
+import "pages"
 
 Rectangle {
     id: root
@@ -135,18 +136,21 @@ Rectangle {
                 }
             }
 
-            MouseArea {
+            Tap {
                 id: sliderMouse
 
                 anchors.fill: parent
                 enabled: root.rowEnabled
-                hoverEnabled: true
 
                 function updateFromX(mx: real): void {
                     const usable = Math.max(1, sliderTrackArea.width - thumb.width);
                     const ratio = (mx - thumb.width / 2) / usable;
                     root.emitMoved(ratio);
                 }
+
+                presses: false
+                Keys.onLeftPressed: root.emitMoved(root.value - 0.05)
+                Keys.onRightPressed: root.emitMoved(root.value + 0.05)
 
                 onPressed: mouse => updateFromX(mouse.x)
                 onPositionChanged: mouse => {

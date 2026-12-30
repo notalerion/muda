@@ -9,44 +9,31 @@ locale-gen
 ln -sf /usr/share/zoneinfo/UTC /etc/localtime
 passwd -l root
 sed -i 's|^SHELL=.*|SHELL=/usr/bin/zsh|' /etc/default/useradd
-chmod 755 /usr/local/bin/muda
+chmod 755 /usr/local/bin/muda /etc/NetworkManager/dispatcher.d/50-muda-finish
 chmod 440 /etc/sudoers.d/wheel
-systemctl enable NetworkManager bluetooth sddm systemd-resolved systemd-timesyncd power-profiles-daemon cups.socket fstrim.timer muda-keys ananicy-cpp systemd-oomd
+chmod -f 755 /usr/local/lib/muda/* || true
+memory=systemd-oomd # one of them only: it ends programs before the memory is full
+[[ ! -e /usr/lib/systemd/system/earlyoom.service ]] || memory=earlyoom
+systemctl enable NetworkManager bluetooth sddm systemd-resolved systemd-timesyncd power-profiles-daemon cups.socket fstrim.timer snapper-cleanup.timer paccache.timer muda-keys muda-finish ananicy-cpp $memory
 systemctl disable NetworkManager-wait-online # nothing here waits for the internet
 
-echo "== Muda" # as build() of bin/muda does it, which needs a sandbox and a home; the functions are its own
+echo "== Muda, for all users"
 git config --global --add safe.directory '*'
 git clone -q muda.git muda
 git -C muda remote set-url origin "$(<muda.git/origin)"
-eval "$(sed -n '/^hyprland_version()/,/^}/p; /^versions()/,/^}/p; /^helpers()/,/^}/p' muda/bin/muda)"
-now=$(versions)
-echo "$now"
-! grep -q ' $' <<<"$now" || { echo "one of these does not run here" >&2; exit 1; }
-commit=$(git -C muda rev-parse HEAD)
-id=${commit:0:10}-$(sha256sum <<<"$now" | cut -c1-8)
-dir=/usr/lib/muda/releases/$id # its libraries know this path
-mkdir -p "${dir%/*}"
-if [[ -e /var/cache/muda/$id/build/ok ]]; then
-    cp -a "/var/cache/muda/$id" "$dir"
-    chown -R root:root "$dir"
-else
-    mv muda "$dir"
-    mkdir -p "$dir/build" /var/cache/muda/src
-    ln -s /var/cache/muda/src "$dir/build/src"
-    echo "$now" >"$dir/build/built-for"
-    "$dir/tools/build/build.sh"
-    for plugin in "$dir"/plugins/*/; do
-        if [[ -e $plugin/build.sh ]]; then set -- bash "$plugin/build.sh"; else set -- make -C "$plugin"; fi
-        "$@" || echo "WITHOUT plugin $(basename "$plugin")"
-    done
-    find "$dir/build/prefix" -name '*.so*' -type f -exec strip -g {} +
-    rm -rf "$dir"/build/{obj,tmp,run,src}
-    helpers "$dir"
-    touch "$dir/build/ok"
-    rm -rf /var/cache/muda/*-*
-    cp -a "$dir" /var/cache/muda/
+# Compiles only what changed since the last time; the last release comes back if nothing did
+export CCACHE_DIR=/var/cache/muda/ccache CCACHE_BASEDIR=/usr/lib/muda/releases CCACHE_NOHASHDIR=1 CCACHE_MAXSIZE=3G
+mkdir -p /usr/lib/muda /var/cache/muda/releases
+cp -a /var/cache/muda/releases /usr/lib/muda/
+chown -R root:root /usr/lib/muda
+ccache -z >/dev/null
+PATH=/usr/lib/ccache/bin:$PATH MUDA_BUILD_CACHE=/var/cache/muda muda/bin/muda build-system /usr/lib/muda
+ccache -s
+dir=$(realpath /usr/lib/muda/current) id=$(basename "$(realpath /usr/lib/muda/current)")
+if [[ ! -e /var/cache/muda/releases/$id ]]; then
+    rm -rf /var/cache/muda/releases/*
+    cp -a "$dir" /var/cache/muda/releases/
 fi
-ln -s "releases/$id" /usr/lib/muda/current
 
 echo "== looks that Muda asks for and Arch does not package, each from its makers"
 sources=/var/cache/muda/looks
@@ -70,7 +57,7 @@ cp -r rubik/ofl/rubik /usr/share/fonts/muda/
 [[ -e $sources/selawik.zip ]] || curl -sSfL -o "$sources/selawik.zip" https://github.com/microsoft/Selawik/releases/download/1.01/Selawik_Release.zip # OFL
 sha256sum -c <<<"3f62c51e05e3b5a1e6241cf92a371f0be2ea1183aa87b30718bbd40832a8d423  $sources/selawik.zip"
 mkdir /usr/share/fonts/muda/selawik
-bsdtar -xf "$sources/selawik.zip" -C /usr/share/fonts/muda/selawik '*.ttf'
+bsdtar --no-same-owner -xf "$sources/selawik.zip" -C /usr/share/fonts/muda/selawik '*.ttf'
 curl -sSfL -o /usr/share/licenses/muda/Selawik-OFL https://raw.githubusercontent.com/microsoft/Selawik/89362e84731d1f5777fa078fd4d5ebbd339e4378/LICENSE.txt
 for fonts in prototype/profiles/styles/nothing/fonts shell/assets/google-sans-flex modules/widgets/kit/fonts; do ln -s "/usr/lib/muda/current/$fonts" "/usr/share/fonts/muda/$(tr / - <<<"$fonts")"; done
 bash gtk/install.sh --tweaks round --size standard >/dev/null
@@ -92,10 +79,13 @@ ln -s "releases/$id" "$share/current"
 echo "$id" >"$share/history"
 echo stable >"$share/channel"
 echo '{"version": 1, "wanted": true}' >/etc/skel/.local/state/muda/first-start.json
-"$dir/bin/muda" start-file "$share" | sed 's|^local share = .*|local share = os.getenv("HOME") .. "/.local/share/muda"|' >/etc/skel/.config/hypr/hyprland.lua
+"$dir/bin/muda" start-file "$share" >/etc/skel/.config/hypr/hyprland.lua
 # Compiled once here, so that the first start does not have to
 bash "$dir/tools/build/warm-qmlc.sh" "$dir" /etc/skel/.cache
 du -sh /etc/skel/.cache || true
+
+echo "== Muda Store"
+flatpak remote-add --system --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
 
 echo "== login screen"
 cp -r "$dir/login/windows" /usr/share/sddm/themes/muda-windows
@@ -125,7 +115,7 @@ done
 # What was only for this. The root image is the system to install
 rm -f /usr/lib/initcpio/{hooks,install}/muda_live /etc/pacman.d/hooks/90-mkinitcpio-install.hook /root/.gitconfig
 rmdir --ignore-fail-on-non-empty /etc/pacman.d/hooks
-pacman -Rns --noconfirm mkinitcpio-archiso sassc rust
+pacman -Rns --noconfirm mkinitcpio-archiso sassc ccache
 rm -rf muda muda.git skel live rubik gtk kde win11 pointers .cache
 
 # mkarchiso gives new files one same time: a font cache made before that looks current and is not. Old folders keep theirs

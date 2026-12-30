@@ -28,6 +28,7 @@ cryptsetup
 squashfs-tools
 snapper
 zram-generator
+earlyoom
 networkmanager
 wireguard-tools
 nftables

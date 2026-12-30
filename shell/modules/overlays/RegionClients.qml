@@ -6,7 +6,6 @@ import Caelestia.Scheme
 import Caelestia.Shaders
 import qs.components
 import qs.services
-import qs.modules.drawers
 
 Item {
     id: root
@@ -181,16 +180,10 @@ Item {
                 return c.rootWindow.panelsAboveToplevels && c.panels && c.bar;
             }
 
-            sourceComponent: PanelBlobs {
-                panels: root.shellComponents.panels
-                bar: root.shellComponents.bar
-                color: "white"
-                smoothing: Config.border.smoothing
-                deformScale: 0
-                borderThickness: root.shellComponents.rootWindow.borderThickness
-                borderRounding: Config.border.rounding * root.shellComponents.rootWindow.roundingScale
-                sdfBorderOffset: root.shellComponents.rootWindow.sdfBorderOffset
-            }
+            // By address: Caelestia's own bar and panels, 110 files, only when they are there
+            Component.onCompleted: setSource("PanelMask.qml", {
+                shellComponents: Qt.binding(() => root.shellComponents)
+            })
         }
 
         Image {

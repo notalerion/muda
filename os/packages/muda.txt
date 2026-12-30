@@ -19,6 +19,7 @@ libpipewire
 libqalculate
 cmake
 ninja
+rust
 git
 jq
 bubblewrap
@@ -67,3 +68,10 @@ python-pillow
 python-cryptography
 python-numpy
 potrace
+# Muda Store: the places it takes programs from (Flathub is added in os/iso/setup) and the list with names and pictures
+flatpak
+archlinux-appstream-data
+# The icons in it are .jxl files
+kimageformats
+libjxl
+paru

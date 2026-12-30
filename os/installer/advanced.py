@@ -14,7 +14,7 @@ import time
 import uuid
 
 import __main__ as base
-from __main__ import ESP, GIB, LINUX, LUKS, MIB, SMALLEST, SOFT, Refused, human, note, run, sysfs, title
+from __main__ import ESP, GIB, LINUX, LUKS, MIB, SMALLEST, SOFT, SYSTEM_SIZE, Refused, human, note, run, sysfs, title
 
 DATA_TYPE, SWAP_TYPE = "EBD0A0A2-B9E5-4433-87C0-68B6B72699C7", "0657FD6D-A4AB-43C4-84E5-0933C84B4F4F"
 FILES = {"btrfs": (LINUX, 256 * MIB, 64), "ext4": (LINUX, 16 * MIB, 16), "exfat": (DATA_TYPE, 8 * MIB, 11), "ntfs": (DATA_TYPE, 8 * MIB, 32),
@@ -61,6 +61,7 @@ def enrich(found):
             base.table_bytes(disk["path"], disk["size"], disk["sector"]), disk["size"], disk["sector"]) else "Its partition table is of an old kind or damaged. Only the whole disk can be emptied"
         for part in disk["partitions"]:
             part |= {"used": used(part), "cannot": cannot(disk, part), "use": "", "lock": part["fs"] in ("crypto_LUKS", "BitLocker"), "fresh": False}
+            part["windows"] = disk["windows"] and is_windows(part)
             if part["path"] in disk["_efi"]:
                 part["used"] = part["size"] - disk["_efi"][part["path"]]["free"]
     return found
@@ -244,6 +245,9 @@ def do_table(disk, step, at):
     return lost, loses
 
 
+COPY = "Make a copy of your files first. If the power goes off during this step, {} can be damaged"
+
+
 def do_resize(disk, step, at, fresh):
     part, size = find_part(step["part"], disk, at), whole_mib(step["size"], at)
     if part["cannot"]["resize"]:
@@ -256,9 +260,7 @@ def do_resize(disk, step, at, fresh):
         may = cached(disk, part, fresh)
         if may["why"] or size < may["min"]:
             raise Wrong(may["why"] or f"It cannot be smaller than {human(may['min'])}: that is what its files need, and some room to work", at)
-    text = f"{text_of(part)} on {disk['name']} becomes {'larger' if size > old else 'smaller'}: {human(size)}. Its files stay"
-    if size < old and part["fs"] != "btrfs":
-        text += ", but not if the power goes meanwhile. Make a copy of what is important first"
+    text = f"{text_of(part)} on {disk['name']} becomes {'larger' if size > old else 'smaller'}: {human(size)}. Its files stay. {COPY.format('Windows' if is_windows(part) else 'they')}"
     part["size"] = size
     return text, False
 
@@ -280,7 +282,7 @@ def do_make(disk, step, at):
     if len(disk["partitions"]) >= 128:
         raise Wrong("There are too many partitions on this disk", at)
     disk["partitions"].append({"path": "", "id": "", "part": step["as"], "number": 0, "start": start, "size": size, "type": "", "fs": "", "label": "", "uuid": "", "what": "New",
-                               "used": None, "cannot": {"delete": "", "format": "", "resize": ""}, "use": "", "lock": False, "fresh": False})
+                               "used": None, "cannot": {"delete": "", "format": "", "resize": ""}, "use": "", "lock": False, "fresh": False, "windows": False})
     disk["partitions"].sort(key=lambda p: p["start"])
     return f"A new partition of {human(size) if size >= 10**9 else str(size // 10**6) + ' MB'} is made on {disk['name']}", False
 
@@ -302,7 +304,7 @@ def do_format(disk, step, at):
     old = "" if isinstance(step["part"], str) else text_of(part)
     text = f"{old or 'The new partition'} on {disk['name']} is formatted as {fs}" + (" and locked" if lock else "") + (". Everything on it is lost" if old else "")
     disk["_efi"].pop(part["path"], None)
-    part |= {"fs": {"fat32": "vfat"}.get(fs, fs), "label": label, "lock": lock, "fresh": True, "used": 0, "what": "New, " + KNOWN[{"fat32": "vfat"}.get(fs, fs)], "type": FILES[fs][0]}
+    part |= {"fs": {"fat32": "vfat"}.get(fs, fs), "label": label, "lock": lock, "fresh": True, "windows": False, "used": 0, "what": "New, " + KNOWN[{"fat32": "vfat"}.get(fs, fs)], "type": FILES[fs][0]}
     return text, bool(old)
 
 
@@ -352,8 +354,8 @@ def mounting(state, mounts):
     for at, what in (("/", "a partition for the system (/)"), ("/boot", "a partition for the kernels (/boot)"), ("/efi", "a partition for the start files (/efi)")):
         if at not in seen:
             missing.append(f"Choose {what}")
-    if "/" in seen and seen["/"]["size"] < (30 if "swap" in seen else 46) * 10**9:
-        missing.append("The system (/) needs 30 GB" + ("" if "swap" in seen else ", and 16 GB more for the swap file, or a partition for swap"))
+    if "/" in seen and seen["/"]["size"] < SYSTEM_SIZE:
+        missing.append("The system (/) needs 30 GB")
     return kept, missing
 
 
@@ -435,15 +437,36 @@ def make_room(wish, lock, found):
     gap = next((g for g in disk["gaps"] if g["start"] == start), {"size": 0})
     if gap["size"] < SMALLEST // MIB * MIB:
         raise Wrong("Muda needs at least 60 GB. Make Windows a little smaller", 0)
+    more, mounts = place(disk, gap, lock, 1)
+    return steps + more, mounts
+
+
+def place(disk, gap, lock, number):
+    """What Muda needs, in one free space: (steps, mounts). The new partitions are called from this number on"""
+    name, start = disk["serial"], gap["start"]
     efi = next((p for p in disk["partitions"] if disk["_efi"].get(p["path"], {}).get("free", 0) > 16 * MIB), None)
     wanted = ([] if efi else [("/efi", base.EFI_SIZE, "fat32", "MUDA_EFI", False)]) + [("/boot", base.BOOT_SIZE, "ext4", "muda-boot", False)]
     wanted.append(("/", gap["size"] - sum(w[1] for w in wanted), "btrfs", "muda", lock))
-    mounts = [{"disk": name, "part": efi["part"], "at": "/efi"}] if efi else []
-    for number, (at, size, fs, label, locked) in enumerate(wanted, 1):
+    steps, mounts = [], [{"disk": name, "part": efi["part"], "at": "/efi"}] if efi else []
+    for number, (at, size, fs, label, locked) in enumerate(wanted, number):
         steps += [{"do": "make", "disk": name, "start": start, "size": size, "as": f"new{number}"}, {"do": "format", "disk": name, "part": f"new{number}", "fs": fs, "label": label, "lock": locked}]
         mounts.append({"disk": name, "part": f"new{number}", "at": at})
         start += size
     return steps, mounts
+
+
+def add_muda(steps, mounts, wish, found):
+    """The button "Put Muda here": the list so far and Muda in one free space"""
+    if not isinstance(wish, dict) or set(wish) != {"disk", "start", "lock", "number"} or type(wish["lock"]) is not bool or type(wish["number"]) is not int:
+        raise Wrong("The wish for a place cannot be read", None)
+    now = look(steps, mounts, found)
+    disk = find_disk(wish["disk"], now["disks"])
+    gap = next((g for g in disk["gaps"] if g["start"] == wish["start"]), None)
+    if not gap or gap["size"] < SMALLEST // MIB * MIB:
+        raise Wrong("Muda needs at least 60 GB", None)
+    more, places = place(disk, gap, wish["lock"], wish["number"])
+    new = [m["at"] for m in places]
+    return now["steps"] + more, [m for m in now["mounts"] if m["at"] not in new] + places
 
 
 def answer(ask, found):
@@ -453,6 +476,8 @@ def answer(ask, found):
         if not isinstance(ask, dict):
             raise Wrong("The list of steps cannot be read", None)
         steps, mounts = make_room(ask["room"], ask.get("lock", True), found) if "room" in ask else (ask.get("steps", []), ask.get("mounts", []))
+        if "muda" in ask:
+            steps, mounts = add_muda(steps, mounts, ask["muda"], found)
         done = look(steps, mounts, found)
         return {"ok": True, **done, "disks": base.shown(done["disks"])}
     except Wrong as problem:
@@ -469,6 +494,8 @@ def check(plan, found):
     steps, mounts = plan.get("steps"), plan.get("mounts")
     if on_battery() and any(isinstance(s, dict) and s.get("do") == "resize" for s in steps or []):
         raise Refused("Plug in the charger first. Files can be lost when the power goes while a partition changes its size")
+    if plan.get("copy") is not True and any(isinstance(s, dict) and s.get("do") == "resize" for s in steps or []):
+        raise Refused("Make a copy of your files first, and say so on the last page")
     done = look(steps, mounts, found, fresh=True)
     if done["missing"]:
         raise Refused(done["missing"][0])

@@ -13,7 +13,7 @@ Steady by: `linux-cachyos-lts` as second kernel, a restore point before each upd
 
 - **System disk**: free space beside Windows (size chosen), or the whole disk. EFI + `/boot` + btrfs.
 - **Second disk**: left alone unless chosen; then erased. One btrfs, one subvolume per place (projects, virtual machines, backups, extra memory), so they share the space. Virtual machines and swap without copy-on-write. Its mounts never stop the start of the PC when the disk is missing.
-- **Extra memory**: zram always, in RAM. The 16 GB swap file has a lower priority and lies on the chosen disk.
+- **Extra memory**: zram always, in RAM. The swap file has a lower priority and lies on the chosen disk. It is as large as the memory, at least 4 and at most 16 GB (decision of the owner, 30 December). On a small system disk it is smaller, or there is none: the system keeps 30 GB. A swap partition of the user keeps its size.
 - **Lock** (LUKS2, argon2id), the owner of the PC chooses:
   - `all`: password at the start; the second disk opens with a key file kept on the locked system disk, the password is its second key.
   - `second`: no question at the start; the second disk asks. No key file on the open system disk, and a swap file on an open disk gets a random key at each start.
@@ -25,6 +25,8 @@ Steady by: `linux-cachyos-lts` as second kernel, a restore point before each upd
 # How the window talks to `muda-install`
 As root, in the live system only (`/run/muda-live`). Sizes are bytes. Errors come as sentences to show as they are.
 - `muda-install disks`: a list. Each disk has `name`, `serial`, `size`, `table`, `text` (what is on it: "Windows, 620 GB. 380 GB free", "Empty"), `windows`, `empty`, `free` (largest free space), `gaps` (`start`, `size`), `partitions`. `whole`, `beside` and `second` are `""` when the disk can be used that way, else the reason, such as too little free space beside Windows. At least 60 GB must be free. When there is less, "Make room for me" below makes Windows smaller, only when that is safe.
+- `muda-install hardware`: `{ name, laptop, known, swap: size of the swap file in GB, parts: [{ name, what, how }] }`, this PC in words.
+- With `-` in place of the file of `steps`, `check` and `run` the JSON comes as the first line of stdin; for `run` the passwords are the second. The window (`Live.qml`) does it so: no file is written.
 - `muda-install key`: `{ "key": "..." }`, a new recovery key of 8 groups. Ask for it before the installation, show it large, go on only after it was seen, then hand it back on stdin of `run`. It is written nowhere; without it nothing is locked and `run` refuses.
 - `muda-install check plan.json`: `{ ok, erased, stays, muda, user }`, lists of sentences for the last page, or `{ "ok": false, "why" }`.
 - `muda-install run plan.json --image FILE`: `FILE.sha512` lies beside it. stdin: `{ "password", "disk", "recovery" }`; `disk` only with `ownPassword`, `recovery` only when something is locked. One JSON object a line:
@@ -44,7 +46,7 @@ As root, in the live system only (`/run/muda-live`). Sizes are bytes. Errors com
 ```
 `places` names what goes to the second disk; the rest stays on the system disk, and an empty list is refused. `start` and `size` are whole MiB. `user`, `host` and `timezone` may be left out (from the name, `muda`, UTC). The keyboard also counts for the password at the start. Folders: `/data/<place>`, with links in the home folder.
 
-The first start of the desktop does not ask again: `~/.local/state/muda/first-start.json` gets `"answered"` with what was really taken over: `keyboard` always, `network` when a saved connection was copied from the live system, `programs` when nothing of them waits for internet.
+The first start of the desktop does not ask again: `~/.local/state/muda/first-start.json` gets `"answered"` with what was really taken over: `keyboard`, `language` and `you` always, `network` when a saved connection was copied from the live system or the cable works, `programs` when nothing of them waits for internet.
 
 What had no internet is in `/var/lib/muda/finish.json` of the new system: `packages`, `chwd`, `choices`, `services`, `groups`.
 Tests: `os/test/disk-check.sh`, in virtual computers only.
@@ -64,7 +66,7 @@ A partition is named `{ "id": PARTUUID, "start", "size" }`, copied from `partiti
 |`name`|`part`, `name`|
 
 Mounts: `{ "disk", "part", "at" }`, `at` is `/`, `/boot`, `/efi`, `/home`, `/data/projects`, `/data/machines`, `/data/backups` or `swap`.
-- Needed: `/` (btrfs, 30 GB, formatted here), `/boot` (ext4, 1 GB, formatted here, not locked), `/efi` (FAT32, not locked; one that is there is kept, and only a folder is added). Without `swap` the 16 GB file lies on `/`.
+- Needed: `/` (btrfs, 30 GB, formatted here), `/boot` (ext4, 1 GB, formatted here, not locked), `/efi` (FAT32, not locked; one that is there is kept, and only a folder is added). Without `swap` the file lies on `/`.
 - `/home` and `/data/...` may be kept with their files if they are ext4 or btrfs and not locked.
 - One password and one recovery key for all that is locked. With `/` locked the others open by themselves. Without: `/home` asks at the start, `/data/...` when it is opened. A locked swap gets a new key at each start and needs no password.
 
@@ -77,8 +79,12 @@ Commands:
   - `erase`: serials of the disks where something is lost, for the plan.
   - Or `{ "ok": false, "why", "step": NUMBER IN THE LIST SENT, or null }`: the last click was not possible, such as a size below what the files need.
 - `muda-install room SERIAL ID`: how far a partition can be resized, `{ "min", "max", "used", "why" }`. `why` is not empty when it cannot be made smaller: BitLocker, hibernated or fast start, not clean, not enough room (Windows keeps 30 GB or 20 % free, whichever is more). `max` still counts. It may take a minute on a full Windows; call it when Resize is opened.
-- **The power must not go while NTFS or ext4 get smaller.** In the check `power`, cutting it in the middle damaged a file once and twice left an NTFS that ntfsresize could not open any more. So a laptop on battery is refused ("Plug in the charger first"), and the sentence of the step says to make a copy first: show it on the card "Make room for me" too.
+- **The power must not go while a partition changes its size** (seen in the check `power`: a damaged file once, twice an NTFS that could not be opened). So a laptop on battery is refused, the sentence of the step says to make a copy first, and the plan needs `"copy": true`: the tick "I have a copy of my files" on the last page.
 - **Make room for me**: `steps` with `{ "room": { "disk", "part", "size": NEW SIZE OF WINDOWS }, "lock": true }` gives the complete `steps` and `mounts` for Muda in the space that gets free.
+- **Put Muda here**: `steps` with `"muda": { "disk", "start": of a gap, "lock", "number": of the first new partition }` beside `steps` and `mounts` adds what Muda needs in that space.
 - In `disks` each partition also has `part`, `used` (bytes, null when unknown) and `cannot`: `{ "delete", "format", "resize" }`, `""` or the reason for a grey button.
 
 In the plan: `"system": { "mode": "custom" }`, `"steps"`, `"mounts"`, `"erase"` as they came back, and `"disks"`: `{ serial, size, table }` of each disk the steps or mounts name. `second` and `lock` are left out; `recovery` and `disk` on stdin as above when anything is locked. `check` and `run` work as before. A fault also brings `"done"` and `"undone"`, the sentences of the steps that were and were not done: steps cannot be taken back.
+
+# After the installation
+A second disk that is locked alone (`"lock": "second"`) is opened after the sign-in: `hypr/hyprland/execs.lua` starts `open/shell.qml` when `/run/muda-data.sock` is there. Only the first user can use that socket; root's `open-disks` gets one line, the password, and answers `open`, `wrong`, `missing` or `failed`. "Open my disk" in Start shows the question again.

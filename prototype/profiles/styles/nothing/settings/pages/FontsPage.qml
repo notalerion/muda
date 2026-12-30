@@ -135,11 +135,10 @@ Column {
                         font.family: root.kit?.monoFont ?? "Space Mono"
                         font.pixelSize: 11
                     }
-                    MouseArea {
+                    Tap {
                         id: area
 
                         anchors.fill: parent
-                        hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
                         onClicked: root.open(entry.modelData.family)
                     }

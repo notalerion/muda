@@ -64,7 +64,7 @@ Item {
                 height: 22
                 sourceSize: Qt.size(44, 44)
                 mipmap: true
-                asynchronous: true
+                asynchronous: String(source).startsWith("file:") // image://icon/ only in the main thread: QIcon
                 source: row.item.icon
             }
 

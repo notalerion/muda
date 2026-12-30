@@ -32,7 +32,7 @@ Item {
             IconImage {
                 id: icon
 
-                asynchronous: true
+                asynchronous: String(source).startsWith("file:") // image://icon/ only in the main thread: QIcon
                 Layout.alignment: Qt.AlignVCenter
                 implicitSize: details.implicitHeight
                 source: Icons.getAppIcon(Hypr.ipc(Hypr.activeToplevel)?.class ?? "", "image-missing")

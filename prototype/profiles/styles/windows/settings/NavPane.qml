@@ -115,11 +115,10 @@ Item {
                 }
             }
 
-            MouseArea {
+            Tap {
                 id: acctArea
 
                 anchors.fill: parent
-                hoverEnabled: true
                 onClicked: {
                     root.nState?.go(1006);
                     root.pageSelected(1006);
@@ -174,6 +173,7 @@ Item {
                     TextInput {
                         id: searchInput
 
+                        activeFocusOnTab: true
                         anchors.fill: parent
                         verticalAlignment: TextInput.AlignVCenter
                         color: root.fgColor
@@ -208,6 +208,14 @@ Item {
                 id: navRow
 
                 required property var modelData
+                required property int index
+
+                function beside(by: int): void {
+                    navList.positionViewAtIndex(Math.max(0, Math.min(navList.count - 1, navRow.index + by)), ListView.Contain);
+                    navList.itemAtIndex(navRow.index + by)?.area.forceActiveFocus();
+                }
+
+                readonly property alias area: rowArea
                 readonly property bool selected: navRow.modelData.origIndex === root.selectedIdx
                 width: navList.width
                 height: 36
@@ -263,11 +271,19 @@ Item {
                     }
                 }
 
-                MouseArea {
+                Tap {
                     id: rowArea
 
+                    // One stop for Tab, the arrows go through the list
+                    activeFocusOnTab: activeFocus || navRow.selected || navRow.index === 0 && !root.filteredPages.some(p => p.origIndex === root.selectedIdx)
+                    onActiveFocusChanged: {
+                        if (activeFocus)
+                            navList.positionViewAtIndex(navRow.index, ListView.Contain);
+                    }
+                    Keys.onUpPressed: navRow.beside(-1)
+                    Keys.onDownPressed: navRow.beside(1)
+
                     anchors.fill: parent
-                    hoverEnabled: true
                     onClicked: {
                         root.nState?.go(navRow.modelData.origIndex);
                         root.pageSelected(navRow.modelData.origIndex);

@@ -9,7 +9,7 @@
 The choice is in access.json: {"pointers": {style: {"theme", "size"}}, "pointerTheme", "pointerSize"}; the last two are what is worn
 now, for the next login (hypr/variables.lua) and for themes/apply.py.
 """
-import contextlib, hashlib, http.client, io, json, os, re, shutil, struct, subprocess, sys, tarfile, tempfile, urllib.request, zipfile
+import contextlib, hashlib, io, json, os, re, shutil, struct, subprocess, sys, tempfile
 from pathlib import Path
 
 HOME = Path.home()
@@ -169,6 +169,7 @@ def lines(folder):
     for file in PRIVATE.iterdir():
         if file.is_symlink():
             also.setdefault(os.readlink(file), []).append(file.name)
+    import zipfile
     drawings = [(f.name, read(f)) for f in sorted(PRIVATE.iterdir()) if not f.is_symlink()]
     if not (PRIVATE / "text").exists():
         drawings.append(("text", dict([beam()])))
@@ -203,17 +204,24 @@ def sharpen(theme, folder):
             shutil.rmtree(folder / "hyprcursors", ignore_errors=True)
             (new / "hyprcursors").rename(folder / "hyprcursors")
             (new / "manifest.hl").rename(folder / "manifest.hl")
-    except (OSError, ValueError, ImportError, tarfile.TarError, subprocess.SubprocessError, http.client.HTTPException) as e:
+    except (OSError, ValueError, ImportError, subprocess.SubprocessError) as e:
         print(f"{theme}: {e}", file=sys.stderr)
 
 
 def unpack(url, right, folder):
-    with urllib.request.urlopen(url, timeout=30) as answer:
-        packed = answer.read(20_000_000)
+    import http.client, tarfile, urllib.request  # only when something is fetched: `list` and `wear` run at every start
+    try:
+        with urllib.request.urlopen(url, timeout=30) as answer:
+            packed = answer.read(20_000_000)
+    except http.client.HTTPException as e:
+        raise ValueError(str(e)) from e
     if hashlib.sha256(packed).hexdigest() != right:
         raise ValueError("not the file it should be")
-    with tarfile.open(fileobj=io.BytesIO(packed)) as tar:
-        tar.extractall(folder, filter="data")
+    try:
+        with tarfile.open(fileobj=io.BytesIO(packed)) as tar:
+            tar.extractall(folder, filter="data")
+    except tarfile.TarError as e:
+        raise ValueError(str(e)) from e
 
 
 def find(theme):
@@ -243,7 +251,7 @@ def get(theme):
             new.rename(target)
         sharpen(theme, home / theme)
         return home / theme
-    except (OSError, ValueError, ImportError, tarfile.TarError, http.client.HTTPException) as e:
+    except (OSError, ValueError, ImportError) as e:
         print(f"{theme}: {e}", file=sys.stderr)
         return None
 

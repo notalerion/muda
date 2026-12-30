@@ -19,7 +19,9 @@ Singleton {
 
     readonly property bool hasBattery: UPower.displayDevice.isLaptopBattery
     readonly property bool onBattery: hasBattery && UPower.onBattery
-    readonly property int percent: Math.round(UPower.displayDevice.percentage * 100)
+    // As everybody shows it, without the backup power; realPercent is what the battery has (Reserve.qml)
+    readonly property int percent: Reserve.percent
+    readonly property int realPercent: Reserve.realPercent
     readonly property bool canSuspend: PowerManager.canSuspend
     readonly property bool canHibernate: PowerManager.canHibernate
     readonly property bool hasLid: PowerManager.hasLid

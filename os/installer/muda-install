@@ -8,6 +8,7 @@ live system of the USB, which has the file /run/muda-live.
   muda-install check PLAN.json              { ok, erased, stays, muda } in sentences, or { ok: false, why }
   muda-install steps FILE                   the advanced way: what a list of steps would do (PLAN.md, advanced.py)
   muda-install room SERIAL ID               how far a partition can be resized
+  muda-install hardware                     this computer in words: { name, laptop, known, parts: [{ name, what, how }] }
   muda-install key                          a new recovery key; the window shows it and has it confirmed
   muda-install run PLAN.json --image FILE   does it. FILE is a squashfs of the system, with FILE.sha512 (or airootfs.sha512) beside it
 
@@ -20,6 +21,7 @@ plan.json. "disk" is { serial, size, table } copied from "disks", sizes are byte
     "name": "Alex", "user": "alex", "host": "muda",                   user and host may be left out
     "language": "en_US.UTF-8", "keyboard": "us" or "us:intl", "timezone": "UTC", "choices": ["code"] }
 The plan of the advanced way ("mode": "custom") is in PLAN.md.
+PLAN.json and FILE of "steps" can be "-": then it is the first line of stdin, and the passwords come after it.
 stdin of "run", one JSON object: { "password": ..., "disk": the disk's own password, "recovery": the key }
 
 "run" prints one JSON object a line:
@@ -33,6 +35,7 @@ import ctypes
 import fcntl
 import hashlib
 import json
+import math
 import os
 import pathlib
 import re
@@ -56,7 +59,9 @@ LIVE = pathlib.Path("/run/muda-live")
 WORK = pathlib.Path("/run/muda-install")
 ROOT, DATA, LOOK = WORK / "root", WORK / "data", WORK / "look"
 MIB, GIB = 1 << 20, 1 << 30
-EFI_SIZE, BOOT_SIZE, SWAP_SIZE, SMALLEST = GIB, 4 * GIB, 16 * GIB, 60 * 10**9
+EFI_SIZE, BOOT_SIZE, SMALLEST = GIB, 4 * GIB, 60 * 10**9
+SWAP_SIZE = min(16, max(4, math.ceil(os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / GIB))) * GIB  # as large as the memory
+SYSTEM_SIZE = 30 * 10**9  # what the system keeps for itself before the swap file gets its size
 ESP, LINUX, LUKS, MSR = "C12A7328-F81F-11D2-BA4B-00A0C93EC93B", "0FC63DAF-8483-4772-8E79-3D69D8477DE4", "CA7D7CCB-63ED-4C53-861C-1742536059CC", "E3C9E316-0B5C-4DB8-817D-F92DF00215AE"
 PLACES = {"projects": "Projects", "machines": "Machines", "backups": "Backups", "memory": "extra memory"}
 BTRFS = "noatime,compress=zstd:1,discard=async"
@@ -277,7 +282,7 @@ def disks():
         if not disk["why"] and any(d["_uuids"] & disk["_uuids"] for d in others):
             disk["why"] = "It shares its files with another disk"
         disk["whole"] = disk["why"] or ("It is too small" if disk["size"] < SMALLEST else "")
-        disk["second"] = disk["why"] or ("It is too small" if disk["size"] < 2 * SWAP_SIZE else "")
+        disk["second"] = disk["why"] or ("It is too small" if disk["size"] < 32 * GIB else "")
         if any(e["windows"] for e in disk["_efi"].values()) and not disk["_windows"] and any(d["_windows"] for d in others):
             disk["whole"] = disk["second"] = disk["why"] or "Windows on another disk starts from it"
         disk["beside"] = disk["why"] or ("It is empty" if disk["empty"] else "Its partition table is of an old kind or damaged" if not disk["gpt"] or not sound(table_bytes(disk["path"], disk["size"], disk["sector"]), disk["size"], disk["sector"])
@@ -337,9 +342,14 @@ def pick(wanted, found, use):
     return disk
 
 
+def asked(path):
+    """A JSON file, or "-": the first line of stdin"""
+    return json.loads(sys.stdin.readline() if path == "-" else pathlib.Path(path).read_text())
+
+
 def read_plan(path):
     try:
-        plan = json.loads(pathlib.Path(path).read_text())
+        plan = asked(path)
         if not isinstance(plan, dict) or plan.get("format") != 1:
             raise Refused("The plan is not one of this installer")
         return plan
@@ -350,7 +360,7 @@ def read_plan(path):
 def check(plan, found):
     """Everything a plan can be wrong about, against the disks as they are now. Gives { system, second, efi, ... }"""
     custom = isinstance(plan.get("system"), dict) and plan["system"].get("mode") == "custom"
-    known = {"format", "system", "second", "erase", "lock", "ownPassword", "name", "user", "host", "language", "keyboard", "timezone", "choices"} | ({"steps", "mounts", "disks"} if custom else set())
+    known = {"format", "system", "second", "erase", "lock", "ownPassword", "name", "user", "host", "language", "keyboard", "timezone", "choices"} | ({"steps", "mounts", "disks", "copy"} if custom else set())
     if extra := set(plan) - known:
         raise Refused(f"The plan says something unknown: {', '.join(sorted(extra))}")
     job = {"plan": plan, "disks": found, **(advanced().check(plan, found) if custom else easy(plan, found))}
@@ -508,7 +518,8 @@ class Install:
         self.made = {}     # path: (disk, start, size) of the partitions made here. Only these are ever formatted
         self.opened, self.later, self.undo, self.efi_folder = [], {"packages": [], "choices": [], "services": [], "groups": []}, None, None
         self.guard = None
-        self.answered = ["keyboard"]  # what the first start of the desktop need not ask again
+        self.answered = ["keyboard", "language", "you"]  # what the first start of the desktop need not ask again
+        self.efi_added = []
         self.keys, self.on_demand, self.finished = {}, [], []  # key files; units that open a locked disk later; steps done
 
     def step(self, name, text, percent):
@@ -601,9 +612,14 @@ class Install:
         return run("blkid", "-p", "-s", "UUID", "-o", "value", device).strip()
 
     @staticmethod
-    def swapfile(folder):
+    def swapfile(folder, keep=0):
+        """As large as the memory, smaller on a small disk; False: there is no room for one"""
         os.chmod(folder, 0o700)
-        run("btrfs", "filesystem", "mkswapfile", "--size", SWAP_SIZE, folder / "swapfile")
+        size = min(SWAP_SIZE, (shutil.disk_usage(folder).free - keep) // GIB * GIB)
+        if size < GIB:
+            return False
+        run("btrfs", "filesystem", "mkswapfile", "--size", size, folder / "swapfile")
+        return True
 
     def prepare(self):
         """Partitions, locks and file systems of both disks. Leaves the new system's root at ROOT"""
@@ -640,7 +656,7 @@ class Install:
         where = {name: place for name, place in where.items() if name not in without}
         top = self.btrfs(mapped, label, {name: name in ("@machines", "@swap") for name in where}, ROOT)
         if memory:
-            self.swapfile(ROOT / "@swap")
+            memory = self.swapfile(ROOT / "@swap", SYSTEM_SIZE)
         run("umount", ROOT)
         if not locked:
             self.args = f"root=UUID={top} {self.args}"
@@ -762,7 +778,16 @@ class Install:
                 run("chattr", "+i", ROOT / place[1:])  # without the disk nothing can be saved here by mistake
         if self.on_demand:
             self.write("etc/systemd/system/muda-data.target", "[Unit]\nDescription=What is locked and opened by its password after the start\nWants=" + " ".join(self.on_demand) + "\n")
-        self.write("etc/systemd/zram-generator.conf", "# Extra memory in RAM; the swap file has a lower priority\n[zram0]\nzram-size = ram\ncompression-algorithm = zstd\nswap-priority = 100\n")
+            # The desktop asks for the password after the sign-in (open/) and gives it to root through this socket, that only the user can use
+            self.write("usr/local/lib/muda/open-disks", (HERE / "open/open-disks").read_bytes(), 0o755)
+            self.write("etc/systemd/system/muda-data.socket", f"[Unit]\nDescription=Takes the password of a disk that is locked alone\n[Socket]\nListenStream=/run/muda-data.sock\nSocketUser={job['user']}\nSocketMode=0600\nAccept=yes\nMaxConnections=2\n")
+            self.write("etc/systemd/system/muda-data@.service", "[Unit]\nDescription=Opens the disk that is locked alone\n[Service]\nExecStart=/usr/local/lib/muda/open-disks\nStandardInput=socket\nStandardOutput=socket\nStandardError=journal\n")
+            wants = ROOT / "etc/systemd/system/sockets.target.wants"
+            wants.mkdir(parents=True, exist_ok=True)
+            (wants / "muda-data.socket").symlink_to("/etc/systemd/system/muda-data.socket")
+            self.write("usr/local/share/applications/muda-data.desktop", "[Desktop Entry]\nType=Application\nName=Open my disk\nName[es]=Abrir mi disco\nName[pt]=Abrir o meu disco\nName[de]=Meine Platte öffnen\nExec=qs -p /usr/lib/muda/current/os/installer/open\nIcon=drive-harddisk-encrypted\nCategories=System;\n")
+        if not (ROOT / "etc/systemd/zram-generator.conf").exists():  # os/system brings a better one
+            self.write("etc/systemd/zram-generator.conf", "# Extra memory in RAM; the swap file has a lower priority\n[zram0]\nzram-size = ram\ncompression-algorithm = zstd\nswap-priority = 100\n")
         self.write("etc/hostname", job["host"] + "\n")
         self.write("etc/hosts", f"127.0.0.1 localhost\n::1 localhost\n127.0.1.1 {job['host']}\n")
         layout, _, variant = job["keyboard"].partition(":")
@@ -791,12 +816,18 @@ class Install:
         try:
             socket.create_connection(("mirror.cachyos.org", 443), 5).close()
             online = True
+            self.answered.append("network")  # by cable there is nothing to ask either
         except OSError:
             online = False
         chwd = (ROOT / "usr/bin/chwd").exists()
         try:
             if not online:
                 raise Refused("There is no internet")
+            # The image has no keys: the USB makes them at its start, this system would at its first one (muda-keys.service)
+            if not (ROOT / "etc/pacman.d/gnupg/muda-done").exists():
+                self.inside("pacman-key", "--init")
+                self.inside("pacman-key", "--populate")
+                self.write("etc/pacman.d/gnupg/muda-done", "")
             self.inside("pacman", "-Syu", "--noconfirm", "--needed", *packages)
             self.later["choices"] = []
             packages = []
@@ -807,7 +838,7 @@ class Install:
             note(f"later: {problem}")
             self.later |= {"packages": packages, "chwd": chwd}
             if packages or chwd:
-                say("later", text=f"{problem}. Drivers and programs that are missing come with the first internet connection")
+                say("later", text=("Not everything could be fetched" if online else str(problem)) + ". Drivers and programs that are missing come with the first internet connection")
         for unit in ("NetworkManager.service", "bluetooth.service", "sddm.service", "systemd-timesyncd.service", "fstrim.timer", *needs["services"]):
             if (ROOT / "usr/lib/systemd/system" / unit).exists() or (ROOT / "etc/systemd/system" / unit).exists():
                 self.inside("systemctl", "enable", unit)
@@ -860,8 +891,13 @@ class Install:
         """Kernels, the start menu and the entry in the firmware"""
         job, boot = self.job, ROOT / "boot"
         splash = (ROOT / "usr/bin/plymouth").exists()
-        hooks = f"base systemd keyboard autodetect microcode modconf kms sd-vconsole {'plymouth ' if splash else ''}block sd-encrypt filesystems fsck"
-        self.write("etc/mkinitcpio.conf.d/50-muda.conf", f"HOOKS=({hooks})\n")
+        if splash:  # the question for the password in the look of the start menu
+            shutil.copytree(OS / "plymouth/muda", ROOT / "usr/share/plymouth/themes/muda", dirs_exist_ok=True)
+            self.write("etc/initcpio/install/muda-splash", (OS / "plymouth/muda-splash").read_text(), 0o755)
+            self.write("etc/plymouth/plymouthd.conf", "[Daemon]\nTheme=muda\nShowDelay=0\n")
+        hooks = f"base systemd keyboard autodetect microcode modconf kms sd-vconsole {'plymouth muda-splash ' if splash else ''}block sd-encrypt filesystems fsck"
+        # Before the 10-chwd-kms.conf of chwd, which takes kms out again for NVIDIA
+        self.write("etc/mkinitcpio.conf.d/05-muda.conf", f"HOOKS=({hooks})\n")
         kernels = {base.read_text().strip(): base for base in (ROOT / "usr/lib/modules").glob("*/pkgbase")}
         steady = max(kernels, key=lambda n: (n.endswith("-lts"), n), default="")  # the one with a start for any PC, with all drivers
         for name, base in sorted(kernels.items()):
@@ -888,6 +924,8 @@ class Install:
                    f'GRUB_DEFAULT=0\nGRUB_TIMEOUT=5\nGRUB_DISTRIBUTOR="Muda"\nGRUB_CMDLINE_LINUX="{self.args}"\nGRUB_CMDLINE_LINUX_DEFAULT="{"quiet splash" if splash else "quiet"}"\n'
                    'GRUB_PRELOAD_MODULES="part_gpt"\nGRUB_GFXMODE=auto\nGRUB_GFXPAYLOAD_LINUX=keep\nGRUB_DISABLE_RECOVERY=true\nGRUB_DISABLE_BOOTNEXT=true\nGRUB_THEME="/boot/grub/themes/muda/theme.txt"\n')
         self.write("etc/default/muda-windows", "".join(f"{w['uuid']} {number(w)}".strip() + "\n" for w in windows))
+        if windows:  # it keeps the clock of the PC in local time; two ways would put it wrong at each change
+            self.write("etc/adjtime", "0.0 0 0.0\n0\nLOCAL\n")
         shutil.copytree(OS / "grub/muda", boot / "grub/themes/muda", dirs_exist_ok=True)
         # The EFI partition: one new folder, nothing in it is replaced
         if job["efi"]:
@@ -900,9 +938,12 @@ class Install:
         self.inside("grub-install", "--target=x86_64-efi", "--efi-directory=/efi", "--boot-directory=/boot", f"--bootloader-id={folder}", "--no-nvram")
         self.inside("grub-mkconfig", "-o", "/boot/grub/grub.cfg")
         self.inside("grub-script-check", "/boot/grub/grub.cfg")
-        if not job["efi"]:
-            (ROOT / "efi/EFI/BOOT").mkdir(exist_ok=True)
-            shutil.copyfile(self.efi_folder / "grubx64.efi", ROOT / "efi/EFI/BOOT/BOOTX64.EFI")
+        # For a firmware that forgets its entries. The one of Windows stays (FAT does not tell large from small letters)
+        usual = ROOT / "efi/EFI/BOOT/BOOTX64.EFI"
+        if not usual.exists():
+            self.efi_added = [usual] + ([] if usual.parent.is_dir() else [usual.parent])
+            usual.parent.mkdir(exist_ok=True)
+            shutil.copyfile(self.efi_folder / "grubx64.efi", usual)
         menu = (boot / "grub/grub.cfg").read_text()
         files = set(re.findall(r"^\s*(?:linux|initrd)\s+(/\S+)", menu, re.M))
         if len(files) < 2 or any(not (boot / f[1:]).is_file() or not (boot / f[1:]).stat().st_size for f in files) or not (self.efi_folder / "grubx64.efi").is_file():
@@ -914,6 +955,8 @@ class Install:
         if not template.is_file():
             return
         text = re.sub(r'^TIMELINE_CREATE=.*$', 'TIMELINE_CREATE="no"', template.read_text(), flags=re.M)
+        for name, most in (("NUMBER_LIMIT", 10), ("NUMBER_LIMIT_IMPORTANT", 5)):  # as muda-update has it
+            text = re.sub(rf"^{name}=.*$", f'{name}="{most}"', text, flags=re.M)
         self.write("etc/snapper/configs/root", re.sub(r'^ALLOW_GROUPS=.*$', 'ALLOW_GROUPS="wheel"', text, flags=re.M), 0o640)
         self.write("etc/conf.d/snapper", 'SNAPPER_CONFIGS="root"\n')
         os.chmod(ROOT / ".snapshots", 0o750)
@@ -1009,6 +1052,8 @@ class Install:
             try:
                 if self.efi_folder and self.job["efi"] and self.efi_folder.is_dir():
                     shutil.rmtree(self.efi_folder)  # made in this run
+                    for path in self.efi_added:
+                        path.unlink(missing_ok=True) if path.is_file() else path.rmdir()
                 self.leave()
                 if self.undo:
                     self.put_back()
@@ -1052,19 +1097,56 @@ def read_secrets(plan):
     return secret
 
 
+def hardware():
+    """What the page about this PC shows: only what was really found"""
+    done = subprocess.run([sys.executable, str(REPO / "modules/devices/devices.py"), "needs"], capture_output=True, text=True, env=ENV)
+    try:
+        told = json.loads(done.stdout)
+    except ValueError:
+        told = {"computer": {}, "devices": []}
+    names, maker = {}, ""
+    with contextlib.suppress(OSError):
+        for line in pathlib.Path("/usr/share/hwdata/pci.ids").read_text(errors="replace").splitlines():
+            if line.startswith("C "):
+                break
+            if re.match(r"[0-9a-f]{4}  ", line):
+                maker = line[:4]
+                names[maker] = line[6:]
+            elif re.match(r"\t[0-9a-f]{4}  ", line):
+                names[maker + line[1:5]] = line[7:]
+    short = lambda text: (re.search(r"\[([^]]+)\]", text) or [text, text])[1]
+    cards = {"graphics": [], "network": [], "sound": []}
+    for card in sorted(pathlib.Path("/sys/bus/pci/devices").glob("*")):
+        code, vendor, device = ((card / f).read_text().strip()[2:] for f in ("class", "vendor", "device"))
+        kind_ = {"03": "graphics"}.get(code[:2]) or {"0280": "network", "0200": "network", "0403": "sound", "0401": "sound"}.get(code[:4])
+        if kind_:
+            cards[kind_].append(" ".join(filter(None, (re.sub(r",? (Inc|Corporation|Corp|Co|Ltd|Limited)\b.*", "", short(names.get(vendor, "")) if vendor != "1002" else "AMD"), short(names.get(vendor + device, ""))))) or f"{vendor}:{device}")
+    parts = [{"name": name, "what": ", ".join(dict.fromkeys(cards[kind_])), "how": how} for name, kind_, how in (("Graphics", "graphics", "The right driver is installed, or comes with the internet"), ("Network", "network", "Works already"), ("Sound", "sound", "Works already")) if cards[kind_]]
+    known = [d for d in told["devices"]]
+    keys = sum(d["keys"] for d in known)
+    for part, name, how in (("light", "Keyboard light", "Colors and effects in Settings"), ("fans", "Fans", "Quiet, balanced and performance"), ("charge", "Battery", "Charging can stop before it is full"), ("keys", "Special keys", "They do what is printed on them")):
+        there = [d["name"] for d in known if part in d["parts"]]
+        if there:
+            parts.append({"name": name, "what": f"{keys} keys" if part == "keys" else there[0], "how": how})
+    pc = told["computer"]
+    return {"name": known[0]["name"] if known else pc.get("name") or "This PC", "laptop": pc.get("kind") == "laptop", "known": bool(known), "swap": SWAP_SIZE // GIB, "parts": parts}
+
+
 def main(args):
     try:
         guarded()
         if args == ["key"]:
             letters = "cbdefghijklnrtuv"  # on the same keys of nearly all keyboards
             print(json.dumps({"key": "-".join("".join(secrets.choice(letters) for _ in range(8)) for _ in range(8))}))
+        elif args == ["hardware"]:
+            print(json.dumps(hardware(), ensure_ascii=False))
         elif args == ["disks"]:
             private()
             print(json.dumps(shown(advanced().enrich(disks())), indent=1, ensure_ascii=False))
         elif len(args) == 2 and args[0] == "steps":
             private()
             try:
-                ask = json.loads(pathlib.Path(args[1]).read_text())
+                ask = asked(args[1])
             except (OSError, ValueError):
                 raise Refused("The list of steps cannot be read") from None
             told = advanced().answer(ask, disks())

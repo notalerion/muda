@@ -11,11 +11,8 @@ overrides and @apps- precedence, and converts newly installed app icons in <1 s.
 from __future__ import annotations
 
 import argparse
-import concurrent.futures as cf
-import configparser
 import hashlib
 import json
-import multiprocessing as mp
 import os
 import re
 import shutil
@@ -31,7 +28,17 @@ REPO_ROOT = MODULE_DIR.parent.parent
 if str(MODULE_DIR) not in sys.path:
     sys.path.insert(0, str(MODULE_DIR))
 
-import filter as F  # noqa: E402
+
+class _Later:
+    """filter.py loads numpy and Pillow, which takes 300 ms: only at the first use"""
+
+    def __getattr__(self, name: str) -> Any:
+        global F
+        import filter as F
+        return getattr(F, name)
+
+
+F = _Later()
 
 SAFE_ICON_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._@+-]*$")
 DATA_DIR = MODULE_DIR / "data"
@@ -911,6 +918,8 @@ def build_themes(
     warnings: list[str] = []
     job_list = sorted(jobs)
     if max_w > 1 and len(job_list) > 8:
+        import concurrent.futures as cf
+        import multiprocessing as mp
         ctx = mp.get_context("fork")
         with cf.ProcessPoolExecutor(max_workers=max_w, mp_context=ctx) as ex:
             for jkey, (_, svg, warn) in zip(job_list, ex.map(_run_filter_job, job_list, chunksize=16)):
@@ -1195,6 +1204,7 @@ def _load_theme_dirs(theme_dir: Path) -> list[tuple[str, int, str, int, int, int
     cached = _INDEX_CACHE.get(ckey)
     if cached is not None:
         return cached
+    import configparser
     cp = configparser.ConfigParser(interpolation=None)
     cp.optionxform = str  # preserve case
     cp.read(idx_file, encoding="utf-8")
@@ -1341,6 +1351,8 @@ def render_contact_sheet(
 
     rendered: dict[tuple[str, int], Image.Image] = {}
     rk_list = sorted(render_keys)
+    import concurrent.futures as cf
+    import multiprocessing as mp
     ctx = mp.get_context("fork")
     with cf.ProcessPoolExecutor(max_workers=min(8, os.cpu_count() or 4), mp_context=ctx) as ex:
         for key, raw_bytes in ex.map(_render_sheet_item, rk_list, chunksize=8):

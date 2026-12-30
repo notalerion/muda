@@ -114,11 +114,10 @@ ConnectedRect {
                     function onOpenChanged(): void {
                         if (popup.open) {
                             area.byKeys = stateLayer.activeFocus;
-                            if (area.byKeys)
-                                Qt.callLater(() => {
-                                    if (!area.activeFocus)
-                                        area.nextItemInFocusChain(true)?.forceActiveFocus();
-                                });
+                            Qt.callLater(() => {
+                                if (!area.activeFocus && popup.open)
+                                    (area.byKeys ? area.nextItemInFocusChain(true) ?? area : area).forceActiveFocus();
+                            });
                         } else if (area.byKeys) {
                             stateLayer.forceActiveFocus();
                         }

@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=Muda
+Comment=The Muda desktop
+Exec=/usr/bin/start-hyprland --path /usr/local/lib/muda/hyprland
+Type=Application
+DesktopNames=Hyprland

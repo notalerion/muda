@@ -11,6 +11,7 @@ import Caelestia.Scheme
 import qs.components
 import qs.components.containers
 import qs.utils
+import qs.modules.nexus
 import qs.modules.nexus.common
 
 PageBase {
@@ -67,6 +68,14 @@ PageBase {
 
         NavRow {
             first: true
+            icon: "storefront"
+            text: Tr.tr("Store")
+            subtext: Tr.tr("Find, install, update and remove programs")
+            trailingIcon: "open_in_new"
+            onClicked: SettingsKit.services?.session?.execApp("store")
+        }
+
+        NavRow {
             icon: "apps"
             text: Tr.tr("All apps")
             subtext: Tr.tr("Browse installed apps, set favourites and hidden")
@@ -148,7 +157,7 @@ PageBase {
                         spacing: Tokens.spacing.medium
 
                         IconImage {
-                            asynchronous: true
+                            asynchronous: String(source).startsWith("file:") // image://icon/ only in the main thread: QIcon
                             implicitSize: Math.round(Tokens.font.icon.large.pointSize * 1.8)
                             source: Icons.apps.icon(appItem.modelData.icon ?? "") || Icons.appPicture(appItem.modelData.id ?? "")
                         }

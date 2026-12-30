@@ -130,7 +130,7 @@ Item {
                 height: 26
                 sourceSize: Qt.size(52, 52)
                 cache: false
-                asynchronous: true
+                asynchronous: String(source).startsWith("file:") // image://icon/ only in the main thread: QIcon
                 source: root.services.apps.iconForAny(root.finder?.icons(row.file) ?? [])
             }
 

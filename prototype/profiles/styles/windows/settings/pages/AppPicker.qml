@@ -83,11 +83,10 @@ Dialog {
                         font.pixelSize: 12
                         text: row.modelData === root.type?.app ? root.page.tr("Default") : ""
                     }
-                    MouseArea {
+                    Tap {
                         id: over
 
                         anchors.fill: parent
-                        hoverEnabled: true
                         onClicked: root.chosen = row.modelData
                     }
                 }

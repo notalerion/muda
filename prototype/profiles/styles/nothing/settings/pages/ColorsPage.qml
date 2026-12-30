@@ -68,11 +68,11 @@ Column {
                             radius: 19
                             color: dot.modelData
                         }
-                        MouseArea {
+                        Tap {
                             id: area
 
                             anchors.fill: parent
-                            hoverEnabled: true
+                            out: 4 // The chosen one has such a ring already
                             cursorShape: Qt.PointingHandCursor
                             onClicked: root.service.pick(dot.modelData)
                         }
@@ -136,6 +136,7 @@ Column {
                     TextInput {
                         id: hex
 
+                        activeFocusOnTab: true
                         readonly property bool valid: /^#[0-9a-f]{6}$/i.test(hex.text)
 
                         anchors.fill: parent

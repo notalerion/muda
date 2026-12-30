@@ -229,7 +229,7 @@ def main():
         installed()
         same(WORK / "old.raw", disks["OLD"], "second disk, not chosen")
         text = start(disks, shot=(("asks", 22),), password="disk pass 2")
-        reported(text, system_on_the_locked_disk=r"^/ /dev/mapper/muda-root\[/@\] btrfs", zram_before_the_swap_file=r"^/dev/zram0.*\s100$[\s\S]*?^/swap/swapfile.*\s10$|^/swap/swapfile.*\s10$[\s\S]*?^/dev/zram0.*\s100$", argon2id="argon2id", first_start_asks_what_is_missing=r'"answered": \["keyboard"\]', first_restore_point="As new")
+        reported(text, system_on_the_locked_disk=r"^/ /dev/mapper/muda-root\[/@\] btrfs", zram_before_the_swap_file=r"^/dev/zram0.*\s100$[\s\S]*?^/swap/swapfile.*\s10$|^/swap/swapfile.*\s10$[\s\S]*?^/dev/zram0.*\s100$", argon2id="argon2id", first_start_asks_what_is_missing=r'"answered": \["keyboard", "language", "you"\]', first_restore_point="As new")
         same(WORK / "old.raw", disks["OLD"], "second disk after the start")
     elif CASE == "beside":
         disks = {"WIN": copy("win")}
@@ -268,9 +268,10 @@ def main():
         installed()
         text = start(disks)
         reported(text, starts_without_a_question="== booted", system_open=r"^/ /dev/vd\S+\[/@\] btrfs", second_disk_still_closed=r"crypto_LUKS\s*$", swap_file_with_a_random_key=r"^/dev/dm-\d.*\s10$")
-        reported(text, first_start_asks_nothing_again=r'"wanted": true, "answered": \["keyboard", "network", "programs"\]', connection_only_for_root=r"^network root 600 .*Home", its_file_belongs_to_the_user=r"^first alex")
+        reported(text, first_start_asks_nothing_again=r'"wanted": true, "answered": \["keyboard", "language", "network", "programs", "you"\]', connection_only_for_root=r"^network root 600 .*Home", its_file_belongs_to_the_user=r"^first alex")
         closed, _, opened = text.partition("== opened by its password")
         say(not re.search(r"^/data/projects /dev", closed, re.M), "started: projects are not open")
+        reported(opened, only_the_first_user_can_ask="nobody: PermissionError", a_wrong_password_is_said="wrong: wrong", the_right_one_opens="right: open")
         say(all(f"/data/{p} /dev/mapper/muda-data[/{p}]" in opened for p in ("projects", "machines")), "muda-data.target: with the password its places are there")
     elif CASE == "steps":
         disks = {"NEW": new("new", 80), "MIX": copy("mix")}
@@ -330,6 +331,9 @@ def main():
             text = (OUT / "after.txt").read_text().strip()
             part = 117 * MIB, 117 * MIB + (20 << 30)
             outside = [d for d in differences(WORK / "win.raw", disks["WIN"]) if d[0] < part[0] or d[1] > part[1]]
+            if "partition 8 GiB" in text:  # over already, and the next steps make partitions behind it
+                say("all files read the same" in text, f"power lost {wait} s after the first bytes were written, the resize was done: {text}")
+                continue
             say(not outside and moved > 0, f"power lost {wait} s after the first bytes were written: nothing outside Windows changed, also not the table. Inside ({'during' if during else 'after'} the resize, {moved // 1024} KB other): {text}")
     for raw in OUT.glob("*.raw"):
         if all(RESULT):

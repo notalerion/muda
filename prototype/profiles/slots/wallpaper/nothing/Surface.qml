@@ -491,7 +491,7 @@ PanelWindow {
                     anchors.bottomMargin: Math.round(10 * root.uiScale)
                     text: "/" + String(root.filteredEntries.length).padStart(2, "0")
                     px: Math.max(24, Math.round(42 * root.uiScale))
-                    color: pal.mute
+                    color: pal.grey
                 }
             }
 
@@ -566,7 +566,7 @@ PanelWindow {
                             anchors.verticalCenter: parent.verticalCenter
                             text: root.tr("search wallpapers (/ to focus)")
                             px: 10
-                            color: pal.mute
+                            color: pal.grey
                         }
                     }
                 }

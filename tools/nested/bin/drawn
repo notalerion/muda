@@ -1,0 +1,30 @@
+#!/usr/bin/env python3
+"""drawn [SECONDS]: goes on the moment every screen shows a picture that stands still (10 s at most, then status 1).
+What moves for ever (a clock, a film as wallpaper) may be two hundredths of the screen. DRAWN_ON=WAYLAND-1: only that one."""
+import json, os, subprocess, sys, time
+end = time.time() + float(sys.argv[1] if len(sys.argv) > 1 else 10)
+names = os.environ.get("DRAWN_ON", "").split() or [m["name"] for m in json.loads(subprocess.check_output(["hyprctl", "-j", "monitors"]))]
+def look():
+    # The whole picture and of it each 61st point: letting grim make it small takes five times as long
+    ps = [subprocess.Popen(["grim", "-t", "ppm", "-o", n, "-"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) for n in names]
+    out = []
+    for p in ps:
+        b = p.communicate()[0].split(b"\n", 3)[-1]
+        out.append([b[i::183] for i in range(3)])
+    return out
+def same(a, b):
+    n = min(len(a[0]), len(b[0]))
+    return n and len(a[0]) == len(b[0]) and all(x == y or sum(abs(p - q) > 6 for p, q in zip(x, y)) < n * 0.02 for x, y in zip(a, b))
+# A screen before its first picture is one colour, but for a line of Hyprland
+def full(p):
+    return sum(x < 8 for c in p for x in c) < 3 * len(p[0]) * 0.93 or len(set(zip(*p))) > 400
+before, still = look(), 0
+while time.time() < end:
+    time.sleep(0.12)
+    now = look()
+    still = still + 1 if all(map(same, before, now)) and all(map(full, now)) else 0
+    if still == 2:
+        sys.exit(0)
+    before = now
+print("drawn: something still moves, or a screen is empty", file=sys.stderr)
+sys.exit(1)

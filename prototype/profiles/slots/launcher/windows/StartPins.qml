@@ -83,7 +83,7 @@ QtObject {
             ["video", ["AudioVideo", "Player"]],
             ["mail", ["Email"]],
             ["calendar", ["Calendar"]],
-            ["software", ["PackageManager"]]
+            ["store", ["PackageManager"]]
         ];
         const everyday = [];
         for (const [role, categories] of wanted) {

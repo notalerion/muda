@@ -26,18 +26,20 @@ import subprocess
 import sys
 
 HOME = pathlib.Path.home()
+CORE = pathlib.Path(os.environ.get("MUDA_MODULES_ROOT") or pathlib.Path(__file__).resolve().parents[3] / "modules").parent / "build/plugins/muda-core"
 CACHE = pathlib.Path(os.environ.get("XDG_CACHE_HOME") or HOME / ".cache")
 PACKAGES = "/var/cache/pacman/pkg"
 # In use by the running desktop
 OURS = {"quickshell", "caelestia", "muda", "hyprland", "fontconfig", "mesa_shader_cache", "mesa_shader_cache_db", "nvidia", "qtshadercache-x86_64-little_endian-lp64"}
 
 
-def sizes(*paths, options=()):
-    """Bytes on the disk per path; stays on the disk of each."""
+def sizes(*paths, skip=()):
+    """Bytes on the disk per path; stays on the disk of each. plugins/muda-core counts like du, with several threads."""
     paths = [str(p) for p in paths if os.path.isdir(p) and not os.path.islink(p)]
     if not paths:
         return {}
-    done = subprocess.run(["nice", "-n", "19", "ionice", "-c", "3", "du", "-xs", "-B1", *options, "--", *paths], capture_output=True, text=True, errors="surrogateescape")
+    count = [CORE, "sizes", *(a for p in skip for a in ("--skip", p))] if CORE.is_file() else ["du", "-xs", "-B1", *(f"--exclude={glob.escape(p)}" for p in skip)]
+    done = subprocess.run(["nice", "-n", "19", "ionice", "-c", "3", *count, "--", *paths], capture_output=True, text=True, errors="surrogateescape")
     return {line.split("\t", 1)[1]: int(line.split("\t", 1)[0]) for line in done.stdout.splitlines() if "\t" in line}
 
 
@@ -67,8 +69,7 @@ def usage():
         if os.path.isdir(path) and os.stat(path).st_dev == os.stat(HOME).st_dev:
             say({"kind": kind, "size": sum(sizes(path).values()), "path": path})
     say({"kind": "apps", "size": sum(sizes("/usr", "/opt").values()), "path": "/usr"})
-    skip = [f"--exclude={glob.escape(p)}" for p in folders.values()]
-    say({"kind": "other", "size": sum(sizes(HOME, options=skip).values()), "path": str(HOME)})
+    say({"kind": "other", "size": sum(sizes(HOME, skip=folders.values()).values()), "path": str(HOME)})
     return {"ok": True, "done": True}
 
 

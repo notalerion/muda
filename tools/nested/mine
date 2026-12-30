@@ -10,6 +10,7 @@ set -euo pipefail
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 (($# >= 2)) || { sed -n '4p' "$0" | cut -c5- >&2; exit 2; }
 # The sandbox itself is always the current one, never an older one that could reach the GPU
+[[ ! -L $root/build ]] || { shift; exec "$@"; } # the copy of an agent (tools/tree) has only its files anyway
 IFS=, read -ra paths <<<"$1,tools/nested"
 shift
 

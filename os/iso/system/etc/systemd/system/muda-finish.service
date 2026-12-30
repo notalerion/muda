@@ -1,0 +1,17 @@
+[Unit]
+Description=What the installation of Muda could not do without internet
+# With a battery at each start: its part for root comes along, and is renewed after an update of Muda
+ConditionPathExists=|/var/lib/muda/finish.json
+ConditionPathExistsGlob=|/sys/class/power_supply/BAT*
+Wants=network-online.target
+After=network-online.target muda-keys.service
+
+[Service]
+Type=oneshot
+Environment=HOME=/root
+ExecStart=/usr/lib/muda/current/bin/muda finish --root
+TimeoutStartSec=infinity
+Nice=10
+
+[Install]
+WantedBy=multi-user.target

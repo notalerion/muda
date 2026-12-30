@@ -658,7 +658,7 @@ Scope {
         // qmllint enable uncreatable-type
         id: desktopWin
 
-        property bool handedOver: false
+        property bool handedOver: true // programs that open with the session come first
         property real restX: -1
         property real restY: -1
         property var known: [] // windows whose place is known
@@ -695,9 +695,21 @@ Scope {
                 const fresh = wm.toplevels.find(t => !before.includes(t.address) && !t.isMinimized && t.monitor === root.screenName && t.workspaceId === wm.activeWorkspaceId);
                 if (fresh) {
                     desktopWin.handedOver = true;
-                    wm.focusWindow(fresh.address);
+                    next.address = fresh.address;
+                    next.restart();
                 }
             }
+        }
+
+        // First this layer and that of the widgets let go: Hyprland takes the window for focused already and moves no
+        // keyboard while one of them has it
+        Timer {
+            id: next
+
+            property string address: ""
+
+            interval: 60
+            onTriggered: root.services.wm.focusWindow(next.address)
         }
 
         FocusScope {
@@ -710,9 +722,11 @@ Scope {
                 // Announced again at the same place is not moved
                 onPointChanged: {
                     if (hovered && (point.position.x !== desktopWin.restX || point.position.y !== desktopWin.restY)) {
+                        const rests = desktopWin.restX < 0; // it lay here when the shell started
                         desktopWin.restX = point.position.x;
                         desktopWin.restY = point.position.y;
-                        desktopWin.handedOver = false;
+                        if (!rests)
+                            desktopWin.handedOver = false;
                     }
                 }
             }

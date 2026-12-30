@@ -131,7 +131,7 @@ Rectangle {
                         width: 24
                         height: 24
                         sourceSize: Qt.size(48, 48)
-                        asynchronous: true
+                        asynchronous: String(source).startsWith("file:") // image://icon/ only in the main thread: QIcon
                         source: root.ui.picture([row.modelData.icon, "application-x-executable"])
                     }
 

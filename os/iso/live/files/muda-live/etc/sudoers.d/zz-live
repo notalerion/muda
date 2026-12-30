@@ -1,1 +1,3 @@
-live ALL=(ALL:ALL) NOPASSWD: ALL
+# All that the live user may do as root: the installer, the terminal for the disks and GParted. Only on the USB, never installed
+Defaults!/usr/bin/gparted env_keep += "WAYLAND_DISPLAY XDG_RUNTIME_DIR DISPLAY XAUTHORITY"
+live ALL=(root) NOPASSWD: /usr/lib/muda/current/os/installer/muda-install, /usr/local/bin/muda-live-root, /usr/bin/gparted

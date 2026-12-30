@@ -31,9 +31,9 @@ PageBase {
             return;
         }
         root.problem = "";
-        root.accounts.changePassword(old.text, next.text, said => {
+        root.accounts.changePassword(old.text, next.text, disk.visible && disk.checked, said => {
             root.done = said.ok;
-            root.problem = said.ok ? "" : Tr.tr(said.error);
+            root.problem = !said.ok ? Tr.tr(said.error) : said.disk ? `${Tr.tr("Your password was changed. Use the new one the next time you sign in.")} ${Tr.tr(said.disk)}` : "";
         });
         old.clear();
         next.clear();
@@ -81,6 +81,17 @@ PageBase {
             echoMode: TextInput.Password
             placeholderText: Tr.tr("New password again")
             onAccepted: root.send()
+        }
+
+        ToggleRow {
+            id: disk
+
+            Layout.fillWidth: true
+            first: true
+            last: true
+            visible: Boolean(root.accounts?.login.disk)
+            text: Tr.tr("Change the password of the disk too")
+            checked: true
         }
 
         NoteText {

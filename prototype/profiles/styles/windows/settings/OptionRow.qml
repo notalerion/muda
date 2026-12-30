@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
 import QtQuick.Layouts
+import "pages"
 
 Rectangle {
     id: root
@@ -85,11 +86,10 @@ Rectangle {
         }
     }
 
-    MouseArea {
+    Tap {
         id: rowMouse
 
         anchors.fill: parent
-        hoverEnabled: true
         onClicked: {
             if (root.control && typeof root.control.activate === "function")
                 root.control.activate();

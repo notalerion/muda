@@ -10,6 +10,8 @@ Dialog {
     readonly property var accounts: root.page?.services?.accounts ?? null
     property string problem: ""
     property bool done: false
+    // Why the disk still has the old one
+    property string diskProblem: ""
 
     function ask(): void {
         root.done = false;
@@ -35,9 +37,10 @@ Dialog {
             return;
         }
         root.problem = "";
-        root.accounts.changePassword(old.text, next.text, said => {
+        root.accounts.changePassword(old.text, next.text, disk.visible && disk.on, said => {
             root.forget();
             root.done = said.ok;
+            root.diskProblem = said.disk ? root.page.tr(said.disk) : "";
             if (!said.ok) {
                 root.problem = root.page.tr(said.error);
                 old.input.forceActiveFocus();
@@ -86,6 +89,16 @@ Dialog {
             label: root.page?.tr("Confirm password") ?? ""
             onAccepted: root.send()
         }
+        CheckRow {
+            id: disk
+
+            page: root.page
+            width: parent.width
+            visible: Boolean(root.accounts?.login.disk)
+            on: true
+            title: root.page?.tr("Change the password of the disk too") ?? ""
+            onClicked: on = !on
+        }
         ErrorLabel {
             page: root.page
             width: parent.width
@@ -97,6 +110,6 @@ Dialog {
         width: parent.width
         visible: root.done
         wrapMode: Text.WordWrap
-        text: root.page?.tr("Your password was changed. Use the new one the next time you sign in.") ?? ""
+        text: [root.page?.tr("Your password was changed. Use the new one the next time you sign in.") ?? "", root.diskProblem].join("\n").trim()
     }
 }

@@ -131,7 +131,7 @@ StackView {
                             active: item.modelData.icon !== ""
 
                             sourceComponent: IconImage {
-                                asynchronous: true
+                                asynchronous: String(source).startsWith("file:") // image://icon/ only in the main thread: QIcon
                                 implicitSize: label.implicitHeight
 
                                 source: item.modelData.icon

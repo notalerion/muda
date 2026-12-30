@@ -6,6 +6,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Caelestia.Services
 
 Scope {
     id: root
@@ -63,21 +64,13 @@ Scope {
         script: `file://${String(Quickshell.env("MUDA_MODULES_ROOT") || "") || Quickshell.shellPath("../modules")}/disk-management/disks.py`
     }
 
-    Process {
-        running: root.holders > 0
-        command: [
-            "dbus-monitor", "--system",
-            "type='signal',sender='org.freedesktop.UDisks2',interface='org.freedesktop.DBus.ObjectManager'",
-            "type='signal',sender='org.freedesktop.UDisks2',interface='org.freedesktop.DBus.Properties',arg0='org.freedesktop.UDisks2.Filesystem'",
-            "type='signal',sender='org.freedesktop.UDisks2',interface='org.freedesktop.DBus.Properties',arg0='org.freedesktop.UDisks2.Encrypted'",
-            "type='signal',sender='org.freedesktop.UDisks2',interface='org.freedesktop.DBus.Properties',arg0='org.freedesktop.UDisks2.Block'",
-            "type='signal',sender='org.freedesktop.DBus',interface='org.freedesktop.DBus',member='NameOwnerChanged',arg0='org.freedesktop.UDisks2'"
-        ]
-        stdout: SplitParser {
-            onRead: line => {
-                if (/InterfacesAdded|InterfacesRemoved|MountPoints|CleartextDevice|IdLabel|Configuration|NameOwnerChanged/.test(line))
-                    soon.restart();
-            }
+    BusWatch {
+        enabled: root.holders > 0
+        service: "org.freedesktop.UDisks2"
+        matches: ["org.freedesktop.DBus.ObjectManager InterfacesAdded", "org.freedesktop.DBus.ObjectManager InterfacesRemoved", ...["Filesystem", "Encrypted", "Block"].map(part => `org.freedesktop.DBus.Properties PropertiesChanged org.freedesktop.UDisks2.${part}`)]
+        onReceived: (member, names) => {
+            if (member !== "PropertiesChanged" || names.some(n => ["MountPoints", "CleartextDevice", "IdLabel", "Configuration"].includes(n)))
+                soon.restart();
         }
     }
 

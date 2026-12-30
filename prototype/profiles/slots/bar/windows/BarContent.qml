@@ -210,10 +210,8 @@ Item {
 
         anchorItem: menuPlace
         barAtBottom: root.barAtBottom
-        model: Menu.items("bar", root.services, root.screenName, {
-            taskView: () => root.bus.toggle("taskView", root.screenName),
-            canLock: true
-        })
+        // Windows 11 has these two only: Task Manager and Taskbar settings
+        model: Menu.items("bar", root.services, root.screenName, {}).slice(0, 2)
     }
 
     // From the buttons themselves: the rows change with the alignment, which would ask itself

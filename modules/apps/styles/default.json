@@ -123,6 +123,12 @@
       "desktopIds": ["org.kde.partitionmanager", "org.gnome.DiskUtility"],
       "wmClasses": ["partitionmanager", "org.kde.partitionmanager", "gnome-disks"]
     },
+    "store": {
+      "name": "Store",
+      "icon": "muda-store",
+      "desktopIds": ["muda-store"],
+      "wmClasses": ["muda-store"]
+    },
     "software": {
       "name": "",
       "icon": "",

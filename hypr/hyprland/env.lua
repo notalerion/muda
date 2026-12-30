@@ -126,7 +126,7 @@ if not menu_prefix or menu_prefix == "" then
     end
 end
 
--- The one clipboard history (profiles/services/clipboard.py): gone after logout, for the pickers too
+-- The one clipboard history (plugins/muda-core, clipboard): gone after logout, for the pickers too
 local runtime = os.getenv("XDG_RUNTIME_DIR")
 if runtime and runtime ~= "" then
     hl.env("CLIPHIST_DB_PATH", runtime .. "/muda-clipboard/history.db")

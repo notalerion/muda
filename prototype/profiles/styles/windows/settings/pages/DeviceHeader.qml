@@ -206,7 +206,7 @@ Item {
             }
         }
 
-        MouseArea {
+        Tap {
             anchors.fill: parent
             cursorShape: Qt.PointingHandCursor
             onClicked: status.opened()

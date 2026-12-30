@@ -23,6 +23,7 @@ local OWN_FRAME = {
     { class = "^org\\.quickshell$" },
     { class = "^muda-task-manager$" },
     { class = "^muda-services$" },
+    { class = "^muda-store$" },
     { class = "^muda-(calculator|notepad|properties)$" }, -- modules/twins
     { tag = "muda-own-frame" },                                   -- kitty with its tabs in the title row (modules/terminal)
     { class = "^(steam|Spotify|spotify|discord|vesktop|equibop|code|Code|chromium|Chromium|google-chrome|Google-chrome|brave-browser|Brave-browser|vivaldi-stable|Vivaldi-stable|firefox)$", xwayland = true },

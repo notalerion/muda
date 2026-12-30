@@ -16,7 +16,9 @@ QtObject {
     readonly property int batteryPercent: root.active ? Power.percent : 100
     readonly property bool charging: root.active ? !UPower.onBattery : false
     // Seconds until empty or full, 0: not known
-    readonly property real secondsLeft: root.active ? (root.charging ? UPower.displayDevice.timeToFull : UPower.displayDevice.timeToEmpty) : 0
+    readonly property real secondsLeft: root.active ? Reserve.secondsLeft : 0
+    // Backup power: on, minutes, shortText, leftText, urgent, ending, part, realPercent, held, enabled, showReal, togglePanel(screen)... (services/Reserve.qml)
+    readonly property var reserve: root.active && root.hasBattery ? Reserve : null
 
     // Power mode
     readonly property bool hasProfiles: root.active && (Power.hasProfiles || root.ownModes)

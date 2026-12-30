@@ -94,12 +94,11 @@ Rectangle {
         color: root.page?.kit?.subfg ?? "#c5c5c5"
     }
 
-    MouseArea {
+    Tap {
         id: area
 
         width: parent.width
         height: 68
-        hoverEnabled: true
         onClicked: root.open = !root.open
     }
 

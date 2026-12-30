@@ -11,7 +11,12 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 root=$(cd "$here/../.." && pwd)
 
 # 1. Static QML lint (works even without nested compositor)
-/usr/lib/qt6/bin/qmllint "$root/login/windows/Main.qml"
+lint=$(mktemp -d)
+for theme in windows muda; do # Login.qml is a link, as qmllint does not follow it a copy is read
+    cp -rL "$root/login/$theme" "$lint/"
+    /usr/lib/qt6/bin/qmllint "$lint/$theme/Main.qml" "$lint/$theme/Login.qml"
+done
+rm -r "$lint"
 /usr/lib/qt6/bin/qmllint -I "$root/prototype/profiles/styles" "$root/prototype/profiles/slots/lock/windows/Surface.qml"
 
 # Verify login/windows/theme.conf exposes all shared keys
@@ -49,7 +54,7 @@ av.save(work / "avatar.png")
 PY
 
 # 3. Copy login/windows theme into $work/theme with shared wallpaper, avatar, name, 12h clock, Spanish locale
-cp -r "$root/login/windows/"* "$work/theme/"
+cp -rL "$root/login/windows/"* "$work/theme/"
 cat > "$work/theme/theme.conf" <<EOF
 [General]
 clock24=false

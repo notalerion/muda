@@ -1,0 +1,20 @@
+[package]
+name = "muda-core"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.88"
+resolver = "3"
+license = "GPL-3.0-or-later"
+description = "The helpers of muda that run often, run always, or that somebody waits for"
+
+[dependencies]
+libc = "0.2"
+roxmltree = { version = "0.21", default-features = false, features = ["std"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+
+[profile.release]
+lto = "thin"
+strip = true
+panic = "abort"

@@ -14,6 +14,9 @@ QtObject {
     readonly property string programPath: ""
     readonly property string programName: ""
     readonly property string programIcon: ""
+    readonly property var ours: null
+    readonly property string says: ""
+    readonly property string command: ""
 
     function submit(pw) {}
     function cancel() {}

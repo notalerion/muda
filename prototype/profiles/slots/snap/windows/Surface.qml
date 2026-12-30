@@ -42,7 +42,7 @@ Scope {
         for (let i = 0; i < list.length; i++) {
             const w = list[i];
             if (w && w.activated && (w.monitor === "" || w.monitor === root.screenName))
-                return String(w.title || w.appId || "");
+                return String(root.services.apps?.formatTitle?.(w.appId, w.title) || w.title || w.appId || "");
         }
         return "";
     }

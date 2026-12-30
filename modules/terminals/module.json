@@ -11,5 +11,6 @@
     { "path": "~/.config/ghostty/config", "reason": "One theme line at the top; your own lines win. Only if Ghostty is installed" }
   ],
   "settings": [],
+  "independent": true,
   "hooks": { "apply": "apply.sh", "undo": "undo.sh", "check": "check.sh" }
 }

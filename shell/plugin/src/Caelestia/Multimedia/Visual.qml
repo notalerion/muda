@@ -14,7 +14,9 @@ Item {
     property alias unloadDelay: vis.unloadDelay
     readonly property alias type: vis.type
     property bool animate: true
-    readonly property bool ready: vis.videoReady || image.status === Image.Ready
+    // Shown once, a picture stays until the stored one of the same source takes its place
+    property bool shown: false
+    readonly property bool ready: vis.videoReady || image.status === Image.Ready || shown
 
     opacity: !animate || ready ? 1 : 0
     clip: true
@@ -29,6 +31,7 @@ Item {
     VisualSource {
         id: vis
 
+        onSourceChanged: root.shown = false
         videoOutput: videoOut.item
         sizeSource: root
     }
@@ -51,6 +54,13 @@ Item {
     Image {
         id: image
 
+        retainWhileLoading: root.shown
+        onStatusChanged: {
+            if (status === Image.Ready)
+                root.shown = true;
+            else if (status !== Image.Loading)
+                root.shown = false;
+        }
         x: vis.imageRect.x
         y: vis.imageRect.y
         width: vis.imageRect.width

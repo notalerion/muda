@@ -25,6 +25,11 @@ BarButton {
         ? root.services.i18n.tr("Muted")
         : `${Math.round(Number(root.services.audio.volume ?? 0) * 100)}%`
 
+    // Backup power: { on, shortText, leftText, urgent, ending, togglePanel }, null without a battery
+    readonly property var reserve: root.services.power.reserve ?? null
+    readonly property bool backup: Boolean(root.reserve?.on)
+    readonly property color batteryColor: !root.backup ? root.fg : root.reserve.urgent || root.reserve.ending ? (root.dark ? "#ff99a4" : "#c42b1c") : root.dark ? "#ffb84d" : "#9d5d00"
+
     horizontalPadding: 4
     checked: root.openSlot === "quickSettings"
     onHoveredChanged: root.bus.emit("slot.soon", root.screenName, { slot: "quickSettings", soon: root.hovered })
@@ -89,17 +94,21 @@ BarButton {
                 id: batteryHoverArea
 
                 visible: Boolean(root.services.power.hasBattery)
+                implicitWidth: root.backup ? 28 + leftText.implicitWidth : 24
+                onPressed: event => event.accepted = root.backup && event.button === Qt.LeftButton
+                onClicked: root.reserve.togglePanel(root.screenName, root.barAtBottom ? "bottom" : "top")
                 iconItem: Item {
                     readonly property string glyph: Glyphs.battery(Number(root.services.power.batteryPercent ?? 0), Boolean(root.services.power.charging), String(root.services.power.profile) === "power-saver")
 
-                    anchors.centerIn: parent
+                    anchors.verticalCenter: parent?.verticalCenter
+                    x: 2
                     implicitWidth: 20
                     implicitHeight: 20
 
                     Text {
                         anchors.centerIn: parent
                         text: parent.glyph
-                        color: root.fg
+                        color: root.batteryColor
                         renderType: Text.NativeRendering
                         font.family: Glyphs.family
                         font.pixelSize: 16
@@ -109,14 +118,28 @@ BarButton {
                         anchors.centerIn: parent
                         visible: batteryHoverArea.visible && parent.glyph === ""
                         icon: visible ? WIcons.batteryLevelIcon : ""
-                        color: root.fg
+                        color: root.batteryColor
                         implicitSize: 19
 
                         FluentIcon {
                             anchors.fill: parent
                             icon: parent.visible ? WIcons.batteryIcon : ""
-                            color: root.fg
+                            color: root.batteryColor
                         }
+                    }
+
+                    // The percent is used up: from here on time counts
+                    Text {
+                        id: leftText
+
+                        visible: root.backup
+                        anchors.left: parent.right
+                        anchors.leftMargin: 2
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: visible ? root.reserve.ending ? root.reserve.shortText : root.reserve.timeText : ""
+                        color: root.batteryColor
+                        font.family: Looks.font.family.ui
+                        font.pixelSize: 12
                     }
                 }
             }
@@ -167,7 +190,7 @@ BarButton {
 
     BarToolTip {
         barAtBottom: root.barAtBottom
-        extraVisibleCondition: root.shouldShowTooltip && !contextMenu.active && batteryHoverArea.containsMouse && Boolean(root.services.power.hasBattery)
-        text: `${root.services.i18n.tr("Battery")}: ${Math.round(Number(root.services.power.batteryPercent ?? 0))}%${root.services.power.charging ? " (" + root.services.i18n.tr("Charging") + ")" : ""}`
+        extraVisibleCondition: root.shouldShowTooltip && !contextMenu.active && batteryHoverArea.containsMouse && Boolean(root.services.power.hasBattery) && !root.reserve?.panel
+        text: root.backup ? `${root.services.i18n.tr("Backup power")}: ${root.reserve.leftText}` : `${root.services.i18n.tr("Battery")}: ${Math.round(Number(root.services.power.batteryPercent ?? 0))}%${root.services.power.charging ? " (" + root.services.i18n.tr("Charging") + ")" : ""}`
     }
 }

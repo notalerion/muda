@@ -5,6 +5,7 @@ import Quickshell
 import Quickshell.Bluetooth
 import Quickshell.Io
 import Caelestia.I18n
+import Caelestia.Services
 
 Scope {
     id: root
@@ -20,7 +21,7 @@ Scope {
     readonly property bool busy: root.adapter?.state === BluetoothAdapterState.Enabling || root.adapter?.state === BluetoothAdapterState.Disabling
     // The name other devices see
     readonly property string ownName: root.adapter?.name ?? ""
-    property bool running: true
+    readonly property bool running: bluez.running
     // Why there is no list: service, adapter, off or "" (there is one)
     readonly property string problem: {
         if (!root.active || root.enabled)
@@ -301,28 +302,11 @@ Scope {
         }
     }
 
-    // Watches org.bluez on the system bus instead of polling every 5 s
-    Process {
-        id: serviceMonitor
+    // Tells "no adapter" from "service stopped"
+    BusWatch {
+        id: bluez
 
-        running: root.active
-        command: ["dbus-monitor", "--system", "type='signal',sender='org.freedesktop.DBus',interface='org.freedesktop.DBus',member='NameOwnerChanged',arg0='org.bluez'"]
-        stdout: SplitParser {
-            onRead: line => {
-                if (line.includes("NameOwnerChanged"))
-                    serviceCheck.running = true;
-            }
-        }
-    }
-
-    // Tells "no adapter" from "service stopped"; asked once at start and on NameOwnerChanged
-    Process {
-        id: serviceCheck
-
-        running: root.active
-        command: ["busctl", "--system", "call", "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "NameHasOwner", "s", "org.bluez"]
-        stdout: StdioCollector {
-            onStreamFinished: root.running = !text.includes("false")
-        }
+        enabled: root.active
+        service: "org.bluez"
     }
 }

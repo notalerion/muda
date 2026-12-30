@@ -10,75 +10,28 @@ import QtQuick
 import QtQuick.Effects
 import QtQuick.Layouts
 
-Rectangle {
+Login {
     id: root
 
-    width: 1920
-    height: 1080
+    onLoginRefused: {
+        pwdField.text = "";
+        pwdField.forceActiveFocus();
+    }
+
     color: "#0b1526"
 
-    function cfgBool(key: string, fallback: bool): bool {
-        // qmllint disable unqualified
-        if (typeof config === "undefined" || config === null)
-            return fallback;
-        if (typeof config.boolValue === "function")
-            return Boolean(config.boolValue(key));
-        const val = config[key];
-        // qmllint enable unqualified
-        if (val === undefined || val === null || val === "")
-            return fallback;
-        return val === true || String(val).toLowerCase() === "true" || String(val) === "1";
-    }
-
-    function cfgStr(key: string, fallback: string): string {
-        // qmllint disable unqualified
-        if (typeof config === "undefined" || config === null)
-            return fallback;
-        if (typeof config.stringValue === "function") {
-            const s = String(config.stringValue(key));
-            return s !== "" ? s : fallback;
-        }
-        const val = config[key];
-        // qmllint enable unqualified
-        return (val !== undefined && val !== null && String(val) !== "") ? String(val) : fallback;
-    }
-
-    readonly property bool clock24: root.cfgBool("clock24", true)
-    readonly property string uiFont: root.cfgStr("fontFamily", "Selawik")
+    uiFont: root.cfgStr("fontFamily", "Selawik")
     readonly property color accentColor: root.cfgStr("accent", "#4cc2ff")
     readonly property string backgroundPath: root.cfgStr("background", "")
-    readonly property string avatarOverride: root.cfgStr("avatar", "")
-    readonly property string displayNameOverride: root.cfgStr("displayName", "")
-    readonly property string localeName: root.cfgStr("locale", "")
-    readonly property var activeLocale: root.localeName !== "" ? Qt.locale(root.localeName) : Qt.locale()
-
-    function tr(text: string): string {
-        return text;
-    }
-
-    // qmllint disable unqualified
-    readonly property var sddmRef: typeof sddm !== "undefined" ? sddm : null
-    readonly property var sessionModelRef: typeof sessionModel !== "undefined" ? sessionModel : null
-    readonly property var userModelRef: typeof userModel !== "undefined" ? userModel : null
-    readonly property var keyboardRef: typeof keyboard !== "undefined" ? keyboard : null
-    // qmllint enable unqualified
-
     readonly property real effW: Math.max(320, root.width > 0 ? root.width : 1280)
     readonly property real effH: Math.max(360, root.height > 0 ? root.height : 800)
 
     property bool passwordView: !root.cfgBool("startOnCurtain", false)
-    property bool busy: false
-    property bool loggedIn: false
-    property string errorText: ""
     property bool showPowerMenu: false
     property bool showSessionMenu: false
     property bool editingUser: false
     property int sessionMenuIdx: 0
     property int powerMenuIdx: -1
-
-    property int sessionIdx: root.sessionModelRef ? Math.max(0, Number(root.sessionModelRef.lastIndex ?? 0)) : 0
-    property int userIdx: root.userModelRef ? Math.max(0, Number(root.userModelRef.lastIndex ?? 0)) : 0
-    property string currentUser: root.userModelRef && root.userModelRef.lastUser ? String(root.userModelRef.lastUser) : ""
 
     readonly property var powerActions: [
         { label: root.tr("Sleep"), can: Boolean(root.sddmRef?.canSuspend), run: () => { if (root.sddmRef) root.sddmRef.suspend(); } },
@@ -105,83 +58,6 @@ Rectangle {
                 return idx;
         }
         return -1;
-    }
-
-    // Minute-aligned idle clock (1 wakeup/min)
-    property date now: new Date()
-
-    function msUntilNextMinute(): int {
-        const d = new Date();
-        return Math.max(250, (60 - d.getSeconds()) * 1000 - d.getMilliseconds() + 20);
-    }
-
-    Timer {
-        id: clockTimer
-        running: root.visible
-        repeat: false
-        interval: root.msUntilNextMinute()
-        onTriggered: {
-            root.now = new Date();
-            clockTimer.interval = root.msUntilNextMinute();
-            clockTimer.restart();
-        }
-    }
-
-    readonly property string timeText: root.clock24
-        ? Qt.formatTime(root.now, "HH:mm")
-        : `${root.now.getHours() % 12 || 12}:${Qt.formatTime(root.now, "mm")}`
-    readonly property string dateText: {
-        const fmt = root.activeLocale.name.toLowerCase().startsWith("es")
-            ? "dddd, d 'de' MMMM"
-            : "dddd, MMMM d";
-        return root.activeLocale.toString(root.now, fmt);
-    }
-
-    readonly property UserEntry selectedUserEntry: {
-        for (let i = 0; i < userProxy.count; ++i) {
-            const entry = userProxy.itemAt(i) as UserEntry;
-            if (entry && entry.userName === root.currentUser)
-                return entry;
-        }
-        return null;
-    }
-
-    readonly property bool allowThemeUserOverrides: {
-        if (userProxy.count !== 1)
-            return false;
-        const only = userProxy.itemAt(0) as UserEntry;
-        return only !== null && root.currentUser === only.userName;
-    }
-
-    readonly property string resolvedDisplayName: {
-        if (root.allowThemeUserOverrides && root.displayNameOverride !== "")
-            return root.displayNameOverride;
-        const rn = root.selectedUserEntry ? root.selectedUserEntry.displayName.trim() : "";
-        if (rn !== "")
-            return rn;
-        return root.currentUser !== "" ? root.currentUser : root.tr("Sign in");
-    }
-
-    readonly property string resolvedAvatar: {
-        if (root.allowThemeUserOverrides && root.avatarOverride !== "")
-            return root.avatarOverride;
-        return root.selectedUserEntry ? root.selectedUserEntry.userIcon : "";
-    }
-
-    readonly property string currentSessionName: {
-        if (sessionProxy.count <= 0)
-            return root.tr("Session");
-        const clamped = Math.max(0, Math.min(root.sessionIdx, sessionProxy.count - 1));
-        const item = sessionProxy.itemAt(clamped) as SessionEntry;
-        return item ? item.sessionName : root.tr("Session");
-    }
-
-    readonly property string kbShortName: {
-        if (!root.keyboardRef || !root.keyboardRef.layouts)
-            return "";
-        const idx = Number(root.keyboardRef.currentLayout ?? 0);
-        const item = root.keyboardRef.layouts[idx];
-        return item && item.shortName ? String(item.shortName).toUpperCase() : "";
     }
 
     function openPasswordView(): void {
@@ -222,10 +98,10 @@ Rectangle {
     }
 
     function openSessionMenu(): void {
-        if (sessionProxy.count <= 0)
+        if (root.sessions.count <= 0)
             return;
         root.showPowerMenu = false;
-        root.sessionMenuIdx = Math.max(0, Math.min(root.sessionIdx, sessionProxy.count - 1));
+        root.sessionMenuIdx = Math.max(0, Math.min(root.sessionIdx, root.sessions.count - 1));
         root.showSessionMenu = true;
         sessionFlyout.forceActiveFocus();
     }
@@ -244,9 +120,9 @@ Rectangle {
         targets.push(root.editingUser ? userField : pwdField);
         if (!root.editingUser)
             targets.push(userNameBtn);
-        if (userProxy.count > 1)
+        if (root.users.count > 1)
             targets.push(userListBox);
-        if (sessionProxy.count > 0)
+        if (root.sessions.count > 0)
             targets.push(sessionBtn);
         if (root.kbShortName !== "")
             targets.push(kbBtn);
@@ -266,8 +142,6 @@ Rectangle {
     }
 
     function submitLogin(): void {
-        if (root.busy || root.loggedIn)
-            return;
         const who = (root.editingUser ? userField.text : root.currentUser).trim();
         if (who === "") {
             root.editingUser = true;
@@ -276,55 +150,17 @@ Rectangle {
         }
         root.currentUser = who;
         root.editingUser = false;
-        root.busy = true;
-        root.errorText = "";
         root.showPowerMenu = false;
         root.showSessionMenu = false;
-        if (root.sddmRef)
-            root.sddmRef.login(who, pwdField.text, root.sessionIdx);
-    }
-
-    function cycleKeyboardLayout(): void {
-        if (!root.keyboardRef || !root.keyboardRef.layouts)
-            return;
-        const n = root.keyboardRef.layouts.length;
-        if (n > 1)
-            root.keyboardRef.currentLayout = (Number(root.keyboardRef.currentLayout) + 1) % n;
+        root.signIn(pwdField.text);
     }
 
     Component.onCompleted: {
-        if (root.currentUser === "" && userProxy.count > 0) {
-            const clamped = Math.min(root.userIdx, userProxy.count - 1);
-            const item = userProxy.itemAt(clamped) as UserEntry;
-            if (item)
-                root.currentUser = item.userName;
-        }
+        root.chooseFirstUser();
         if (root.passwordView)
             root.openPasswordView();
         else
             root.forceActiveFocus();
-    }
-
-    Connections {
-        target: root.sddmRef
-        enabled: root.sddmRef !== null
-
-        function onLoginFailed(): void {
-            root.busy = false;
-            if (root.errorText === "")
-                root.errorText = root.tr("The password is incorrect. Try again.");
-            pwdField.text = "";
-            pwdField.forceActiveFocus();
-        }
-
-        function onLoginSucceeded(): void {
-            root.busy = false;
-            root.loggedIn = true;
-        }
-
-        function onInformationMessage(message: string): void {
-            root.errorText = message;
-        }
     }
 
     Keys.onPressed: event => {
@@ -334,32 +170,6 @@ Rectangle {
             root.openPasswordView();
             event.accepted = true;
         }
-    }
-
-    component UserEntry: Item {
-        required property string name
-        required property string realName
-        required property string icon
-        readonly property string userName: name
-        readonly property string displayName: realName
-        readonly property string userIcon: icon
-    }
-
-    component SessionEntry: Item {
-        required property string name
-        readonly property string sessionName: name
-    }
-
-    // Hidden model proxies for userModel and sessionModel
-    Repeater {
-        id: userProxy
-        model: root.userModelRef
-        UserEntry {}
-    }
-    Repeater {
-        id: sessionProxy
-        model: root.sessionModelRef
-        SessionEntry {}
     }
 
     // Backdrop: subtle Fluent-inspired deep blue gradient + optional custom wallpaper
@@ -827,7 +637,7 @@ Rectangle {
             id: userListBox
             property int highlightedIdx: root.userIdx
 
-            visible: userProxy.count > 1
+            visible: root.users.count > 1
             anchors {
                 left: parent.left
                 bottom: parent.bottom
@@ -845,7 +655,7 @@ Rectangle {
 
             onActiveFocusChanged: {
                 if (activeFocus)
-                    highlightedIdx = Math.max(0, Math.min(root.userIdx, userProxy.count - 1));
+                    highlightedIdx = Math.max(0, Math.min(root.userIdx, root.users.count - 1));
             }
 
             Keys.onTabPressed: event => {
@@ -857,18 +667,16 @@ Rectangle {
                 event.accepted = true;
             }
             Keys.onPressed: event => {
-                if (userProxy.count <= 0)
+                if (root.users.count <= 0)
                     return;
                 if (event.key === Qt.Key_Up || event.key === Qt.Key_Left) {
-                    userListBox.highlightedIdx = (userListBox.highlightedIdx - 1 + userProxy.count) % userProxy.count;
+                    userListBox.highlightedIdx = (userListBox.highlightedIdx - 1 + root.users.count) % root.users.count;
                     event.accepted = true;
                 } else if (event.key === Qt.Key_Down || event.key === Qt.Key_Right) {
-                    userListBox.highlightedIdx = (userListBox.highlightedIdx + 1) % userProxy.count;
+                    userListBox.highlightedIdx = (userListBox.highlightedIdx + 1) % root.users.count;
                     event.accepted = true;
                 } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) {
-                    const entry = userProxy.itemAt(userListBox.highlightedIdx) as UserEntry;
-                    if (entry)
-                        root.selectUser(userListBox.highlightedIdx, entry.userName);
+                    root.selectUser(userListBox.highlightedIdx, root.userNameAt(userListBox.highlightedIdx));
                     event.accepted = true;
                 } else if (event.key === Qt.Key_Escape) {
                     pwdField.forceActiveFocus();
@@ -945,7 +753,7 @@ Rectangle {
             // Session picker button
             Rectangle {
                 id: sessionBtn
-                visible: sessionProxy.count > 0
+                visible: root.sessions.count > 0
                 width: Math.max(88, sessBtnLabel.implicitWidth + 24)
                 height: 36
                 radius: 4
@@ -1116,7 +924,7 @@ Rectangle {
         // Session dropdown flyout (keyboard + mouse)
         Rectangle {
             id: sessionFlyout
-            visible: root.showSessionMenu && sessionProxy.count > 0
+            visible: root.showSessionMenu && root.sessions.count > 0
             anchors {
                 right: bottomRightRow.right
                 bottom: bottomRightRow.top
@@ -1139,13 +947,13 @@ Rectangle {
                 event.accepted = true;
             }
             Keys.onPressed: event => {
-                if (sessionProxy.count <= 0)
+                if (root.sessions.count <= 0)
                     return;
                 if (event.key === Qt.Key_Up || event.key === Qt.Key_Left) {
-                    root.sessionMenuIdx = (root.sessionMenuIdx - 1 + sessionProxy.count) % sessionProxy.count;
+                    root.sessionMenuIdx = (root.sessionMenuIdx - 1 + root.sessions.count) % root.sessions.count;
                     event.accepted = true;
                 } else if (event.key === Qt.Key_Down || event.key === Qt.Key_Right) {
-                    root.sessionMenuIdx = (root.sessionMenuIdx + 1) % sessionProxy.count;
+                    root.sessionMenuIdx = (root.sessionMenuIdx + 1) % root.sessions.count;
                     event.accepted = true;
                 } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) {
                     root.sessionIdx = root.sessionMenuIdx;

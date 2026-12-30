@@ -374,7 +374,7 @@ Column {
                             kit: root.kit
                             level: 1 - slice.modelData.avail / Math.max(1, slice.modelData.size)
                         }
-                        MouseArea {
+                        Tap {
                             anchors.fill: parent
                             enabled: !slice.modelData.free
                             cursorShape: Qt.PointingHandCursor

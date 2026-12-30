@@ -30,6 +30,7 @@ QtObject {
             locked: false, // buttons cannot be dragged
             startPicture: "windows",
             startFile: "",
+            startAll: "category", // how Start shows all programs
             leftOrder: ["start", "search", "taskView", "apps"],
             rightOrder: ["widgets", "tray", "clipboard", "system", "clock"],
 
@@ -91,6 +92,7 @@ QtObject {
             wheel: ["none", "volume", "desktops", "windows"],
             middleClick: ["new", "close", "none"],
             startPicture: ["windows", "dots", "apps", "file"],
+            startAll: ["category", "grid", "list"],
             clockLines: ["two", "one"],
             dateForm: ["short", "long", "iso", "none"],
             look: ["same", "normal", "clear", "tint", "blur", "acrylic", "opaque"]
@@ -108,7 +110,7 @@ QtObject {
             look: ["line"].concat(...root.states.map(s => [`look.${s}`, `color.${s}`, `strength.${s}`])),
             shape: ["shape", "height", "iconSize", "spacing", "radius", "margin"],
             place: ["place", "alignment", "allScreens", "hiddenScreens", "appsOn", "mainScreen", "autoHide", "autoHideMaximised"],
-            parts: ["search", "start", "taskView", "widgets", "weather", "clipboard", "system", "bell", "corner", "startPicture", "startFile", "leftOrder", "rightOrder"],
+            parts: ["search", "start", "taskView", "widgets", "weather", "clipboard", "system", "bell", "corner", "startPicture", "startFile", "startAll", "leftOrder", "rightOrder"],
             buttons: ["locked", "combine", "combineOther", "badges", "plate", "plateStrength", "plateSystem", "indicator", "indicatorColor", "previews", "previewDelay", "wheel", "middleClick"],
             clock: ["seconds", "weekday", "hours12", "clockLines", "dateForm", "secondZone"]
         })

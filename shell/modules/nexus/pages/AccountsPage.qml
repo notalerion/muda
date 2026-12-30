@@ -157,10 +157,13 @@ PageBase {
             last: true
             visible: Boolean(root.accounts?.login.can || root.accounts?.login.why)
             disabled: !root.accounts?.login.can || !root.can
-            text: Tr.tr("Sign in automatically")
-            subtext: root.accounts?.login.why ? Tr.tr(root.accounts.login.why) : Tr.tr("Anybody who turns this computer on gets in")
-            checked: Boolean(root.accounts?.login.on)
-            onToggled: root.accounts.setLogin(checked)
+            // With a locked disk the start has asked already: the same switch, seen from the other side
+            readonly property bool disk: Boolean(root.accounts?.login.disk)
+
+            text: disk ? Tr.tr("Ask for my password after the disk password") : Tr.tr("Sign in automatically")
+            subtext: root.accounts?.login.why ? Tr.tr(root.accounts.login.why) : disk ? Tr.tr("Off: the disk password is enough, so whoever knows it also gets into your account") : Tr.tr("Anybody who turns this computer on gets in")
+            checked: Boolean(root.accounts?.login.on) !== disk
+            onToggled: root.accounts.setLogin(checked !== disk)
         }
 
         SectionHeader {

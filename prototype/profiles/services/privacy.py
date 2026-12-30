@@ -188,6 +188,13 @@ def is_true(value):
     return str(value).lower() == "true"
 
 
+def target(link):
+    try:
+        return os.readlink(link)
+    except OSError:
+        return "" # closed since, or not of this user
+
+
 def using():
     found = []
     try:
@@ -212,11 +219,11 @@ def using():
             if kind:
                 found.append({"kind": kind, "app": p.get("application.name") or p.get("node.name", ""), "binary": p.get("application.process.binary", "")})
     # Many programs open the camera without PipeWire
-    for fd in Path("/proc").glob("[0-9]*/fd/*"):
+    for process in filter(str.isdigit, os.listdir("/proc")):
         try:
-            if not re.fullmatch(r"/dev/video\d+", os.readlink(fd)):
+            if not any(re.fullmatch(r"/dev/video\d+", target(fd)) for fd in os.scandir(f"/proc/{process}/fd")):
                 continue
-            name = os.path.basename(os.readlink(fd.parent.parent / "exe"))
+            name = os.path.basename(os.readlink(f"/proc/{process}/exe"))
         except OSError:
             continue
         if name not in ("pipewire", "wireplumber"):

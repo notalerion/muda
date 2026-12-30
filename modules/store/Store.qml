@@ -1,0 +1,793 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Everything the window of the store knows and does, for all styles. Draws nothing. It talks to
+// `muda-store serve` as PROTOCOL.md says; a face reads the properties below and calls the functions.
+pragma ComponentBehavior: Bound
+
+import QtCore
+import QtQuick
+import Quickshell
+import Quickshell.Io
+
+Scope {
+    id: root
+
+    // --- State ---
+    property bool ready: false              // the engine answered
+    property bool reading: false            // it still reads the lists: what is shown may not be all yet
+    property string error: ""               // the last thing that went wrong, one sentence
+    property string errorDetail: ""         // what the program said, only for "Show details"
+    property bool tooOld: false             // the system wants its updates before anything is installed
+    property var sources: ({ system: true, flathub: true, aur: false })
+    property var appById: ({})              // id -> { id, name, summary, icon (url or ""), state, source, verified, kind }
+
+    // --- Where we are: home | kind | search | app | library | downloads | mine ---
+    property string page: "home"
+    property string kind: ""                // id of the open row of home
+    property string query: ""               // what is in the search field
+    property string appId: ""
+    property var trail: []                  // the places before this one
+    readonly property bool canBack: root.trail.length > 0
+
+    // --- Home and lists ---
+    property var heroes: []                 // [{ id, line, picture: { key, index } }], the first is today's
+    readonly property var hero: root.heroes[0] ?? null
+    property var rows: []                   // [{ id, title, ids }]
+    readonly property var kinds: root.rows.map(r => ({ id: r.id, name: r.title }))
+    property var shown: []                  // ids of the open search or row
+    property int total: 0                   // how many there are; more() brings the next
+    property bool searching: false
+    property bool askedAur: false           // the shown list also has programs made by other users
+
+    // --- Page of a program ---
+    property var app: null                  // card and details together; `full` is true when the details are there
+    property var pictures: ({})             // "id/index/size" -> url, "" while loading, "none" when there is none
+    property var script: null               // build file from the AUR to look at: { id, verb, name, files, notes, first, seen }
+
+    // --- Work ---
+    property var jobs: []                   // [{ id: number, app, name, icon, verb, state, progress, text, error, detail, cancel }], newest first
+    property var jobByApp: ({})             // id of a program -> its job that is not finished
+    property var asked: ({})                // id of a program -> true between the click and the job
+    readonly property int busyCount: root.jobs.filter(j => root.isActive(j)).length
+    property var installed: []              // [{ id, version, newVersion, size, at, open, keep }]
+    property bool libraryReady: false
+    readonly property var updates: root.installed.filter(a => root.appById[a.id]?.state === "update")
+    property int systemUpdates: 0           // what the engine counts, also parts that are no program
+    readonly property int updatesCount: Math.max(root.updates.length, root.systemUpdates)
+
+    // --- My apps ---
+    property var mine: []                   // [{ id, name, icon, source, state, picked, usable }]
+    property string mineFile: ""            // "" this computer, else the file that was opened
+    property bool mineReady: false
+    // Of an opened list, from the AUR: { id, name, icon }. Never ticked, because the build file of each has to be seen first
+    property var mineAlone: []
+    readonly property string aloneText: root.tr("Made by other users: one at a time")
+    readonly property int pickedCount: root.mine.filter(e => e.picked && e.usable).length
+
+    property var asking: null               // { title, body, accept, option, chosen, risky }: answer(true or false)
+    property var files: null                // kit/Files.qml, given by shell.qml
+
+    signal copied(what: string)
+    signal said(what: string)               // something is done, for a short note
+
+    // All words pass here, so tools/words finds them
+    function tr(text: string): string {
+        return text;
+    }
+
+    // Sentences of the engine, so that the catalog has them: PROTOCOL.md, "Faults", and the titles of home
+    readonly property var engineWords: [
+        root.tr("There is no connection."), root.tr("Update first: the lists of the system are too old."), root.tr("Another program is installing something. It goes on when that is done."),
+        root.tr("Nothing was changed: the password was not given."), root.tr("This computer does not let you install programs."), root.tr("There is not enough room on the disk."),
+        root.tr("It cannot be together with another program that is installed."), root.tr("Files of another program are in its place."), root.tr("The signature of the download is not right, so it was not installed."),
+        root.tr("The download failed."), root.tr("It could not be built on this computer."), root.tr("Its build file changed. Look at it again."), root.tr("Look at its build file first."),
+        root.tr("The system or Muda needs it, so it stays."), root.tr("This program is no longer offered."), root.tr("A part that is needed for this is not installed."), root.tr("There already is a file with this name."), root.tr("Other programs need it, so it stays."),
+        root.tr("The battery is too low. Plug it in first."), root.tr("There is news to read first, in Settings, Updates."),
+        root.tr("This file cannot be read."), root.tr("This is already being done."), root.tr("It did not work."),
+        root.tr("Talk"), root.tr("Create"), root.tr("Work"), root.tr("Code"), root.tr("Listen and watch"), root.tr("Tools")
+    ]
+
+    // --- Words ---
+
+    function kindName(id: string): string {
+        return root.rows.find(r => r.id === id)?.title ?? "";
+    }
+
+    function sizeText(bytes: real): string {
+        for (const [unit, step] of [["GB", 1e9], ["MB", 1e6]]) {
+            if (bytes >= step)
+                return `${(bytes / step).toFixed(unit === "GB" ? 1 : 0)} ${unit}`;
+        }
+        return bytes > 0 ? `${Math.ceil(bytes / 1000)} KB` : "";
+    }
+
+    function dateText(seconds: real): string {
+        return seconds > 0 ? new Date(seconds * 1000).toLocaleDateString(Qt.locale(), Locale.ShortFormat) : "";
+    }
+
+    function sourceText(id: string): string {
+        return root.sourceName(root.appById[id]?.source ?? "");
+    }
+
+    function sourceName(source: string): string {
+        return ({ system: root.tr("Your system"), flathub: "Flathub", aur: root.tr("Made by other users"), other: root.tr("Put there by hand") })[source] ?? "";
+    }
+
+    // Under the name of a program from the AUR, always
+    readonly property string aurWarning: root.tr("Made by other users, nobody checks it.")
+
+    function jobText(j: var): string {
+        if (j.state === "waiting")
+            return root.tr("Waiting");
+        if (j.state === "failed")
+            return j.error || root.tr("It did not work.");
+        if (j.state === "cancelled")
+            return root.tr("Cancelled");
+        if (j.state === "done")
+            return ({ remove: root.tr("Removed"), update: root.tr("Updated"), updateAll: root.tr("Updated") })[j.verb] ?? root.tr("Installed");
+        const words = {
+            password: root.tr("Waiting for your password"), lock: root.tr("Waiting for another program that installs"), build: root.tr("Building"),
+            install: root.tr("Installing"), remove: root.tr("Removing"), finish: root.tr("Almost done")
+        };
+        if (j.phase === "download")
+            return j.total > 0 ? root.tr("Downloading %1 of %2").arg(root.sizeText(j.done) || "0 MB").arg(root.sizeText(j.total)) : root.tr("Downloading");
+        return words[j.phase] ?? root.tr("Working");
+    }
+
+    // What the button of a program says and does.
+    // state: get | open | installed (cannot be opened) | update | waiting | working | removing
+    function actionOf(id: string): var {
+        const a = root.appById[id], j = root.jobByApp[id];
+        if (j) {
+            const state = j.state === "waiting" ? "waiting" : j.verb === "remove" ? "removing" : "working";
+            return { state: state, text: j.text, progress: j.progress, cancel: j.cancel, job: j.id };
+        }
+        if (root.asked[id])
+            return { state: "waiting", text: root.tr("Waiting"), progress: -1, cancel: false, job: 0 };
+        if (a?.state === "update")
+            return { state: "update", text: root.tr("Update"), progress: -1, cancel: false, job: 0 };
+        if (a?.state === "installed") {
+            const opens = root.canOpen(id);
+            return { state: opens ? "open" : "installed", text: opens ? root.tr("Open") : root.tr("Installed"), progress: -1, cancel: false, job: 0 };
+        }
+        return { state: "get", text: root.tr("Install"), progress: -1, cancel: false, job: 0 };
+    }
+
+    function canOpen(id: string): bool {
+        const own = root.installed.find(a => a.id === id);
+        return own ? own.open === true : root.app?.id === id && root.app.open === true || root.appById[id]?.kind === "app";
+    }
+
+    // --- Programs ---
+
+    // A name of the theme becomes image://icon/...: never load that with `asynchronous`, QIcon crashes in that thread
+    function iconUrl(icon: string): string {
+        if (!icon)
+            return "";
+        return icon.startsWith("/") ? `file://${icon.split("/").map(encodeURIComponent).join("/")}` : Quickshell.iconPath(icon, true);
+    }
+
+    function cardOf(c: var): var {
+        return { id: c.key, name: c.name, summary: c.summary ?? "", icon: root.iconUrl(c.icon), state: c.state, source: c.source, verified: c.verified === true, kind: c.kind };
+    }
+
+    // Keeps the cards and gives their ids
+    function remember(cards: var): var {
+        const all = Object.assign({}, root.appById);
+        for (const c of cards)
+            all[c.key] = root.cardOf(c);
+        root.appById = all;
+        return cards.map(c => c.key);
+    }
+
+    // --- Going around ---
+
+    function here(): var {
+        return { page: root.page, arg: ({ kind: root.kind, search: root.query, app: root.appId })[root.page] ?? "" };
+    }
+
+    // arg: the row for "kind", the words for "search", the id of a program for "app"
+    function visit(page: string, arg: string): void {
+        const now = root.here();
+        if (now.page === page && now.arg === (arg ?? ""))
+            return;
+        root.trail = root.trail.concat([now]).slice(-50);
+        root.go(page, arg ?? "");
+    }
+
+    function back(): void {
+        const last = root.trail[root.trail.length - 1];
+        if (!last)
+            return;
+        root.trail = root.trail.slice(0, -1);
+        root.go(last.page, last.arg);
+    }
+
+    function go(page: string, arg: string): void {
+        root.error = root.errorDetail = "";
+        root.page = page;
+        if (page !== "search" && page !== "app")
+            root.query = "";
+        if (page === "kind") {
+            root.kind = arg;
+            root.shown = root.rows.find(r => r.id === arg)?.ids ?? [];
+            root.total = root.shown.length;
+            root.loadKind(60);
+        } else if (page === "search") {
+            root.query = arg;
+            root.look();
+        } else if (page === "app") {
+            root.appId = arg;
+            root.loadApp();
+        } else if (page === "library") {
+            root.loadLibrary();
+        } else if (page === "mine" && !root.mineReady) {
+            root.loadMine();
+        }
+    }
+
+    // While typing. The page of results opens with the first letter and goes away with the last
+    function search(text: string): void {
+        if (text === root.query && root.page === "search")
+            return;
+        if (text.trim() === "") {
+            root.query = "";
+            if (root.page === "search")
+                root.canBack ? root.back() : root.go("home", "");
+            return;
+        }
+        if (root.page !== "search") {
+            root.trail = root.trail.concat([root.here()]).slice(-50);
+            root.shown = [];
+            root.error = root.errorDetail = "";
+            root.page = "search";
+        }
+        root.query = text;
+        root.look();
+    }
+
+    property int lookCount: 60
+    property bool lookWaits: false
+
+    // One search at a time; the words typed meanwhile are asked next
+    function look(): void {
+        root.lookCount = 60;
+        root.askedAur = false;
+        if (root.searching)
+            root.lookWaits = true;
+        else
+            root.askSearch();
+    }
+
+    function askSearch(): void {
+        const text = root.query;
+        root.searching = true;
+        root.lookWaits = false;
+        root.request("search", { text: text, count: root.lookCount }, a => {
+            root.searching = false;
+            if (root.page === "search" && a.ok && a.text === root.query) {
+                root.shown = root.remember(a.apps);
+                root.total = a.total;
+            }
+            if (root.lookWaits)
+                root.askSearch();
+        });
+    }
+
+    // Sends the words to aur.archlinux.org: only when the user asked for it
+    function searchAur(): void {
+        const text = root.query;
+        root.askedAur = true;
+        root.searching = true;
+        root.request("searchAur", { text: text }, a => {
+            root.searching = false;
+            if (root.lookWaits)
+                root.askSearch();
+            else if (!a.ok) {
+                root.askedAur = false;
+                root.fault(a);
+            } else if (root.page === "search" && text === root.query) {
+                const found = root.remember(a.apps).filter(id => !root.shown.includes(id));
+                root.shown = root.shown.concat(found);
+                root.total += found.length;
+            }
+        });
+    }
+
+    // The next part of a long list: call it when its end comes near
+    function more(): void {
+        if (root.shown.length >= root.total || root.askedAur)
+            return;
+        if (root.page === "search" && !root.searching) {
+            root.lookCount += 60;
+            root.askSearch();
+        } else if (root.page === "kind") {
+            root.loadKind(root.shown.length + 60);
+        }
+    }
+
+    property int kindAsked: 0
+
+    function loadKind(count: int): void {
+        const kind = root.kind;
+        if (count === root.kindAsked && root.searching)
+            return;
+        root.kindAsked = count;
+        root.request("row", { row: kind, from: 0, count: count }, a => {
+            if (root.page !== "kind" || root.kind !== kind)
+                return;
+            if (!a.ok)
+                return root.fault(a);
+            root.shown = root.remember(a.apps);
+            root.total = a.total;
+        });
+    }
+
+    function loadHome(): void {
+        root.request("home", {}, a => {
+            if (!a.ok)
+                return root.fault(a);
+            root.remember(a.hero.map(h => h.card).concat(...a.rows.map(r => r.apps)));
+            root.heroes = a.hero.map(h => ({ id: h.card.key, line: h.line, picture: h.picture }));
+            root.rows = a.rows.map(r => ({ id: r.id, title: root.tr(r.title), ids: r.apps.map(c => c.key) }));
+        });
+    }
+
+    function loadApp(): void {
+        const id = root.appId;
+        if (root.app?.id !== id)
+            root.app = root.appById[id] ? Object.assign({ full: false }, root.appById[id]) : null;
+        root.request("app", { key: id }, a => {
+            if (root.appId !== id)
+                return;
+            if (!a.ok)
+                return root.fault(a);
+            root.remember([a]);
+            root.app = Object.assign({}, a, root.cardOf(a), { full: true });
+        });
+    }
+
+    // Loads a picture of a program; `pictures` has it later under the same name
+    function pictureName(id: string, index: int, size: string): string {
+        return `${id}/${index}/${size}`;
+    }
+
+    function loadPicture(id: string, index: int, size: string): void {
+        const name = root.pictureName(id, index, size);
+        if (root.pictures[name] !== undefined)
+            return;
+        root.pictures = Object.assign({}, root.pictures, { [name]: "" });
+        root.request("picture", { key: id, index: index, size: size }, a => {
+            const url = a.ok && a.path ? root.iconUrl(a.path) : "none";
+            root.pictures = Object.assign({}, root.pictures, { [name]: url });
+        });
+    }
+
+    function openHomepage(): void {
+        const url = String(root.app?.homepage ?? "");
+        if (/^https?:\/\//.test(url))
+            Qt.openUrlExternally(url);
+    }
+
+    function copy(text: string): void {
+        Quickshell.clipboardText = text;
+        root.copied(text);
+    }
+
+    // --- What is installed ---
+
+    function loadLibrary(): void {
+        root.request("library", {}, a => {
+            if (!a.ok)
+                return root.fault(a);
+            // What is gone is not installed any more, whatever list shows it
+            const have = new Set(a.apps.map(c => c.key)), all = Object.assign({}, root.appById);
+            for (const id in all) {
+                if (all[id].state !== "none" && !have.has(id))
+                    all[id] = Object.assign({}, all[id], { state: "none" });
+            }
+            for (const c of a.apps)
+                all[c.key] = root.cardOf(c);
+            root.appById = all;
+            root.installed = a.apps.map(c => ({ id: c.key, version: c.version, newVersion: c.newVersion, size: c.size, at: c.at, open: c.open, keep: c.keep }));
+            root.systemUpdates = a.updates;
+            root.libraryReady = true;
+        });
+    }
+
+    // --- Doing things ---
+
+    // The button of a program: installs, opens or updates it, whatever it says
+    function act(id: string): void {
+        const now = root.actionOf(id).state;
+        if (now === "get")
+            root.install(id, "");
+        else if (now === "open")
+            root.launch(id);
+        else if (now === "update")
+            root.update(id);
+    }
+
+    function launch(id: string): void {
+        root.request("open", { key: id }, a => a.ok || root.fault(a));
+    }
+
+    // Another source than the best: one of app.sources[].source
+    function otherSource(source: string): void {
+        if (root.app)
+            root.install(root.app.id, source);
+    }
+
+    function install(id: string, source: string): void {
+        if (root.asked[id] || root.jobByApp[id])
+            return;
+        const from = source || root.appById[id]?.source;
+        const extra = source ? { source: source } : {};
+        root.wait(id, true);
+        if (from === "aur")
+            return root.askScript(id, "install");
+        root.request("plan", Object.assign({ key: id, verb: "install" }, extra), a => {
+            const go = () => root.start("install", id, extra);
+            if (!a.ok || a.refuse || !a.ask)
+                root.wait(id, false);
+            if (!a.ok)
+                return root.fault(a);
+            if (a.refuse)
+                return root.fault({ error: a.error, text: a.refuse });
+            if (!a.ask)
+                return go();
+            root.wait(id, false);
+            const body = a.removes.length ? root.tr("These go away for it: %1").arg(a.removes.join(", ")) : root.tr("It needs %1 more on the disk.").arg(root.sizeText(a.size) || "0 MB");
+            root.ask(root.tr("Install %1?").arg(root.appById[id]?.name ?? id), body, root.tr("Install"), go);
+        });
+    }
+
+    function askScript(id: string, verb: string): void {
+        root.wait(id, true);
+        root.request("script", { key: id }, a => {
+            root.wait(id, false);
+            if (!a.ok)
+                return root.fault(a);
+            root.script = { id: id, verb: verb, name: root.appById[id]?.name ?? id, files: a.files, notes: a.notes, first: a.first, seen: a.seen };
+        });
+    }
+
+    // The build file was looked at: true builds it
+    function answerScript(yes: bool): void {
+        const s = root.script;
+        root.script = null;
+        if (yes && s)
+            root.start(s.verb, s.id, s.verb === "install" ? { source: "aur", seen: s.seen } : { seen: s.seen });
+    }
+
+    function update(id: string): void {
+        if (root.appById[id]?.source === "system")
+            root.ask(root.tr("Update everything?"), root.tr("The programs of the system are updated together, so that they keep fitting each other."), root.tr("Update all"), () => root.updateAll());
+        else if (root.appById[id]?.source === "aur")
+            root.askScript(id, "update");
+        else
+            root.start("update", id, {});
+    }
+
+    function updateAll(): void {
+        root.start("updateAll", "", {});
+    }
+
+    function remove(id: string): void {
+        if (root.asked[id] || root.jobByApp[id])
+            return;
+        const name = root.appById[id]?.name ?? id;
+        root.wait(id, true);
+        root.request("plan", { key: id, verb: "remove" }, a => {
+            root.wait(id, false);
+            if (!a.ok)
+                return root.fault(a);
+            if (a.refuse)
+                return root.fault({ error: a.error, text: a.refuse });
+            const flat = root.appById[id]?.source === "flathub";
+            const body = a.removes.length ? root.tr("These go with it, nothing else needs them: %1").arg(a.removes.join(", ")) : flat ? "" : root.tr("Your own files stay.");
+            root.ask(root.tr("Remove %1?").arg(name), body, root.tr("Remove"), data => root.start("remove", id, flat ? { data: data } : {}), flat ? root.tr("Also delete what it saved: settings and its own files") : "", true);
+        });
+    }
+
+    function start(verb: string, id: string, extra: var): void {
+        root.error = root.errorDetail = "";
+        const name = id || "*";
+        root.wait(name, true);
+        root.request(verb, Object.assign(id ? { key: id } : {}, extra), a => {
+            root.wait(name, false);
+            if (!a.ok)
+                root.fault(a);
+        });
+    }
+
+    function wait(id: string, on: bool): void {
+        const next = Object.assign({}, root.asked);
+        if (on)
+            next[id] = true;
+        else
+            delete next[id];
+        root.asked = next;
+    }
+
+    // A job by its number, or the one of a program by its id
+    function cancel(what: var): void {
+        const job = typeof what === "number" ? what : root.jobByApp[what]?.id;
+        if (job)
+            root.request("cancel", { job: job }, a => a.ok || root.fault(a));
+    }
+
+    // Tries a failed job again
+    function again(j: var): void {
+        if (j.verb === "updateAll")
+            root.updateAll();
+        else if (j.verb === "remove")
+            root.remove(j.app);
+        else if (j.verb === "update")
+            root.update(j.app);
+        else
+            root.install(j.app, "");
+    }
+
+    function clearJobs(): void {
+        root.request("clear", {}, () => root.loadJobs());
+    }
+
+    // New lists of programs from Flathub; those of the system come with updateAll
+    function refresh(): void {
+        root.request("refresh", {}, a => a.ok || root.fault(a));
+    }
+
+    function isActive(j: var): bool {
+        return j.state === "waiting" || j.state === "working";
+    }
+
+    function jobOf(j: var): var {
+        const one = { id: j.job, app: j.key, name: j.verb === "updateAll" ? root.tr("All updates") : j.name, icon: root.iconUrl(j.icon), verb: j.verb, state: j.state, phase: j.phase,
+            progress: j.progress, done: j.done, total: j.total, cancel: j.cancel, error: j.text ? root.tr(j.text) : "", detail: j.detail, at: j.at };
+        one.text = root.jobText(one);
+        return one;
+    }
+
+    function setJobs(list: var): void {
+        const busy = {};
+        for (const j of list) {
+            if (root.isActive(j) && j.app)
+                busy[j.app] = j;
+        }
+        // Of each program only the newest, or an old failure stays beside what went well
+        root.jobs = list.filter((j, i) => !j.app || root.isActive(j) || list.findIndex(x => x.app === j.app) === i);
+        root.jobByApp = busy;
+    }
+
+    function loadJobs(): void {
+        root.request("jobs", {}, a => {
+            if (a.ok)
+                root.setJobs(a.jobs.map(j => root.jobOf(j)).reverse());
+        });
+    }
+
+    function takeJob(raw: var): void {
+        const j = root.jobOf(raw), at = root.jobs.findIndex(x => x.id === j.id);
+        const list = root.jobs.slice();
+        if (at < 0)
+            list.unshift(j);
+        else
+            list[at] = j;
+        root.setJobs(list);
+        if (j.state === "failed") {
+            root.error = j.name && j.verb !== "updateAll" ? `${j.name}: ${j.error}` : j.error;
+            root.errorDetail = j.detail;
+        } else if (j.state === "done") {
+            root.said(j.name ? `${j.name}: ${j.text}` : j.text);
+            if (j.verb === "updateAll")
+                root.tooOld = false;
+        }
+    }
+
+    // --- My apps ---
+
+    function showMine(entries: var, file: string): void {
+        // Programs with a window first.
+        // From this computer everything is written unless unticked; from a file only what is not here yet
+        const alone = e => file !== "" && e.source === "aur" && e.state === "none";
+        const rest = entries.filter(e => !alone(e));
+        root.mineAlone = entries.filter(alone).map(e => ({ id: e.ref, name: e.name, icon: root.iconUrl(e.icon) }));
+        root.mine = rest.filter(e => e.kind !== "package").concat(rest.filter(e => e.kind === "package")).map(e => {
+            const usable = file ? e.state === "none" && e.source !== "other" : true;
+            return { id: e.ref, name: e.name, icon: root.iconUrl(e.icon), source: e.source, state: e.state, kind: e.kind ?? "app", usable: usable, picked: usable };
+        });
+        root.mineFile = file;
+        root.mineReady = true;
+    }
+
+    function loadMine(): void {
+        root.request("mine", {}, a => a.ok ? root.showMine(a.entries, "") : root.fault(a));
+    }
+
+    function pick(id: string, on: bool): void {
+        root.mine = root.mine.map(e => e.id === id && e.usable ? Object.assign({}, e, { picked: on }) : e);
+    }
+
+    function pickAll(on: bool): void {
+        root.mine = root.mine.map(e => e.usable ? Object.assign({}, e, { picked: on }) : e);
+    }
+
+    readonly property var listFilter: [`${root.tr("List of programs")} (*.json)`]
+
+    // Into Documents, without a dialog: the one of Qt leaves the field for the name empty and without the cursor
+    function saveList(): void {
+        const folder = decodeURIComponent(StandardPaths.writableLocation(StandardPaths.DocumentsLocation).toString().replace(/^file:\/\//, ""));
+        root.writeList(`${folder}/muda-programs.json`, false);
+    }
+
+    function writeList(path: string, replace: bool): void {
+        root.error = root.errorDetail = "";
+        root.request("export", { path: path, without: root.mine.filter(e => !e.picked).map(e => e.id), replace: replace }, a => {
+            if (a.ok)
+                root.said(root.tr("%1 programs written to %2").arg(a.count).arg(path.split("/").slice(-2).join("/")));
+            else if (a.error === "exists")
+                root.ask(root.tr("Replace the file?"), root.tr("%1 is already there.").arg(path.split("/").pop()), root.tr("Replace"), () => root.writeList(path, true), "", true);
+            else
+                root.fault(a);
+        });
+    }
+
+    function openList(): void {
+        root.files.pick({ title: root.tr("Open a list of programs"), filters: root.listFilter, done: paths => root.readList(paths[0]) });
+    }
+
+    function readList(path: string): void {
+        root.error = root.errorDetail = "";
+        root.request("import", { path: path }, a => a.ok ? root.showMine(a.entries, path) : root.fault(a));
+    }
+
+    function installPicked(): void {
+        const refs = root.mine.filter(e => e.picked && e.usable).map(e => e.id);
+        if (!refs.length)
+            return;
+        root.request("installList", { refs: refs }, a => a.ok ? root.visit("downloads", "") : root.fault(a));
+    }
+
+    // --- Questions ---
+
+    // yes gets whether the option was ticked
+    function ask(title: string, body: string, accept: string, yes: var, option = "", risky = false): void {
+        root.asking = { title: title, body: body, accept: accept, yes: yes, option: option, chosen: false, risky: risky };
+    }
+
+    function choose(on: bool): void {
+        if (root.asking)
+            root.asking = Object.assign({}, root.asking, { chosen: on });
+    }
+
+    function answer(yes: bool): void {
+        const asked = root.asking;
+        root.asking = null;
+        if (yes && asked)
+            asked.yes(asked.chosen);
+    }
+
+    function askClose(): void {
+        if (root.busyCount)
+            root.ask(root.tr("Close the store?"), root.tr("Something is still being done. It may stop half way."), root.tr("Close"), () => Qt.quit(), "", true);
+        else
+            Qt.quit();
+    }
+
+    function fault(a: var): void {
+        if (a.error === "stale") {
+            root.tooOld = true;
+            root.ask(root.tr("Update first"), root.tr("The system is older than its lists of programs. After the updates you can install again."), root.tr("Update all"), () => root.updateAll());
+            return;
+        }
+        root.error = root.tr(a.text || "It did not work.");
+        root.errorDetail = a.detail ?? "";
+    }
+
+    // --- The engine ---
+
+    // Another program that answers the same: `python3 sample.py` shows the window with made-up programs
+    property var command: Quickshell.env("MUDA_STORE_ENGINE") ? Quickshell.env("MUDA_STORE_ENGINE").split(" ") : [Quickshell.shellPath("../../build/plugins/muda-store"), "serve"]
+    property int count: 0
+    property var waiting: ({})              // number of a request -> what to do with its answer
+
+    function request(what: string, more: var, done: var): void {
+        if (!engine.running)
+            return done({ ok: false, error: "missing", text: root.stopped });
+        root.count++;
+        root.waiting[root.count] = done;
+        engine.write(`${JSON.stringify(Object.assign({ id: root.count, do: what }, more))}\n`);
+    }
+
+    function hear(line: string): void {
+        let a = null;
+        try {
+            a = JSON.parse(line);
+        } catch (e) {
+            return;
+        }
+        if (a.event === "job") {
+            root.takeJob(a.job);
+        } else if (a.event === "more") {
+            // What takes a while: sizes, permissions, votes
+            if (root.app?.id === a.key && root.app.full)
+                root.app = Object.assign({}, root.app, a);
+        } else if (a.event === "changed") {
+            root.hello();
+            if (a.what === "lists") {
+                root.loadHome();
+                if (root.page === "search")
+                    root.look();
+                else if (root.page === "kind")
+                    root.loadKind(60);
+            }
+            root.loadLibrary();
+            if (root.page === "app")
+                root.loadApp();
+            if (!root.mineFile)
+                root.mineReady = false;
+            if (root.page === "mine" && !root.mineReady)
+                root.loadMine();
+        } else {
+            const done = root.waiting[a.id];
+            delete root.waiting[a.id];
+            if (done)
+                done(a);
+        }
+    }
+
+    function hello(): void {
+        root.request("hello", { lang: Qt.locale().name }, a => {
+            root.ready = true;
+            root.reading = a.ok && a.ready === false;
+            if (!a.ok)
+                return root.fault(a);
+            root.sources = a.sources;
+            root.tooOld = a.stale;
+            root.systemUpdates = a.updates;
+        });
+    }
+
+    readonly property string stopped: root.tr("The part of the store that installs is not running.")
+
+    function restart(): void {
+        root.error = "";
+        engine.running = true;
+    }
+
+    Process {
+        id: engine
+
+        property real since: 0
+
+        running: true
+        command: root.command
+        stdinEnabled: true
+        stdout: SplitParser {
+            onRead: line => root.hear(line)
+        }
+        onStarted: {
+            since = Date.now();
+            root.hello();
+            root.loadHome();
+            root.loadLibrary();
+            root.loadJobs();
+            if (root.page !== "home")
+                root.go(root.page, root.here().arg);
+        }
+        onRunningChanged: {
+            if (running)
+                return;
+            // It ended by itself, or never began. One that worked for a while is started again, unless it left something half done
+            const again = root.busyCount === 0 && since > 0 && Date.now() - since > 5000;
+            root.ready = root.searching = root.reading = false;
+            root.waiting = {};
+            root.asked = {};
+            root.setJobs([]);
+            if (again)
+                Qt.callLater(root.restart);
+            else
+                root.error = root.stopped;
+        }
+    }
+}

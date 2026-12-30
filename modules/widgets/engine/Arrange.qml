@@ -235,8 +235,12 @@ Variants {
                 }
 
                 Rectangle {
+                    // Around the widget, but never outside of the screen; the corner below too
                     anchors.fill: parent
-                    anchors.margins: -4
+                    anchors.leftMargin: -Math.max(0, Math.min(4, holder.x))
+                    anchors.topMargin: -Math.max(0, Math.min(4, holder.y))
+                    anchors.rightMargin: -Math.max(0, Math.min(4, win.width - holder.x - holder.width))
+                    anchors.bottomMargin: -Math.max(0, Math.min(4, win.height - holder.y - holder.height))
                     radius: win.look.radius * card.zoom + 4
                     color: "transparent"
                     border.width: holder.on ? 2 : hand.containsMouse ? 1 : 0
@@ -293,8 +297,8 @@ Variants {
                 // The corner that sizes it
                 Rectangle {
                     visible: holder.on && card.page === ""
-                    x: parent.width - 8
-                    y: parent.height - 8
+                    x: Math.min(parent.width - 8, win.width - holder.x - 16)
+                    y: Math.min(parent.height - 8, win.height - holder.y - 16)
                     width: 16
                     height: 16
                     radius: 8

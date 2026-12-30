@@ -34,7 +34,7 @@ if str(MODULE_DIR) not in sys.path:
     sys.path.insert(0, str(MODULE_DIR))
 
 import build as B  # noqa: E402
-import filter as F  # noqa: E402
+from algo import ALGO_VERSION  # noqa: E402
 import watch as W  # noqa: E402
 
 LOCK_FILENAME = "icons.lock"
@@ -130,7 +130,7 @@ def _build_fingerprint(
     overrides_dir: Path,
 ) -> dict[str, Any]:
     return {
-        "algo": F.ALGO_VERSION,
+        "algo": ALGO_VERSION,
         "appStyle": app_style,
         "dotDensity": dot_density,
         "perApp": dict(sorted(per_app.items())),

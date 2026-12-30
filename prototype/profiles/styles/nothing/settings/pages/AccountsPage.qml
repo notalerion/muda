@@ -49,11 +49,11 @@ Column {
         root.problem = next.text === again.text ? "" : root.tr("The new passwords are not the same");
         if (root.problem !== "")
             return;
-        root.accounts.changePassword(old.text, next.text, said => {
-            if (said.ok)
+        root.accounts.changePassword(old.text, next.text, disk.visible && disk.on, said => {
+            if (said.ok && !said.disk)
                 root.turn("password");
             else
-                root.problem = root.tr(said.error);
+                root.problem = said.ok ? `${root.tr("Your password was changed. Use the new one the next time you sign in.")} ${root.tr(said.disk)}` : root.tr(said.error);
         });
     }
 
@@ -291,6 +291,15 @@ Column {
                 title: root.tr("Confirm password")
                 onAccepted: root.sendPassword()
             }
+            Toggle {
+                id: disk
+
+                kit: root.kit
+                visible: Boolean(root.accounts?.login.disk)
+                on: true
+                title: root.tr("Change the password of the disk too")
+                onMoved: v => on = v
+            }
             Line {
                 kit: root.kit
                 title: root.problem
@@ -325,10 +334,13 @@ Column {
             kit: root.kit
             visible: Boolean(root.accounts?.login.can || root.accounts?.login.why)
             enabled: Boolean(root.accounts?.login.can) && !root.accounts.busy
-            title: root.tr("Sign in automatically")
-            sub: root.accounts?.login.why ? root.tr(root.accounts.login.why) : root.tr("After the start, without a password")
-            on: Boolean(root.accounts?.login.on)
-            onMoved: v => root.accounts.setLogin(v)
+            // With a locked disk the start has asked already: the same switch, seen from the other side
+            readonly property bool disk: Boolean(root.accounts?.login.disk)
+
+            title: disk ? root.tr("Ask for my password after the disk password") : root.tr("Sign in automatically")
+            sub: root.accounts?.login.why ? root.tr(root.accounts.login.why) : disk ? root.tr("Off: the disk password is enough, so whoever knows it also gets into your account") : root.tr("After the start, without a password. Anybody who turns this device on gets in")
+            on: Boolean(root.accounts?.login.on) !== disk
+            onMoved: v => root.accounts.setLogin(v !== disk)
         }
         Choice {
             kit: root.kit

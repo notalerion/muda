@@ -231,10 +231,9 @@ Singleton {
 
     readonly property var font: QtObject {
         readonly property var family: QtObject {
-            property string ui: {
-                const wanted = String(root.tokens?.fontFamily ?? "Selawik");
-                return Qt.fontFamilies().includes(wanted) ? wanted : "Noto Sans";
-            }
+            // By itself: every part of the style sets the tokens, and the list of all fonts takes 2 ms each time
+            readonly property string wanted: String(root.tokens?.fontFamily ?? "Selawik")
+            property string ui: Qt.fontFamilies().includes(wanted) ? wanted : "Noto Sans"
         }
         readonly property var weight: QtObject {
             property int thin: Font.Normal

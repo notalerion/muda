@@ -35,7 +35,7 @@ Item {
         IconImage {
             id: icon
 
-            asynchronous: true
+            asynchronous: String(source).startsWith("file:") // image://icon/ only in the main thread: QIcon
             source: SettingsKit.services?.apps?.iconForAny(root.finder?.icons(root.hit) ?? []) ?? ""
             implicitSize: parent.height * 0.8
             anchors.verticalCenter: parent.verticalCenter

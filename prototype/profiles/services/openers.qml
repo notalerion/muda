@@ -18,7 +18,7 @@ Scope {
     HelperProcess {
         id: helper
 
-        script: "openers.py"
+        script: `file://${Quickshell.env("MUDA_MODULES_ROOT") || Quickshell.shellPath("../modules")}/../build/plugins/muda-core`
     }
 
     Connections {
@@ -35,7 +35,7 @@ Scope {
 
         interval: 5000
         running: true
-        onTriggered: helper.call([""], said => {
+        onTriggered: helper.call(["openers"], said => {
             if (!said.ok || said.new.length === 0)
                 return;
             const names = said.new.slice(0, 3).map(n => n.name).join(", ").replace(/&/g, "&amp;").replace(/</g, "&lt;");

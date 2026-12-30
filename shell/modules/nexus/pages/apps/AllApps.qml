@@ -63,7 +63,7 @@ PageBase {
                 spacing: Tokens.spacing.medium
 
                 IconImage {
-                    asynchronous: true
+                    asynchronous: String(source).startsWith("file:") // image://icon/ only in the main thread: QIcon
                     implicitSize: Math.round(Tokens.font.icon.large.pointSize * 1.8)
                     source: Icons.apps.icon(appItem.modelData.icon ?? "") || Icons.appPicture(appItem.modelData.id ?? "")
                 }

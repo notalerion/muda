@@ -24,6 +24,10 @@ Item {
     readonly property string rawMessage: String(contentRoot.ask?.message ?? "").trim()
     readonly property string rawPrompt: String(contentRoot.ask?.prompt ?? "").trim()
     readonly property string errorText: String(contentRoot.services?.polkit?.error ?? "").trim()
+    // Only for our own programs, checked by the service: what is wanted, in words
+    readonly property string says: String(contentRoot.ask?.says ?? "")
+    readonly property string command: String(contentRoot.ask?.command ?? "")
+    property bool detailsShown: false
     readonly property bool hasError: contentRoot.errorText !== ""
     readonly property bool canSubmit: contentRoot.rawPrompt === "" || inputField.text.length > 0
 
@@ -46,6 +50,8 @@ Item {
         if (!Boolean(contentRoot.services?.polkit?.active))
             contentRoot.dismissRequested();
     }
+
+    onRawMessageChanged: contentRoot.detailsShown = false
 
     onErrorTextChanged: {
         if (contentRoot.errorText !== "") {
@@ -288,7 +294,7 @@ Item {
                             textFormat: Text.PlainText
                             elide: Text.ElideRight
                             maximumLineCount: 1
-                            text: contentRoot.tr("Authentication Required")
+                            text: (contentRoot.says !== "" ? String(contentRoot.ask?.ours?.name ?? "") : "") || contentRoot.tr("Authentication Required")
                             color: contentRoot.theme.fg
                             font {
                                 family: contentRoot.theme.fonts.ui
@@ -301,7 +307,7 @@ Item {
                             Layout.fillWidth: true
                             textFormat: Text.PlainText
                             wrapMode: Text.Wrap
-                            text: contentRoot.rawMessage !== ""
+                            text: contentRoot.says !== "" ? contentRoot.says : contentRoot.rawMessage !== ""
                                 ? contentRoot.rawMessage
                                 : contentRoot.tr("Administrator privileges are required to perform this action.")
                             color: contentRoot.theme.grey
@@ -310,6 +316,38 @@ Item {
                                 pixelSize: 13
                             }
                             lineHeight: 1.35
+                        }
+
+                        Text {
+                            Layout.fillWidth: true
+                            visible: contentRoot.detailsShown && contentRoot.command !== ""
+                            textFormat: Text.PlainText
+                            wrapMode: Text.WrapAnywhere
+                            maximumLineCount: 12
+                            elide: Text.ElideRight
+                            text: contentRoot.command
+                            color: contentRoot.theme.grey
+                            font {
+                                family: contentRoot.theme.fonts.mono
+                                pixelSize: 11
+                            }
+                        }
+
+                        GlyphLabel {
+                            visible: contentRoot.command !== ""
+                            text: contentRoot.detailsShown ? contentRoot.tr("Hide details") : contentRoot.tr("Show more details")
+                            px: 10
+                            color: detailsMa.containsMouse ? contentRoot.theme.fg : contentRoot.theme.grey
+
+                            MouseArea {
+                                id: detailsMa
+
+                                anchors.fill: parent
+                                anchors.margins: -6
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: contentRoot.detailsShown = !contentRoot.detailsShown
+                            }
                         }
                     }
                 }

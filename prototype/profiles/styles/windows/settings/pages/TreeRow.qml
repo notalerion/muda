@@ -47,11 +47,10 @@ Rectangle {
         text: root.text
         textFormat: Text.PlainText
     }
-    MouseArea {
+    Tap {
         id: area
 
         anchors.fill: parent
-        hoverEnabled: true
         onClicked: root.clicked()
     }
 }

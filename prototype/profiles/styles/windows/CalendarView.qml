@@ -22,6 +22,8 @@ Item {
     property real weekDiff: root.targetWeekDiff
     property int contentWeekDiff: Math.trunc(root.weekDiff)
     property bool scrolling: false
+    // The weeks above and below only show while it scrolls: made when the panel rests, not before its first picture
+    property bool whole: false
 
     readonly property int millisPerWeek: 7 * 24 * 60 * 60 * 1000
     readonly property int totalWeeks: 6 + (root.paddingWeeks * 2)
@@ -71,9 +73,16 @@ Item {
         onTriggered: root.scrolling = false
     }
 
+    onTargetWeekDiffChanged: root.whole = true
     onWeekDiffChanged: {
         root.scrolling = true;
         scrollAnimationCheckTimer.restart();
+    }
+
+    Timer {
+        interval: 700
+        running: !root.whole
+        onTriggered: root.whole = true
     }
 
     MouseArea {
@@ -101,17 +110,24 @@ Item {
         Repeater {
             model: root.totalWeeks
 
-            WeekRow {
-                id: weekRow
+            Loader {
+                id: week
 
                 required property int index
+                readonly property bool shows: week.index >= root.paddingWeeks && week.index < root.paddingWeeks + 6
 
-                locale: root.locale
-                todayDate: root.todayDate
-                date: new Date(root.dateInFirstWeek.getTime() + (weekRow.index * root.millisPerWeek))
                 Layout.fillWidth: true
-                spacing: root.buttonSpacing
-                delegate: root.delegate
+                Layout.preferredHeight: root.buttonSize
+                active: week.shows || root.whole
+                asynchronous: !week.shows && !root.scrolling
+
+                sourceComponent: WeekRow {
+                    locale: root.locale
+                    todayDate: root.todayDate
+                    date: new Date(root.dateInFirstWeek.getTime() + (week.index * root.millisPerWeek))
+                    spacing: root.buttonSpacing
+                    delegate: root.delegate
+                }
             }
         }
     }

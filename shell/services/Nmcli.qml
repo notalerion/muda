@@ -5,6 +5,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Caelestia.I18n
+import Caelestia.Services
 
 Singleton {
     id: root
@@ -1742,27 +1743,17 @@ Singleton {
         onExited: root.getNetworks()
     }
 
-    Process {
-        id: monitorProc
-
-        running: true
-        command: ["nmcli", "monitor"]
-        environment: ({
-                LANG: "C.UTF-8",
-                LC_ALL: "C.UTF-8",
-                LANGUAGE: "C.UTF-8"
-            })
-        stdout: SplitParser {
-            onRead: line => {
-                if (line === "NetworkManager is running")
-                    return;
-                if (line.includes("connection profile") || line.includes("NetworkManager is stopped")
-                    || (root.dialProfiles.length > 0 && /(activat|deactivat|VPN|vpn|wireguard)/i.test(line)))
-                    savedDebounceTimer.start();
-                monitorDebounceTimer.start();
-            }
+    // What `nmcli monitor` would tell
+    BusWatch {
+        service: "org.freedesktop.NetworkManager"
+        matches: ["org.freedesktop.NetworkManager DeviceAdded", "org.freedesktop.NetworkManager DeviceRemoved", "org.freedesktop.NetworkManager.Device StateChanged", "org.freedesktop.NetworkManager.Connection.Active StateChanged", "org.freedesktop.NetworkManager.VPN.Connection VpnStateChanged", "org.freedesktop.NetworkManager.Settings NewConnection", "org.freedesktop.NetworkManager.Settings ConnectionRemoved", "org.freedesktop.NetworkManager.Settings.Connection Updated", "org.freedesktop.DBus.Properties PropertiesChanged org.freedesktop.NetworkManager"]
+        onReceived: (member, names) => {
+            if (member === "PropertiesChanged" && !names.some(n => ["State", "Connectivity", "PrimaryConnection"].includes(n)))
+                return;
+            if (["NameOwnerChanged", "NewConnection", "ConnectionRemoved", "Updated"].includes(member) || (root.dialProfiles.length > 0 && member.endsWith("StateChanged")))
+                savedDebounceTimer.start();
+            monitorDebounceTimer.start();
         }
-        onExited: monitorRestartTimer.start()
     }
 
     Timer {
@@ -1777,15 +1768,6 @@ Singleton {
 
         interval: 300
         onTriggered: root.loadSavedConnections(() => {})
-    }
-
-    Timer {
-        id: monitorRestartTimer
-
-        interval: 2000
-        onTriggered: {
-            monitorProc.running = true;
-        }
     }
 
     LoggingCategory {

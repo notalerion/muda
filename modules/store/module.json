@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "name": "store",
+  "description": "Find, install, update and remove programs, in the look of the style",
+  "provides": "store",
+  "needs": ["qs", "python3"],
+  "settings": [],
+  "hooks": {}
+}

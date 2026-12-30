@@ -1,0 +1,333 @@
+#!/usr/bin/python3
+"""The watch: which agent at work on Muda is stuck? No model, no messages: it reads their conversations and ends with one
+line as soon as somebody is. Started with run_in_background: true, that line wakes the one who looks after them.
+
+    tools/eye/watch                 stays until somebody is stuck, or nobody works any more
+    tools/eye/watch last NAME [N]   the last N (10) steps of that agent, short
+    tools/eye/watch now             one line for each agent
+
+What it has said is in build/eye/watch.log; the same thing is said again only after 20 minutes.
+From: build/claude-scratch/{flow4,waits,audit}.py (how waiting is counted), .agents-out/ask.py
+"""
+import collections, glob, json, os, re, subprocess, sys, time
+from datetime import datetime
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+from hook import runs
+
+MAIN = os.path.dirname(os.path.realpath(__file__ + "/../../../build"))  # a copy of the tree shares build/ with the main one
+TALKS = os.path.expanduser("~/.claude/projects")
+SAID, LOG = f"{MAIN}/build/eye/watch.json", f"{MAIN}/build/eye/watch.log"
+MIN = 60
+KEEP = 25 * MIN  # how far back a conversation is read
+SHARED = {"docs/goals/version-2.md"}  # everybody adds a line there
+
+Step = collections.namedtuple("Step", "tool text files writes commit later start end error", defaults=(0, ""))
+
+
+def when(e):
+    s = e.get("timestamp")
+    return datetime.fromisoformat(s.replace("Z", "+00:00")).timestamp() if s else 0
+
+
+def short(cmd, n=110):
+    return re.sub(r"\s+", " ", re.sub(r"^\s*cd \S+\s*(;|&&|\n)", "", cmd)).strip()[:n]
+
+
+def paths(text, cwd):
+    """files of the tree that a command names, without the copy they are in: {name: where it is}"""
+    m = re.match(r"\s*cd (\S+)", text)
+    cwd, out = os.path.join(cwd, os.path.expanduser(m[1].rstrip(";"))) if m else cwd, {}
+    for w in set(re.findall(r"[\w@.+~-]*(?:/[\w@.+-]+)+|[\w@+-]+\.\w{1,5}\b", text)):
+        p = os.path.normpath(os.path.join(cwd, os.path.expanduser(w)))
+        m = re.match(re.escape(MAIN) + r"/(?:build/trees/[\w-]+/)?(?!build/|upstream/|\.)(.+)", p)
+        if m and os.path.isfile(p):
+            out[m[1]] = p
+    return out
+
+
+def written(cmd):
+    """the parts of a command that name what it writes"""
+    for line in re.split(r"[\n;]|&&|\|", cmd):
+        if re.search(r"\b(sed|perl) (-\S+ )*-\w*i|\bgit (mv|rm|apply)\b|^\s*(mv|cp|tee|patch|install)\b", line):
+            yield line
+        yield from re.findall(r">>?\s*([\w./~-]+)", line)
+    if re.search(r"['\"][wa]['\"]\)|write_text", cmd):  # a small program: the names that stand alone in quotes
+        yield from re.findall(r"['\"]([\w./~-]+)['\"]", cmd)
+
+
+def step(tool, given, cwd, t):
+    cmd = given.get("command", "")
+    if not cmd:
+        name = given.get("file_path", "")
+        names = list(paths(name, cwd))
+        return Step(tool, name or short(json.dumps(given)), names, names if tool in ("Edit", "Write") else [], False, False, t)
+    here = re.match(r"\s*cd \S+\s*(?:;|&&|\n)", cmd)
+    here = here[0] if here else ""
+    # what it starts is not what it reads
+    given_to = " ".join(w for p in runs(cmd)[1] for w in p.split()[2 if re.match(r"python3?|node|qml6?|bash|sh", p) else 1:])
+    # only what has changed since the command began
+    wrote = {n for w in written(cmd) for n, p in paths(here + w, cwd).items() if os.path.getmtime(p) >= t - 1}
+    return Step(tool, cmd, list(wrote | set(paths(here + given_to, cwd))), list(wrote), bool(re.search(r"\bgit( -C \S+)? commit\b", cmd)),
+                bool(given.get("run_in_background")), t)
+
+
+def fault(text):
+    """the line of an answer that says what went wrong, without the numbers that change"""
+    lines = [l.strip() for l in re.sub(r"^Exit code \d+", "", text).splitlines() if l.strip()]
+    bad = [l for l in lines if re.search(r"error|fail|cannot|not found|no such|denied|refused|invalid|traceback", l, re.I)]
+    return re.sub(r"\d+", "#", (bad or lines or [""])[-1])[:120]
+
+
+class Agent:
+    def __init__(self, path):
+        self.path, self.pos, self.steps, self.back = path, None, {}, {}
+        self.last = self.over = self.woke = 0  # the last word, the end of its turn (0: at work), since when at work
+        self.sub, self.heir = "/subagents/" in path, False  # an agent of the Agent tool; somebody else works on its ticket
+        self.id = os.path.basename(path)[:-6]
+        self.name, self.state = self.id[:12] if self.sub else self.id[:8], ""
+        with open(path, "rb") as f:
+            head = f.read(1 << 20).decode(errors="replace")
+        self.tickets = list(dict.fromkeys(re.findall(r"docs/(?:goals|tasks|fixes)/\d[\w-]+\.md", head[:200_000])))[:1]
+        try:
+            self.about = json.load(open(path[:-6] + ".meta.json"))["description"]
+        except (OSError, ValueError, KeyError):
+            self.about = ""
+
+    def begin(self, size):
+        """the place in the file where the last KEEP minutes begin"""
+        back = 1 << 21
+        with open(self.path, "rb") as f:
+            while back < size:
+                f.seek(size - back)
+                f.readline()
+                at = f.tell()
+                m = re.search(rb'"timestamp":"([^"]+)"', f.read(1 << 21))
+                if m and when({"timestamp": m[1].decode()}) < time.time() - KEEP:
+                    return at
+                back *= 4
+        return 0
+
+    def read(self):
+        size = os.path.getsize(self.path)
+        if self.pos is None:
+            self.pos = self.begin(size)
+        with open(self.path, "rb") as f:
+            f.seek(self.pos)
+            text = f.read(size - self.pos)
+        whole = text.rfind(b"\n") + 1  # the last line may be half written
+        self.pos += whole
+        for line in text[:whole].splitlines():
+            if b'"type":"api-request' not in line[:40]:
+                try:
+                    self.hear(json.loads(line))
+                except ValueError:
+                    pass
+        old = time.time() - KEEP
+        self.steps = {i: s for i, s in self.steps.items() if (s.end or s.start) > old or not s.end}
+
+    def hear(self, e):
+        t, kind, c = when(e), e.get("type"), (e.get("message") or {}).get("content")
+        blocks = c if isinstance(c, list) else [{"type": "text", "text": c or e.get("content") or ""}]
+        for b in blocks:
+            if b.get("type") == "text":
+                for i in re.findall(r"<task-id>(\w+)</task-id>", str(b["text"])):
+                    self.back.pop(i, None)
+        if not t or kind not in ("user", "assistant"):
+            return
+        if kind == "user" and (self.over or not self.woke):
+            self.woke = t
+        self.last, self.over = t, t if kind == "assistant" and e["message"].get("stop_reason") == "end_turn" else 0
+        for b in blocks:
+            if b.get("type") == "tool_use":
+                self.steps[b["id"]] = step(b["name"], b.get("input") or {}, e.get("cwd") or MAIN, t)
+            elif b.get("type") == "tool_result" and b.get("tool_use_id") in self.steps:
+                s, a = self.steps[b["tool_use_id"]], b.get("content")
+                for i, o in self.steps.items():  # sent together they run one after the other: the next begins now
+                    if not o.end and i != b["tool_use_id"]:
+                        self.steps[i] = o._replace(start=t)
+                a = a if isinstance(a, str) else " ".join(x.get("text", "") for x in a or [] if isinstance(x, dict))
+                self.steps[b["tool_use_id"]] = s._replace(end=t, error=a[:4000] if b.get("is_error") else "")
+                m = re.search(r"running in background with ID: (\w+)|^agentId: (\w+)", a[:3000], re.M)
+                if m:
+                    self.back[m[1] or m[2]] = (t, short(s.text))
+
+
+def rules(a):
+    """how many rules of its ticket are open"""
+    n = 0
+    for p in a.tickets:
+        try:
+            text = open(f"{MAIN}/{p}", encoding="utf-8").read()
+        except OSError:
+            continue
+        for q in {p, *re.findall(r"docs/goals/[a-z-]+\.md", text)} - SHARED:
+            if os.path.isfile(f"{MAIN}/{q}"):
+                n += len(re.findall(r"^- \[ \] ", open(f"{MAIN}/{q}", encoding="utf-8").read(), re.M))
+    return n
+
+
+def stuck(a, now):
+    """what is wrong with one agent, the gravest first: (what it is about, words)"""
+    quiet, done = now - a.last, [s for s in a.steps.values() if s.end and now - s.end < 15 * MIN]
+    if quiet > 4 * MIN:
+        runs_ = [s for s in a.steps.values() if not s.end]
+        if not a.over:
+            yield f"waits {short(runs_[-1].text)[:60]}" if runs_ else f"still {a.last}", (f"stands {quiet / MIN:.0f} min in the foreground: {short(runs_[-1].text)}" if runs_ else
+                                      f"says nothing for {quiet / MIN:.0f} min, the model has the word") + (a.state and f" ({a.state})")
+        elif not a.sub and not a.heir and rules(a):
+            yield f"rests {a.last}", f"rests {quiet / MIN:.0f} min, {rules(a)} rules open in {a.tickets[0]}, in the background: " + \
+                ("; ".join(f"{c} ({(now - t) / MIN:.0f} min)" for t, c in a.back.values()) or "nothing")
+        return
+    if a.over:
+        return
+    refused = [s for s in done if "hook error" in s.error[:60] and now - s.end < 10 * MIN]
+    said = [s for s in done if "# why:" in s.text and refused and s.start > refused[0].end]
+    if len(refused) > 1 or said:
+        yield f"refused {short(refused[-1].text)}", f"refused by the hook {len(refused)} times in 10 min{', went on with # why' if said else ''}: {short(refused[-1].text)}"
+    for key, n in collections.Counter(fault(s.error) for s in done if s.error and s not in refused).items():
+        if key and n > 2:
+            yield f"error {key}", f"{n} times the same error in 15 min: {key}"
+    # the same command with nothing changed in between
+    n, wrote = collections.Counter(), 0
+    for s in done:
+        if s.writes or s.commit:
+            n.clear()
+        elif s.tool == "Bash":
+            n[short(s.text, 2000)] += 1
+    for key, k in n.items():
+        if k > 2:
+            yield f"again {key[:60]}", f"{k} times the same command, nothing changed in between: {key[:110]}"
+    waits = collections.Counter()
+    for s in a.steps.values():
+        if not s.later and s.tool != "Agent":
+            waits[short(s.text)] += max(0, (s.end or now) - max(s.start, now - 10 * MIN))
+    for key, w in waits.most_common(1):
+        if w > 4 * MIN:
+            yield f"waits {key[:60]}", f"{w / MIN:.0f} of the last 10 min in the foreground of: {key}"
+    made = max([s.end for s in a.steps.values() if s.end and (s.writes or s.commit)] + [a.woke])
+    if a.tickets and now - made > 15 * MIN and done:
+        yield f"nothing {made}", f"{(now - made) / MIN:.0f} min without a commit or a file of the tree, {len(done)} steps, now: {short(done[-1].text)}"
+    uses = collections.Counter(f for s in done if now - s.end < 10 * MIN for f in set(s.files))
+    for f, k in uses.most_common(1):
+        if k > 5:
+            w = sum(f in s.writes for s in done if now - s.end < 10 * MIN)
+            yield f"file {f}", f"{f} {k} times in 10 min ({w} times changed)"
+
+
+def pairs(agents, now):
+    """two agents that write the same file"""
+    by = collections.defaultdict(dict)
+    for a in agents:
+        for s in a.steps.values():
+            for f in s.writes:
+                if s.end and now - s.end < 20 * MIN and f not in SHARED:
+                    by[f][a.name] = s.end
+    for f, who in by.items():
+        if len(who) > 1:
+            yield " + ".join(sorted(who)), f"two {f}", f"write the same file: {f}"
+
+
+def hcom():
+    try:
+        r = subprocess.run(["hcom", "list", "--json"], capture_output=True, text=True, timeout=20, env={**os.environ, "HCOM_DIR": f"{MAIN}/.hcom"})
+        return {a["session_id"]: a for a in json.loads(r.stdout) if a.get("session_id")}
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return {}
+
+
+def look(agents, listed, span=KEEP):
+    """brings the list of the agents that work on Muda up to date"""
+    me, now = os.environ.get("CLAUDE_CODE_SESSION_ID", "-"), time.time()
+    for p in glob.glob(f"{TALKS}/*muda*/**/*.jsonl", recursive=True) + glob.glob(f"{TALKS}/{os.path.expanduser('~').replace('/', '-')}/*/subagents/*.jsonl"):
+        if p not in agents and me not in p and now - os.path.getmtime(p) < span:
+            with open(p, "rb") as f:
+                if b"Projectos/muda" in f.read(1 << 20):  # the other work of the owner is not ours to read
+                    agents[p] = Agent(p)
+    for p, a in list(agents.items()):
+        a.read()
+        h = listed.get(a.id)
+        if h:
+            a.name, a.state = h["name"], "" if h["status"] in ("active", "listening") else f"{h['status']}: {h.get('status_detail') or h.get('status_context')}"
+        if now - a.last > 40 * MIN or (listed and not a.sub and not h) or (a.sub and a.over):
+            del agents[p]  # gone or finished; comes back when it writes again
+    for a in agents.values():
+        a.heir = any(b.tickets == a.tickets and not b.over for b in agents.values() if b is not a)
+    return list(agents.values())
+
+
+def last(a, n):
+    """the last n steps, as one reads them"""
+    rows = []
+    with open(a.path, "rb") as f:
+        f.seek(max(0, a.pos - (1 << 23)))
+        f.readline()
+        lines = f.read().splitlines()
+    for line in lines:
+        if b'"type":"api-request' in line[:40]:
+            continue
+        try:
+            e = json.loads(line)
+        except ValueError:
+            continue
+        c = (e.get("message") or {}).get("content")
+        if e.get("type") not in ("user", "assistant") or not c:
+            continue
+        for b in c if isinstance(c, list) else [{"type": "text", "text": c}]:
+            clock = time.strftime("%H:%M:%S", time.localtime(when(e)))
+            if b.get("type") == "text" and b["text"].strip():
+                rows.append([0, f"{clock} {'SAYS' if e['type'] == 'assistant' else 'HEARS'} {short(b['text'], 500)}"])
+            elif b.get("type") == "tool_use":
+                g = b.get("input") or {}
+                rows.append([1, f"{clock} {b['name']}{' (background)' if g.get('run_in_background') else ''} "
+                                f"{short(g.get('command') or g.get('file_path') or json.dumps(g), 420)}"])
+            elif b.get("type") == "tool_result":
+                r = b.get("content")
+                r = r if isinstance(r, str) else " ".join(x.get("text", "[picture]") for x in r or [])
+                r = re.sub(r"\s+", " ", r)
+                rows.append([0, f"{clock}   -> {len(r)} letters: {r[:160]}{' ... ' + r[-160:] if len(r) > 330 else r[160:]}"])
+    at = [i for i, r in enumerate(rows) if r[0]][-n:]
+    print("\n".join(r[1] for r in rows[at[0] if at else 0:]))
+
+
+def main():
+    agents, listed = {}, hcom()
+    if sys.argv[1:2] == ["last"]:
+        for a in look(agents, listed, 9 * 3600):
+            if sys.argv[2] in f"{a.name} {a.id} {a.about}":
+                return last(a, int(sys.argv[3]) if len(sys.argv) > 3 else 10)
+        sys.exit("nobody at work has that name")
+    if sys.argv[1:2] == ["now"]:
+        for a in look(agents, listed):
+            now, made = time.time(), [s.end for s in a.steps.values() if s.end and (s.writes or s.commit)]
+            print(f"{a.name:14} {'rests' if a.over else 'works'}, last word {now - a.last:.0f} s ago, "
+                  f"last file {f'{(now - max(made)) / MIN:.0f} min ago' if made else 'none in 25 min'}, {len(a.steps)} steps | "
+                  f"{a.about or ' '.join(a.tickets)} | " + " / ".join(w for _, w in stuck(a, now)))
+        return
+    try:
+        said = json.load(open(SAID))
+    except (OSError, ValueError):
+        said = {}
+    round_ = 0
+    while True:
+        now, round_ = time.time(), round_ + 1
+        if round_ % 6 == 0:
+            listed = hcom()
+        all_ = look(agents, listed)
+        found = [(a.name + (f" ({a.about})" if a.about else ""), k, w) for a in all_ for k, w in stuck(a, now)] + list(pairs(all_, now))
+        for who, key, words in found:
+            if now - said.get(f"{who} {key}", 0) > 20 * MIN:
+                said = {k: t for k, t in said.items() if now - t < 3600} | {f"{who} {key}": now}
+                with open(SAID, "w") as f:
+                    json.dump(said, f)
+                with open(LOG, "a") as f:
+                    f.write(f"{time.strftime('%d %H:%M:%S')} {who}: {words}\n")
+                return print(f"{who}: {words}")
+        if not any(now - a.last < 15 * MIN for a in all_):
+            return print("nobody works any more")
+        time.sleep(10)
+
+
+if __name__ == "__main__":
+    main()

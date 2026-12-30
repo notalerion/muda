@@ -4,6 +4,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Effects
 import QtQuick.Layouts
+import "pages"
 
 Item {
     id: root
@@ -245,6 +246,7 @@ Item {
                     TextInput {
                         id: searchInput
 
+                        activeFocusOnTab: true
                         anchors.fill: parent
                         verticalAlignment: TextInput.AlignVCenter
                         color: root.fgColor
@@ -274,6 +276,13 @@ Item {
 
                 required property var modelData
                 required property int index
+                readonly property alias area: rowArea
+
+                function beside(by: int): void {
+                    navList.positionViewAtIndex(Math.max(0, Math.min(navList.count - 1, navRow.index + by)), ListView.Contain);
+                    navList.itemAtIndex(navRow.index + by)?.area.forceActiveFocus();
+                }
+
                 // A gap before each kind
                 readonly property int gap: navRow.index > 0 && root.filteredPages[navRow.index - 1]?.category !== navRow.modelData.category ? 12 : 0
                 readonly property bool selected: navRow.modelData.origIndex === root.currentIdx
@@ -344,20 +353,32 @@ Item {
                     }
                 }
 
-                MouseArea {
+                Tap {
                     id: rowArea
+
+                    // One stop for Tab, the arrows go through the list
+                    activeFocusOnTab: activeFocus || navRow.selected || navRow.index === 0 && !root.filteredPages.some(p => p.origIndex === root.currentIdx)
+                    ringRadius: 12
+                    onActiveFocusChanged: {
+                        if (activeFocus)
+                            navList.positionViewAtIndex(navRow.index, ListView.Contain);
+                    }
+                    Keys.onUpPressed: navRow.beside(-1)
+                    Keys.onDownPressed: navRow.beside(1)
 
                     anchors.fill: parent
                     anchors.topMargin: navRow.gap
-                    hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: {
+                    onClicked: event => {
                         if (root.nState) {
                             root.nState.currentPageIdx = navRow.modelData.origIndex;
                             if (typeof root.nState.closeSubPage === "function")
                                 root.nState.closeSubPage();
                         }
                         root.pageSelected(navRow.modelData.origIndex);
+                        // The list gives the keyboard to its new current row as a whole
+                        if (!event)
+                            rowArea.forceActiveFocus();
                     }
                 }
             }

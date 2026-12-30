@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Clipboard history, text and pictures: at most 50, never what a password manager marks as secret
-// (wl-paste tells cliphist, which leaves it out). Where it is kept: clipboard.py.
+// (wl-paste tells cliphist, which leaves it out). Where it is kept: plugins/muda-core/src/clipboard.rs.
 // Same file in shell/profiles/services and prototype/profiles/services.
 pragma ComponentBehavior: Bound
 
@@ -79,7 +79,7 @@ Scope {
             return;
         const args = root.queue[0];
         root.queue = root.queue.slice(1);
-        helper.command = ["python3", Qt.resolvedUrl("clipboard.py").toString().replace(/^file:\/\//, ""), ...args];
+        helper.command = [`${Quickshell.env("MUDA_MODULES_ROOT") || Quickshell.shellPath("../modules")}/../build/plugins/muda-core`, "clipboard", ...args];
         helper.running = true;
     }
 

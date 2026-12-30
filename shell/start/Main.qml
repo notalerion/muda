@@ -10,6 +10,7 @@ import qs.modules.feedback
 import qs.modules.firststart
 import qs.modules.lock
 import qs.modules.near
+import qs.modules.reserve
 import qs.modules.updating
 import qs.modules.signin
 import qs.profiles
@@ -98,7 +99,7 @@ Scope {
 
     Loader {
         active: Config.lock.enabled && !profileHost.active
-        sourceComponent: Lock {}
+        source: "../modules/lock/Lock.qml"
     }
 
     SignInHost {}
@@ -107,6 +108,7 @@ Scope {
     NearHost {}
     FeedbackHost {}
     UpdateHost {}
+    ReserveHost {}
 
     // Daemons
     Shortcuts {}
@@ -118,4 +120,5 @@ Scope {
     IdleInhibit {}
     IdleMonitors {}
     PowerControl {}
+    ReserveMode {}
 }

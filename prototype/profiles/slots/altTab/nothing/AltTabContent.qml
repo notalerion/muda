@@ -586,7 +586,7 @@ Item {
                         anchors.horizontalCenter: parent.horizontalCenter
                         text: "00"
                         px: 42
-                        color: contentRoot.theme.mute
+                        color: contentRoot.theme.grey
                     }
 
                     GlyphLabel {

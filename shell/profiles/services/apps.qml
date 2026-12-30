@@ -229,6 +229,9 @@ Scope {
             return true;
         if (norm === normalizeKey(roleKey))
             return true;
+        // Our own programs have the name of their role, also when another program is the first choice for it
+        if (norm.startsWith("muda-"))
+            return true;
         const winStem = shortStem(winner);
         if (norm === winner || entryNorm === winner || norm === winStem || entryNorm === winStem)
             return true;

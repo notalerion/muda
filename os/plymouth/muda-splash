@@ -1,0 +1,25 @@
+#!/bin/bash
+# mkinitcpio hook, after "plymouth": tells the picture of the start its language and the name of the keyboard.
+# It runs with every kernel, so it follows the settings. The theme of the system gets the same, for the shutdown.
+
+build() {
+    local theme=/usr/share/plymouth/themes/muda/muda.script LANG='' XKBLAYOUT='' XKBVARIANT='' name language file
+    [[ -r /etc/locale.conf ]] && . /etc/locale.conf
+    [[ -r /etc/vconsole.conf ]] && . /etc/vconsole.conf
+    XKBLAYOUT=${XKBLAYOUT%%,*} XKBVARIANT=${XKBVARIANT%%,*}
+    name=$(awk -v l="${XKBLAYOUT:-us}" -v v="$XKBVARIANT" '
+        /^!/ { part = $2; next }
+        part == "layout" && $1 == l && v == "" || part == "variant" && $1 == v && $2 == l ":" { sub(v == "" ? "^ *[^ ]+ +" : "^ *[^ ]+ +[^ ]+ +", ""); print; exit }
+    ' /usr/share/X11/xkb/rules/base.lst 2>/dev/null)
+    name=${name:-$XKBLAYOUT} name=${name//[\"\\|&]/} language=${LANG:0:2} language=${language//[^a-z]/}
+    for file in "$theme" "$BUILDROOT$theme"; do
+        [[ ! -w $file ]] || sed -i -e "s|^language = .*|language = \"$language\";|" -e "s|^keyboard = .*|keyboard = \"$name\";|" "$file"
+    done
+    # Without a UTF-8 locale every letter outside English is an empty box
+    add_full_dir /usr/lib/locale/C.utf8
+    printf 'LANG=C.UTF-8\n' >"$BUILDROOT/etc/locale.conf"
+}
+
+help() {
+    echo "The language and the keyboard of this computer for Muda's picture at the start. After plymouth."
+}

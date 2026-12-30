@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
 import QtQuick.Layouts
+import "pages"
 
 Item {
     id: root
@@ -51,11 +52,10 @@ Item {
                     accentColor: root.accentColor
                 }
 
-                MouseArea {
+                Tap {
                     id: backArea
 
                     anchors.fill: parent
-                    hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
                     onClicked: {
                         if (root.control?.nState && typeof root.control.nState.closeSubPage === "function")

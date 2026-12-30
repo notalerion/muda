@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Makes the boot menu's look, os/grub/muda/, out of the Particle-circle-window theme (os/grub/source, GPL-3.0,
+"""Makes the boot menu's look, os/grub/muda/, and the pictures of the disk password, os/plymouth/muda/, out of the Particle-circle-window theme (os/grub/source, GPL-3.0,
 github.com/yeyushengfan258/Particle-circle-grub-theme): the same picture without colour, silver to white.
 Texts and signs are part of the background, so everything grows together on any screen.
 Needs pillow, numpy, grub-mkfont and the Inter font."""
@@ -69,6 +69,24 @@ soft = Image.new("RGBA", SIZE, (0, 0, 0, 0)); soft.putalpha(foot.filter(ImageFil
 for layer in (dark, soft, silver(word, word.getbbox()), info):
     bg = Image.alpha_composite(bg, layer)
 bg.convert("RGB").save(OUT + "background.png", optimize=True)
+
+# The same in pieces for the question of the disk password (os/plymouth): sky and window, for the sign-in (login/muda) too.
+SPLASH = HERE + "/../plymouth/muda/"
+tone(src.filter(ImageFilter.GaussianBlur(6)), [0, .15, .5, 1], [9, 20, 66, 120]).save(SPLASH + "sky.png", optimize=True)
+box = shadow.copy()
+flat = Image.new("RGBA", SIZE, (28, 28, 29, 0)); flat.putalpha(rounded(WINDOW, 40)); face = card.convert("RGBA"); face.putalpha(rounded(CARD, 16))
+for layer in (flat, edge.resize(SIZE, Image.Resampling.LANCZOS), face, dark, silver(word, word.getbbox())):
+    box = Image.alpha_composite(box, layer)
+box.crop((240, 60, 1680, 1060)).save(SPLASH + "window.png", optimize=True)
+field = Image.new("RGBA", (460 * 4, 52 * 4), (0, 0, 0, 0))
+ImageDraw.Draw(field).rounded_rectangle((2, 2, 460 * 4 - 3, 52 * 4 - 3), radius=40, fill=(255, 255, 255, 22), outline=(255, 255, 255, 90), width=5)
+field.resize((460, 52), Image.Resampling.LANCZOS).save(SPLASH + "field.png", optimize=True)
+dot = Image.new("L", (80, 80), 0); ImageDraw.Draw(dot).ellipse((0, 0, 79, 79), fill=255)
+Image.merge("RGBA", (*[Image.new("L", (10, 10), 255)] * 3, dot.resize((10, 10), Image.Resampling.LANCZOS))).save(SPLASH + "dot.png")
+for name, width, light in (("track", 460, 40), ("run", 92, 230)):  # the quiet sign that something is going on
+    line = Image.new("RGBA", (width * 4, 12), (0, 0, 0, 0))
+    ImageDraw.Draw(line).rounded_rectangle((0, 0, width * 4 - 1, 11), radius=6, fill=(255, 255, 255, light))
+    line.resize((width, 3), Image.Resampling.LANCZOS).save(SPLASH + name + ".png")
 
 # The bar on the chosen line: white glass that fades to the right.
 parts = {n: Image.open(f"{SRC}select_{n}.png").convert("RGBA").getchannel("A") for n in "wce"}

@@ -1,0 +1,266 @@
+#!/usr/bin/env python3
+"""How quick and how smooth the desktop is on this computer. Measures and changes nothing.
+
+    tools/smooth            about 40 seconds; keep the hands off the mouse and keyboard
+
+Opens and closes Start, quick settings and notifications four times each, and a small window of its own three times.
+Says how long it takes from the order to the first picture on the screen, and how many pictures were late on the way.
+A point of one pixel in the corner asks for every picture of the screen in use and is told when each was shown
+(the Wayland protocol presentation-time). Nothing is written, no setting is touched.
+"""
+import glob
+import json
+import os
+import select
+import socket
+import statistics
+import struct
+import sys
+import time
+
+PANELS = ["launcher", "quickSettings", "notifications"]
+NAMES = {"launcher": "Start", "quickSettings": "Quick settings", "notifications": "Notifications", "window": "Closing a window", "rest": "At rest"}
+
+
+class Wayland:
+    """The few messages needed, by hand: no library to install"""
+
+    def __init__(self):
+        name = os.environ.get("WAYLAND_DISPLAY", "wayland-0")
+        self.socket = socket.socket(socket.AF_UNIX)
+        self.socket.connect(name if name.startswith("/") else f"{os.environ['XDG_RUNTIME_DIR']}/{name}")
+        self.last = 1
+        self.rest = b""
+        self.on = {1: self.display}
+        self.globals = {}
+        self.clock = time.CLOCK_MONOTONIC
+        registry = self.new(self.register)
+        self.send(1, 1, registry)
+        self.wait()
+        self.bound = {}
+        for name, version in (("wl_compositor", 4), ("wl_shm", 1), ("zwlr_layer_shell_v1", 1), ("wp_presentation", 1), ("xdg_wm_base", 1)):
+            if name not in self.globals:
+                sys.exit(f"smooth: this desktop does not offer {name}")
+            self.bound[name] = self.new({"wp_presentation": self.clocks, "xdg_wm_base": self.ping}.get(name))
+            self.send(registry, 0, self.globals[name], name, version, self.bound[name])
+        self.wait()
+
+    def new(self, handler=None):
+        self.last += 1
+        self.on[self.last] = handler
+        return self.last
+
+    def send(self, target, code, *values, fds=()):
+        body = b""
+        for value in values:
+            if isinstance(value, str):
+                text = value.encode() + b"\0"
+                body += struct.pack("I", len(text)) + text + b"\0" * (-len(text) % 4)
+            else:
+                body += struct.pack("i" if value < 0 else "I", value)
+        socket.send_fds(self.socket, [struct.pack("II", target, (len(body) + 8) << 16 | code) + body], fds)
+
+    def read(self, wait):
+        if not select.select([self.socket], [], [], wait)[0]:
+            return
+        data = self.socket.recv(65536)
+        if not data:
+            sys.exit("smooth: the desktop closed the connection")
+        self.rest += data
+        while len(self.rest) >= 8:
+            target, word = struct.unpack_from("II", self.rest)
+            if len(self.rest) < word >> 16:
+                break
+            body, self.rest = self.rest[8:word >> 16], self.rest[word >> 16:]
+            if self.on.get(target):
+                self.on[target](word & 0xFFFF, body)
+
+    def wait(self):
+        done = []
+        self.send(1, 0, self.new(lambda *_: done.append(1)))
+        while not done:
+            self.read(5)
+
+    def display(self, code, body):
+        if code == 0:
+            sys.exit(f"smooth: Wayland says {body[12:].rstrip(bytes(1)).decode(errors='replace')}")
+        self.on.pop(struct.unpack("I", body)[0], None)
+
+    def register(self, code, body):
+        if code == 0:
+            number, length = struct.unpack_from("II", body)
+            self.globals[body[8:7 + length].decode()] = number
+
+    def clocks(self, _code, body):
+        self.clock = struct.unpack("I", body)[0]
+
+    def ping(self, _code, body):
+        self.send(self.bound["xdg_wm_base"], 3, struct.unpack("I", body)[0])
+
+    def buffer(self, width, height, pixel):
+        file = os.memfd_create("smooth")
+        os.write(file, pixel * (width * height))
+        pool, buffer = self.new(), self.new()
+        self.send(self.bound["wl_shm"], 0, pool, width * height * 4, fds=[file])
+        self.send(pool, 0, buffer, 0, width, height, width * 4, 0)
+        os.close(file)
+        return buffer
+
+
+class Point:
+    """One see-through pixel that is new in every picture"""
+
+    def __init__(self, way):
+        self.way = way
+        self.shown = []  # (when, length of a picture) in ms
+        self.asked = []  # when the desktop began the next one: for where it does not tell the other, as in the sandbox
+        self.surface = way.new()
+        region = way.new()
+        layer = way.new(self.configured)
+        way.send(way.bound["wl_compositor"], 0, self.surface)
+        way.send(way.bound["wl_compositor"], 1, region)
+        way.send(self.surface, 5, region)
+        way.send(way.bound["zwlr_layer_shell_v1"], 0, layer, self.surface, 0, 3, "muda-measure")
+        way.send(layer, 0, 1, 1)
+        way.send(layer, 1, 1 | 4)
+        way.send(layer, 2, -1)
+        self.layer = layer
+        self.picture = way.buffer(1, 1, b"\0\0\0\0")
+        way.send(self.surface, 6)
+
+    def configured(self, code, body):
+        if code == 0:
+            self.way.send(self.layer, 6, struct.unpack_from("I", body)[0])
+            self.next()
+
+    def next(self, *answer):
+        way = self.way
+        if answer:
+            self.asked.append((time.clock_gettime(way.clock) * 1e3, 0))
+        way.send(self.surface, 3, way.new(self.next))
+        way.send(way.bound["wp_presentation"], 1, self.surface, way.new(self.presented))
+        way.send(self.surface, 1, self.picture, 0, 0)
+        way.send(self.surface, 9, 0, 0, 1, 1)
+        way.send(self.surface, 6)
+
+    def presented(self, code, body):
+        if code == 1:
+            high, low, nano, refresh = struct.unpack_from("IIII", body)
+            self.shown.append((((high << 32) + low) * 1e3 + nano / 1e6, refresh / 1e6))
+
+
+class Desktop:
+    def __init__(self):
+        folder = f"{os.environ['XDG_RUNTIME_DIR']}/hypr/{os.environ['HYPRLAND_INSTANCE_SIGNATURE']}"
+        self.orders = f"{folder}/.socket.sock"
+        self.events = socket.socket(socket.AF_UNIX)
+        self.events.connect(f"{folder}/.socket2.sock")
+        self.events.setblocking(False)
+
+    def ask(self, text):
+        with socket.socket(socket.AF_UNIX) as order:
+            order.connect(self.orders)
+            order.sendall(text.encode())
+            answer = b""
+            while data := order.recv(65536):
+                answer += data
+        return answer.decode(errors="replace")
+
+    def toggle(self, panel):
+        self.ask(f'eval hl.dispatch(hl.dsp.event("muda-shell>>toggle>>{panel}"))')
+
+    def news(self):
+        try:
+            return self.events.recv(65536).decode(errors="replace").splitlines()
+        except BlockingIOError:
+            return []
+
+
+def busy():
+    for file in glob.glob("/sys/class/drm/card*/device/gpu_busy_percent"):
+        try:
+            with open(file) as text:
+                yield int(text.read())
+        except (OSError, ValueError):
+            pass
+
+
+def main():
+    if "HYPRLAND_INSTANCE_SIGNATURE" not in os.environ:
+        sys.exit("smooth: run it in a terminal of the desktop itself")
+    way, desktop = Wayland(), Desktop()
+    point = Point(way)
+    now = lambda: time.clock_gettime(way.clock) * 1e3
+    results, load = {}, []
+
+    def run(milliseconds, name=None):
+        """Lets time pass; when `name` opens a layer, the time of that"""
+        end, found = now() + milliseconds, None
+        while now() < end:
+            way.read(0.002)
+            for line in desktop.news():
+                if name and not found and line.startswith("openlayer>>") and name.lower() in line.lower() and "backdrop" not in line:
+                    found = now()
+        return found
+
+    def record(name, start, length, opened=None):
+        pictures = point.shown or point.asked
+        times = [t for t in pictures if start - 100 <= t[0] <= start + length]
+        gaps = [b[0] - a[0] for a, b in zip(times, times[1:])]
+        picture = (statistics.median(t[1] for t in times) or statistics.median(gaps or [0]) if times else 0) or 1000 / 60
+        first = next((t[0] - start for t in pictures if opened and t[0] >= opened), None)
+        results.setdefault(name, []).append((first, max(gaps, default=0), sum(max(0, round(g / picture) - 1) for g in gaps), picture))
+
+    def window():
+        surface, answers = way.new(), []
+        frame = way.new(lambda _code, body: answers.append(struct.unpack("I", body)[0]))
+        top = way.new()
+        way.send(way.bound["wl_compositor"], 0, surface)
+        way.send(way.bound["xdg_wm_base"], 2, frame, surface)
+        way.send(frame, 1, top)
+        way.send(top, 2, "Measuring")
+        way.send(top, 3, "muda-measure")
+        way.send(surface, 6)
+        way.wait()
+        way.send(frame, 4, answers[-1] if answers else 0)
+        way.send(surface, 1, way.buffer(800, 500, b"\x60\x50\x40\xff"), 0, 0)
+        way.send(surface, 9, 0, 0, 800, 500)
+        way.send(surface, 6)
+        run(1200)
+        start = now()
+        for target in (top, frame, surface):
+            way.send(target, 0)
+        run(700)
+        record("window", start, 600)
+        run(500)
+
+    run(1000)
+    start = now()
+    run(1500)
+    record("rest", start, 1400)
+    load += busy()
+    for panel in PANELS:
+        for _ in range(4):
+            start = now()
+            desktop.toggle(panel)
+            opened = run(900, panel)
+            load += busy()
+            record(panel, start, 700, opened)
+            desktop.toggle(panel)
+            run(700)
+    for _ in range(3):
+        window()
+
+    screens = ", ".join(f"{m['model']} {m['width']}x{m['height']} {m['refreshRate']:.0f} Hz" for m in json.loads(desktop.ask("j/monitors")))
+    print(f"{screens}; one picture lasts {results['rest'][0][3]:.1f} ms\n")
+    print(f"{'':18}{'first picture, ms':>22}{'longest wait, ms':>20}{'late pictures':>16}")
+    for name, rows in results.items():
+        firsts = [f"{r[0]:.0f}" if r[0] is not None else "-" for r in rows]
+        print(f"{NAMES[name]:18}{' '.join(firsts) if name in PANELS else '':>22}{' '.join(f'{r[1]:.0f}' for r in rows):>20}{' '.join(str(r[2]) for r in rows):>16}")
+    if not point.shown:
+        print("\nWithout the times of the screen itself: this desktop does not tell them, so these are when it began each picture")
+    if load:
+        print(f"\nGraphics card busy: {statistics.mean(load):.0f} % on average, {max(load)} % at most")
+
+
+main()

@@ -1,0 +1,29 @@
+{
+  "names": {"org.gimp.GIMP": "GIMP", "org.chromium.Chromium": "Chromium", "org.signal.Signal": "Signal", "com.bitwarden.desktop": "Bitwarden", "org.onlyoffice.desktopeditors": "ONLYOFFICE"},
+  "hero": [
+    {"key": "org.kde.krita", "line": "Paint like on paper"},
+    {"key": "org.blender.Blender", "line": "Whole films were made with it"},
+    {"key": "com.obsproject.Studio", "line": "Show others what you do"},
+    {"key": "org.inkscape.Inkscape", "line": "Drawings that stay sharp at any size"},
+    {"key": "org.kde.kdenlive", "line": "Cut your own film"},
+    {"key": "org.gimp.GIMP", "line": "Make your photographs what they should be"},
+    {"key": "org.musescore.MuseScore", "line": "Write music and hear it at once"},
+    {"key": "org.darktable.Darktable", "line": "A darkroom for your photographs"},
+    {"key": "md.obsidian.Obsidian", "line": "Notes that find each other"},
+    {"key": "org.godotengine.Godot", "line": "Make your own game"},
+    {"key": "org.shotcut.Shotcut", "line": "Films without a course first"},
+    {"key": "org.freecad.FreeCAD", "line": "Draw parts and print them"},
+    {"key": "org.ardour.Ardour", "line": "A recording studio on your desk"},
+    {"key": "org.localsend.localsend_app", "line": "Files to your phone, without a cable"}
+  ],
+  "rows": [
+    {"id": "popular", "title": "Popular", "apps": ["org.mozilla.firefox", "com.spotify.Client", "com.discordapp.Discord", "org.videolan.VLC", "org.telegram.desktop", "com.valvesoftware.Steam", "com.google.Chrome", "org.libreoffice.LibreOffice", "com.visualstudio.code", "org.gimp.GIMP", "com.obsproject.Studio", "md.obsidian.Obsidian", "org.blender.Blender", "us.zoom.Zoom", "org.kde.kdenlive", "com.usebottles.bottles"]},
+    {"id": "browsers", "title": "Browse the web", "apps": ["org.mozilla.firefox", "com.vivaldi.Vivaldi", "com.brave.Browser", "org.chromium.Chromium", "com.google.Chrome", "app.zen_browser.zen", "io.gitlab.librewolf-community", "com.microsoft.Edge", "com.opera.Opera", "org.torproject.torbrowser-launcher", "org.kde.falkon", "org.gnome.Epiphany", "net.waterfox.waterfox", "io.github.ungoogled_software.ungoogled_chromium", "org.qutebrowser.qutebrowser"]},
+    {"id": "talk", "title": "Talk", "apps": ["org.telegram.desktop", "com.discordapp.Discord", "org.signal.Signal", "org.mozilla.Thunderbird", "im.riot.Riot", "com.slack.Slack", "us.zoom.Zoom", "com.rtosta.zapzap", "org.jitsi.jitsi-meet", "org.gnome.Fractal", "org.gajim.Gajim", "org.kde.neochat", "org.gnome.Geary", "org.gnome.Evolution"]},
+    {"id": "create", "title": "Create", "apps": ["org.gimp.GIMP", "org.kde.krita", "org.inkscape.Inkscape", "org.blender.Blender", "org.kde.kdenlive", "com.obsproject.Studio", "org.audacityteam.Audacity", "org.darktable.Darktable", "org.shotcut.Shotcut", "com.rawtherapee.RawTherapee", "net.scribus.Scribus", "org.musescore.MuseScore", "org.ardour.Ardour", "io.lmms.LMMS", "org.freecad.FreeCAD", "org.pencil2d.Pencil2D"]},
+    {"id": "work", "title": "Work", "apps": ["org.libreoffice.LibreOffice", "org.onlyoffice.desktopeditors", "md.obsidian.Obsidian", "org.kde.okular", "org.gnome.Papers", "com.github.xournalpp.xournalpp", "org.zotero.Zotero", "com.logseq.Logseq", "net.ankiweb.Anki", "org.gnucash.GnuCash", "org.kde.kmymoney", "io.github.alainm23.planify", "org.standardnotes.standardnotes", "com.calibre_ebook.calibre"]},
+    {"id": "code", "title": "Code", "apps": ["com.visualstudio.code", "com.vscodium.codium", "dev.zed.Zed", "org.kde.kate", "io.neovim.nvim", "org.gnome.Builder", "com.jetbrains.IntelliJ-IDEA-Community", "com.jetbrains.PyCharm-Community", "com.google.AndroidStudio", "org.godotengine.Godot", "io.github.shiftey.Desktop", "com.usebruno.Bruno", "io.dbeaver.DBeaverCommunity", "io.podman_desktop.PodmanDesktop"]},
+    {"id": "media", "title": "Listen and watch", "apps": ["org.videolan.VLC", "com.spotify.Client", "io.mpv.Mpv", "org.strawberrymusicplayer.strawberry", "org.kde.elisa", "org.kde.haruna", "com.stremio.Stremio", "tv.kodi.Kodi", "org.gnome.Podcasts", "de.haeckerfelix.Shortwave", "io.freetubeapp.FreeTube", "org.jellyfin.JellyfinDesktop", "fr.handbrake.ghb", "org.gnome.Lollypop", "io.bassi.Amberol"]},
+    {"id": "tools", "title": "Tools", "apps": ["org.mozilla.firefox", "com.bitwarden.desktop", "org.keepassxc.KeePassXC", "org.qbittorrent.qBittorrent", "org.localsend.localsend_app", "com.github.tchx84.Flatseal", "com.usebottles.bottles", "org.bleachbit.BleachBit", "org.gnome.Calculator", "org.gnome.Boxes", "org.virt_manager.virt-manager", "org.flameshot.Flameshot", "com.system76.Popsicle", "org.kde.filelight", "org.gnome.baobab", "org.remmina.Remmina", "com.borgbase.Vorta"]}
+  ]
+}

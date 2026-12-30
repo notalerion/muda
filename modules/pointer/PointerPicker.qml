@@ -38,8 +38,8 @@ Column {
 
         radius: root.radius
         color: hand.containsMouse ? Qt.alpha(root.fg, 0.08) : root.tile
-        border.width: cell.on ? 2 : 1
-        border.color: cell.on || cell.activeFocus ? root.accent : root.line
+        border.width: cell.on || cell.activeFocus ? 2 : 1
+        border.color: cell.activeFocus ? root.fg : cell.on ? root.accent : root.line
         activeFocusOnTab: true
         Accessible.role: Accessible.RadioButton
         Accessible.name: cell.name
@@ -52,6 +52,12 @@ Column {
 
             anchors.fill: parent
             hoverEnabled: true
+            onPressed: {
+                // The mouse leaves no ring behind
+                const at = Window.activeFocusItem;
+                if (at && !(at instanceof TextInput))
+                    at.focus = false;
+            }
             onClicked: cell.picked()
         }
     }

@@ -20,6 +20,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from typing import Any
 
@@ -34,6 +35,7 @@ KNOWN_MANIFEST_KEYS = {
     "userFiles",
     "settings",
     "hooks",
+    "independent",
 }
 KNOWN_HOOK_KEYS = {"apply", "undo", "check"}
 KNOWN_SETTING_KEYS = {
@@ -345,6 +347,7 @@ def _validate_manifest_inner(folder: pathlib.Path, source: str, base: dict[str, 
             return base
         clean_hooks[hk] = str(resolved)
     base["hooks"] = clean_hooks
+    base["independent"] = data.get("independent") is True
 
     needs = data.get("needs", [])
     if not isinstance(needs, list) or not all(isinstance(n, str) and n.strip() for n in needs):
@@ -474,6 +477,7 @@ def validate_manifest(folder: pathlib.Path, source: str) -> dict[str, Any]:
         "userFiles": [],
         "settings": [],
         "hooks": {},
+        "independent": False,
         "broken": False,
         "error": "",
         "notices": [],
@@ -1051,6 +1055,8 @@ def cmd_reapply(
         en_map = state["enabled"]
         results: list[dict[str, Any]] = []
         pruned: list[str] = []
+        beside: list[tuple[dict[str, Any], tuple[Any, ...]]] = []
+        in_turn: list[tuple[dict[str, Any], tuple[Any, ...]]] = []
 
         if profile:
             atomic_write_text(user_config_dir() / "active-profile", f"{profile}\n")
@@ -1097,8 +1103,25 @@ def cmd_reapply(
             consented_paths = (
                 list(rec.get("consentedPaths", [])) if isinstance(rec.get("consentedPaths"), list) else []
             )
-            ok, err = run_hook(mod, "apply", eff, profile, mode, tokens, consented_paths)
-            results.append({"module": name, "ok": ok, "error": err})
+            # `independent` hooks run beside the others, which wait for each other as always
+            result = {"module": name}
+            results.append(result)
+            (beside if mod["independent"] else in_turn).append((result, (mod, "apply", eff, profile, mode, tokens, consented_paths)))
+
+        def work(jobs: list[tuple[dict[str, Any], tuple[Any, ...]]]) -> None:
+            for result, job in jobs:
+                try:
+                    ok, err = run_hook(*job)
+                except Exception as exc:
+                    ok, err = False, f"apply hook failed: {exc}"
+                result |= {"ok": ok, "error": err}
+
+        threads = [threading.Thread(target=work, args=([job],)) for job in beside]
+        for thread in threads:
+            thread.start()
+        work(in_turn)
+        for thread in threads:
+            thread.join()
 
         if pruned:
             save_state(state)

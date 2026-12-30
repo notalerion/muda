@@ -8,12 +8,16 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
 env=$("$root/tools/build/env.sh" "$@")
 eval "$env"
+# The files of the tree and not their copy of the last build
+[[ ! ${MUDA_TREE:-} ]] || { export MUDA_DEV=1 MUDA_SHELL=$root/shell; unset MUDA_LOCAL_QML; }
 local=${MUDA_SHELL%/etc/*}/lib/qt6/qml-local # as bin/muda starts it, see shell/shell.qml
 if [[ ${MUDA_DEV:-} != 1 && -e $local/qs/start/Main.qml ]]; then
     local=$(realpath "$local")
     export MUDA_LOCAL_QML=$local/qs QML_IMPORT_PATH=$local:$QML_IMPORT_PATH QML2_IMPORT_PATH=$local:$QML_IMPORT_PATH
 fi
-log=$root/build/nested/shell.log
+# Hyprland runs since before these folders were set: its title bars look for the icon list of this shell there
+hyprctl eval "_G.MUDA_APP_ICONS = '${XDG_CACHE_HOME:-$HOME/.cache}/muda/app-icons.json'" >/dev/null || true
+log=${MUDA_SHELL_LOG:-$root/build/nested/shell.log}
 qs -p "$MUDA_SHELL" >"$log" 2>&1 &
 pid=$!
 for _ in {1..200}; do

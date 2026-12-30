@@ -72,11 +72,10 @@ Rectangle {
         text: root.value
         soft: true
     }
-    MouseArea {
+    Tap {
         id: area
 
         anchors.fill: parent
-        hoverEnabled: true
         onClicked: root.clicked()
     }
 }

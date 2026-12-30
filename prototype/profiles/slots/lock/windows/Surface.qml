@@ -983,6 +983,17 @@ Item {
                     icon: WIcons.internetIcon
                 }
 
+                Text {
+                    readonly property var reserve: root.services?.power?.reserve ?? null
+
+                    visible: Boolean(reserve?.on)
+                    Layout.alignment: Qt.AlignVCenter
+                    text: visible ? `${root.services.i18n.tr("Backup power")}: ${reserve.leftText}` : ""
+                    color: reserve?.urgent || reserve?.ending ? "#ff99a4" : "#ffffff"
+                    font.family: Looks.font.family.ui
+                    font.pixelSize: 14
+                }
+
                 IconIndicator {
                     visible: Boolean(root.services?.power?.hasBattery)
                     baseIcon: WIcons.batteryIcon

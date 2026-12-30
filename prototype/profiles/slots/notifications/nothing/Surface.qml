@@ -644,7 +644,7 @@ PanelWindow {
                             ? root.tr("do not disturb active")
                             : root.tr("no notifications")
                         px: 11
-                        color: pal.mute
+                        color: pal.grey
                     }
                 }
 
@@ -954,7 +954,7 @@ PanelWindow {
                             family: fonts.ui
                             pixelSize: 13
                         }
-                        color: pal.grey
+                        color: Qt.alpha(pal.fg, 0.75)
                     }
                 }
 

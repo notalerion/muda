@@ -111,7 +111,7 @@ Item {
                     Layout.alignment: Qt.AlignVCenter
                     text: String(wsCard.workspaceToplevels.length)
                     px: 10
-                    color: wsCard.theme.mute
+                    color: wsCard.theme.grey
                 }
             }
 

@@ -25,12 +25,11 @@ Rectangle {
     radius: root.kit?.cardRadius ?? 16
     color: area.containsMouse ? (root.kit?.cardHover ?? "#1a1a1a") : "transparent"
 
-    MouseArea {
+    Tap {
         id: area
 
         anchors.fill: parent
         enabled: root.clickable
-        hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
         onClicked: root.clicked()
     }

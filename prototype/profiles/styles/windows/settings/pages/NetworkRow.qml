@@ -107,12 +107,11 @@ Item {
             text: root.busy ? root.page.tr("Connecting...") : root.active ? (root.item.secured ? root.page.tr("Connected, secured") : root.page.tr("Connected, open")) : `${root.item?.secured ? root.page?.tr("Secured") : root.page?.tr("Open")}, ${root.item?.band}`
         }
     }
-    MouseArea {
+    Tap {
         id: area
 
         width: parent.width
         height: 56
-        hoverEnabled: true
         onClicked: root.open = !root.open
     }
 

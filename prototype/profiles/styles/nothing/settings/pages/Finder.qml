@@ -41,6 +41,8 @@ Column {
     }
 
     Line {
+        id: line
+
         kit: root.kit
         icon: root.icon
         title: root.title
@@ -82,6 +84,7 @@ Column {
             id: row
 
             required property var modelData
+            required property int index
             readonly property bool chosen: row.modelData.value === root.value
 
             width: list.width
@@ -110,13 +113,21 @@ Column {
                 radius: 3
                 color: root.kit?.accent ?? "#d71921"
             }
-            MouseArea {
+            Tap {
                 id: area
 
                 anchors.fill: parent
-                hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
-                onClicked: root.pick(row.modelData)
+                listed: true
+                onActiveFocusChanged: {
+                    if (activeFocus)
+                        list.positionViewAtIndex(row.index, ListView.Contain);
+                }
+                onClicked: event => {
+                    root.pick(row.modelData);
+                    if (!event)
+                        line.nextItemInFocusChain(true)?.forceActiveFocus(Qt.TabFocusReason);
+                }
             }
         }
     }

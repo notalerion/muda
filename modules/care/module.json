@@ -5,6 +5,7 @@
   "provides": "care",
   "needs": ["python3"],
   "settings": [],
+  "independent": true,
   "hooks": {
     "apply": "apply.sh",
     "undo": "undo.sh"

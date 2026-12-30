@@ -117,6 +117,11 @@ QtObject {
             Quickshell.execDetached([`${modules}/services/open`]);
             return;
         }
+        if (role === "store") {
+            const modules = String(Quickshell.env("MUDA_MODULES_ROOT") || "") || Quickshell.shellPath("../modules");
+            Quickshell.execDetached([`${modules}/store/open`]);
+            return;
+        }
         // Folders open in one way everywhere: modules/files/open
         if (role === "explorer") {
             const modules = String(Quickshell.env("MUDA_MODULES_ROOT") || "") || Quickshell.shellPath("../modules");

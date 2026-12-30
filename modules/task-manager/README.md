@@ -13,7 +13,7 @@ Opened by Ctrl+Shift+Esc, right click on Start, the Ctrl+Alt+Del screen and sear
 ## Parts
 |File|What|
 |---|---|
-|`monitor.py`|Data, standard library only. Samples what the open page needs, nothing while minimized. Ends with the window|
+|`plugins/muda-core` (`task-monitor`)|Data, in Rust. Samples what the open page needs, nothing while minimized. Ends with the window|
 |`Monitor.qml`|Rows, sorting, search, history: shared by the styles|
 |`windows/`, `nothing/`|The two looks|
 

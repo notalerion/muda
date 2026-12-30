@@ -89,6 +89,30 @@ PageBase {
         }
 
         SectionHeader {
+            visible: Power.hasBattery
+            text: Tr.tr("Backup power")
+        }
+
+        ToggleRow {
+            visible: Power.hasBattery
+            first: true
+            last: !Reserve.enabled
+            text: Tr.tr("Keep a part of the battery back")
+            subtext: Reserve.enabled ? Tr.tr("The charge you see leaves out the last %1%. At 0% it gives you time to save your work").arg(Reserve.held) : Tr.tr("The charge you see is all there is")
+            checked: Reserve.enabled
+            onToggled: Reserve.setEnabled(checked)
+        }
+
+        ToggleRow {
+            visible: Power.hasBattery && Reserve.enabled
+            last: true
+            text: Tr.tr("Show the real charge as well")
+            subtext: Reserve.showReal ? Tr.tr("Really %1%").arg(Reserve.realPercent) : ""
+            checked: Reserve.showReal
+            onToggled: Reserve.setShowReal(checked)
+        }
+
+        SectionHeader {
             text: Tr.tr("While a program runs")
         }
 

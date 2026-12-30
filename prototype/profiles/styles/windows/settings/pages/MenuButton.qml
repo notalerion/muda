@@ -58,12 +58,12 @@ Rectangle {
         }
     }
 
-    MouseArea {
+    Tap {
         id: area
 
         anchors.fill: parent
-        hoverEnabled: true
-        onClicked: {
+        onClicked: event => {
+            menu.byKeys = !event;
             if (root.choices.length === 0)
                 root.picked(null);
             else if (menu.visible)
@@ -75,6 +75,18 @@ Rectangle {
 
     Controls.Popup {
         id: menu
+
+        // The keyboard goes in, and back to the button at the end
+        property bool byKeys: false
+
+        onOpened: {
+            if (menu.byKeys)
+                lines.nextItemInFocusChain(true)?.forceActiveFocus(Qt.TabFocusReason);
+        }
+        onClosed: {
+            if (menu.byKeys)
+                area.forceActiveFocus();
+        }
 
         x: root.width - width
         y: root.height + 4
@@ -93,6 +105,8 @@ Rectangle {
         }
 
         contentItem: Column {
+            id: lines
+
             Repeater {
                 model: root.choices
 
@@ -124,11 +138,12 @@ Rectangle {
                         opacity: choice.usable ? 1 : 0.36
                         text: choice.modelData.text
                     }
-                    MouseArea {
+                    Tap {
                         id: over
 
+                        listed: true
+
                         anchors.fill: parent
-                        hoverEnabled: true
                         onClicked: {
                             if (!choice.usable)
                                 return;

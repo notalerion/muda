@@ -8,6 +8,14 @@ Page {
 
     LinkRow {
         page: root
+        external: true
+        icon: "store"
+        title: root.tr("Store")
+        sub: root.tr("Find, install, update and remove programs")
+        onOpened: root.services.session.execApp("store")
+    }
+    LinkRow {
+        page: root
         icon: "apps"
         title: root.tr("Installed apps")
         sub: root.tr("Uninstall, defaults, Start menu")

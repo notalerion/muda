@@ -13,6 +13,8 @@ Scope {
 
     property var tr: text => text
     property bool locked: false
+    // Backup power: nothing begins by itself
+    property bool waits: false
     // Opens the page of the updates
     property var opener: null
 
@@ -31,6 +33,9 @@ Scope {
     // The run, live from its file
     property var run: ({})
     readonly property bool running: run.state === "working"
+    // What the installation of the system could not do without internet: modules/updates/system/muda-finish does it as a
+    // service and writes this. While it works it is the run, of the kind "rest"
+    property var rest: ({})
     readonly property bool looking: helper.running === "look"
     readonly property bool busy: root.running || helper.busy || slow.busy
     property string error: ""
@@ -70,7 +75,7 @@ Scope {
 
     readonly property string headline: ({
             none: root.tr("Updates come with your system"),
-            working: ({ undo: root.tr("Going back"), back: root.tr("Going back"), point: root.tr("Making a restore point") })[run.kind] ?? root.tr("Updating"),
+            working: ({ undo: root.tr("Going back"), back: root.tr("Going back"), point: root.tr("Making a restore point"), rest: root.tr("Installing the rest") })[run.kind] ?? root.tr("Updating"),
             broken: root.tr("Something of the desktop does not load"),
             failed: root.tr("That did not work"),
             restart: root.tr("Restart needed"),
@@ -112,7 +117,8 @@ Scope {
         : root.tr("%1 of %2").arg(Math.min(run.done, run.total)).arg(run.total)
     // The parts of the run in their order. weight: about how much of the time it takes
     readonly property var stages: {
-        const system = { install: [["point", 4], ["lists", 3], ["download", 40], ["install", 30], ["finish", 6]], undo: [["install", 30], ["finish", 6]], point: [["point", 1]], back: [["back", 1]] }[run.kind] ?? [];
+        const install = [["point", 4], ["lists", 3], ["download", 40], ["install", 30], ["finish", 6]];
+        const system = { install, rest: install, undo: [["install", 30], ["finish", 6]], point: [["point", 1]], back: [["back", 1]] }[run.kind] ?? [];
         const weights = { aur: 12, flatpak: 6, fit: 20, check: 3 };
         const list = [];
         for (const step of run.steps ?? []) {
@@ -183,7 +189,7 @@ Scope {
         })[run.step] ?? root.tr("Starting")
 
     // What did not work in a run that went on: [text]
-    readonly property var leftovers: run.state !== "done" ? [] : [...(run.steps ?? []).filter(s => s.state === "failed").map(s => `${({ aur: root.tr("AUR"), flatpak: root.tr("Flatpak"), fit: "Muda", check: "Muda" })[s.name] ?? s.name}: ${root.explain(s.error, s.detail)}`)]
+    readonly property var leftovers: run.kind === "rest" ? (run.missing ?? []).length > 0 ? [root.tr("Not available any more: %1.").arg(run.missing.join(", "))] : [] : run.state !== "done" ? [] : [...(run.steps ?? []).filter(s => s.state === "failed").map(s => `${({ aur: root.tr("AUR"), flatpak: root.tr("Flatpak"), fit: "Muda", check: "Muda" })[s.name] ?? s.name}: ${root.explain(s.error, s.detail)}`)]
 
     // --- Restore points ---
     readonly property var points: ways.known ?? []
@@ -258,6 +264,7 @@ Scope {
                 depends: root.tr("Something installed needs an older version: %1").arg(detail),
                 point: root.tr("The restore point could not be made, so the update did not start. %1").arg(detail),
                 contrib: root.tr("Needs the packages pacman-contrib and fakeroot."),
+                drivers: root.tr("The driver could not be installed. %1").arg(detail),
                 polkit: root.tr("Needs the package polkit."),
                 interrupted: root.tr("It was cut off."),
                 nopoint: root.tr("This restore point is gone."),
@@ -288,7 +295,7 @@ Scope {
             if (!said.ok)
                 return;
             root.state = said;
-            if (Object.keys(said.run).length > 0)
+            if (Object.keys(said.run).length > 0 && root.rest.state !== "working")
                 root.run = said.run;
             // The program that told how far it is ended with the old desktop
             if (said.stale)
@@ -414,6 +421,31 @@ Scope {
         Quickshell.execDetached(["systemctl", "reboot"]);
     }
 
+    function tryRest(): void {
+        root.showing = false;
+        Quickshell.execDetached(["pkexec", "systemctl", "start", "--no-block", "muda-finish.service"]);
+    }
+
+    function followRest(now: var): void {
+        const before = root.rest.state ?? "";
+        root.rest = now;
+        waiting.running = now.state === "waiting";
+        if (now.state === "working")
+            root.run = { kind: "rest", state: "working", step: "system", phase: now.step, steps: [{ name: "system", state: "now" }], name: now.name, done: now.done, total: now.total, point: now.point };
+        else if (before === "working")
+            root.run = { kind: "rest", state: now.state === "failed" ? "failed" : "done", steps: [{ name: "system", state: now.state === "failed" ? "failed" : "done" }], error: now.error, detail: now.detail, missing: now.missing, restart: now.restart };
+        if (before === now.state)
+            return;
+        if (now.state === "waiting" && root.showing && before === "working")
+            root.showing = false;
+        if (now.state === "working")
+            notice.tell(root.tr("Installing the rest"), root.tr("Programs and drivers that had to wait for the internet. You can go on working."), root.tr("Show"), "rest");
+        else if (now.state === "failed")
+            notice.tell(root.tr("The rest could not be installed"), root.explain(now.error, now.detail), root.tr("Try again"), "again");
+        else if (now.state === "done" && (before || now.restart))
+            notice.tell(root.tr("Everything is installed"), [...root.leftovers, now.restart ? root.tr("Restart to use all of it.") : ""].filter(Boolean).join(" "), now.restart ? root.tr("Restart now") : root.tr("Show"), now.restart ? "restart" : "rest");
+    }
+
     // --- By itself ---
 
     // In the waiting hours nobody looks, tells or builds
@@ -449,7 +481,14 @@ Scope {
 
     property real triedAt: 0
 
+    onWaitsChanged: {
+        if (!root.waits && root.ready)
+            root.plan();
+    }
+
     function byItself(): void {
+        if (root.waits)
+            return;
         const now = new Date();
         const due = ((root.found.at ?? 0) + root.every * 86400) * 1000;
         if (root.busy || due > now.getTime() || root.quietUntil(now) > now.getTime()) {
@@ -489,9 +528,38 @@ Scope {
         }, null)
     }
 
+    // Written by root in /run; not there on most computers
+    FileView {
+        id: restFile
+
+        path: "/run/muda/finish.json"
+        watchChanges: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: {
+            try {
+                root.followRest(JSON.parse(text()));
+            } catch (e) {}
+        }
+    }
+
+    // Wi-Fi needs a moment after the sign-in: only who stays without internet is told
+    Timer {
+        id: waiting
+
+        interval: 60000
+        onTriggered: notice.tell(root.tr("Something is still missing"), [root.rest.drivers ? root.tr("The driver of the graphics card comes with the first internet connection.") : "", (root.rest.choices ?? []).length > 0 || !root.rest.drivers ? root.tr("Your programs come with the first internet connection.") : ""].filter(Boolean).join(" "), "", "")
+    }
+
     property string stateBefore: ""
 
     onRunChanged: {
+        // It has its own messages, see followRest
+        if (root.run.kind === "rest") {
+            root.stateBefore = root.run.state;
+            root.loadedFrom = root.run.phase !== "download" ? null : root.loadedFrom ?? [Date.now(), root.run.done];
+            return;
+        }
         // Only from `run`: what hangs on it may still have its old value here
         const working = root.run.state === "working";
         if (root.run.phase !== "download")
@@ -564,14 +632,23 @@ Scope {
         function tell(title: string, text: string, action: string, name: string): void {
             // It runs as long as its message lies in the centre: the new one takes its place
             running = false;
-            command = ["notify-send", "-a", root.tr("Updates"), "-i", "system-software-update", "-A", `${name}=${action}`, "--", title, text.replace(/&/g, "&amp;").replace(/</g, "&lt;")];
+            command = ["notify-send", "-a", root.tr("Updates"), "-i", "system-software-update", ...(action ? ["-A", `${name}=${action}`] : []), "--", title, text.replace(/&/g, "&amp;").replace(/</g, "&lt;")];
             running = true;
         }
 
         stdout: StdioCollector {
             onStreamFinished: {
-                if (text.trim() === "show" && !root.locked)
+                if (root.locked)
+                    return;
+                const chosen = text.trim();
+                if (chosen === "show")
                     root.opener?.();
+                else if (chosen === "rest")
+                    root.showing = true;
+                else if (chosen === "restart")
+                    root.restartNow();
+                else if (chosen === "again")
+                    root.tryRest();
             }
         }
     }

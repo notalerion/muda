@@ -112,8 +112,8 @@ Column {
                 height: inside.height + 20
                 radius: root.radius
                 color: root.tile
-                border.width: card.on ? 2 : 1
-                border.color: card.on || card.activeFocus ? root.accent : root.line
+                border.width: card.on || card.activeFocus ? 2 : 1
+                border.color: card.activeFocus ? root.fg : card.on ? root.accent : root.line
                 activeFocusOnTab: true
                 Accessible.role: Accessible.RadioButton
                 Accessible.name: card.setup?.name ?? ""

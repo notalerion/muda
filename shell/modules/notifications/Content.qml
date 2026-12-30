@@ -130,7 +130,8 @@ Item {
         id: wrapper
 
         required property NotifGroup modelData
-        property bool expanded: Config.notifs.openExpanded
+        // The notice of the battery is short and has to be read to its end
+        property bool expanded: Config.notifs.openExpanded || [...(modelData.notifs ?? [])].some(n => n.appIcon === "battery-low")
         readonly property bool holding: area.containsMouse || area.pressed || card.rowPressed
 
         function forEachPopup(fn: var): void {

@@ -39,6 +39,8 @@ Item {
         Accessible.name: tick.text
         Accessible.checked: tick.on
         Keys.onSpacePressed: tick.clicked()
+        Keys.onReturnPressed: event => event.isAutoRepeat || tick.clicked()
+        Keys.onEnterPressed: event => event.isAutoRepeat || tick.clicked()
 
         Rectangle {
             x: 10
@@ -66,8 +68,10 @@ Item {
             page: root.page
             text: tick.text
         }
-        MouseArea {
+        Tap {
             id: area
+
+            activeFocusOnTab: false // What is around it has the keyboard
 
             anchors.fill: parent
             hoverEnabled: true

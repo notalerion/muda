@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Nothing/Glyph Settings kit palette, typography, metrics, and icon aliases.
 import QtQuick
+import ".."
 import "pages"
 import "../../windows/Tint.js" as Tint
 
@@ -52,7 +53,7 @@ QtObject {
     readonly property color fg: root.dark ? "#f2f2f2" : "#0b0b0b"
     readonly property color ink: root.dark ? "#000000" : "#ffffff"
     readonly property color subfg: root.dark ? "#8c8c8c" : "#666666"
-    readonly property color mutedFg: root.dark ? "#5c5c5c" : "#848484"
+    readonly property color mutedFg: root.dark ? "#8c8c8c" : "#666666"
     readonly property color sectionColor: root.dark ? "#8c8c8c" : "#5c5c5c"
 
     readonly property color inputBg: root.tinted(root.dark ? "#0a0a0a" : "#ffffff")
@@ -71,42 +72,12 @@ QtObject {
     readonly property color closeHover: root.accent
 
     // Typography: Doto (dot-matrix headings), Space Grotesk (UI), Space Mono (metadata/readouts)
-    // Loaded process-wide by styles/nothing/GlyphFonts.qml; clean fallbacks if absent.
-    readonly property var fontFamilies: Qt.fontFamilies()
-
-    readonly property string dotFont: {
-        const families = root.fontFamilies;
-        const preferred = ["Doto", "Space Mono", "JetBrainsMono Nerd Font", "Noto Sans Mono"];
-        for (let i = 0; i < preferred.length; i++) {
-            if (families.includes(preferred[i]))
-                return preferred[i];
-        }
-        return "monospace";
-    }
-
-    readonly property string fontFamily: {
-        const families = root.fontFamilies;
-        const preferred = [
-            "Space Grotesk",
-            String(root.tokens?.fontFamily ?? "").trim(),
-            "Noto Sans"
-        ];
-        for (let i = 0; i < preferred.length; i++) {
-            if (preferred[i] !== "" && families.includes(preferred[i]))
-                return preferred[i];
-        }
-        return "Noto Sans";
-    }
-
-    readonly property string monoFont: {
-        const families = root.fontFamilies;
-        const preferred = ["Space Mono", "JetBrainsMono Nerd Font", "Noto Sans Mono"];
-        for (let i = 0; i < preferred.length; i++) {
-            if (families.includes(preferred[i]))
-                return preferred[i];
-        }
-        return "monospace";
-    }
+    // The style's own files, held while this kit lives. A list of the installed families, taken once, missed them
+    Component.onCompleted: GlyphFontStore.retain()
+    Component.onDestruction: GlyphFontStore.release()
+    readonly property string dotFont: GlyphFontStore.dot
+    readonly property string fontFamily: GlyphFontStore.ui
+    readonly property string monoFont: GlyphFontStore.mono
 
     // Layout metrics consumed by shell/modules/nexus/common/*
     readonly property int cardRadius: 16

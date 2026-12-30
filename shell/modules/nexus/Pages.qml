@@ -26,6 +26,10 @@ Item {
             return;
         }
         const turn = ++loadTurn;
+        let at = Window.activeFocusItem;
+        while (at && at !== container)
+            at = at.parent;
+        nState.intoPage = Boolean(at);
         if (currentItem)
             currentItem.destroy();
         currentItem = null;
@@ -43,6 +47,8 @@ Item {
             }
             incubator.object.anchors.fill = container;
             currentItem = incubator.object;
+            if (nState.intoPage && comp !== kitPageComp)
+                currentItem.nextItemInFocusChain(true)?.forceActiveFocus(Qt.TabFocusReason);
         };
 
         if (incubator.status === Component.Ready)

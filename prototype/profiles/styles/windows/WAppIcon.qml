@@ -66,7 +66,7 @@ Item {
         mipmap: Looks.isThemeIcon(root.source)
         fillMode: Image.PreserveAspectFit
         smooth: true
-        asynchronous: true
+        asynchronous: String(source).startsWith("file:") // image://icon/ only in the main thread: QIcon
         sourceSize: {
             // qmllint disable missing-property
             const dpr = root.QsWindow.window?.devicePixelRatio ?? 1;

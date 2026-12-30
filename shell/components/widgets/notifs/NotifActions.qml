@@ -112,7 +112,7 @@ ButtonRow {
 
                 anchors.centerIn: parent
                 implicitSize: Math.round(Tokens.font.icon.medium.pointSize * 1.3)
-                asynchronous: true
+                asynchronous: String(source).startsWith("file:") // image://icon/ only in the main thread: QIcon
                 source: Icons.apps.icon(button.modelData.identifier)
             }
         }

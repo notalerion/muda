@@ -10,6 +10,11 @@ QtObject {
     property bool keys
 
     function tr(text: string, ...values): string {
+        if (lang !== "en" && !values.length && !Tongues.words[text]) {
+            const fit = Tongues.fit(text);
+            if (fit)
+                return tr(fit.words, ...fit.values.map(v => tr(v)));
+        }
         const said = Tongues.words[text]?.[["es", "pt", "de"].indexOf(lang)] ?? text;
         return values.reduce((s, v, i) => s.split(`%${i + 1}`).join(v), said);
     }

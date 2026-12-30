@@ -106,6 +106,7 @@
       "label": "Edge guard"
     }
   ],
+  "independent": true,
   "hooks": {
     "apply": "apply.sh",
     "undo": "undo.sh",

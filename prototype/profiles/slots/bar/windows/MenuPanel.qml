@@ -132,7 +132,7 @@ ColumnLayout {
                     source: row.modelData.iconSource ?? ""
                     sourceSize: Qt.size(32, 32)
                     cache: false
-                    asynchronous: true
+                    asynchronous: String(source).startsWith("file:") // image://icon/ only in the main thread: QIcon
                     fillMode: Image.PreserveAspectFit
                     mipmap: true
                 }

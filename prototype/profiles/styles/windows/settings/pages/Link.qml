@@ -9,11 +9,10 @@ Label {
     color: root.page?.kit?.accent ?? "#4cc2ff"
     opacity: area.containsMouse ? 0.8 : 1
 
-    MouseArea {
+    Tap {
         id: area
 
         anchors.fill: parent
-        hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
         onClicked: root.clicked()
     }

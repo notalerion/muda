@@ -127,6 +127,91 @@ Scope {
             programReader.exec(["python3", "-I", Qt.resolvedUrl("polkit_app.py").toString().replace(/^file:\/\//, ""), root.programPath, Qt.locale().name]);
     }
 
+    // What one of our own programs wants, in words, and the whole command. pkexec's message leaves out the middle of it, so
+    // polkit_ours.py looks at the process that asks. Anew for every question: the next one can have the same message
+    property var found: ({})
+    readonly property var ours: root.active ? root.found.ours ?? null : null
+    readonly property string says: root.ours ? root.sentence(root.ours) : ""
+    readonly property string command: root.active ? String(root.found.command ?? "") : ""
+    readonly property var flow: root.polkitAgent?.flow ?? null
+
+    onFlowChanged: {
+        root.found = {};
+        oursReader.ask += 1;
+        oursReader.running = false;
+        if (root.flow && String(root.flow.actionId) === "org.freedesktop.policykit.exec") {
+            oursReader.exec(["python3", "-I", Qt.resolvedUrl("polkit_ours.py").toString().replace(/^file:\/\//, ""), String(root.flow.message), String(oursReader.ask)]);
+        }
+    }
+
+    Process {
+        id: oursReader
+
+        // The answer to an earlier question must never dress up this one
+        property int ask: 0
+
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    const said = JSON.parse(text);
+                    if (root.flow && said.ask === String(oursReader.ask))
+                        root.found = said;
+                } catch (e) {}
+            }
+        }
+    }
+
+    function sentence(said: var): string {
+        const more = Number(said.more ?? 0);
+        const names = (said.names ?? []).join(", ") + (more > 0 ? " " + Tr.tr("and %1 more").arg(more) : "");
+        const parts = said.parts ?? -1;
+        switch (said.what) {
+        case "install":
+            return parts === 0 ? Tr.tr("Install %1").arg(names) : parts === 1 ? Tr.tr("Install %1 and 1 part it needs").arg(names) : parts > 1 ? Tr.tr("Install %1 and %2 parts it needs").arg(names).arg(parts) : Tr.tr("Install %1 and what it needs").arg(names);
+        case "needed":
+            return Tr.tr("Install parts that another program needs: %1").arg(names);
+        case "strangers":
+            return Tr.tr("Install a program made by other users: %1").arg(names);
+        case "remove":
+            return Tr.tr("Remove %1").arg(names);
+        case "update":
+            return Tr.tr("Install updates");
+        case "updateNoPoint":
+            return Tr.tr("Install updates, without a restore point");
+        case "point":
+            return Tr.tr("Make a restore point");
+        case "back":
+            return Tr.tr("Go back to restore point %1 at the next start").arg(names);
+        case "undo":
+            return Tr.tr("Take back the last update");
+        case "pacnew-show":
+            return Tr.tr("Compare a settings file with the new one: %1").arg(names);
+        case "pacnew-keep":
+            return Tr.tr("Keep your own settings file: %1").arg(names);
+        case "pacnew-take":
+            return Tr.tr("Replace a settings file with the new one: %1").arg(names);
+        case "bootmenu":
+            return Tr.tr("Show restore points in the start menu of the computer");
+        case "prepare":
+            return Tr.tr("Prepare this computer for restore points");
+        case "guest-on":
+            return Tr.tr("Switch on the guest account");
+        case "guest-off":
+            return Tr.tr("Switch off the guest account");
+        case "limits":
+            return Tr.tr("Change the time limits of %1").arg(names);
+        case "security-install":
+            return Tr.tr("Add Muda's protection to the system");
+        case "security-remove":
+            return Tr.tr("Take Muda's protection out of the system");
+        case "battery-install":
+            return Tr.tr("Add the power saving for a low battery to the system");
+        case "battery-remove":
+            return Tr.tr("Take the power saving for a low battery out of the system");
+        }
+        return "";
+    }
+
     Process {
         id: programReader
 
@@ -170,12 +255,12 @@ Scope {
 
     // What was asked last: the words stay while the window fades out
     property var asked: ({})
-    readonly property var asks: [root.message, root.prompt, root.iconName, root.actionId, root.identity, root.program]
+    readonly property var asks: [root.message, root.prompt, root.iconName, root.actionId, root.identity, root.program, root.found]
     onAsksChanged: Qt.callLater(root.keep)
 
     function keep(): void {
         if (root.active)
-            root.asked = { message: root.message, prompt: root.prompt, iconName: root.iconName, actionId: root.actionId, identity: root.identity, programPath: root.programPath, programName: root.programName, programIcon: root.programIcon };
+            root.asked = { message: root.message, prompt: root.prompt, iconName: root.iconName, actionId: root.actionId, identity: root.identity, programPath: root.programPath, programName: root.programName, programIcon: root.programIcon, ours: root.ours, says: root.says, command: root.command };
     }
 
     function submit(pw) {

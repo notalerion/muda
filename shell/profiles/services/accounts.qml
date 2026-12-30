@@ -8,6 +8,8 @@ import Quickshell.Io
 Scope {
     id: root
 
+    property var tr: text => text
+
     // "" not asked yet, "missing" (no AccountsService) or "on"
     property string state: ""
     // [{ uid, name, fullName, email, picture, admin, locked, here }], me among them
@@ -19,8 +21,8 @@ Scope {
     // The limits being edited; one password at the end, not one for each row. null = nobody's
     property var draft: null
     readonly property var draftRows: [0, 1, 2, 3, 4, 5].map(i => ({ part: i < 3 ? "week" : "weekend", key: ["from", "to", "minutes"][i % 3] }))
-    // Automatic sign-in: { can, on, why }
-    property var login: ({ can: false, on: false, why: "" })
+    // Automatic sign-in: { can, on, why, disk: the disk asks for a password at the start }
+    property var login: ({ can: false, on: false, why: "", disk: false })
     // The camera program, "" without a camera
     property string camera: ""
     // null without a fingerprint reader, else the names of the enrolled fingers
@@ -181,9 +183,9 @@ Scope {
         root.change(["finger", "remove", name], null);
     }
 
-    // done({ ok, error }). The passwords go to stdin of the helper and are not kept
-    function changePassword(old: string, next: string, done: var): void {
-        root.tell(["password"], { old: old, new: next }, done);
+    // done({ ok, error, disk }); disk: why that of the disk is still the old one. The passwords go to stdin of the helper and are not kept
+    function changePassword(old: string, next: string, disk: bool, done: var): void {
+        root.tell(["password"], { old: old, new: next, disk: disk }, done);
     }
 
     function add(name: string, fullName: string, password: string, admin: bool, done: var): void {
@@ -222,6 +224,25 @@ Scope {
             root.refresh();
             done?.(said);
             done = null;
+        }
+    }
+
+    // The wallet has another password than the sign-in: said once, with the way to change it
+    Timer {
+        interval: 20000
+        running: Quickshell.env("PAM_KWALLET5_LOGIN") !== ""
+        onTriggered: helper.call(["wallet"], said => notice.running = said.ok && said.locked, null)
+    }
+    Process {
+        id: notice
+
+        command: ["notify-send", "-a", root.tr("Accounts"), "-i", "dialog-password", "-A", `default=${root.tr("Change it")}`, "--", root.tr("Your saved passwords stayed locked"), root.tr("They still have another password than your sign-in. Type that one once more and give them the new one.")]
+        stdout: StdioCollector {
+            id: pressed
+        }
+        onExited: { // qmllint disable signal-handler-parameters
+            if (pressed.text.trim() === "default")
+                Quickshell.execDetached(["busctl", "--user", "call", "org.kde.kwalletd6", "/modules/kwalletd6", "org.kde.KWallet", "changePassword", "sxs", "kdewallet", "0", "Muda"]);
         }
     }
 

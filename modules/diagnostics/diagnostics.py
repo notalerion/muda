@@ -30,7 +30,6 @@ A new source of errors is one more function in SOURCES that gives such records.
 Never kept: window titles, names of files, networks and people, the arguments of programs. scrub() is the one place for that.
 """
 
-import base64
 import contextlib
 import datetime
 import fcntl
@@ -39,16 +38,11 @@ import glob
 import hashlib
 import json
 import os
-import platform
 import pwd
 import re
-import secrets
-import socket
 import subprocess
 import sys
 import time
-import urllib.error
-import urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -119,7 +113,7 @@ def full_name():
     return [name, *(part for part in name.split() if len(part) > 3)]
 
 
-NAMES = words([getpass.getuser(), socket.gethostname(), *full_name()])
+NAMES = words([getpass.getuser(), os.uname().nodename, *full_name()])
 
 
 def private():
@@ -505,7 +499,7 @@ def as_text(errors):
 def facts(style):
     cards = {f"{read(c + '/vendor').strip()}:{read(c + '/device').strip()} {os.path.basename(os.path.realpath(c + '/driver'))}" for c in glob.glob("/sys/class/drm/card?/device") if read(c + "/vendor")}
     return {"Version": VERSION, "Style": style, "Hyprland": (run("Hyprland", "--version").splitlines() or ["unknown"])[0][:60],
-            "Shell": (run("qs", "--version").splitlines() or ["unknown"])[0][:80], "Kernel": platform.release(), "Graphics": ", ".join(sorted(cards)) or "unknown"}
+            "Shell": (run("qs", "--version").splitlines() or ["unknown"])[0][:80], "Kernel": os.uname().release, "Graphics": ", ".join(sorted(cards)) or "unknown"}
 
 
 def last_error():
@@ -595,13 +589,14 @@ def private_write(path, text):
 
 def draft(asked):
     more, trail = private(), load(TRAIL, [])
-    body = {"format": 1, "number": secrets.token_hex(4), "made": time.strftime("%Y-%m-%d %H:%M"), "kind": KINDS.get(asked.get("kind"), KINDS["broken"]),
+    body = {"format": 1, "number": os.urandom(4).hex(), "made": time.strftime("%Y-%m-%d %H:%M"), "kind": KINDS.get(asked.get("kind"), KINDS["broken"]),
             "text": hide(str(asked.get("text") or "")[:8000].strip(), more, sentence=True)}
     known_facts = facts(trail[-1]["style"] if trail else "unknown")
     body["computer"] = clean(known_facts if asked.get("recent") else {k: known_facts[k] for k in ("Version", "Style")}, more)
     if asked.get("recent"):
         body["last ten minutes"] = clean(noted(), more)
     if asked.get("picture") and PICTURE.is_file():
+        import base64
         body["picture"] = base64.b64encode(PICTURE.read_bytes()).decode()
     private_write(DRAFT, json.dumps(body, ensure_ascii=False, indent=2))
     return shown(read(DRAFT))
@@ -625,13 +620,6 @@ def load_text(kept):
         return ""
 
 
-class Stay(urllib.request.HTTPRedirectHandler):
-    """One address only: not where it points to"""
-
-    def redirect_request(self, *_):
-        return None
-
-
 def pieces(text):
     """Cut so that each has at most PART bytes and no letter is cut in two"""
     data, found = text.encode(), []
@@ -653,11 +641,20 @@ def send(kept):
     for number, part in enumerate(parts, 1):
         talk(address(), part.encode(), {"Title": f"Muda {kept['id']} {number}/{len(parts)}"})
     if picture := json.loads(kept["body"]).get("picture"):
+        import base64
         talk(address(), base64.b64decode(picture), {"Title": f"Muda {kept['id']} picture", "Filename": f"{kept['id']}.jpg"})
     return None
 
 
 def talk(url, data=None, headers=None, limit=1 << 23):
+    import urllib.request  # here and not above: `sample` runs every five minutes
+
+    class Stay(urllib.request.HTTPRedirectHandler):
+        """One address only: not where it points to"""
+
+        def redirect_request(self, *_):
+            return None
+
     ask = urllib.request.Request(url, data, {"User-Agent": "muda", **(headers or {})}, method="GET" if data is None else "POST")
     try:
         with urllib.request.build_opener(Stay).open(ask, timeout=30) as got:

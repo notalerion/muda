@@ -32,6 +32,21 @@ Item {
             return String(root.activeItem.text);
         return String(root.control?.fallbackText ?? "");
     }
+    property int pointed: -1 // by the keyboard
+
+    function choose(item: var): void {
+        root.expanded = false;
+        if (item !== undefined && typeof root.control?.selected === "function")
+            root.control.selected(item);
+    }
+
+    onExpandedChanged: {
+        if (!root.expanded)
+            return;
+        root.pointed = root.items.indexOf(root.activeItem);
+        comboBtn.forceActiveFocus();
+    }
+
     readonly property bool openAbove: Boolean(root.control?.menuOnTop ?? false)
 
     implicitWidth: 360
@@ -83,8 +98,31 @@ Item {
             radius: 17
             color: comboMouse.containsMouse ? root.cardHover : root.inputBg
             border.width: 1
-            border.color: root.expanded ? root.inputFocus : root.inputBorder
+            border.color: root.expanded || activeFocus ? root.inputFocus : root.inputBorder
             Layout.alignment: Qt.AlignVCenter
+            activeFocusOnTab: true
+            Accessible.role: Accessible.ComboBox
+            Accessible.name: `${root.labelText} ${root.displayText}`
+            onActiveFocusChanged: {
+                if (!activeFocus)
+                    root.expanded = false;
+            }
+            Keys.onPressed: event => {
+                const enter = [Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space].includes(event.key);
+                if (enter && !root.expanded)
+                    root.expanded = true;
+                else if (enter)
+                    root.choose(root.items[root.pointed]);
+                else if (root.expanded && event.key === Qt.Key_Escape)
+                    root.expanded = false;
+                else if (root.expanded && event.key === Qt.Key_Down)
+                    root.pointed = Math.min(root.items.length - 1, root.pointed + 1);
+                else if (root.expanded && event.key === Qt.Key_Up)
+                    root.pointed = Math.max(0, root.pointed - 1);
+                else
+                    return;
+                event.accepted = true;
+            }
 
             RowLayout {
                 id: comboRow
@@ -157,6 +195,8 @@ Item {
                                 id: opt
 
                                 required property var modelData
+                                required property int index
+                                readonly property bool pointed: opt.index === root.pointed
                                 readonly property bool selected: opt.modelData === root.activeItem
 
                                 Layout.fillWidth: true
@@ -165,6 +205,8 @@ Item {
                                 color: opt.selected
                                     ? root.navActive
                                     : (optArea.containsMouse ? root.cardHover : "transparent")
+                                border.width: opt.pointed ? 1 : 0
+                                border.color: root.inputFocus
 
                                 RowLayout {
                                     anchors.fill: parent
@@ -199,11 +241,7 @@ Item {
                                     anchors.fill: parent
                                     hoverEnabled: true
                                     cursorShape: Qt.PointingHandCursor
-                                    onClicked: {
-                                        root.expanded = false;
-                                        if (root.control && typeof root.control.selected === "function")
-                                            root.control.selected(opt.modelData);
-                                    }
+                                    onClicked: root.choose(opt.modelData)
                                 }
                             }
                         }

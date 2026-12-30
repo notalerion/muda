@@ -38,11 +38,10 @@ Rectangle {
         sourceComponent: root.wall?.film ?? null
         onLoaded: item.source = root.path
     }
-    MouseArea {
+    Tap {
         id: area
 
         anchors.fill: parent
-        hoverEnabled: true
         onClicked: root.clicked()
     }
 }

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The one icon lookup of all styles. app_icons.py reads the disk, this answers from its list.
+// The one icon lookup of all styles. plugins/muda-core reads the disk, this answers from its list.
 // Same file in shell/profiles/services and prototype/profiles/services (tests/offscreen/app-icons).
 pragma ComponentBehavior: Bound
 
@@ -14,7 +14,7 @@ Scope {
     readonly property string home: String(Quickshell.env("HOME") || "")
     readonly property string file: `${Quickshell.env("XDG_CACHE_HOME") || `${home}/.cache`}/muda/app-icons.json`
     readonly property string themeState: `${Quickshell.env("XDG_STATE_HOME") || `${home}/.local/state`}/muda/theme-state.json`
-    readonly property string script: Qt.resolvedUrl("app_icons.py").toString().replace(/^file:\/\//, "")
+    readonly property string program: `${Quickshell.env("MUDA_MODULES_ROOT") || Quickshell.shellPath("../modules")}/../build/plugins/muda-core`
     // The very first start has no list for some seconds: until then Qt's own lookup answers
     property bool ready: false
     property var index: ({ style: "", classes: {}, icons: {}, apps: {}, ids: {}, generic: "" })
@@ -174,7 +174,7 @@ Scope {
 
         property bool again: false
 
-        command: ["nice", "-n", "15", "python3", root.script, root.file, "--style", root.style, "--mode", root.mode, "--roles", JSON.stringify(root.roles)]
+        command: ["nice", "-n", "15", root.program, "app-icons", root.file, "--generic", Qt.resolvedUrl("application.svg").toString().replace(/^file:\/\//, ""), "--style", root.style, "--mode", root.mode, "--roles", JSON.stringify(root.roles)]
         onStarted: again = false
         onExited: {
             if (again) // the style changed meanwhile
@@ -193,6 +193,9 @@ Scope {
             }
         }
     }
+
+    // Now, not in a moment: the taskbar comes next, and would ask Qt's own lookup for every picture and then ask again
+    Component.onCompleted: list.text()
 
     FileView {
         id: list

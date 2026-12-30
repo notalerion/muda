@@ -99,7 +99,7 @@ DesktopDialog {
                     height: 32
                     sourceSize: Qt.size(64, 64)
                     source: String(root.services?.apps?.iconFor(row.modelData.icon || row.modelData.id) ?? "")
-                    asynchronous: true
+                    asynchronous: String(source).startsWith("file:") // image://icon/ only in the main thread: QIcon
                     fillMode: Image.PreserveAspectFit
                 }
 

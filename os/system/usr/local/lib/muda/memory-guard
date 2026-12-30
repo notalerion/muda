@@ -1,0 +1,24 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Starts earlyoom with limits for this computer. It ends one process, the one with the highest score of the kernel:
+# tabs carry 300 points more, programs 200 (shell/assets/run-app.sh, systemd), the desktop none
+while read -r name kib _; do [ "$name" != MemTotal: ] || ram=$kib; done </proc/meminfo
+zram=0 disk=0
+while read -r name _ kib _; do
+    case $name in
+        Filename) ;;
+        /dev/zram*) zram=$((zram + kib)) ;;
+        *) disk=$((disk + kib)) ;;
+    esac
+done </proc/swaps
+# Free memory: 7 %, from 300 MB to 1 GB. A program is asked to end, at half of it ended
+free=$((ram * 7 / 100))
+[ "$free" -ge 307200 ] || free=307200
+[ "$free" -le 1048576 ] || free=1048576
+# and the memory in zram is full, and a quarter of what is on the disk: beyond that a computer only swaps
+left=$((zram / 10 + disk * 3 / 4))
+# What belongs to root is no candidate: login, services, an update that runs
+exec /usr/bin/earlyoom -r 3600 -N /usr/local/lib/muda/memory-closed -p -M "$free,$((free / 2))" -S "$left,$left" --ignore-root-user \
+    --ignore '^(Hyprland|start-hyprland|Xwayland|systemd|\(sd-pam\)|sddm.*|dbus-broker.*|dbus-daemon|pacman|makepkg)$' \
+    --avoid '^(qs|quickshell|pipewire.*|wireplumber|xdg-(desktop|docum|permi).*|gnome-keyring-d|kwalletd.*|polkitd|hyprlock)$' \
+    --prefer '^(Web Content|Isolated Web Co|Isolated Servic)$'

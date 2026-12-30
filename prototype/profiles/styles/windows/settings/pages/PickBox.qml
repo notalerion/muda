@@ -52,16 +52,26 @@ Rectangle {
         size: 12
         color: root.page?.kit?.subfg ?? "#c5c5c5"
     }
-    MouseArea {
+    Tap {
         id: area
 
         anchors.fill: parent
-        hoverEnabled: true
-        onClicked: list.visible ? list.close() : list.open()
+        onClicked: event => {
+            list.byKeys = !event;
+            list.visible ? list.close() : list.open();
+        }
     }
 
     Controls.Popup {
         id: list
+
+        // The keyboard goes in, and back to the box at the end
+        property bool byKeys: false
+
+        onClosed: {
+            if (list.byKeys)
+                area.forceActiveFocus();
+        }
 
         x: root.width - width
         y: root.height + 4
@@ -74,7 +84,10 @@ Rectangle {
             search.text = "";
             if (root.long)
                 search.input.forceActiveFocus();
-            every.positionViewAtIndex(Math.max(0, every.model.findIndex(c => c.value === root.value)), ListView.Center);
+            const at = Math.max(0, every.model.findIndex(c => c.value === root.value));
+            every.positionViewAtIndex(at, ListView.Center);
+            if (list.byKeys && !root.long)
+                every.itemAtIndex(at)?.area.forceActiveFocus();
         }
 
         background: Rectangle {
@@ -117,6 +130,8 @@ Rectangle {
                     id: row
 
                     required property var modelData
+                    required property int index
+                    readonly property alias area: over
                     readonly property bool chosen: !root.verb && row.modelData.value === root.value
 
                     width: every.width
@@ -139,11 +154,16 @@ Rectangle {
                         page: root.page
                         text: row.modelData.text
                     }
-                    MouseArea {
+                    Tap {
                         id: over
 
+                        listed: true
+                        onActiveFocusChanged: {
+                            if (activeFocus)
+                                every.positionViewAtIndex(row.index, ListView.Contain);
+                        }
+
                         anchors.fill: parent
-                        hoverEnabled: true
                         onClicked: every.take(row.modelData.value)
                     }
                 }

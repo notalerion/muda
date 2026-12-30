@@ -1047,7 +1047,7 @@ PanelWindow {
                             root.tr("Names and words inside files")
                         ][root.modeIndex] ?? ""
                         font: searchInput.font
-                        color: pal.mute
+                        color: pal.grey
                     }
 
                     Keys.onPressed: event => {
@@ -1159,7 +1159,7 @@ PanelWindow {
                     elide: Text.ElideRight
                     text: root.calcState.text !== "" ? root.calcState.text : "—"
                     px: root.compact ? 46 : 84
-                    color: root.calcState.valid ? pal.fg : pal.mute
+                    color: root.calcState.valid ? pal.fg : pal.grey
                 }
             }
 
@@ -1173,7 +1173,7 @@ PanelWindow {
                     anchors.horizontalCenter: parent.horizontalCenter
                     text: "0"
                     px: root.compact ? 36 : 52
-                    color: pal.mute
+                    color: pal.grey
                 }
 
                 GlyphLabel {
@@ -1385,7 +1385,7 @@ PanelWindow {
                                                 smooth: true
                                                 mipmap: true
                                                 cache: true
-                                                asynchronous: true
+                                                asynchronous: String(source).startsWith("file:") // image://icon/ only in the main thread: QIcon
                                                 onStatusChanged: {
                                                     if (cellIcon.status === Image.Error && !cellIcon.broken)
                                                         cellIcon.broken = true;
@@ -1499,7 +1499,7 @@ PanelWindow {
                                 family: fonts.mono
                                 pixelSize: 10
                             }
-                            color: letterSlot.inVisibleWindow ? pal.fg : pal.mute
+                            color: letterSlot.inVisibleWindow ? pal.fg : pal.grey
                         }
 
                         MouseArea {

@@ -98,6 +98,8 @@ Item {
     readonly property bool hasBattery: Boolean(root.services?.power?.hasBattery)
     readonly property int batteryPct: Math.max(0, Math.min(100, Number(root.services?.power?.batteryPercent ?? 100)))
     readonly property bool batteryCharging: Boolean(root.services?.power?.charging)
+    readonly property var reserve: root.services?.power?.reserve ?? null
+    readonly property bool backup: Boolean(root.reserve?.on)
     readonly property bool netConnected: Boolean(root.services?.network?.connected)
     // Never reveal network SSID on the lock screen.
     readonly property string netLabel: root.netConnected ? root.tr("online") : root.tr("offline")
@@ -323,7 +325,17 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 8
 
+                Rectangle {
+                    visible: root.backup
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 7
+                    height: 7
+                    radius: 3.5
+                    color: pal.danger
+                }
+
                 GlyphSegments {
+                    visible: !root.backup
                     anchors.verticalCenter: parent.verticalCenter
                     width: 34
                     height: 10
@@ -336,9 +348,9 @@ Item {
 
                 GlyphLabel {
                     anchors.verticalCenter: parent.verticalCenter
-                    text: root.batteryCharging ? `${root.batteryPct}%+` : `${root.batteryPct}%`
+                    text: root.backup ? root.reserve.leftText : root.batteryCharging ? `${root.batteryPct}%+` : `${root.batteryPct}%`
                     px: Math.max(10, Math.round(11 * root.uiScale))
-                    color: (!root.batteryCharging && root.batteryPct <= 20) ? pal.danger : pal.grey
+                    color: root.backup ? pal.fg : (!root.batteryCharging && root.batteryPct <= 20) ? pal.danger : pal.grey
                 }
             }
         }

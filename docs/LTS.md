@@ -22,7 +22,7 @@ A plugin must be loaded on every pass of the config, with no "is it loaded" guar
 ## Safe loading
 `bin/muda` marks a start in `~/.local/state/muda/starting` and takes the mark away when the shell has been up for 20 s. Still there at the next login (a crash, or a logout within those seconds): that start goes with less, and a notification says so with "Try again with everything". Each failure is one step further: 1 without compositor plugins and the user's own modules and styles; 2 the default style without modules; 3 only `shell/rescue`, a bar of plain Quickshell with a terminal, retry, `muda rollback` and log out. The step stays until `muda shell retry` or another release.
 The installed shell loads its QML by path, from the links in `lib/qt6/qml-local` (`tools/build/local-qml.py`), which halves the time until the bar shows. If that does not load it ends with an error at once, and `bin/muda` starts the same release the way Quickshell finds the files itself, then without the style, then an older release.
-A shell that ends by itself starts again; the fourth time within a minute is a failure too. Super+Shift+Escape (bound first in `hypr/hyprland.lua`, needs no shell) goes one step safer at once. `muda doctor` shows the step and why.
+A shell that ends by itself starts again; the fourth time within a minute is a failure too. With the session of the image, Hyprland that ends by itself comes back as Muda, first without plugins, then a step further each time within ten minutes, and the fifth time the login screen comes (`os/system/usr/local/lib/muda/hyprland`). A release that never ran well for 20 s goes back by itself to the last one that did (`~/.local/state/muda/good`). Super+Shift+Escape (bound first in `hypr/hyprland.lua`, needs no shell) goes one step safer at once. `muda doctor` shows the step and why.
 
 ## To try once in the real session
 The sandbox has made-up passwords, no sleep and no real recorder hardware. After the first login with Muda, once, with a text console (Ctrl+Alt+F3) signed in beside it, so that a broken lock locks nobody out. With `tools/live` on another desktop the lock of Muda is off and Windows+L stays that desktop's own: nothing to try there.
@@ -44,6 +44,12 @@ Newer versions are not refused: they count as supported on a machine once the bu
 - `current` and the two releases before it are kept. `muda rollback` goes back one.
 - At login, if Hyprland's ABI changed, no compositor plugin is loaded: a wrong one could take the whole session down. The shell is a separate program, so it is tried first and replaced only if it dies. In both cases a message says so, and the rebuild runs in the background for the next login.
 
+## Installed with the system (os/iso)
+- The image has one release for all users in `/usr/lib/muda`, made by `muda build-system`. It belongs to root; each user has links to it in `~/.local/share/muda` and builds updates there. Cleaning up removes the link, never the release.
+- An update never goes to a commit that does not contain the installed one (a channel that is behind, a history written again): it says so and changes nothing.
+- No `vgem` there, so an update is built but not tried in the sandbox. What does not start is caught at login, by safe loading and the release before it.
+- What the installation could not do without internet is done by `muda-finish.service` (`modules/updates/system/muda-finish`) when a network comes up.
+
 ## Beside another desktop
 `muda install --beside` leaves `~/.config/hypr` alone. Hyprland is started with `~/.local/share/muda/start.lua`, and "Muda" becomes a choice of the login screen with one command as root, which install prints. Its own files for Hyprland, such as `machine.local.lua`, go in `~/.config/muda/hypr`. The look of GTK and Qt programs is shared by both desktops, so it stays as it is until `~/.config/muda/app-themes` exists.
 
@@ -60,6 +66,9 @@ No packages, no root, no services: `vgem` (see Checks) is for the owner to switc
 ## Channels
 - `stable`: branch `stable`, what is installed without asking for more. A state of `main` that was built, checked and used on a real PC, then only fixes.
 - `dev`: branch `main`.
+
+## Off until proven
+- `shell/plugin/src/Caelestia/qtonce.cpp` changes two addresses inside Qt (about 20 ms less for each new window). Only with `MUDA_FAST_QT=1`. On only after `tools/smooth` shows the gain on real cards, and off again if one crash points to it.
 
 ## Promises
 - Slot contract, profile JSON and settings keys: add, never rename or remove. A stored format that must change carries a version, and is migrated with a backup. An older release must still start with the newer file, or rollback is a lie.

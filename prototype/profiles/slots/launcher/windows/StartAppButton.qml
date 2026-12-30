@@ -14,6 +14,8 @@ WButton {
     required property var bus
     required property string screenName
     required property StartPins pins
+    // A line of the list: picture and name side by side
+    property bool inRow: false
 
     readonly property string appId: String(root.appEntry?.id ?? "")
     readonly property string appName: String(root.appEntry?.displayName ?? Looks.appName(root.appId, String(root.appEntry?.name ?? "")))
@@ -23,8 +25,8 @@ WButton {
     readonly property bool menuOpen: Boolean((menuLoader.item as WMenu)?.visible)
 
     implicitWidth: 96
-    implicitHeight: 84
-    horizontalPadding: 4
+    implicitHeight: root.inRow ? 40 : 84
+    horizontalPadding: root.inRow ? 10 : 4
     verticalPadding: 4
 
     onAppIdChanged: {
@@ -42,21 +44,23 @@ WButton {
         (menuLoader.item as WMenu)?.popup();
     }
 
-    contentItem: ColumnLayout {
-        spacing: 5
+    contentItem: GridLayout {
+        columns: root.inRow ? 2 : 1
+        rowSpacing: 5
+        columnSpacing: 16
 
         Item {
-            Layout.topMargin: 6
-            Layout.alignment: Qt.AlignHCenter
-            implicitWidth: 32
-            implicitHeight: 32
+            Layout.topMargin: root.inRow ? 0 : 6
+            Layout.alignment: root.inRow ? Qt.AlignVCenter : Qt.AlignHCenter
+            implicitWidth: root.inRow ? 24 : 32
+            implicitHeight: implicitWidth
 
             WAppIcon {
                 id: tileIcon
 
                 anchors.centerIn: parent
                 iconName: root.appIcon
-                implicitSize: 32
+                implicitSize: parent.implicitWidth
                 tryCustomIcon: false
             }
 
@@ -86,11 +90,11 @@ WButton {
             text: root.appName
             wrapMode: Text.Wrap
             elide: Text.ElideRight
-            maximumLineCount: 2
+            maximumLineCount: root.inRow ? 1 : 2
             lineHeight: 16
             lineHeightMode: Text.FixedHeight
-            horizontalAlignment: Text.AlignHCenter
-            verticalAlignment: Text.AlignTop
+            horizontalAlignment: root.inRow ? Text.AlignLeft : Text.AlignHCenter
+            verticalAlignment: root.inRow ? Text.AlignVCenter : Text.AlignTop
         }
     }
 

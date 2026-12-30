@@ -11,10 +11,9 @@
   apps.py startup              programs that start with the session
   apps.py startup FILE on|off  only the user's own folder is written
 
-Nothing is installed or removed here. A choice is kept in USER/modules/apps/choice.json. Startup is the engine of modules/task-manager;
-without that module `startup` answers null.
+Nothing is installed or removed here. A choice is kept in USER/modules/apps/choice.json. Startup is a part of plugins/muda-core;
+without it `startup` answers null.
 """
-import importlib.util
 import json
 import os
 import re
@@ -282,14 +281,15 @@ def modules_roots():
     return filter(None, [os.environ.get("MUDA_MODULES_ROOT") or "", *(p / "modules" for p in here.parents[2:5])])
 
 
-def startup_engine():
+def startup(*change):
+    """The list of plugins/muda-core, which the Task Manager shows too; None when it was not built"""
     for root in modules_roots():
-        path = Path(root) / "task-manager/monitor.py"
-        if path.is_file():
-            spec = importlib.util.spec_from_file_location("muda_monitor", path)
-            engine = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(engine)
-            return engine
+        program = Path(root).parent / "build/plugins/muda-core"
+        if program.is_file():
+            done = subprocess.run([program, "task-monitor", "--startup", *change], capture_output=True, text=True, timeout=10)
+            if done.returncode:
+                raise ValueError(done.stderr.strip())
+            return json.loads(done.stdout)
     return None
 
 
@@ -306,10 +306,7 @@ def main(args):
         set_role(*args[1:])
         return info()
     if args[:1] == ["startup"] and len(args) in (1, 3):
-        engine = startup_engine()
-        if engine and len(args) == 3:
-            engine.set_startup(args[1], args[2] == "on")
-        return engine.startup() if engine else None
+        return startup(*args[1:])
     raise ValueError(__doc__)
 
 

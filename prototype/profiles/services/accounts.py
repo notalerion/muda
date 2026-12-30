@@ -5,7 +5,8 @@
   accounts.py list                    { ok, state, me, users, camera, login, fingers }
                                       state: "on" or "missing" (no AccountsService)
                                       users: [{ uid, name, fullName, email, picture, admin, locked, here }]
-                                      login: { can, on, why }, automatic sign-in
+                                      login: { can, on, why, disk }, automatic sign-in; disk: the system disk asks
+                                      for a password at the start
                                       fingers: null without a reader, else the enrolled ones
   accounts.py name UID TEXT           full name
   accounts.py email UID TEXT
@@ -15,7 +16,9 @@
   accounts.py login on|off            sign in without asking after the start
   accounts.py finger add|remove NAME  add prints { stage } for each touch
   accounts.py photo PROGRAM           runs the camera program; { ok, file }: the photo taken with it
-  accounts.py password                reads {"old", "new"} from stdin: the user's own, through passwd
+  accounts.py password                reads {"old", "new", "disk"} from stdin: the user's own, through passwd; disk: that of
+                                      the locked disks too (modules/accounts/system/disk-password)
+  accounts.py wallet                  { ok, locked }: did the sign-in leave the saved passwords locked
   accounts.py add                     reads {"name", "fullName", "password", "admin"} from stdin
   accounts.py guest on|off            the account that forgets everything (modules/accounts/system/accounts-root)
   accounts.py limits NAME             reads the limits from stdin, null takes them away
@@ -52,6 +55,7 @@ WAIT = 180  # somebody types a password into polkit
 POLICY = pathlib.Path("/etc/muda/accounts.json")
 MODULES = pathlib.Path(os.environ.get("MUDA_MODULES_ROOT") or pathlib.Path(__file__).resolve().parents[3] / "modules")
 ROOT_PART = MODULES / "accounts" / "system" / "accounts-root"
+DISK_PART = MODULES / "accounts" / "system" / "disk-password"
 # It changes the sign-in: False until it was read by somebody else and used in a virtual machine
 ROOT_PART_READY = False
 
@@ -188,7 +192,29 @@ def session_name():
     return ""
 
 
-def login_state(mine):
+def disk_asks():
+    """Is the system on a disk that wants a password at the start? A mapper device over LUKS below / says so."""
+    try:
+        source = run("findmnt", "-nvo", "SOURCE", "/").stdout.strip()
+        queue = [pathlib.Path("/sys/class/block", pathlib.Path(source).resolve().name)]
+        while queue:
+            block = queue.pop()
+            if (block / "dm/uuid").is_file() and (block / "dm/uuid").read_text().startswith("CRYPT-LUKS"):
+                return True
+            queue += (block / "slaves").glob("*")
+    except OSError:
+        pass
+    return False
+
+
+def login_state(mine, people):
+    state = {**login_way(mine), "disk": disk_asks()}
+    if people > 1 and not state["on"]:
+        state |= {"can": False, "why": "Several people use this computer, so it asks who you are"}
+    return state
+
+
+def login_way(mine):
     kind = manager()
     if kind == "sddm":
         user, where = sddm_user()
@@ -362,7 +388,41 @@ def password():
         os.close(fd)
     if status:
         raise OSError(refusal(said) or ("The current password is not right" if asked and news == 0 else "This password was refused"))
+    return disk_password(old, new) if data.get("disk") is True else {"ok": True}
+
+
+def disk_password(old, new):
+    """The account has the new one already: whatever goes wrong here, both facts are said."""
+    try:
+        done = run("/usr/bin/pkexec", str(DISK_PART), seconds=WAIT + 300, input=json.dumps({"old": old, "new": new}) + "\n")
+        try:
+            said = json.loads(done.stdout)
+        except ValueError:
+            raise OSError(reason(done.stderr))
+        if not said.get("ok"):
+            raise OSError(str(said.get("error")))
+    except OSError as e:
+        return {"ok": True, "disk": str(e)}
     return {"ok": True}
+
+
+def wallet():
+    """PAM started the wallet with the password of the sign-in; if it is still locked, that was another one. Said once."""
+    if not os.environ.get("PAM_KWALLET5_LOGIN"):
+        return {"ok": True, "locked": False}
+    told = pathlib.Path(os.environ.get("XDG_STATE_HOME") or pathlib.Path.home() / ".local/state") / "muda" / "wallet-told"
+    done = run("busctl", "--user", "--json=short", "get-property", "org.freedesktop.secrets", "/org/freedesktop/secrets/collection/kdewallet",
+               "org.freedesktop.Secret.Collection", "Locked")
+    if done.returncode:
+        return {"ok": True, "locked": False}
+    locked = json.loads(done.stdout).get("data") is True
+    news = locked and not told.exists()
+    if news:
+        told.parent.mkdir(parents=True, exist_ok=True)
+        told.touch()
+    elif not locked:
+        told.unlink(missing_ok=True)
+    return {"ok": True, "locked": news}
 
 
 def hashed(word):
@@ -417,6 +477,9 @@ def add():
         set_password(path, word)
     except OSError as e:
         raise OSError(f"The account was made, but it has no password and cannot be used yet: {e}")
+    # Two people: the start has to ask who it is
+    if login_way(pwd.getpwuid(os.getuid()).pw_name)["on"]:
+        login(False)
     return {"ok": True}
 
 
@@ -461,10 +524,10 @@ def limits(name):
 
 def listing():
     me = pwd.getpwuid(os.getuid())
-    out = {"ok": True, "state": "on", "users": [], "camera": camera(), "fingers": fingers(), "login": {"can": False, "on": False, "why": ""}, "special": special()}
+    out = {"ok": True, "state": "on", "users": [], "camera": camera(), "fingers": fingers(), "login": {"can": False, "on": False, "why": "", "disk": False}, "special": special()}
     try:
         out["users"] = users()
-        out["login"] = login_state(me.pw_name)
+        out["login"] = login_state(me.pw_name, len(out["users"]))
     except OSError as e:
         out |= {"state": "missing", "why": str(e)}
     out["me"] = next((u for u in out["users"] if u["uid"] == me.pw_uid), None)
@@ -510,6 +573,8 @@ def main(args):
             return photo(program)
         case ["password"]:
             return password()
+        case ["wallet"]:
+            return wallet()
         case ["add"]:
             return add()
         case ["guest", ("on" | "off") as how]:

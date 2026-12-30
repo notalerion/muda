@@ -30,12 +30,11 @@ Rectangle {
     border.width: 1
     border.color: root.page?.kit?.cardBorderColor ?? "#353535"
 
-    MouseArea {
+    Tap {
         id: area
 
         anchors.fill: parent
         enabled: root.leads
-        hoverEnabled: true
         onClicked: root.opened()
     }
 
@@ -47,7 +46,7 @@ Rectangle {
         sourceSize.width: 64
         sourceSize.height: 64
         source: root.picture
-        asynchronous: true
+        asynchronous: String(source).startsWith("file:") // image://icon/ only in the main thread: QIcon
         fillMode: Image.PreserveAspectFit
     }
 

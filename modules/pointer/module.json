@@ -54,6 +54,7 @@
       "unit": "ms"
     }
   ],
+  "independent": true,
   "hooks": {
     "apply": "apply.sh",
     "undo": "undo.sh",

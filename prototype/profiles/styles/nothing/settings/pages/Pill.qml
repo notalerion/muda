@@ -37,7 +37,7 @@ Rectangle {
         font.pixelSize: 11
     }
 
-    MouseArea {
+    Tap {
         id: area
 
         anchors.fill: parent

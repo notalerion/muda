@@ -36,8 +36,6 @@ import subprocess
 import sys
 import tempfile
 import time
-import tomllib
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -146,6 +144,7 @@ def wish(state):
 
 def home_ports():
     """What home networks reach: phone, sending files, finding each other, and the shared desk when it is on."""
+    import tomllib
     tcp, udp = ["1714-1764", "53317"], ["1714-1764", "53317", "5353"]
     try:
         own = tomllib.loads((CONFIG / "shared-input.toml").read_text())
@@ -568,6 +567,7 @@ def leaktest(name):
     if not NAME.fullmatch(name):
         raise Problem("name")
     ask("run", name, "--", "/usr/bin/true")
+    from concurrent.futures import ThreadPoolExecutor
     with ThreadPoolExecutor() as pool:
         direct, inside = pool.map(seen, ([], ["pkexec", NET, "run", name, "--"]))
     run("pkexec", NET, "release", name)

@@ -91,6 +91,11 @@ Column {
             y: 34
             text: {
                 const left = root.power?.secondsLeft ?? 0;
+                const reserve = root.power?.reserve;
+                if (reserve?.on)
+                    return reserve.leftText;
+                if (reserve?.showReal && reserve.enabled)
+                    return root.tr("Really %1%").arg(reserve.realPercent);
                 if (root.charge?.resting)
                     return root.tr("Plugged in, not charging");
                 if (root.power?.charging)
@@ -183,6 +188,28 @@ Column {
                 { text: root.tr("Always"), value: 100 }
             ]
             onPicked: v => root.power.setSaverBelow(v)
+        }
+    }
+
+    Group {
+        kit: root.kit
+        visible: Boolean(root.power?.reserve)
+        title: root.tr("Backup power")
+
+        Toggle {
+            kit: root.kit
+            title: root.tr("Keep a part of the battery back")
+            sub: root.power?.reserve?.enabled ? root.tr("The charge you see leaves out the last %1%. At 0% it gives you time to save your work").arg(root.power.reserve.held) : root.tr("The charge you see is all there is")
+            on: Boolean(root.power?.reserve?.enabled)
+            onMoved: on => root.power.reserve.setEnabled(on)
+        }
+
+        Toggle {
+            kit: root.kit
+            visible: Boolean(root.power?.reserve?.enabled)
+            title: root.tr("Show the real charge as well")
+            on: Boolean(root.power?.reserve?.showReal)
+            onMoved: on => root.power.reserve.setShowReal(on)
         }
     }
 

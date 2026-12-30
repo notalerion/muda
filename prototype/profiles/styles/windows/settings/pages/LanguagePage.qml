@@ -246,11 +246,10 @@ Page {
                     elide: Text.ElideRight
                     text: row.modelData.name
                 }
-                MouseArea {
+                Tap {
                     id: area
 
                     anchors.fill: parent
-                    hoverEnabled: true
                     onClicked: adding.chosen = row.modelData
                 }
             }

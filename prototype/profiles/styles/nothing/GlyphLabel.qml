@@ -17,7 +17,7 @@ Text {
 
     font {
         family: GlyphFontStore.mono
-        pixelSize: Math.max(8, Math.round(root.px))
+        pixelSize: Math.max(10, Math.round(root.px)) // smaller cannot be read
         letterSpacing: root.px * 0.14
         capitalization: Font.AllUppercase
     }

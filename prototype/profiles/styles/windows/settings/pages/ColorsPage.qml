@@ -71,11 +71,10 @@ Page {
                 color: root.kit?.dark ? "#000000" : "#ffffff"
             }
         }
-        MouseArea {
+        Tap {
             id: area
 
             anchors.fill: parent
-            hoverEnabled: true
             onClicked: root.service.pick(swatch.modelData)
         }
     }

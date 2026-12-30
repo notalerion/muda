@@ -15,9 +15,8 @@ WPanelPageColumn {
     required property string screenName
     required property StartPins pins
 
-    // "home", "all" (every app by letter) or "recent" (more files)
+    // "home" or "recent" (more files)
     property string page: "home"
-    readonly property bool showAllApps: root.page === "all"
 
     function resetForClose(): void {
         root.page = "home";
@@ -39,38 +38,6 @@ WPanelPageColumn {
 
     readonly property var allEntries: root.pins.allEntries
 
-    // Flat virtualized rows (letter header + app rows), built only when viewing All apps
-    readonly property var allAppsRows: {
-        if (!root.showAllApps)
-            return [];
-        const rows = [];
-        let lastLetter = "";
-        for (const entry of root.allEntries) {
-            const label = String(entry?.displayName ?? Looks.appName(String(entry?.id ?? ""), String(entry?.name ?? "")));
-            const first = label.trim().charAt(0).normalize("NFD").charAt(0).toUpperCase();
-            const letter = first.toLowerCase() !== first ? first : "#";
-            if (letter !== lastLetter) {
-                lastLetter = letter;
-                rows.push({
-                    isHeader: true,
-                    letter: letter,
-                    appId: "",
-                    appName: "",
-                    iconSource: ""
-                });
-            }
-            const id = String(entry?.id ?? "");
-            rows.push({
-                isHeader: false,
-                letter: "",
-                appId: id,
-                appName: label,
-                iconSource: String(entry?.iconSource ?? (root.services.apps.iconFor(id) || id))
-            });
-        }
-        return rows;
-    }
-
     readonly property int gridColumns: Math.max(3, Math.min(6, Math.round((root.width - 64) / 96)))
 
     BodyRectangle {
@@ -80,7 +47,6 @@ WPanelPageColumn {
         StyledFlickable {
             id: scrollArea
 
-            visible: !root.showAllApps
             anchors {
                 fill: parent
                 leftMargin: 31 // the pane adds its border
@@ -104,45 +70,12 @@ WPanelPageColumn {
                     Layout.fillWidth: true
                     spacing: 13
 
-                    RowLayout {
+                    WText {
                         Layout.fillWidth: true
                         Layout.leftMargin: 32
-                        Layout.rightMargin: 32
-
-                        WText {
-                            Layout.fillWidth: true
-                            text: root.services.i18n.tr("Pinned")
-                            font.pixelSize: Looks.font.pixelSize.large
-                            font.weight: Looks.font.weight.strong
-                        }
-
-                        WBorderedButton {
-                            implicitHeight: 24
-                            implicitWidth: allBtnRow.implicitWidth + 12
-                            onClicked: root.page = "all"
-
-                            contentItem: Row {
-                                id: allBtnRow
-
-                                anchors {
-                                    left: parent.left
-                                    leftMargin: 8
-                                    verticalCenter: parent.verticalCenter
-                                }
-                                spacing: 9
-
-                                WText {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    text: root.services.i18n.tr("All apps")
-                                }
-
-                                FluentIcon {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    icon: "chevron-right"
-                                    implicitSize: 12
-                                }
-                            }
-                        }
+                        text: root.services.i18n.tr("Pinned")
+                        font.pixelSize: Looks.font.pixelSize.large
+                        font.weight: Looks.font.weight.strong
                     }
 
                     GridLayout {
@@ -170,7 +103,6 @@ WPanelPageColumn {
                 }
 
                 StartRecommended {
-                    visible: root.page !== "all"
                     Layout.fillWidth: true
                     services: root.services
                     bus: root.bus
@@ -185,153 +117,14 @@ WPanelPageColumn {
 
                     visible: root.page === "home"
                     Layout.fillWidth: true
-                    Layout.leftMargin: 32
                     Layout.bottomMargin: 14
+                    gridColumns: root.gridColumns
                     services: root.services
                     bus: root.bus
                     screenName: root.screenName
                     entries: root.allEntries
                     pins: root.pins
                     popupParent: root
-                }
-            }
-        }
-
-        Loader {
-            anchors {
-                fill: parent
-                leftMargin: 31
-                rightMargin: 33
-                topMargin: 28
-                bottomMargin: 14
-            }
-            active: root.showAllApps
-            visible: root.showAllApps
-
-            sourceComponent: ColumnLayout {
-                spacing: 10
-
-                RowLayout {
-                    Layout.fillWidth: true
-                    Layout.leftMargin: 32
-                    Layout.rightMargin: 32
-
-                    WText {
-                        Layout.fillWidth: true
-                        text: root.services.i18n.tr("All apps")
-                        font.pixelSize: Looks.font.pixelSize.large
-                        font.weight: Looks.font.weight.strong
-                    }
-
-                    WBorderedButton {
-                        implicitHeight: 24
-                        implicitWidth: backBtnRow.implicitWidth + 18
-                        onClicked: root.page = "home"
-
-                        contentItem: Row {
-                            id: backBtnRow
-
-                            anchors.centerIn: parent
-                            spacing: 4
-
-                            FluentIcon {
-                                anchors.verticalCenter: parent.verticalCenter
-                                icon: "chevron-left"
-                                implicitSize: 12
-                            }
-
-                            WText {
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: root.services.i18n.tr("Back")
-                            }
-                        }
-                    }
-                }
-
-                WListView {
-                    id: allAppsList
-
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    Layout.leftMargin: 22
-                    Layout.rightMargin: 22
-                    clip: true
-                    spacing: 0
-                    reuseItems: true
-                    displaced: null
-                    model: root.allAppsRows
-
-                    delegate: Item {
-                        id: allRowItem
-
-                        required property var modelData
-
-                        readonly property bool isHeader: Boolean(allRowItem.modelData?.isHeader)
-                        readonly property string appId: String(allRowItem.modelData?.appId ?? "")
-                        readonly property string appName: String(allRowItem.modelData?.appName ?? "")
-                        readonly property string iconSource: String(allRowItem.modelData?.iconSource ?? "")
-
-                        width: allAppsList.width
-                        height: 40
-
-                        WText {
-                            visible: allRowItem.isHeader
-                            width: 44
-                            height: 40
-                            text: String(allRowItem.modelData?.letter ?? "")
-                            font.pixelSize: Looks.font.pixelSize.large
-                            horizontalAlignment: Text.AlignHCenter
-                            verticalAlignment: Text.AlignVCenter
-                        }
-
-                        WButton {
-                            visible: !allRowItem.isHeader
-                            width: parent.width
-                            height: 40
-                            implicitHeight: 40
-                            horizontalPadding: 10
-                            onClicked: {
-                                root.services.apps.launch(allRowItem.appId);
-                                root.bus.close("launcher", root.screenName);
-                            }
-
-                            contentItem: RowLayout {
-                                spacing: 20
-
-                                Item {
-                                    implicitWidth: 24
-                                    implicitHeight: 24
-
-                                    WAppIcon {
-                                        id: rowIcon
-
-                                        anchors.centerIn: parent
-                                        iconName: allRowItem.isHeader ? "" : allRowItem.iconSource
-                                        implicitSize: 24
-                                        tryCustomIcon: false
-                                    }
-
-                                    Loader {
-                                        anchors.fill: parent
-                                        active: !allRowItem.isHeader && rowIcon.source.toString() === ""
-
-                                        sourceComponent: FluentIcon {
-                                            anchors.centerIn: parent
-                                            icon: WIcons.guessIconForName(allRowItem.appName)
-                                            implicitSize: 18
-                                            color: Looks.colors.accent
-                                        }
-                                    }
-                                }
-
-                                WText {
-                                    Layout.fillWidth: true
-                                    text: allRowItem.appName
-                                    elide: Text.ElideRight
-                                }
-                            }
-                        }
-                    }
                 }
             }
         }

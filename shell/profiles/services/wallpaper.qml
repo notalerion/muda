@@ -248,6 +248,7 @@ QtObject {
     // ---- Cached Windows 11 Mica backdrop textures (tools/mica-bake) ----
     property var micaTextures: ({})
     property string _micaPendingKey: ""
+    property var _micaFailed: ({}) // not asked for again until the wallpaper changes
     readonly property string _micaBaker: Quickshell.shellPath("../tools/mica-bake")
 
     function micaFor(screenName: string, mode: string, kind: string): string {
@@ -277,6 +278,8 @@ QtObject {
         const key = scr !== "" ? `${scr}|${m}|${k}` : `${m}|${k}`;
         if (root.micaTextures && root.micaTextures[key])
             return;
+        if (root._micaFailed[key])
+            return;
         root._micaPendingKey = key;
         micaProc.command = [
             "python3",
@@ -296,6 +299,7 @@ QtObject {
     // One that is being made now shows the wallpaper before
     function dropMica(): void {
         root._micaPendingKey = "";
+        root._micaFailed = ({});
         root.micaTextures = ({});
     }
 
@@ -319,6 +323,9 @@ QtObject {
             // Only one at a time: whoever was turned away (another screen, a new wallpaper) asks again.
             // Not after a failure, that would never end
             const again = micaProc.made || root._micaPendingKey === "";
+            // `running` is part of the bindings that ask: the end of this one asks at once again
+            if (!again)
+                root._micaFailed[root._micaPendingKey] = true;
             micaProc.made = false;
             root._micaPendingKey = "";
             if (again)

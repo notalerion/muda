@@ -211,8 +211,8 @@ Scope {
             return true;
         if (norm === winner || norm === shortStem(winner))
             return true;
-        // Built-in muda-settings always matches settings role directly
-        if (roleKey === "settings" && norm === "muda-settings")
+        // Our own programs have the name of their role, also when another program is the first choice for it
+        if (norm.startsWith("muda-"))
             return true;
         // Reject secondary desktopIds in the same role (e.g. Kate when KWrite is installed)
         const dids = spec.desktopIds || [];

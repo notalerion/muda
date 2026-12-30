@@ -1,5 +1,5 @@
-# Development. mise brings Java 21 (Eclipse Temurin, by Adoptium), Node LTS and pnpm: os/skel/.config/mise
-rustup
+# Development. Rust itself is in muda.txt; rustup cannot be installed beside it. mise brings Java 21 (Eclipse Temurin, by Adoptium), Node LTS and pnpm: os/skel/.config/mise
+rust-analyzer
 uv
 mise
 github-cli

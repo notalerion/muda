@@ -19,7 +19,6 @@ import argparse
 import colorsys
 import contextlib
 import copy
-import dataclasses
 import fcntl
 import json
 import os
@@ -30,6 +29,7 @@ import sys
 import tempfile
 from pathlib import Path
 from typing import Any, Callable, Iterable, Iterator, Sequence
+from urllib.parse import quote
 
 SAFE_NAME_RE = re.compile(r"^[a-zA-Z0-9_-]+$")
 VALID_MODES = ("dark", "light")
@@ -54,16 +54,25 @@ SECTION_RE = re.compile(r"^\s*\[(.+)\]\s*$")
 KV_RE = re.compile(r"^(\s*)([^#;=\s][^=]*?)(\s*=\s*)(.*)$")
 
 
-@dataclasses.dataclass
 class SearchPaths:
     """Locations searched to detect installed themes, styles, color schemes, and fonts."""
 
-    gtk_dirs: tuple[Path, ...]
-    icon_dirs: tuple[Path, ...]
-    kvantum_dirs: tuple[Path, ...]
-    qt_style_dirs: tuple[Path, ...]
-    color_scheme_dirs: tuple[Path, ...] = ()
-    installed_fonts: set[str] | None = None  # None = query fc-list on demand
+    # Not a dataclass: loading that takes longer than reading all the settings
+    def __init__(
+        self,
+        gtk_dirs: tuple[Path, ...],
+        icon_dirs: tuple[Path, ...],
+        kvantum_dirs: tuple[Path, ...],
+        qt_style_dirs: tuple[Path, ...],
+        color_scheme_dirs: tuple[Path, ...] = (),
+        installed_fonts: set[str] | None = None,  # None = query fc-list on demand
+    ) -> None:
+        self.gtk_dirs = gtk_dirs
+        self.icon_dirs = icon_dirs
+        self.kvantum_dirs = kvantum_dirs
+        self.qt_style_dirs = qt_style_dirs
+        self.color_scheme_dirs = color_scheme_dirs
+        self.installed_fonts = installed_fonts
 
     @classmethod
     def system_defaults(cls, config_dir: Path, data_dir: Path | None = None) -> "SearchPaths":
@@ -1258,7 +1267,7 @@ def build_desired_targets(
             for fname in ("gtk.css", "gtk-dark.css"):
                 src_item = src_gtk4 / fname
                 if src_item.is_file():
-                    uri = src_item.resolve().as_uri()
+                    uri = "file://" + quote(str(src_item.resolve()))  # as_uri() loads all of urllib.request
                     css_targets[f"gtk-4.0/{fname}"] = f'{MANAGED_CSS_HEADER}@import url("{uri}");\n'
     # Our own rules (a file beside the profiles) go after the theme's, in GTK 3 and 4
     if resolved.get("gtk_extra_css") and resolved.get("gtk_theme"):
@@ -1291,6 +1300,22 @@ def normalize_gsettings_val(val: str) -> str:
 def matches_gsettings_ours(cur: str, raw_ours: Any) -> bool:
     norm_cur = normalize_gsettings_val(cur)
     return any(norm_cur == normalize_gsettings_val(str(v)) for v in ours_list(raw_ours))
+
+
+def gsettings_reader(run_cmd: CmdRunner) -> Callable[[str, str], tuple[int, str]]:
+    """Like `gsettings get`, but asks once for all keys of a schema"""
+    known: dict[str, dict[str, str]] = {}
+
+    def get(schema: str, key: str) -> tuple[int, str]:
+        if schema not in known:
+            _, out = run_cmd(["gsettings", "list-recursively", schema], 3.0)
+            lines = [line.split(" ", 2) for line in out.splitlines()]
+            known[schema] = {line[1]: line[2] for line in lines if len(line) == 3 and line[0] == schema}
+        if key in known[schema]:
+            return 0, known[schema][key]
+        return run_cmd(["gsettings", "get", schema, key], 3.0)
+
+    return get
 
 
 def apply_live_settings(
@@ -1329,6 +1354,9 @@ def apply_live_settings(
         final_gs = copy.deepcopy(backup["gsettings"])
         to_revert: list[tuple[str, str, str]] = []
 
+        read = gsettings_reader(run_cmd)
+        there: set[tuple[str, str]] = set()
+
         # Plan dropped gsettings keys (keep in pending_gs until restored, remove from final_gs).
         for compound in list(final_gs.keys()):
             if compound in desired_compounds:
@@ -1336,7 +1364,7 @@ def apply_live_settings(
             info = final_gs[compound]
             if ":" in compound and isinstance(info, dict):
                 schema, key = compound.split(":", 1)
-                rc, cur = run_cmd(["gsettings", "get", schema, key], 3.0)
+                rc, cur = read(schema, key)
                 if rc == 0 and matches_gsettings_ours(cur, info.get("ours")):
                     old_val = str(info.get("old", ""))
                     if old_val != "":
@@ -1348,7 +1376,9 @@ def apply_live_settings(
         # Plan updated gsettings keys (keep [prev, new] in pending_gs, [new] in final_gs).
         for schema, key, val in pairs:
             compound = f"{schema}:{key}"
-            rc, cur = run_cmd(["gsettings", "get", schema, key], 3.0)
+            rc, cur = read(schema, key)
+            if rc == 0 and normalize_gsettings_val(cur) == normalize_gsettings_val(val):
+                there.add((schema, key))
             if compound not in final_gs:
                 if rc == 0 and cur != "":
                     pending_gs[compound] = {"old": cur, "ours": [val]}
@@ -1372,6 +1402,8 @@ def apply_live_settings(
             if set_rc != 0:
                 warnings.append(f"gsettings restore {schema} {key}: {out}")
         for schema, key, val in pairs:
+            if (schema, key) in there:
+                continue
             code, out = run_cmd(["gsettings", "set", schema, key, val], 3.0)
             if code != 0:
                 warnings.append(f"gsettings set {schema} {key}: {out}")

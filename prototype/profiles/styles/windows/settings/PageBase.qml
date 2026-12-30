@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
 import QtQuick.Layouts
+import "pages"
 
 // Page title; under another page "Parent > Title", where the parent is a link. Back is in the title bar.
 Item {
@@ -44,11 +45,10 @@ Item {
             font.weight: Font.DemiBold
             elide: Text.ElideRight
 
-            MouseArea {
+            Tap {
                 id: upArea
 
                 anchors.fill: parent
-                hoverEnabled: true
                 onClicked: {
                     if (!root.nState)
                         return;

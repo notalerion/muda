@@ -35,7 +35,7 @@ Item {
         IconImage {
             id: icon
 
-            asynchronous: true
+            asynchronous: String(source).startsWith("file:") // image://icon/ only in the main thread: QIcon
             source: Icons.apps.icon(root.modelData?.icon ?? "") || Icons.appPicture(root.modelData?.id ?? "")
             implicitSize: parent.height * 0.8
 

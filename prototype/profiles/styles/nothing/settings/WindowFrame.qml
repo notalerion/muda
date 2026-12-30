@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
+import "pages"
 
 Rectangle {
     id: root
@@ -81,11 +82,10 @@ Rectangle {
                         accentColor: root.accentColor
                     }
 
-                    MouseArea {
+                    Tap {
                         id: menuArea
 
                         anchors.fill: parent
-                        hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
                         onClicked: root.drawerOpen = !root.drawerOpen
                     }
@@ -164,11 +164,10 @@ Rectangle {
                         accentColor: root.accentColor
                     }
 
-                    MouseArea {
+                    Tap {
                         id: popArea
 
                         anchors.fill: parent
-                        hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
                         onClicked: root.popOutRequested()
                     }
@@ -199,11 +198,10 @@ Rectangle {
                         accentColor: root.accentColor
                     }
 
-                    MouseArea {
+                    Tap {
                         id: closeArea
 
                         anchors.fill: parent
-                        hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
                         onClicked: root.closeRequested()
                     }

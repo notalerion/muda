@@ -286,7 +286,7 @@ Scope {
 
         hasBattery: Live.Power.hasBattery
         pluggedIn: !Live.Power.onBattery
-        percent: Live.Power.percent
+        percent: Live.Power.realPercent
     }
 
     Connections {
@@ -442,6 +442,7 @@ Scope {
         locked: SessionManager.locked
         onBattery: Live.Power.onBattery
         lidClosed: Live.Power.lidAlone
+        low: Live.Reserve.on
         stylePalette: ({ windows: [accent, Qt.lighter(accent, 1.6).toString(), Qt.darker(accent, 2.2).toString()], nothing: ["#d71921", "#ffffff", "#303030"] })[style] ?? [Colours.palette.primary, Colours.palette.tertiary, Colours.palette.secondary].map(c => c.toString())
         volume: Live.Audio.muted ? 0 : Math.min(1, Live.Audio.volume)
         screenLevel: Live.Brightness.monitors[0]?.brightness ?? -1
@@ -459,6 +460,7 @@ Scope {
         services: root
         palette: Colours.palette
         locked: SessionManager.locked
+        still: Live.Reserve.on
     }
 
     // Every style, also without a profile: what the user arranged, by name
@@ -476,6 +478,7 @@ Scope {
 
         tr: Tr.tr
         locked: SessionManager.locked
+        waits: Live.Reserve.on
         opener: () => sessionService.openSettings("updates")
     }
 
@@ -533,6 +536,7 @@ Scope {
     AccountsService {
         id: accountsService
 
+        tr: Tr.tr
         chooser: () => facePicker.open()
         onPictureChanged: Live.UserPicture.refresh()
     }

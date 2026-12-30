@@ -1,0 +1,176 @@
+#!/usr/bin/env python3
+"""pieces: writes docs/PIECES.md, what there is to use again. The needs are listed here; the sentence comes from the first
+comment of each file and the example from a place that really uses it, so both stay true. Status 1 and one line for each
+piece that is gone, or when the page gets longer than 150 lines.
+New: looked at qdoc and doxygen; they document every file by its API, this page answers "I need a menu".
+"""
+import os, re, subprocess, sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+W, N, C, K = "prototype/profiles/styles/windows/", "prototype/profiles/styles/nothing/", "shell/components/", "modules/twins/kit/"
+NX, SV = "shell/modules/nexus/common/", "shell/profiles/services/"
+SET = "settings/"
+
+# what one looks for: windows, nothing, default ("" = there is none)
+LOOKS = {
+    "Menus, lists, search": [
+        ("a menu, right click", W + "WContextMenu", N + "GlyphMenu", C + "controls/Menu"),
+        ("a menu that a button opens", W + "WMenu", N + "GlyphMenu", C + "controls/Menu"),
+        ("a list that scrolls", W + "WListView", "", C + "containers/StyledListView"),
+        ("a page that scrolls", W + "StyledFlickable", "", C + "containers/VerticalFadeFlickable"),
+        ("a scroll bar", W + "WScrollBar", "", C + "controls/StyledScrollBar"),
+        ("a search field", W + "WTextField", N + "KeySearch", C + "controls/SearchBar"),
+    ],
+    "Buttons, sliders, fields": [
+        ("a button with words", W + "WTextButton", N + SET + "RowButton", C + "controls/TextButton"),
+        ("a button with an icon", W + "WPanelIconButton", "", C + "controls/IconButton"),
+        ("a button with nothing around it", W + "WBorderlessButton", "", C + "controls/ButtonBase"),
+        ("a slider", W + "WSlider", N + SET + "SliderRow", C + "controls/StyledSlider"),
+        ("a switch", W + "WSwitch", N + SET + "ToggleRow", C + "controls/StyledSwitch"),
+        ("a field for text", W + "WTextInput", N + SET + "TextFieldRow", C + "controls/StyledTextField"),
+        ("progress, known", W + "WProgressBar", N + "GlyphSegments", C + "controls/StyledProgressBar"),
+        ("progress, end not known", W + "WIndeterminateProgressBar", "", C + "controls/LoadingIndicator"),
+        ("a ring that shows a value", "", N + "GlyphRing", C + "controls/CircularProgress"),
+        ("where the keyboard is", "", "", C + "FocusRing"),
+    ],
+    "Text, icons, pictures": [
+        ("text", W + "WText", N + "GlyphLabel", C + "StyledText"),
+        ("large numbers", "", N + "GlyphNum", ""),
+        ("an icon of an action", W + "FluentIcon", N + "DotIcon", C + "MaterialIcon"),
+        ("the icon of a program, never a letter", W + "WAppIcon", N + "GlyphAppImage", ""),
+        ("the picture of the user", W + "WUserAvatar", N + "GlyphDotAvatar", NX + "UserFace"),
+        ("a tooltip", W + "WToolTip", "", ""),
+        ("the pictures of Settings", W + SET + "SettingsIcon", N + SET + "SettingsIcon", ""),
+    ],
+    "Panels, windows, movement": [
+        ("a panel that a key opens", W + "WKeyPanel", N + "KeyPanel", ""),
+        ("the ground of a panel", W + "WPane", "", C + "StyledRect"),
+        ("a panel that comes and goes", W + "PanelMotion", N + "PanelMotion", C + "Anim"),
+        ("a panel kept in memory or let go", W + "PanelLife", N + "PanelLife", C + "AnimLoader"),
+        ("all times and curves", W + "Motion", N + "Motion", C + "Anim"),
+        ("a shadow", W + "WRectangularShadow", "", C + "effects/Elevation"),
+        ("the ground of a window, Mica", W + "MicaBackground", "", ""),
+        ("colours and letters of the style", W + "Looks", N + "GlyphTheme", ""),
+        ("a calendar", W + "CalendarView", "", ""),
+        ("one notification", W + "WSingleNotification", "", C + "widgets/notifs/NotifItem"),
+    ],
+    "Settings: a page is made of these rows": [
+        ("the page", W + SET + "PageBase", N + SET + "PageBase", NX + "PageBase"),
+        ("a heading", W + SET + "SectionHeader", N + SET + "SectionHeader", NX + "SectionHeader"),
+        ("a row with a switch", W + SET + "ToggleRow", N + SET + "ToggleRow", NX + "ToggleRow"),
+        ("a row with a choice", W + SET + "SelectRow", N + SET + "SelectRow", NX + "SelectRow"),
+        ("a row with a slider", W + SET + "SliderRow", N + SET + "SliderRow", NX + "SliderRow"),
+        ("a row with a number", W + SET + "StepperRow", N + SET + "StepperRow", NX + "StepperRow"),
+        ("a row with a field", W + SET + "TextFieldRow", N + SET + "TextFieldRow", NX + "TextFieldRow"),
+        ("a row with a button", W + SET + "RowButton", N + SET + "RowButton", NX + "RowButton"),
+        ("a row that only tells", W + SET + "InfoRow", N + SET + "InfoRow", NX + "InfoRow"),
+    ],
+}
+# without a look of their own, or for a window outside the shell
+ALONE = {
+    "Parts without a look: every style gives colours and corners": [SV + p for p in (
+        "EqGraph", "FanCurve", "LightField", "LightSwatches", "LightPicture", "PhotoCrop", "NewScreen", "DisplayNumber")],
+    "A window of its own (Notepad, Properties, Services)": [K + p for p in ("Frame", "Menu", "Question", "Files", "Hint", "Bar")],
+}
+# services whose file does not begin with a sentence
+SAYS = {
+    "apps": "programs: list, one name and icon for each (identity), start, pins, properties", "audio": "volume, outputs, inputs",
+    "bluetooth": "devices, connect, pair", "clock": "time and date in the form of the user", "i18n": "words: tr()",
+    "media": "what plays, with its keys", "network": "cable, Wi-Fi, known networks, sign-in", "notifications": "the list, do not disturb",
+    "power": "battery, sleep, plans, keep awake", "system": "load, memory, temperature, night light", "tray": "icons of running programs",
+    "wallpaper": "picture or film of each screen", "wm": "windows and desktops: focus, move, close, desktopsFor(screen)",
+    "session": "lock, sign out, restart, openSettings(page)", "capture": "screenshot, recording, colour of a point",
+    "brightness": "light of each screen", "weather": "now and the next hours", "profile": "the style in use, light or dark",
+}
+TOOLS = [
+    ("look at your work", "build/eye/STYLE.png, STYLE-PANEL.png", "made by the eye after each save"),
+    ("a desktop to click in", "tools/nested/lab start NAME --dots", "`lab do NAME CMD`, `lab reload NAME`; ends by itself"),
+    ("wait for the picture, for a thing", "tools/nested/bin/drawn, until-ok SECONDS CMD", "never `sleep`"),
+    ("run a helper program from QML", "services.helper", "one call after the other, answer as JSON"),
+    ("start a program of the user", "shell/utils/AppRun.qml", "environment of the session, not ours"),
+    ("search that forgives typing errors", "shell/utils/Searcher.qml", "fzf and fuzzysort are inside"),
+    ("read much, fast (icons, processes, folders)", "plugins/muda-core", "one Rust program that is already running"),
+    ("find files by name and content", "plugins/muda-find", "runs only while one searches"),
+]
+# only behind their own page of Settings, or one feature: named, not described
+OWN_PAGE = set("access care firstStart gamepads games known magnifier multitasking obs openAgain openers polkit privacy terminal timelang touch".split())
+OUTSIDE = f"{ROOT}/docs/pieces-outside.md"
+
+
+def git(*a):
+    return subprocess.run(["git", "-C", ROOT, *a], capture_output=True, text=True).stdout
+
+
+def says(path):
+    """the first sentence of the file about itself"""
+    out = []
+    with open(f"{ROOT}/{path}", encoding="utf-8") as f:
+        for line in f:
+            m = re.match(r"//\s?(.*)", line)
+            if m and not re.match(r"SPDX|Adapted from|qmllint|From:|New:", m[1]):
+                out.append(m[1].strip())
+            elif out or not re.match(r"//|pragma|import|\s*$", line):
+                break
+    text = re.split(r"(?<=\.)\s", " ".join(out) + " ")[0].strip().rstrip(".:")
+    return text if len(text) <= 120 else text[:117].rsplit(" ", 1)[0] + " ..."
+
+
+def main():
+    gone, page = [], ["# Pieces: take one, do not make one", "",
+        "Written by `tools/pieces`; do not change it by hand. Not here? Then the second part, then GitHub, then your own.",
+        "Styles do not import each other: take the piece of your style. `-` = there is none, the nearest one is beside it.",
+        "Folders: windows and nothing in `prototype/profiles/styles/`, default in `shell/components/`, `nexus/` = `shell/modules/nexus/common/`; examples without a folder in `prototype/profiles/`.", ""]
+    used = {}
+    for line in git("grep", "-nE", r"\b[A-Z][A-Za-z]+( \{|\.[a-z])", "--", "shell/*.qml", "prototype/*.qml", "modules/*.qml").splitlines():
+        path, n, text = line.split(":", 2)
+        if not text.lstrip().startswith(("//", "import")):
+            for name in set(re.findall(r"\b([A-Z][A-Za-z]+)(?: \{|\.[a-z])", text)):
+                used.setdefault(name, []).append((path, n))
+
+    def there(p):
+        if p and not os.path.isfile(f"{ROOT}/{p}.qml"):
+            gone.append(p)
+        return p
+
+    def example(p):
+        name, home = p.split("/")[-1], "/".join(p.split("/")[:3])
+        near = [u for u in used.get(name, []) if u[0] != p + ".qml"]
+        near.sort(key=lambda u: (("styles/windows" in p) != ("/windows/" in u[0]), ("styles/nothing" in p) != ("/nothing/" in u[0]), not u[0].startswith(home)))
+        return f"{near[0][0]}:{near[0][1]}" if near else ""
+
+    page += ["|I need|windows|nothing|default|used in|", "|---|---|---|---|---|"]
+    for head, rows in LOOKS.items():
+        page.append(f"|**{head}**|||||")
+        for need, *three in rows:
+            [there(p) for p in three]
+            first = next(p for p in three if p)
+            page.append(f"|{need}|" + "|".join(f"`{p.split('styles/')[-1].replace(C, '').replace(NX, 'nexus/')}`" if p else "-" for p in three)
+                        + f"|{example(first).replace('prototype/profiles/', '')}|")
+    page.append("")
+    for head, files in ALONE.items():
+        page.append(f"## {head}")
+        page += [f"- `{p}` {says(p + '.qml')}" for p in files if os.path.isfile(f"{ROOT}/{there(p)}.qml")]
+    page.append(f"## The function: `services.NAME`, in `{SV}`")
+    for p in sorted(git("ls-files", SV + "*.qml").split()):
+        name = p[len(SV):-4]
+        if "/" not in name and name[0].islower() and name not in OWN_PAGE | {"helper"}:
+            page.append(f"- `{name}` " + (SAYS.get(name) or says(p) or "(says nothing about itself yet: add a first comment)"))
+    page += ["- behind one page or feature only: " + ", ".join(sorted(OWN_PAGE)), "## Tools"] + [f"- {a}: `{b}`, {c}" for a, b, c in TOOLS]
+    with open(OUTSIDE, encoding="utf-8") as f:
+        page += f.read().rstrip().split("\n")
+    text = "\n".join(page) + "\n"
+    n, out = text.count("\n"), f"{ROOT}/docs/PIECES.md"
+    old = open(out, encoding="utf-8").read() if os.path.exists(out) else ""
+    if text != old:
+        with open(out + ".new", "w", encoding="utf-8") as f:
+            f.write(text)
+        os.replace(out + ".new", out)
+    for p in gone:
+        print(f"tools/pieces: {p}.qml is gone, name the one that took its place")
+    if n > 150:
+        print(f"docs/PIECES.md has {n} lines, 150 are allowed")
+    sys.exit(bool(gone) or n > 150)
+
+
+if __name__ == "__main__":
+    main()

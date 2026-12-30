@@ -43,8 +43,11 @@ def run(*args, limit=10):
     return done.stdout
 
 
+KNOWN = {}  # What `state` has asked for in one go
+
+
 def listed(what):
-    return json.loads(run("pactl", "-f", "json", "list", what) or "[]")
+    return KNOWN[what] if what in KNOWN else json.loads(run("pactl", "-f", "json", "list", what) or "[]")
 
 
 def metadata(*args):
@@ -97,6 +100,7 @@ def card_name(card):
 
 
 def state():
+    KNOWN.update({what.replace("_", "-"): found for what, found in json.loads(run("pactl", "-f", "json", "list") or "{}").items()})
     cards, memory = listed("cards"), kept()
     by_number = {c["properties"].get("object.id"): c for c in cards}
     out, names = [], {}

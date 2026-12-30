@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+# A sandbox that stays open: start it once, ask it many things. Your files are the real ones, seen as you save them.
+#
+#   tools/nested/lab start NAME [--dots]     the desktop with the QML of the tree as it is now; returns when it is drawn
+#   tools/nested/lab do NAME CMD [ARGS...]   runs CMD in it: output and status come back, no start in between
+#   tools/nested/lab reload NAME             the shell anew with your saved files, returns when it is drawn
+#   tools/nested/lab stop NAME               stops by itself after 20 minutes without a question
+#   tools/nested/lab list
+#
+# C++ comes from build/prefix. Each question waits for its own end only. Before a picture: `drawn` (all stands still);
+# for anything else that takes a moment: until-ok SECONDS CMD. Several in one go: do NAME sh -c 'a; drawn; b'
+# One lab for each agent, stopped when its ticket is done: it holds one of the places of `session`.
+set -euo pipefail
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+what=${1:-} name=${2:-}
+labs=$root/build/nested/labs
+usage() { sed -n '4,8s/^# *//p' "$0" >&2; exit 2; }
+if [[ $what == list ]]; then
+    for d in "$labs"/*/; do [[ -e $d/ready ]] && ! flock -n "$d/alive" true && echo "$(basename "$d")"; done
+    exit 0
+fi
+if [[ $what == fresh ]]; then # inside
+    pkill -x qs && until-ok 5 sh -c '! pgrep -x qs'
+    pid=$(MUDA_TREE=1 MUDA_SHELL_LOG=${LAB_DIR:?}/shell.log "$root/tools/nested/shell") && drawn && echo "drawn, process $pid"
+    exit
+fi
+[[ $name =~ ^[A-Za-z0-9_-]+$ ]] || usage
+dir=$labs/$name
+lives() { [[ -e $dir/alive ]] && ! flock -n "$dir/alive" true; }
+
+case $what in
+serve) # inside the sandbox: one question after the other
+    exec 8>"$dir/alive"
+    flock -n 8 || exit 1
+    "$0" fresh >"$dir/shell" 2>&1 8>&- || true
+    touch "$dir/ready"
+    last=$SECONDS
+    while ((SECONDS - last < 1200)); do
+        for ask in "$dir"/ask.*; do
+            [[ -e $ask ]] || continue
+            id=${ask##*.}
+            mv "$ask" "$dir/now.$id"
+            [[ $id != stop ]] || exit 0
+            (cd "$root"; bash "$dir/now.$id") >"$dir/out.$id" 2>&1 8>&- </dev/null && s=0 || s=$?
+            echo "$s" >"$dir/end.$id.new"; mv "$dir/end.$id.new" "$dir/end.$id"
+            last=$SECONDS
+        done
+        sleep 0.05
+    done ;;
+start)
+    shift 2
+    lives && { echo "lab $name is open already"; exit 0; }
+    rm -rf "$dir"; mkdir -p "$dir"
+    # It closes the end of our pipes, else the caller would wait for it
+    setsid "$root/tools/nested/session" "$@" env LAB_DIR="$dir" "$root/tools/nested/lab" serve "$name" >"$dir/log" 2>&1 </dev/null &
+    pid=$!
+    for _ in {1..1200}; do
+        [[ ! -e $dir/ready ]] || { echo "lab $name is open: $(tail -n1 "$dir/shell")"; exit 0; }
+        kill -0 "$pid" 2>/dev/null || { tail -n 8 "$dir/log" >&2; exit 1; }
+        sleep 0.1
+    done
+    echo "lab: not open after two minutes: $dir/log" >&2; exit 1 ;;
+do | reload)
+    shift 2
+    lives || { echo "lab: $name is not open" >&2; exit 3; }
+    if [[ $what == reload ]]; then
+        set -- "$root/tools/nested/lab" fresh
+    fi
+    (($#)) || usage
+    id=$$-$RANDOM
+    printf '%q ' "$@" >"$dir/.$id"; mv "$dir/.$id" "$dir/ask.$id"
+    until [[ -e $dir/end.$id ]]; do
+        lives || { cat "$dir/out.$id" 2>/dev/null; echo "lab: $name closed meanwhile" >&2; exit 3; }
+        sleep 0.05
+    done
+    cat "$dir/out.$id"; s=$(<"$dir/end.$id")
+    rm -f "$dir"/{out,end,now}."$id"
+    exit "$s" ;;
+stop) lives || exit 0; touch "$dir/ask.stop"; for _ in {1..100}; do lives || exit 0; sleep 0.1; done; exit 1 ;;
+*) usage ;;
+esac

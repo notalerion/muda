@@ -1,0 +1,4 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# earlyoom calls this after it ended a program. The shell of the user reads the list (plugins/muda-core/src/watch.rs)
+printf '%s\n' "$EARLYOOM_NAME" >>"$RUNTIME_DIRECTORY/closed"

@@ -5,7 +5,7 @@
     "bg": "#000000",
     "surface": "#111111",
     "fg": "#ffffff",
-    "muted": "#666666",
+    "muted": "#8c8c8c",
     "accent": "#d71921",
     "border": "#262626"
   },

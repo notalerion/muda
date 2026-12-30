@@ -12,6 +12,8 @@ Scope {
     required property var services
     property var palette: null
     property bool locked: false
+    // Backup power: the ones on the desktop stand still
+    property bool still: false
 
     readonly property string folder: `file://${String(Quickshell.env("MUDA_MODULES_ROOT") || "") || Quickshell.shellPath("../modules")}/widgets`
     readonly property var engine: loader.item
@@ -33,6 +35,7 @@ Scope {
         onLoaded: {
             item.palette = Qt.binding(() => root.palette);
             item.locked = Qt.binding(() => root.locked);
+            item.still = Qt.binding(() => root.still);
         }
     }
 }

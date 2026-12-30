@@ -933,7 +933,7 @@ PanelWindow {
                                             elide: Text.ElideRight
                                             width: parent.width
                                             px: 10
-                                            color: pal.mute
+                                            color: pal.grey
                                         }
                                     }
 
@@ -1165,7 +1165,7 @@ PanelWindow {
                                     ? (root.services?.network?.wifiProblemText || (root.wifiScanning ? root.tr("looking for networks") : root.tr("no networks found")))
                                     : (root.services?.bluetooth?.problemText || (root.btDiscovering ? root.tr("looking for devices") : root.tr("no devices nearby")))
                                 px: 10
-                                color: pal.mute
+                                color: pal.grey
                             }
                         }
                     }

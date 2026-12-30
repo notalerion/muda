@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
 import QtQuick.Layouts
+import "pages"
 
 Item {
     id: root
@@ -106,12 +107,11 @@ Item {
                         color: root.fgColor
                     }
 
-                    MouseArea {
+                    Tap {
                         id: decArea
 
                         anchors.fill: parent
                         enabled: root.currentVal > root.minVal
-                        hoverEnabled: true
                         onClicked: root.stepBy(-1)
                     }
                 }
@@ -140,12 +140,11 @@ Item {
                         color: root.fgColor
                     }
 
-                    MouseArea {
+                    Tap {
                         id: incArea
 
                         anchors.fill: parent
                         enabled: root.currentVal < root.maxVal
-                        hoverEnabled: true
                         onClicked: root.stepBy(1)
                     }
                 }

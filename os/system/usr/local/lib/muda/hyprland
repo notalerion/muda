@@ -1,0 +1,19 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# start-hyprland runs this in place of Hyprland. After a crash it asks for Hyprland's own safe mode, which has nothing of
+# Muda. Here the desktop comes back as it was, each time with less (session() in bin/muda), and never for ever
+args=() crashed=
+for arg; do
+    [[ $arg != --locked ]] || touch "$XDG_RUNTIME_DIR/muda-locked"
+    [[ $arg == --safe-mode ]] && crashed=1 || args+=("$arg")
+done
+if [[ $crashed ]]; then
+    ends=$XDG_RUNTIME_DIR/muda-crashes
+    now=$(date +%s)
+    { [[ ! -r $ends ]] || awk -v since=$((now - 600)) '$1 > since' "$ends"; echo "$now"; } >"$ends.new"
+    mv "$ends.new" "$ends"
+    times=$(wc -l <"$ends")
+    echo "$times" >"$XDG_RUNTIME_DIR/muda-crashed"
+    ((times < 5)) || { rm -f "$ends"; exit 1; } # the login screen
+fi
+exec Hyprland "${args[@]}"

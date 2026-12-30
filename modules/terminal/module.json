@@ -87,6 +87,7 @@
       "profileOverride": false
     }
   ],
+  "independent": true,
   "hooks": {
     "apply": "apply.sh",
     "undo": "undo.sh",

@@ -37,7 +37,7 @@ from typing import Any
 import numpy as np
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageStat
 
-ALGO_VERSION = "muda-icons-filter-v3"
+from algo import ALGO_VERSION  # noqa: E402
 
 MAX_SVG_BYTES = 2 * 1024 * 1024  # 2 MiB
 MAX_XML_ELEMENTS = 15000

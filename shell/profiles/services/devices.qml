@@ -7,6 +7,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Caelestia.Services
 
 Scope {
     id: root
@@ -49,7 +50,7 @@ Scope {
     }
 
     function refresh(): void {
-        helper.call(["drives"], said => {
+        helper.call(["devices", "drives"], said => {
             root.available = said.ok;
             if (!said.ok)
                 return;
@@ -98,7 +99,7 @@ Scope {
 
     function mount(device: string, done: var): void {
         root.error = "";
-        helper.call(["mount", device], said => {
+        helper.call(["devices", "mount", device], said => {
             root.error = said.ok ? "" : said.error;
             if (said.ok)
                 done?.(said.path);
@@ -123,7 +124,7 @@ Scope {
         const name = root.title(drive.volumes[0], drive);
         root.ejecting = id;
         root.error = "";
-        helper.call(["eject", id], said => {
+        helper.call(["devices", "eject", id], said => {
             root.ejecting = "";
             root.error = said.ok ? "" : said.error;
             if (said.ok)
@@ -135,7 +136,7 @@ Scope {
     }
 
     function readTree(): void {
-        helper.call(["tree"], said => {
+        helper.call(["devices", "tree"], said => {
             if (said.ok)
                 root.tree = said;
         }, null);
@@ -192,24 +193,16 @@ Scope {
     HelperProcess {
         id: helper
 
-        script: "devices.py"
+        script: `file://${Quickshell.env("MUDA_MODULES_ROOT") || Quickshell.shellPath("../modules")}/../build/plugins/muda-core`
     }
 
     // Only ObjectManager, mount/unlock property changes, and UDisks2 restarts; ignores SMART/housekeeping signals.
-    Process {
-        running: true
-        command: [
-            "dbus-monitor", "--system",
-            "type='signal',sender='org.freedesktop.UDisks2',interface='org.freedesktop.DBus.ObjectManager'",
-            "type='signal',sender='org.freedesktop.UDisks2',interface='org.freedesktop.DBus.Properties',arg0='org.freedesktop.UDisks2.Filesystem'",
-            "type='signal',sender='org.freedesktop.UDisks2',interface='org.freedesktop.DBus.Properties',arg0='org.freedesktop.UDisks2.Encrypted'",
-            "type='signal',sender='org.freedesktop.DBus',interface='org.freedesktop.DBus',member='NameOwnerChanged',arg0='org.freedesktop.UDisks2'"
-        ]
-        stdout: SplitParser {
-            onRead: line => {
-                if (/InterfacesAdded|InterfacesRemoved|MountPoints|CleartextDevice|NameOwnerChanged/.test(line))
-                    soon.restart();
-            }
+    BusWatch {
+        service: "org.freedesktop.UDisks2"
+        matches: ["org.freedesktop.DBus.ObjectManager InterfacesAdded", "org.freedesktop.DBus.ObjectManager InterfacesRemoved", "org.freedesktop.DBus.Properties PropertiesChanged org.freedesktop.UDisks2.Filesystem", "org.freedesktop.DBus.Properties PropertiesChanged org.freedesktop.UDisks2.Encrypted"]
+        onReceived: (member, names) => {
+            if (member !== "PropertiesChanged" || names.some(n => ["MountPoints", "CleartextDevice"].includes(n)))
+                soon.restart();
         }
     }
 

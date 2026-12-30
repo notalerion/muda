@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN" "http://www.freedesktop.org/software/polkit/policyconfig-1.dtd">
+<!-- Saves power and puts it back, nothing else: without a question, and only for who sits at the computer. -->
+<policyconfig>
+  <vendor>Muda</vendor>
+  <action id="org.muda.low">
+    <description>Save power while the battery ends</description>
+    <message>Save power while the battery ends</message>
+    <icon_name>battery-low</icon_name>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/local/lib/muda/muda-low</annotate>
+  </action>
+</policyconfig>

@@ -5,6 +5,7 @@ import QtQuick
 import QtQuick.Layouts
 import Quickshell
 import ".."
+import "pages"
 
 Rectangle {
     id: root
@@ -108,11 +109,12 @@ Rectangle {
                         opacity: parent.usable ? 1 : 0.36
                     }
 
-                    MouseArea {
+                    Tap {
                         id: backArea
 
+                        activeFocusOnTab: parent.usable
+
                         anchors.fill: parent
-                        hoverEnabled: true
                         onClicked: {
                             if (parent.usable)
                                 root.nState.goBack();
@@ -134,11 +136,10 @@ Rectangle {
                         color: root.fgColor
                     }
 
-                    MouseArea {
+                    Tap {
                         id: menuArea
 
                         anchors.fill: parent
-                        hoverEnabled: true
                         onClicked: root.drawerOpen = !root.drawerOpen
                     }
                 }

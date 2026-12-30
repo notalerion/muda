@@ -10,10 +10,10 @@ Row {
 
     Small {
         text: T.tr("Undo")
-        onClicked: root.app.todo = root.app.todo.slice(0, -1)
+        onClicked: root.app.undo(1)
     }
     Small {
         text: T.tr("Undo all")
-        onClicked: root.app.todo = []
+        onClicked: root.app.undo(root.app.past.length)
     }
 }

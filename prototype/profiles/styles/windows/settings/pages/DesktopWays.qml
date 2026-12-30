@@ -182,8 +182,10 @@ Flow {
                 }
             }
 
-            MouseArea {
+            Tap {
                 id: area
+
+                activeFocusOnTab: false // What is around it has the keyboard
 
                 anchors.fill: parent
                 hoverEnabled: true

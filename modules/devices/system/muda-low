@@ -1,0 +1,99 @@
+#!/usr/bin/python3 -I
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""The part of the backup power that only root may do:  muda-low on | off
+
+on:  processor without boost, graphics cards that nothing uses asleep, Wi-Fi in power save.
+off: each of them as it was before. Takes no other word, reads nothing of the user. What was before is in /run,
+so after a restart, which puts all of it back anyway, there is nothing to undo.
+"""
+import fcntl
+import glob
+import json
+import os
+import subprocess
+import sys
+
+BEFORE = "/run/muda-low.json"
+IW = "/usr/bin/iw"
+
+
+def get(path):
+    try:
+        with open(path, encoding="ascii") as file:
+            return file.read().strip()
+    except (OSError, UnicodeError):
+        return ""
+
+
+def put(path, value):
+    try:
+        with open(path, "w", encoding="ascii") as file:
+            file.write(value)
+        return True
+    except OSError:
+        return False
+
+
+def wanted():
+    """(file, value) of what saves; only the ones that are there"""
+    cpu = "/sys/devices/system/cpu"
+    if get(f"{cpu}/intel_pstate/no_turbo") != "":
+        yield f"{cpu}/intel_pstate/no_turbo", "1"
+    elif get(f"{cpu}/cpufreq/boost") != "":
+        yield f"{cpu}/cpufreq/boost", "0"
+    for card in glob.glob("/sys/bus/pci/devices/*"):
+        # Not the one that shows the picture. "auto" lets the driver sleep when nothing uses it
+        if get(f"{card}/class").startswith("0x03") and get(f"{card}/boot_vga") != "1":
+            yield f"{card}/power/control", "auto"
+
+
+def wifi(name, value=None):
+    args = ["set", "power_save", value] if value else ["get", "power_save"]
+    try:
+        done = subprocess.run([IW, "dev", name, *args], capture_output=True, text=True, timeout=5, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    return done.stdout.strip().rpartition(" ")[2] if done.returncode == 0 else ""
+
+
+def on():
+    if os.path.exists(BEFORE):
+        return
+    files = {path: get(path) for path, value in wanted() if get(path) != value}
+    cards = [os.path.basename(os.path.dirname(p)) for p in glob.glob("/sys/class/net/*/wireless")]
+    radios = [n for n in cards if wifi(n) == "off"]
+    # First written down, then changed
+    with open(BEFORE + ".new", "w", encoding="utf-8") as file:
+        json.dump({"files": files, "wifi": radios}, file)
+    os.replace(BEFORE + ".new", BEFORE)
+    for path, value in wanted():
+        if path in files:
+            put(path, value)
+    for name in radios:
+        wifi(name, "on")
+
+
+def off():
+    try:
+        with open(BEFORE, encoding="utf-8") as file:
+            before = json.load(file)
+    except FileNotFoundError:
+        return
+    for path, value in before["files"].items():
+        put(path, value)
+    for name in before["wifi"]:
+        wifi(name, "off")
+    os.unlink(BEFORE)
+
+
+def main(args):
+    if len(args) != 1 or args[0] not in ("on", "off") or os.geteuid() != 0:
+        sys.exit(__doc__.split("\n")[0])
+    os.umask(0o077)
+    lock = os.open("/run/muda-low.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    (on if args[0] == "on" else off)()
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

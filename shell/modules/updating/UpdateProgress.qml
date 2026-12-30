@@ -13,7 +13,7 @@ Column {
     readonly property string state_: root.updates.run.state ?? ""
     readonly property bool failed: root.state_ === "failed"
     readonly property bool done: root.state_ === "done"
-    readonly property bool needsRestart: root.done && (root.updates.restart.need === "restart" || root.updates.run.kind === "back")
+    readonly property bool needsRestart: root.done && (root.updates.restart.need === "restart" || root.updates.run.kind === "back" || root.updates.run.restart === true)
     // The point that was made before this run
     readonly property string point: String(root.updates.run.point ?? "")
 
@@ -123,7 +123,7 @@ Column {
         elide: Text.ElideRight
         font.family: Look.smallFont
         font.pixelSize: 13
-        text: root.failed ? [root.updates.explain(root.updates.run.error, root.updates.run.detail), root.updates.run.changed === false ? Tr.tr("Nothing was changed.") : ""].filter(Boolean).join(" ") : root.done ? root.updates.leftovers.join("\n") || Tr.tr("Everything is up to date.") : root.updates.sentence
+        text: root.failed ? [root.updates.explain(root.updates.run.error, root.updates.run.detail), root.updates.run.changed === false ? Tr.tr("Nothing was changed.") : ""].filter(Boolean).join(" ") : root.done ? root.updates.leftovers.join("\n") || (root.updates.run.kind === "rest" ? Tr.tr("Everything is installed.") : Tr.tr("Everything is up to date.")) : root.updates.sentence
         visible: text !== ""
     }
 
@@ -209,6 +209,12 @@ Column {
             primary: true
             text: Tr.tr("Go back")
             onClicked: root.updates.goBack(root.point)
+        }
+        LookButton {
+            visible: root.failed && root.updates.run.kind === "rest"
+            primary: true
+            text: Tr.tr("Try again")
+            onClicked: root.updates.tryRest()
         }
         LookButton {
             visible: root.needsRestart

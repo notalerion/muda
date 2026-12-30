@@ -100,8 +100,11 @@ Page {
             page: root
             x: cell.x + cell.width + 24
             anchors.verticalCenter: percent.verticalCenter
-            visible: (root.power?.secondsLeft ?? 0) > 0
-            text: (root.power?.charging ? root.tr("Fully charged in %1") : root.tr("%1 left")).arg(root.remaining(root.power?.secondsLeft ?? 0))
+            readonly property var reserve: root.power?.reserve ?? null
+
+            visible: text !== ""
+            text: [reserve?.on ? root.tr("Backup power") + ": " + reserve.leftText : (root.power?.secondsLeft ?? 0) > 0 ? (root.power?.charging ? root.tr("Fully charged in %1") : root.tr("%1 left")).arg(root.remaining(root.power?.secondsLeft ?? 0)) : "",
+                reserve?.showReal && reserve.enabled ? root.tr("Really %1%").arg(reserve.realPercent) : ""].filter(Boolean).join("\n")
             soft: true
         }
     }
@@ -146,6 +149,33 @@ Page {
         soft: true
         wrapMode: Text.Wrap
         text: root.tr("This battery can stop charging at a limit, but no program here can set it. The package asusctl does it on ASUS laptops.")
+    }
+
+    // Backup power
+
+    Expander {
+        page: root
+        visible: Boolean(root.power?.reserve)
+        icon: "battery"
+        title: root.tr("Backup power")
+        sub: root.power?.reserve?.on ? root.power.reserve.leftText : root.tr("When the battery shows 0%, a part kept back gives you time to save your work")
+        value: root.power?.reserve?.enabled ? root.tr("On") : root.tr("Off")
+
+        InnerSwitch {
+            page: root
+            title: root.tr("Keep a part of the battery back")
+            sub: root.power?.reserve?.enabled ? root.tr("The charge you see leaves out the last %1% of the battery").arg(root.power.reserve.held) : root.tr("The charge you see is all there is")
+            on: Boolean(root.power?.reserve?.enabled)
+            onMoved: on => root.power.reserve.setEnabled(on)
+        }
+        InnerSwitch {
+            page: root
+            visible: Boolean(root.power?.reserve?.enabled)
+            title: root.tr("Show the real charge as well")
+            sub: root.tr("On this page, next to the charge")
+            on: Boolean(root.power?.reserve?.showReal)
+            onMoved: on => root.power.reserve.setShowReal(on)
+        }
     }
 
     // Power mode

@@ -2,7 +2,8 @@ import QtQuick
 import "places.js" as Places
 import "steps.js" as Steps
 
-// The installer as the owner of the computer sees it. This is the look only: it shows made-up values and touches nothing.
+// The installer as the owner of the computer sees it. It knows and changes nothing by itself: os/installer/Live.qml gives it
+// what muda-install, NetworkManager and the PC say, os/test/ui-shots.qml made-up values.
 Item {
     id: root
 
@@ -10,7 +11,7 @@ Item {
     readonly property var steps: [
         { id: "language", title: "Choose your language", sub: "Keyboard and time follow it. You can change them below." },
         { id: "network", title: "Connect to the internet", sub: "Not needed to install. Updates and drivers come later if you skip it." },
-        { id: "hardware", title: "Muda knows this PC", sub: "Only what this PC has gets installed. Nothing for other computers." },
+        { id: "hardware", title: root.pc && !root.pc.known ? "Your PC" : "Muda knows this PC", sub: "Only what this PC has gets installed. Nothing for other computers." },
         { id: "disk", title: "Where should Muda go?", sub: "Nothing is written before you confirm it on the last page." },
         { id: "disks", title: "Your disks", sub: "Nothing is written here. All steps are done together after the last page." },
         { id: "storage", title: root.others.length > 1 ? "You have more disks" : "You have a second disk", sub: "Muda can keep big things there, so the system disk stays free." },
@@ -22,57 +23,149 @@ Item {
         { id: "work", title: "Installing Muda", sub: "You can leave. It says so here when it is ready, nothing restarts by itself." },
         { id: "ready", title: "Muda is ready", sub: "Take out the USB, then restart." },
         { id: "fault", title: "It did not work", sub: "Muda is not installed yet." }
-    ].filter(s => s.id === "key" ? root.locked : s.id === "disks" ? root.custom : s.id === "protect" ? !root.custom || root.locked : s.id !== "storage" || !root.custom && root.other)
+    ].filter(s => s.id === "key" ? root.locked : s.id === "disks" ? root.custom : s.id === "protect" ? !root.custom || root.locked : s.id !== "storage" || !root.custom && !root.shrink && root.other)
 
-    // The answers. Later this is the plan that muda-install gets.
+    // The answers; order() makes the plan of them
     property bool beside: true
     property int size: 1e6
-    // From "muda-install disks"
-    property var disks: [
-        { name: "Samsung SSD 980", serial: "EXAMPLE-1", table: "", size: 1000204886016, gpt: true, why: "", empty: false, windows: true, whole: "", second: "", beside: "",
-            partitions: [{ id: "a1", start: 1048576, what: "Start files", label: "", size: 104857600, fs: "fat32", used: 33000000, starts: true, use: "" }, { id: "a2", start: 105906176, what: "Windows files", label: "Windows", size: 619093950464, fs: "ntfs", used: 412000000000, windows: true, cannot: { delete: "", format: "", resize: "" }, use: "" }], gaps: [{ start: 619199856640, size: 381003563008 }] },
-        { name: "Crucial P3", serial: "EXAMPLE-2", table: "", size: 2000398934016, gpt: true, why: "", empty: false, windows: false, whole: "", second: "", beside: "It has no free space of 60 GB or more. Windows can make some: Disk Management, Shrink",
-            partitions: [{ id: "b1", start: 1048576, what: "Windows files", label: "Photos", size: 1199999877120, fs: "ntfs", used: 940000000000, cannot: { delete: "", format: "", resize: "" }, use: "" }, { id: "b2", start: 1200000925696, what: "Windows files", label: "Games", size: 800396476416, fs: "ntfs", used: 610000000000, cannot: { delete: "", format: "", resize: "" }, use: "" }], gaps: [] }
-    ]
-    // The third way: each part by hand. Its steps in order, and Windows made smaller for the easy way, in bytes
+    // From "muda-install disks"; null until it was there once
+    property var found: null
+    readonly property var disks: root.found ?? []
+    // Why the disks cannot be read
+    property string blind
+    // The third way: each part by hand. The answers of "muda-install steps", one for each click, and the one that counts
     property bool custom
-    property var todo: []
+    property var past: []
+    // The disks changed below the steps: why they do not fit any more
+    property string stale
+    // Windows made smaller for the easy way, in bytes: 0 is not, and what "muda-install room" says of it
     property real shrink
-    property var shrunk: null
-    readonly property var plan: root.custom ? root.todo : root.shrink && root.shrunk ? [{ do: "resize", disk: root.shrunk.disk, part: root.shrunk.id, size: Steps.whole(root.shrunk.size - root.shrink) }] : []
-    readonly property var result: Steps.play(root.disks, root.plan, root.human, root.content)
-    // For "muda-install steps" and the plan
-    readonly property var request: root.custom ? Steps.request(root.disks, root.todo) : root.plan.length ? Steps.request(root.disks, [...root.plan, { do: "usual", disk: root.shrunk.disk, start: root.gap?.start ?? -1, lock: root.lock !== "none", id: 1 }]) : null
+    property var space: null
+    property var made: null
+    property string cramped
+    readonly property var job: root.custom ? root.past[root.past.length - 1] ?? null : root.shrink ? root.made : null
+    readonly property var says: root.job ? Steps.says(root.disks, root.job, root.human, root.content) : []
+    // One question at a time: { steps, mounts } or { room, lock }; the answer goes to `reply`
+    property bool asking
+    signal ask(question: var)
+    signal gauge(serial: string, part: string)
+    property var waiting: null
+    property var measuring: null
+
+    function send(question: var, then: var): void {
+        root.waiting = then;
+        root.asking = true;
+        root.ask(question);
+    }
+    function reply(answer: var): void {
+        const then = root.waiting;
+        root.waiting = null;
+        root.asking = false;
+        then?.(answer);
+        if (root.late) {
+            const disks = root.late;
+            root.late = null;
+            root.seen(disks);
+        }
+        if (root.wish !== root.wished)
+            root.arrange();
+    }
+    function measure(disk: var, part: var, then: var): void {
+        root.measuring = then;
+        root.gauge(disk.serial, part.id);
+    }
+    function measured(told: var): void {
+        const then = root.measuring;
+        root.measuring = null;
+        then?.(told);
+    }
+    // What the easy way with a smaller Windows needs, asked again when the size or the lock changes
+    readonly property string wish: root.shrink && root.big && !root.custom ? JSON.stringify({ room: { disk: root.homeId, part: root.big.part, size: Steps.whole(root.big.size - root.shrink) }, lock: root.lock !== "none" }) : ""
+    property string wished
+    onWishChanged: {
+        root.made = null;
+        arranger.restart();
+    }
+    function arrange(): void {
+        if (root.asking)
+            return;
+        root.wished = root.wish;
+        root.made = null;
+        root.cramped = "";
+        if (root.wish)
+            root.send(JSON.parse(root.wish), told => {
+                if (told.ok)
+                    root.made = told;
+                else
+                    root.cramped = told.why;
+            });
+    }
+    Timer {
+        id: arranger
+
+        interval: 300
+        onTriggered: root.arrange()
+    }
     // The disks as they will be
-    readonly property var now: root.result.disks
-    // The Windows part that can give some space, as it is now
-    readonly property var big: root.disks.find(d => d.serial === root.homeId)?.partitions.find(p => p.windows) ?? null
-    readonly property real spare: root.big && !(root.big.cannot?.resize ?? "") ? Steps.whole(root.big.size - Steps.smallest(root.big)) : 0
+    readonly property var now: root.job?.disks ?? root.disks
+    // The Windows part that can give some space, and how much: only measured when it is wanted
+    readonly property var big: root.disks.find(d => d.serial === root.homeId)?.partitions.filter(p => p.windows).sort((a, b) => b.size - a.size)[0] ?? null
+    readonly property real spare: root.big && root.space && !root.space.why ? Steps.whole(root.big.size - root.space.min) : 0
+    readonly property bool mayShrink: !!root.big && !root.big.cannot.resize && root.big.used !== null && root.big.size - root.big.used > 90e9
     readonly property string homeId: root.home?.serial ?? ""
     readonly property string otherId: root.other?.serial ?? ""
-    readonly property bool locked: root.custom ? root.now.some(d => d.partitions.some(p => p.lock && p.use !== "swap")) : root.lock !== "none"
+    readonly property bool locked: root.custom ? root.now.some(d => d.partitions.some(p => p.fresh && p.lock && p.use !== "swap")) : root.lock !== "none"
     readonly property bool keepsWindows: root.custom ? root.now.some(d => d.windows) : root.beside && Boolean(root.home?.windows)
     // The live system does these; the disks are read again after each: set `disks` anew
     signal terminal(looking: bool)
     signal gparted
     signal refresh
 
-    // Gives the reason when the step is not possible; then it is not in the list
-    function add(step: var): string {
-        const todo = [...root.todo, step];
-        const why = Steps.play(root.disks, todo, root.human, root.content).why;
-        if (!why)
-            root.todo = todo;
-        return why;
+    // A click of the page Advanced; then(why) gets the reason when it is not possible, and nothing changed
+    function add(step: var, then: var): void {
+        if (root.asking)
+            return then("One moment");
+        root.stale = "";
+        root.send(Steps.ask(root.job ?? { steps: [], mounts: [] }, step), told => {
+            if (told.ok)
+                root.past = [...root.past, told];
+            then(told.ok ? "" : told.why);
+        });
+    }
+    function undo(count: int): void {
+        root.stale = "";
+        root.past = root.past.slice(0, -count);
+    }
+    // They came while a question was open
+    property var late: null
+    // The disks, read again after the terminal, GParted or a fault
+    function seen(disks: var): void {
+        const same = JSON.stringify(disks) === JSON.stringify(root.found);
+        root.blind = "";
+        if (same)
+            return;
+        if (root.asking) {
+            root.late = disks;
+            return;
+        }
+        root.found = disks;
+        root.space = null;
+        root.shrink = 0;
+        const job = root.past[root.past.length - 1];
+        if (job)
+            root.send({ steps: job.steps, mounts: job.mounts }, told => {
+                // Those of before were made for other disks
+                root.past = told.ok ? [told] : [];
+                root.stale = told.ok ? "" : told.why;
+            });
     }
     // Those that Muda can go to, the chosen one, and the other one that can keep big things
-    // The cards speak of the disks as they are, never of the steps of Advanced
-    readonly property var cards: root.custom ? root.disks : root.now
-    readonly property var usable: root.cards.filter(d => !d.beside || !d.whole)
+    // The cards speak of the disks as they are, never of the steps
+    readonly property var usable: root.disks.filter(d => !d.beside || !d.whole)
     property string homeSerial
     property string otherSerial
     readonly property var home: root.usable.find(d => d.serial === root.homeSerial) ?? root.usable[0] ?? null
-    readonly property var others: root.cards.filter(d => d !== root.home && !d.second)
+    readonly property var others: root.disks.filter(d => d !== root.home && !d.second)
     readonly property var other: root.others.find(d => d.serial === root.otherSerial) ?? root.others[0] ?? null
     property bool second: false
     property string lock: "all"
@@ -83,12 +176,9 @@ Item {
     property string diskPassword
     property string diskAgain
     // "searching", "list", "none" or "cable"
-    property string net: "list"
-    property var networks: [
-        { name: "Home", text: "Secured, strong signal", secured: true },
-        { name: "Library", text: "Open, asks you to sign in on a page", secured: false },
-        { name: "Phone", text: "Secured, weak signal", secured: true }
-    ]
+    property string net: "searching"
+    // [{ name, text, secured }]
+    property var networks: []
     property string wifi
     property string wifiPassword
     // The chosen one: "", "connecting", "wrong", "failed", "portal" or "online"
@@ -106,14 +196,8 @@ Item {
         if (result === "online" && root.at === "network")
             root.go(1);
     }
-    // Stands in for the network until that is joined to it: remove it then
-    Timer {
-        interval: 1200
-        running: root.joining === "connecting"
-        onTriggered: root.joined(root.networks.find(n => n.name === root.wifi)?.secured ? "online" : "portal")
-    }
     // From "muda-install key"
-    property string recovery: "cbdefghi-jklnrtuv-bdfhjlru-cegiknvt-tvrnlkji-hgfedbcu-nrtbcdgk-ijuvfelh"
+    property string recovery
     // One group of it is typed again: this one
     readonly property int asked: 1 + Math.floor(Math.random() * 8)
     property string confirmed
@@ -131,24 +215,19 @@ Item {
     // The list that is open on the language page: "", "keyboard" or "zone"
     property string choosing
     property var choices: ["code"]
-    readonly property var parts: [
-        { name: "Graphics", what: "AMD Radeon 680M and NVIDIA RTX 3050", how: "Both drivers, the strong card only when needed" },
-        { name: "Wi-Fi and Bluetooth", what: "MediaTek MT7922", how: "Works already" },
-        { name: "Special keys", what: "M1 to M5 and the Fn row, 19 keys", how: "Volume, fans, light, microphone" },
-        { name: "Keyboard light", what: "Four zones", how: "Colors and effects in Settings" },
-        { name: "Fans and battery", what: "Quiet, balanced, performance", how: "Charging can stop at 80 %" }
-    ]
+    // From "muda-install hardware"
+    property var pc: null
     property var places: [
-        { name: "Projects", text: "Code and work", on: 1 },
-        { name: "Virtual machines", text: "Windows programs too", on: 1 },
-        { name: "Backups", text: "Copies of the system disk", on: 1 },
-        { name: "Extra memory", text: "16 GB, only when the RAM is full", on: 1 }
+        { id: "projects", name: "Projects", text: "Code and work", on: 1 },
+        { id: "machines", name: "Virtual machines", text: "Windows programs too", on: 1 },
+        { id: "backups", name: "Backups", text: "Copies of the system disk", on: 1 },
+        { id: "memory", name: "Extra memory", text: "%1 GB, only when the RAM is full", on: 1 }
     ]
     readonly property var moved: root.second ? root.places.filter(p => p.on === 1).map(p => p.name) : []
-    readonly property bool canBeside: !!root.home && !root.home.beside
+    readonly property bool canBeside: !!root.home && (!root.home.beside || root.shrink > 0)
     // The biggest free part, in bytes and in GB, and what Muda takes of it
     readonly property var gap: (root.home?.gaps ?? []).reduce((best, g) => g.size > (best?.size ?? 0) ? g : best, null)
-    readonly property int room: Math.floor((root.gap?.size ?? 0) / 1e9)
+    readonly property int room: Math.floor((root.shrink || (root.gap?.size ?? 0)) / 1e9)
     readonly property int taken: Math.max(60, Math.min(root.size, root.room))
     readonly property int all: Math.round((root.home?.size ?? 0) / 1e9)
     readonly property var there: ({ name: root.home?.windows ? "Windows" : T.tr("In use"), size: root.all - root.room, tone: "#5b5b61" })
@@ -178,9 +257,40 @@ Item {
             root.at = next.id;
     }
 
-    // Why it does not go on yet: { field, text }
-    readonly property var wrong: root.at === "you" ? root.wrongYou() : root.at === "key" ? root.wrongKey() : root.at === "disk" ? root.wrongDisk() : root.at === "disks" || root.at === "check" && root.result.why ? root.wrongParts() : root.at === "network" ? root.wrongNet() : null
+    // The plan for "muda-install check" and "run". No password is in it
+    function order(): var {
+        const about = { format: 1, ownPassword: root.locked && root.ownPassword, name: root.name.trim(), language: root.language, keyboard: root.keyboard, timezone: root.timezone, choices: root.choices };
+        const id = d => ({ serial: d.serial, size: d.size, table: d.table });
+        if (root.job) {
+            const { steps, mounts, erase } = root.job;
+            return Object.assign(about, { system: { mode: "custom" }, steps, mounts, erase, disks: root.disks.filter(d => [...steps, ...mounts].some(s => s.disk === d.serial)).map(id), copy: true });
+        }
+        const system = { disk: id(root.home), mode: root.beside ? "beside" : "whole" };
+        if (root.beside)
+            Object.assign(system, { start: root.gap.start, size: root.taken >= root.room ? root.gap.size : Steps.whole(root.taken * 1e9) });
+        const second = root.second ? { disk: id(root.other), places: root.places.filter(p => p.on === 1).map(p => p.id) } : null;
+        return Object.assign(about, { system, second, erase: [root.beside ? null : root.home, root.second ? root.other : null].filter(d => d).map(d => d.serial), lock: root.lock });
+    }
+    // For the standard input of "run", never anywhere else
+    function secrets(): var {
+        return Object.assign({ password: root.password }, root.locked && root.ownPassword ? { disk: root.diskPassword } : {}, root.locked ? { recovery: root.recovery } : {});
+    }
+    // The last page: "muda-install check" looks at the disks once more. null until it has
+    property var verdict: null
+    // The button had no focus while it waited
+    onVerdictChanged: if (root.verdict && root.at === "check") Qt.callLater(root.begin)
+    signal verify
+    // Files of a part that changes its size can be lost with the power: the last button waits for this
+    readonly property bool risky: !!root.job && root.job.steps.some(s => s.do === "resize")
+    property bool copied
+    onRiskyChanged: root.copied = false
 
+    // Why it does not go on yet: { field, text }
+    readonly property var wrong: root.at === "you" ? root.wrongYou() : root.at === "key" ? root.wrongKey() : root.at === "disk" ? root.wrongDisk() : root.at === "disks" ? root.wrongParts() : root.at === "check" ? root.wrongPlan() : root.at === "network" ? root.wrongNet() : null
+
+    function wrongPlan(): var {
+        return !root.verdict ? { text: T.tr("Looking at the disks once more…") } : !root.verdict.ok ? { text: T.tr(root.verdict.why) } : root.risky && !root.copied ? { text: T.tr("First the copy of your files") } : null;
+    }
     function wrongNet(): var {
         if (root.net !== "list")
             return root.net === "cable" ? null : { text: "" };
@@ -191,17 +301,18 @@ Item {
         return root.networks.find(n => n.name === root.wifi)?.secured && !root.joining.match(/online|portal/) && root.wifiPassword.length < 8 ? { field: "wifi", text: T.tr("The password has at least 8 signs") } : null;
     }
     function wrongParts(): var {
-        const text = root.result.why ? [root.result.why] : Steps.lacks(root.now);
-        return text ? { text: T.tr(...text) } : null;
+        return root.stale ? { text: T.tr("The disks have changed, the steps were taken away: %1", T.tr(root.stale)) } : root.asking ? { text: "" } : !root.job ? { text: T.tr("Choose where Muda goes") } : root.job.missing.length ? { text: T.tr(root.job.missing[0]) } : null;
     }
     function wrongDisk(): var {
         if (root.custom)
             return null;
+        if (root.shrink)
+            return root.made ? null : { text: T.tr(root.cramped) };
         return !root.home ? { text: "" } : (root.beside ? root.home.beside : root.home.whole) ? { text: T.tr("Choose where Muda goes") } : null;
     }
     function wrongKey(): var {
         const typed = root.confirmed.trim().toLowerCase();
-        if (typed === root.recovery.split("-")[root.asked - 1])
+        if (root.recovery && typed === root.recovery.split("-")[root.asked - 1])
             return null;
         return { field: "key", text: typed.length < 8 ? T.tr("It goes on when the group is right") : T.tr("This is not group %1. Compare it with what you wrote down", root.asked) };
     }
@@ -215,10 +326,10 @@ Item {
     }
 
     // What "muda-install run" tells, one object a line
-    property int percent: 64
-    property string doing: "copy"
+    property int percent
+    property string doing: "verify"
     property var later: []
-    property var fault: ({ text: T.tr("The USB is damaged. Make it again"), changed: false, changes: "Nothing was changed. All disks are as they were." })
+    property var fault: ({ text: "", changed: false, changes: "" })
     signal install
     signal restart
     // Try Muda first: the window goes away, the icon on the desktop brings it back
@@ -258,7 +369,10 @@ Item {
         if (root.at !== "fault")
             return root.go(1);
         root.retry();
-        root.at = root.fault.changed ? "disk" : "check";
+        root.percent = 0;
+        root.doing = "verify";
+        root.later = [];
+        root.at = "disk";
     }
 
     readonly property int number: root.steps.findIndex(s => s.id === root.at)
@@ -269,6 +383,8 @@ Item {
     // Another disk is another question
     onHomeIdChanged: {
         root.shrink = 0;
+        root.space = null;
+        root.cramped = "";
         root.second = false;
         root.beside = true;
     }
@@ -335,6 +451,10 @@ Item {
     onAtChanged: {
         root.holding = root.tooShort = false;
         root.held = 0;
+        if (root.at === "check") {
+            root.verdict = null;
+            root.verify();
+        }
         Qt.callLater(root.begin);
     }
     onChoosingChanged: Qt.callLater(root.begin)
@@ -443,13 +563,13 @@ Item {
                     Todo {
                         id: steps
 
-                        says: root.result.says.length ? root.result.says : [{ none: true, text: ["Nothing yet. Choose a part at the left and then a button."] }]
+                        says: root.says.length ? root.says : [{ none: true, text: ["Nothing yet. Choose a part at the left and then a button."] }]
                     }
                 }
             }
             Undo {
                 app: root
-                visible: root.at === "disks" && root.todo.length > 0
+                visible: root.at === "disks" && root.past.length > 0
                 x: 24
                 anchors.bottom: parent.bottom
                 anchors.bottomMargin: 62
@@ -809,8 +929,8 @@ Item {
 
             Choice {
                 fixed: true
-                title: T.tr("ASUS ROG Strix G15 (G513)")
-                text: T.tr("Laptop, found in the list of devices")
+                title: root.pc?.name ?? T.tr("One moment")
+                text: !root.pc ? "" : T.tr(root.pc.laptop ? "Laptop" : "Desktop PC") + ", " + T.tr(root.pc.known ? "found in the list of devices" : "not in the list of devices")
                 chosen: true
 
                 Column {
@@ -818,7 +938,7 @@ Item {
                     width: parent.width
 
                     Repeater {
-                        model: root.parts
+                        model: root.pc?.parts ?? []
 
                         Item {
                             id: part
@@ -837,6 +957,9 @@ Item {
                                 spacing: 2
 
                                 Words {
+                                    width: part.width - 210
+                                    elide: Text.ElideRight
+                                    wrapMode: Text.NoWrap
                                     text: T.tr(part.modelData.what)
                                 }
                                 Words {
@@ -852,6 +975,7 @@ Item {
             Words {
                 topPadding: 6
                 width: parent.width
+                visible: !root.pc?.known
                 text: T.tr("A computer that is not in the list works too, with the general drivers. It can be added later with one small file.")
                 color: "#a5a5aa"
             }
@@ -903,15 +1027,15 @@ Item {
             Choice {
                 fixed: true
                 visible: !root.home
-                title: T.tr(root.disks.length ? "None of the disks can be used" : "No disk was found")
-                text: root.disks.map(d => `${root.called(d)}: ${T.tr(d.whole || d.beside)}`).join("\n")
+                title: T.tr(!root.found && !root.blind ? "Looking at the disks…" : root.disks.length ? "None of the disks can be used" : "No disk was found")
+                text: root.blind ? T.tr(root.blind) : root.disks.map(d => `${root.called(d)}: ${T.tr(d.whole || d.beside)}`).join("\n")
                 chosen: true
                 mark: "!"
             }
             Choice {
                 visible: !!root.home && !root.home.empty
                 title: T.tr(root.home?.windows ? "Beside Windows" : "Beside what is there")
-                text: !root.canBeside && root.spare >= 60e9 ? T.tr("There is no free space of 60 GB or more on this disk.") : root.canBeside ? T.tr(root.home.windows ? "Windows and all your files stay. Uses the %1 that are free. You choose at every start." : "All files stay. Uses the %1 that are free. You choose at every start.", root.human(root.room * 1e9)) : root.home?.gaps.length === 0 || root.room < 60 ? T.tr("There is no free space of 60 GB or more on this disk, and Muda never makes other parts smaller by itself.") : T.tr(root.home?.beside ?? "")
+                text: !root.canBeside && root.mayShrink ? T.tr("There is no free space of 60 GB or more on this disk.") : root.canBeside ? T.tr(root.shrink ? "Windows gets smaller by %1 and keeps its files. You choose at every start." : root.home.windows ? "Windows and all your files stay. Uses the %1 that are free. You choose at every start." : "All files stay. Uses the %1 that are free. You choose at every start.", root.human(root.room * 1e9)) : root.home?.gaps.length === 0 || root.room < 60 ? T.tr("There is no free space of 60 GB or more on this disk, and Muda never makes other parts smaller by itself.") : T.tr(root.home?.beside ?? "")
                 chosen: !root.custom && root.beside && root.canBeside
                 off: !root.canBeside
                 onPicked: {
@@ -920,22 +1044,32 @@ Item {
                 }
 
                 Words {
-                    visible: !root.canBeside && root.room < 60 && !!root.home?.windows
+                    visible: text !== "" && !root.canBeside && root.room < 60 && !!root.home?.windows
                     y: 10
                     width: parent.width
-                    text: root.spare >= 60e9 ? "" : (root.big?.cannot?.resize ? T.tr((root.big.cannot?.resize ?? "")) + "  " : "") + T.tr("To make space:  1. Start Windows.  2. Right-click Start, Disk Management.  3. Right-click C:, Shrink Volume, at least 60000 MB.  4. Leave the new space empty and start this USB again.")
+                    text: root.mayShrink && !root.space?.why && !root.cramped ? "" : (root.space?.why || root.cramped || root.big?.cannot.resize ? T.tr(root.space?.why || root.cramped || root.big.cannot.resize) + ".  " : "") + T.tr("To make space:  1. Start Windows.  2. Right-click Start, Disk Management.  3. Right-click C:, Shrink Volume, at least 60000 MB.  4. Leave the new space empty and start this USB again.")
                     font.pixelSize: 14
                 }
                 Link {
-                    visible: !root.canBeside && root.spare >= 60e9
+                    visible: !root.canBeside && root.mayShrink && !root.space?.why && !root.cramped
                     y: 10
-                    text: T.tr("Make room for me: Windows gets smaller, all files stay")
+                    text: T.tr(root.measuring ? "Looking how small Windows can get. This takes up to a minute" : "Make room for me: Windows gets smaller, its files stay")
                     onClicked: {
+                        if (root.measuring)
+                            return;
                         root.custom = false;
                         root.beside = true;
-                        root.shrunk = { disk: root.homeId, id: root.big.id, size: root.big.size };
-                        root.shrink = Math.min(root.spare, Math.max(60e9, root.spare / 2));
-                        root.size = Math.round(root.shrink / 1e9);
+                        const home = root.homeId;
+                        root.measure(root.home, root.big, told => {
+                            if (root.homeId !== home)
+                                return;
+                            root.space = told;
+                            if (root.spare >= 60e9) {
+                                root.size = Math.max(60, Math.floor(root.spare / 2e9));
+                                root.shrink = root.size * 1e9 + 2 * Steps.MIB;
+                            } else if (!told.why)
+                                root.cramped = "There is not enough free space in Windows for that";
+                        });
                     }
                 }
                 Column {
@@ -948,6 +1082,13 @@ Item {
                     Item {
                         width: 1
                         height: 10
+                    }
+                    Words {
+                        visible: root.shrink > 0
+                        width: parent.width
+                        bottomPadding: 10
+                        text: T.tr(Steps.danger(root.big)) + "."
+                        font.pixelSize: 14
                     }
                     Slide {
                         visible: !root.custom && root.beside && (root.room > 60 || root.shrink > 0)
@@ -1062,7 +1203,7 @@ Item {
                                 anchors.left: name.right
                                 anchors.leftMargin: 12
                                 anchors.baseline: name.baseline
-                                text: T.tr(line.modelData.text)
+                                text: T.tr(line.modelData.text, root.pc?.swap ?? 16)
                                 color: "#8f8f94"
                                 font.pixelSize: 13
                             }
@@ -1232,14 +1373,14 @@ Item {
 
             Choice {
                 fixed: true
-                visible: root.custom || root.shrink > 0
+                visible: !!root.job
                 title: T.tr("What will happen")
-                chosen: root.result.says.some(s => s.loses)
+                chosen: root.says.some(s => s.loses)
                 mark: "!"
 
                 Todo {
                     y: 8
-                    says: [...root.result.says.filter(s => s.first), ...root.result.says.filter(s => s.loses && !s.first), ...root.result.says.filter(s => !s.loses)]
+                    says: [...root.says.filter(s => s.first), ...root.says.filter(s => s.loses && !s.first), ...root.says.filter(s => !s.loses)]
                 }
             }
             Choice {
@@ -1252,12 +1393,12 @@ Item {
             }
             Choice {
                 fixed: true
-                readonly property var kept: root.custom ? root.now.filter(d => d.partitions.some(p => !p.fresh) || !root.todo.some(t => t.disk === d.serial)) : root.now.filter(d => d === root.home ? root.beside : d !== root.other || !root.second)
+                readonly property var kept: root.job ? root.now.filter(d => d.partitions.some(p => !p.fresh) || !root.job.steps.some(t => t.disk === d.serial)) : root.now.filter(d => d === root.home ? root.beside : d !== root.other || !root.second)
 
                 visible: kept.length > 0
                 title: T.tr("Stays as it is")
                 // Of a disk with steps, each part whose files are still there
-                text: kept.map(d => root.custom && root.todo.some(t => t.disk === d.serial) ? T.tr("%1 on %2", d.partitions.filter(p => !p.fresh).map(p => `${p.label || T.tr(p.what)} (${root.human(p.size)})`).join(", "), d.name) : `${root.called(d)}. ${root.content(d)}`).join("\n")
+                text: kept.map(d => root.job?.steps.some(t => t.disk === d.serial) ? T.tr("%1 on %2", d.partitions.filter(p => !p.fresh).map(p => `${p.label || T.tr(p.what)} (${root.human(p.size)})`).join(", "), d.name) : `${root.called(d)}. ${root.content(d)}`).join("\n")
             }
             Choice {
                 fixed: true
@@ -1274,6 +1415,14 @@ Item {
                 visible: !root.custom
                 title: T.tr("Lock")
                 text: T.tr(({ all: root.second ? "Both disks, with a password at the start" : "The system, with a password at the start", second: "Only Disk 2", none: "None. The files can be read by anybody with the disk" })[root.lock])
+            }
+            Choice {
+                visible: root.risky
+                many: true
+                title: T.tr("I have a copy of my files")
+                text: T.tr(Steps.danger(root.now.reduce((all, d) => all.concat(d.partitions), []).find(p => p.windows && root.job?.steps.some(s => s.do === "resize" && Steps.same(s.part, p.part))))) + "."
+                chosen: root.copied
+                onPicked: root.copied = !root.copied
             }
         }
     }

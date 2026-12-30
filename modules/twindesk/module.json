@@ -33,6 +33,7 @@
       "description": "Lets a phone with the TwinDesk app join, also over Bluetooth"
     }
   ],
+  "independent": true,
   "hooks": {
     "apply": "apply.sh",
     "undo": "undo.sh",

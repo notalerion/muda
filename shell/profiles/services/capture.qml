@@ -69,7 +69,7 @@ Scope {
 
     Process {
         running: true
-        command: ["python3", root._snip, "can-read"]
+        command: ["sh", "-c", "command -v tesseract >/dev/null && echo true"]
         stdout: StdioCollector {
             onStreamFinished: root.canReadText = text.trim() === "true"
         }

@@ -186,6 +186,8 @@ Singleton {
         printErrors: false
     }
 
+    readonly property Shortage shortage: Shortage {}
+
     QtObject {
         id: openTasks
 

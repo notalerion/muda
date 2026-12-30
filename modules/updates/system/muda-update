@@ -291,13 +291,21 @@ def undo_plan():
         return {"at": "", "count": 0, "files": [], "missing": []}
     installed = dict(x.split(" ", 1) for x in run("pacman", "-Q")[1].splitlines() if " " in x)
     folders = run("pacman-conf", "CacheDir")[1].splitlines() or ["/var/cache/pacman/pkg/"]
+    kept = {} # name-version: file. Read once, there can be thousands
+    for folder in folders:
+        try:
+            names = os.listdir(folder)
+        except OSError:
+            continue
+        for name in names:
+            if m := re.fullmatch(r"(.+)-[a-z0-9_]+\.pkg\.tar\.(zst|xz|gz)", name):
+                kept.setdefault(m[1], os.path.join(folder, name))
     files, missing = [], []
     for i in last["items"]:
         if installed.get(i["name"]) != i["to"]:
             continue # changed again since, or gone
-        name = glob.escape(f"{i['name']}-{i['from']}")
-        hits = [p for d in folders for p in glob.glob(f"{glob.escape(d)}/{name}-*.pkg.tar.*") if re.search(r"-[a-z0-9_]+\.pkg\.tar\.(zst|xz|gz)$", p[len(d):])]
-        files.append(hits[0]) if hits else missing.append(i["name"])
+        hit = kept.get(f"{i['name']}-{i['from']}")
+        files.append(hit) if hit else missing.append(i["name"])
     return {"at": last["at"], "count": len(files) + len(missing), "files": files, "missing": missing}
 
 
@@ -335,7 +343,7 @@ def pacman(*args, env=None):
             log.flush()
             line = line.strip()
             lines.append(line)
-            if m := re.match(r"Packages \((\d+)\)", line):
+            if m := re.match(r"Packages? \((\d+)\)", line):
                 packages = int(m[1])
             elif m := re.match(r"Total Download Size:\s+([\d.,]+) (B|KiB|MiB|GiB)", line):
                 tell(step="download", name="", done=0, total=int(float(m[1].replace(",", "")) * 1024 ** ("B", "KiB", "MiB", "GiB").index(m[2])))
@@ -362,6 +370,23 @@ def trouble(text):
     return Problem(word, "\n".join(x for x in text.splitlines() if re.match(r"error|::|.*exists in filesystem", x))[-900:] or text[-600:])
 
 
+def upgrade(*more, env=None):
+    """pacman -Syu; when a signature is the problem, once more with new keys. Returns (code, output, where its log began)"""
+    begin = lambda: PACLOG.stat().st_size if PACLOG.exists() else 0
+    start = begin()
+    tell(step="lists")
+    code, text = pacman("-Syu", *more, env=env)
+    if code and trouble(text).word == "keys":
+        rings = [p for p in run("pacman", "-Qq")[1].splitlines() if p.endswith("-keyring") and not run("pacman", "-Si", p)[0]]
+        if rings:
+            tell(step="keys")
+            pacman("-Sy", "--needed", *rings, env=env)
+            start = begin()
+            tell(step="lists")
+            code, text = pacman("-Syu", *more, env=env)
+    return code, text, start
+
+
 def install(with_point):
     if LOCK.exists():
         raise Problem("locked")
@@ -373,18 +398,8 @@ def install(with_point):
     shutil.rmtree(saved, ignore_errors=True)
     if SYNC.is_dir():
         shutil.copytree(SYNC, saved)
-    start = PACLOG.stat().st_size if PACLOG.exists() else 0
     quiet = {"SNAP_PAC_SKIP": "y", "SKIP_AUTOSNAP": "1"} if said.get("point") else {}
-    tell(step="lists")
-    code, text = pacman("-Syu", env=quiet)
-    if code and trouble(text).word == "keys":
-        rings = [p for p in run("pacman", "-Qq")[1].splitlines() if p.endswith("-keyring") and not run("pacman", "-Si", p)[0]]
-        if rings:
-            tell(step="keys")
-            pacman("-Sy", "--needed", *rings, env=quiet)
-            start = PACLOG.stat().st_size
-            tell(step="lists")
-            code, text = pacman("-Syu", env=quiet)
+    code, text, start = upgrade(env=quiet)
     with open(PACLOG, errors="replace") as f:
         f.seek(start)
         began = "transaction started" in f.read()

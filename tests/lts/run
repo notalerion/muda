@@ -116,7 +116,7 @@ echo mine >"$hypr/hyprland.conf"
 
 says "stable needs a stable branch" "no 'stable' branch" "$src/bin/muda" install
 says "install without --yes shows the move" "move   $hypr -> $hypr.before-muda" "$src/bin/muda" install --channel dev
-ok "and changes nothing outside" is "$(cd "$HOME" && find . -path ./.local/share/muda -prune -o -type f -print; ls -A .local)" "$(printf './.config/hypr/hyprland.conf\nshare')"
+ok "and changes nothing outside" is "$(cd "$HOME" && find . -path ./.local/share/muda -prune -o -path ./.local/state/muda -prune -o -type f -print; ls -A .local)" "$(printf './.config/hypr/hyprland.conf\nshare\nstate')"
 ok "an optional plugin that does not build is only reported" grep -q "optional plugin broken" "$T/said"
 ok "but the release is there" is "$(now)" one
 ok "build leftovers are gone" test ! -e "$share/current/build/obj"
@@ -235,8 +235,50 @@ ok "and says so" grep -q "only starts without your style" "$T/notes"
 muda shell stop
 
 git -C "$src" branch stable main~2
-says "channel stable" "(stable)" muda update --channel stable
-ok "uses the stable branch" is "$(now)" six
+says "a channel that is behind changes nothing" "does not contain what is installed" muda update --channel stable
+ok "and the release stays" is "$(now)" styled
+is_new() { muda update --look | jq -e ".new == $1"; }; export -f is_new
+ok "nor is it offered" is_new false
+git -C "$src" branch -qf stable main; git -C "$src" commit -q --amend -m "history written again"
+says "nor does a history that was written again" "nothing new on stable" muda update
+says "not on the other channel either" "does not contain what is installed" muda update --channel dev
+git -C "$src" checkout -q stable; git -C "$src" branch -qf main stable; git -C "$src" checkout -q main
+
+# As the image has it: a release that belongs to the system, and links to it. Nobody can write in it
+export MUDA_SYSTEM=$T/system MUDA_SHARE=$share # as its /usr/local/bin/muda does
+id=$(basename "$(realpath "$share/current")")
+mkdir -p "$T/system/releases"; mv "$share/releases/$id" "$T/system/releases/"
+ln -s "$T/system/releases/$id" "$share/releases/$id"; ln -s "releases/$id" "$T/system/current"
+chmod a-w "$T/system/releases/$id/build"
+says "install knows a release of the system" "nothing new on dev" muda install --yes
+HYPRLAND_INSTANCE_SIGNATURE=sys muda session >/dev/null
+printf '#!/bin/sh\nexit 1\n' >"$src/tools/check-all"
+for name in seven eight nine; do release $name; muda update >/dev/null 2>&1; done
+ok "an update there needs no sandbox" is "$(now)" nine
+ok "the release a session uses is kept behind its link" test -L "$share/releases/$id"
+rm "$XDG_RUNTIME_DIR/muda-session"
+release ten; muda update >/dev/null 2>&1
+ok "later only the link goes" test ! -L "$share/releases/$id" -a -e "$T/system/releases/$id/build/ok" -a -e "$T/system/releases/$id/name"
+chmod u+w "$T/system/releases/$id/build"
+sed "s|^local share = .*|local share = os.getenv(\"HOME\") .. \"/.local/share/muda\"|" "$hypr/hyprland.lua" >"$T/start"
+ok "the start file for new users is the same but for the home" cmp "$T/start" <(muda start-file /etc/skel/.local/share/muda)
+cp "$hypr/hyprland.lua" "$T/start.mine"; cp "$T/start" "$hypr/hyprland.lua"; rm "$HOME/.local/bin/muda"
+muda install --yes >"$T/said" 2>&1
+no "and nothing outside is asked for" grep -q outside "$T/said"
+ok "nor written" cmp "$T/start" "$hypr/hyprland.lua"
+cp "$T/start.mine" "$hypr/hyprland.lua"; ln -s "$share/current/bin/muda" "$HOME/.local/bin/muda"
+
+# The release for all users, made from the tree itself
+git -C "$src" remote add origin "$src"
+printf '#!/bin/sh\necho "libQt6Core.so.6 => /usr/lib/libQt6Core.so.6 (0)"\n' >"$T/bin/ldd"; chmod +x "$T/bin/ldd"
+ok "build-system" "$src/bin/muda" build-system "$T/all"
+ok "is ready" test -e "$T/all/current/build/ok" -a "$(cat "$T/all/current/name")" = ten
+release eleven
+"$src/bin/muda" build-system "$T/all" >/dev/null 2>&1
+ok "and only one stays" is "$(cat "$T"/all/releases/*/name)" eleven
+touch "$T/all/current/same"; "$src/bin/muda" build-system "$T/all" >/dev/null 2>&1
+ok "a finished one is not built again" test -e "$T/all/current/same"
+unset MUDA_SYSTEM MUDA_SHARE; rm "$T/bin/ldd"
 
 echo "own line" >"$HOME/.zshrc"
 module "$XDG_CONFIG_HOME/muda/modules" theirs

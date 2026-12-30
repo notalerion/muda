@@ -28,5 +28,5 @@ Image {
     fillMode: Image.PreserveAspectFit
     smooth: true
     mipmap: true
-    asynchronous: true
+    asynchronous: String(source).startsWith("file:") // image://icon/ only in the main thread: QIcon
 }

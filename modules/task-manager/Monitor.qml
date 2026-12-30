@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Everything the window knows and does, for all styles: the numbers of monitor.py, how they are
+// Everything the window knows and does, for all styles: the numbers of plugins/muda-core, how they are
 // sorted, grouped and written, and what the buttons do. Draws nothing.
 import QtQuick
 import Quickshell
@@ -112,13 +112,18 @@ Scope {
         id: source
 
         running: true
-        command: ["python3", "-I", Quickshell.shellPath("monitor.py")]
+        command: [Quickshell.shellPath("../../build/plugins/muda-core"), "task-monitor"]
         stdinEnabled: true
         onStarted: root.tellPage()
         stdout: SplitParser {
             onRead: line => root.take(JSON.parse(line))
         }
         onExited: code => root.notice = root.tr("The program that reads the numbers stopped (%1).").arg(code)
+        // One that is not there ends without onExited
+        onRunningChanged: {
+            if (!running && !root.notice)
+                root.notice = root.tr("The program that reads the numbers stopped (%1).").arg(127);
+        }
     }
 
     function take(message: var): void {

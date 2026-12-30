@@ -105,6 +105,7 @@ Item {
             TextInput {
                 id: fieldInput
 
+                activeFocusOnTab: true
                 anchors.fill: parent
                 anchors.leftMargin: 12
                 anchors.rightMargin: 12

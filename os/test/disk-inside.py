@@ -65,7 +65,7 @@ def steps_plan(steps, mounts, **more):
     assert code == 0 and told["ok"] and not told["missing"], out[-1500:] + err
     names, seen = {s["disk"] for s in told["steps"]} | {m["disk"] for m in told["mounts"]}, disks()
     return {"format": 1, "system": {"mode": "custom"}, "steps": told["steps"], "mounts": told["mounts"], "erase": told["erase"], "disks": [{k: seen[n][k] for k in ("serial", "size", "table")} for n in sorted(names)],
-            "ownPassword": True, "name": "Alex", "language": "en_US.UTF-8", "keyboard": "us", **more}
+            "copy": True, "ownPassword": True, "name": "Alex", "language": "en_US.UTF-8", "keyboard": "us", **more}
 
 
 def by_hand():
@@ -136,10 +136,15 @@ def advanced_refused():
     # Deleting what was only planned takes the plan back
     pathlib.Path("/run/ask.json").write_text(json.dumps({"steps": [{"do": "make", "disk": "WIN", "start": 30 << 30, "size": 1 << 30, "as": "new1"}, {"do": "delete", "disk": "WIN", "part": "new1"}]}))
     results.append(("ok   " if json.loads(tool("steps", "/run/ask.json")[1])["steps"] == [] else "WRONG ") + "deleting a new partition takes it off the list")
+    # The button "Put Muda here", through stdin as the window does it
+    gap = max(seen["WIN"]["gaps"], key=lambda g: g["size"])
+    told = json.loads(tool("steps", "-", send=json.dumps({"steps": [{"do": "name", "disk": "WIN", "part": win[3], "name": "Old"}], "mounts": [], "muda": {"disk": "WIN", "start": gap["start"], "lock": True, "number": 4}}))[1])
+    good = told["ok"] and not told["missing"] and not told["erase"] and {m["at"] for m in told["mounts"]} == {"/", "/boot", "/efi"} and all(gap["start"] <= s["start"] and s["start"] + s["size"] <= gap["start"] + gap["size"] for s in told["steps"] if s["do"] == "make")
+    results.append(("ok   " if good else "WRONG ") + f"Put Muda here: {told.get('why') or [s['text'] for s in told['steps']]}")
     # The easy list and a list that was not confirmed
     p = steps_plan(*by_hand())
     for what, plan_, want in (("lost files not confirmed", {**p, "erase": ["NEW"]}, "not the ones that were confirmed"), ("steps in another order", {**p, "steps": [*p["steps"][:-2], p["steps"][-1], p["steps"][-2]]}, "order"), ("a disk is not named", {**p, "disks": p["disks"][1:]}, "does not name"),
-                              ("disk changed", {**p, "disks": [{**d, "table": "0"} for d in p["disks"]]}, "has changed"), ("both ways mixed", {**p, "lock": "all"}, "mixes")):
+                              ("disk changed", {**p, "disks": [{**d, "table": "0"} for d in p["disks"]]}, "has changed"), ("resize without a copy of the files", {**p, "copy": False}, "Make a copy"), ("both ways mixed", {**p, "lock": "all"}, "mixes")):
         pathlib.Path("/run/p.json").write_text(json.dumps(plan_))
         code, out, err = tool("check", "/run/p.json")
         results.append(("ok   " if code == 1 and want in out else "WRONG ") + what + ": " + (out + err).strip()[-300:])

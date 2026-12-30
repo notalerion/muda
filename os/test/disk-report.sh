@@ -13,8 +13,10 @@ sleep 3
   cat /home/*/.local/state/muda/first-start.json; stat -c 'network %U %a %n' /etc/NetworkManager/system-connections/*; stat -c 'first %U' /home/*/.local/state/muda/first-start.json
   if grep -q '^muda-data .*noauto' /etc/crypttab; then
     echo "== opened by its password"
-    printf 'disk pass 2' | cryptsetup open --key-file=- "/dev/disk/by-uuid/$(sed -n 's/^muda-data UUID=\([^ ]*\).*/\1/p' /etc/crypttab)" muda-data
-    systemctl start muda-data.target; sleep 2
+    # As the window does after the sign-in: the first user, through the socket; nobody else may
+    ask() { runuser -u "$1" -- python3 -c 'import socket,sys; s=socket.socket(socket.AF_UNIX); s.connect("/run/muda-data.sock"); s.sendall(sys.argv[1].encode()+b"\n"); print(s.makefile().readline().strip())' "$2" 2>&1 | tail -n1; }
+    owner=$(id -nu 1000)
+    echo "nobody: $(ask nobody 'disk pass 2')"; echo "wrong: $(ask "$owner" 'disk pass 3')"; echo "right: $(ask "$owner" 'disk pass 2')"; sleep 2
     findmnt -rno TARGET,SOURCE /data/projects; findmnt -rno TARGET,SOURCE /data/machines
   fi
   echo "== end"

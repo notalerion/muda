@@ -5,6 +5,7 @@ import Quickshell
 import Quickshell.Bluetooth
 import Quickshell.Io
 import Caelestia.I18n
+import Caelestia.Services
 import qs.services
 import qs.utils
 
@@ -503,20 +504,13 @@ Scope {
         }
     }
 
-    Process {
-        id: wifiMonitor
-
-        running: root.active && root.watchers > 0 && root.wifiProblem === ""
-        command: [
-            "dbus-monitor", "--system",
-            "type='signal',sender='org.freedesktop.NetworkManager',interface='org.freedesktop.NetworkManager.Device.Wireless',member='AccessPointAdded'",
-            "type='signal',sender='org.freedesktop.NetworkManager',interface='org.freedesktop.NetworkManager.Device.Wireless',member='AccessPointRemoved'"
-        ]
-        stdout: SplitParser {
-            onRead: line => {
-                if (line.includes("AccessPointAdded") || line.includes("AccessPointRemoved"))
-                    wifiRefresh.restart();
-            }
+    BusWatch {
+        enabled: root.active && root.watchers > 0 && root.wifiProblem === ""
+        service: "org.freedesktop.NetworkManager"
+        matches: ["org.freedesktop.NetworkManager.Device.Wireless AccessPointAdded", "org.freedesktop.NetworkManager.Device.Wireless AccessPointRemoved"]
+        onReceived: member => {
+            if (member !== "NameOwnerChanged")
+                wifiRefresh.restart();
         }
     }
 

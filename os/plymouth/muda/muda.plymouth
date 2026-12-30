@@ -1,0 +1,10 @@
+[Plymouth Theme]
+Name=Muda
+Description=The password of the disk, in the look of the boot menu
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/muda
+ScriptFile=/usr/share/plymouth/themes/muda/muda.script
+Font=Inter Variable 14
+MonospaceFont=Adwaita Mono 12

@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# until-ok SECONDS CMD...  goes on the moment CMD succeeds; status 1 and one line when it does not in time
+end=$((SECONDS + ${1:?seconds})); shift
+until "$@" >/dev/null 2>&1; do ((SECONDS < end)) || { echo "until-ok: not in time: $*" >&2; exit 1; }; sleep 0.1; done

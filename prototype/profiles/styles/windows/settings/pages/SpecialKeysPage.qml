@@ -421,11 +421,10 @@ Page {
                     textFormat: Text.PlainText
                     elide: Text.ElideRight
                 }
-                MouseArea {
+                Tap {
                     id: over
 
                     anchors.fill: parent
-                    hoverEnabled: true
                     onClicked: chooser.chosen = item.modelData.value
                 }
             }

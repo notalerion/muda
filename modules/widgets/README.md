@@ -22,3 +22,5 @@ Used from: `prototype/profiles/slots/widgets/{windows,nothing}` and `shell/modul
 `blockhud` has the arrangement of d-meloper/dmelopers-block-hud (MIT), none of its pictures.
 
 Matches: openligadb.de (ODbL). Weather: the service of the shell. Shares: no free source without a key was found, so there is none.
+
+`preview.png` beside a `Widget.qml` (440 x 292, transparent) is shown in "Add widgets" in place of the living widget. Only for those whose shaders take a second or more the first time without a good graphics card.

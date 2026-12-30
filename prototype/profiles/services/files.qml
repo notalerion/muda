@@ -131,7 +131,7 @@ Scope {
     Process {
         id: recentProc
 
-        command: ["python3", Qt.resolvedUrl("recent_files.py").toString().replace(/^file:\/\//, ""), "150"]
+        command: [`${Quickshell.env("MUDA_MODULES_ROOT") || Quickshell.shellPath("../modules")}/../build/plugins/muda-core`, "recent", "150"]
         stdout: StdioCollector {
             onStreamFinished: {
                 try {

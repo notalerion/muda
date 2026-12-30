@@ -1,0 +1,43 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The helpers of muda that run often, run always, or that somebody waits for. One program, a name for each:
+//!
+//!   muda-core app-icons ...      icons and window names of every program (icons.rs)
+//!   muda-core openers            programs that are new and open a known type (openers.rs)
+//!   muda-core clipboard ...      history of the clipboard (clipboard.rs)
+//!   muda-core devices ...      drives that can be taken out, the device page (devices.rs)
+//!   muda-core recent [COUNT]     files opened last (recent.rs)
+//!   muda-core sizes ...        what folders take on the disk (sizes.rs)
+//!   muda-core task-monitor ...   numbers of the Task Manager (monitor/)
+//!   muda-core watch              says it before memory or disk are full (watch.rs)
+
+mod clipboard;
+mod desktop;
+mod devices;
+mod icons;
+mod monitor;
+mod openers;
+mod recent;
+mod sizes;
+mod util;
+mod watch;
+
+use std::process::ExitCode;
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
+    let rest = args.get(1..).unwrap_or(&[]);
+    match args.first().map(String::as_str) {
+        Some("app-icons") => icons::main(rest),
+        Some("openers") => openers::main(),
+        Some("clipboard") => clipboard::main(rest),
+        Some("recent") => recent::main(rest),
+        Some("devices") => devices::main(rest),
+        Some("sizes") => sizes::main(std::env::args_os().skip(2)),
+        Some("task-monitor") => monitor::main(rest),
+        Some("watch") => watch::main(),
+        _ => {
+            eprintln!("usage: muda-core app-icons | openers | clipboard | recent | devices | sizes | task-monitor | watch ...");
+            ExitCode::from(2)
+        }
+    }
+}

@@ -180,11 +180,10 @@ Page {
                     font.pixelSize: 12
                     text: card.modelData.faces === 1 ? root.tr("1 font face") : root.tr("%1 font faces").arg(card.modelData.faces)
                 }
-                MouseArea {
+                Tap {
                     id: area
 
                     anchors.fill: parent
-                    hoverEnabled: true
                     onClicked: {
                         root.fonts.show(card.modelData.family);
                         root.go(1091, -1);

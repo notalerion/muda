@@ -15,6 +15,8 @@ Scope {
     // Colours of Caelestia's own look; null: the ones of the prototype
     property var palette: null
     property bool locked: false
+    // Backup power: nothing on the desktop moves or asks
+    property bool still: false
 
     readonly property string home: Quickshell.env("HOME")
     readonly property string folder: Qt.resolvedUrl("..").toString().replace(/^file:\/\//, "").replace(/\/$/, "")

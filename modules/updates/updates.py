@@ -19,7 +19,6 @@
 Every answer is one line of JSON. An error is a word that the service translates, or the text of the program.
 """
 
-import html
 import importlib.machinery
 import importlib.util
 import json
@@ -29,11 +28,7 @@ import shutil
 import subprocess
 import sys
 import time
-import urllib.request
-import xml.etree.ElementTree as ET
-from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
-from email.utils import parsedate_to_datetime
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -172,12 +167,17 @@ def look_firmware():
 
 
 def plain(text):
+    import html
     text = re.sub(r"<li[^>]*>", "\n• ", re.sub(r"</(p|pre|ul|ol|h\d)>|<br\s*/?>", "\n", text))
     return re.sub(r"\n\s*\n\s*(\n\s*)*", "\n\n", html.unescape(re.sub(r"<[^>]+>", "", text))).strip()
 
 
 def look_news(since):
     """What Arch wrote since the last update. Some of it asks for something by hand"""
+    import html
+    import urllib.request
+    import xml.etree.ElementTree as ET
+    from email.utils import parsedate_to_datetime
     try:
         with urllib.request.urlopen(urllib.request.Request(NEWS, headers={"User-Agent": "news-reader"}), timeout=20) as answer:
             items = ET.fromstring(answer.read(3_000_000)).iter("item")
@@ -219,6 +219,7 @@ def stamp(text):
 
 
 def look():
+    from concurrent.futures import ThreadPoolExecutor  # here and not above: `status` is asked often and must be quick
     done = last_updates()
     since = max(stamp(done[-1]["at"]) if done else 0, time.time() - 60 * 86400)
     jobs = {"system": look_system, "aur": look_aur, "flatpak": look_flatpak, "firmware": look_firmware, "news": lambda: look_news(since), "muda": look_muda}

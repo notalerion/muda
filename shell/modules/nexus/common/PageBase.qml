@@ -29,7 +29,7 @@ ColumnLayout {
         let up = item;
         while (up && up !== root.contentChild)
             up = up.parent;
-        if (!up)
+        if (!up || !item.activeFocusOnTab)
             return;
         const room = Tokens.padding.extraLarge * 2;
         const y = item.mapToItem(flickable.contentItem, 0, 0).y;

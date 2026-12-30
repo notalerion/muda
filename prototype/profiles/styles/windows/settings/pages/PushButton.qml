@@ -34,11 +34,10 @@ Rectangle {
         color: (root.primary && !root.enabled ? (root.page?.kit?.dark === false ? "#ffffff" : "#87ffffff") : root.primary ? root.page?.kit?.accentFg : root.page?.kit?.fg) ?? "#ffffff"
     }
 
-    MouseArea {
+    Tap {
         id: area
 
         anchors.fill: parent
-        hoverEnabled: true
         onClicked: root.clicked()
     }
 }

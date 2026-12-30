@@ -6,12 +6,13 @@ import Caelestia.I18n
 import Caelestia.Scheme
 import Caelestia.Services
 import qs.components
+import qs.services
 import qs.utils
 
 ClipRect {
     id: root
 
-    property real animPerc: UPower.displayDevice.percentage
+    property real animPerc: Reserve.percent / 100
 
     color: Colours.palette.secondaryContainer
     radius: Tokens.rounding.large
@@ -94,7 +95,7 @@ ClipRect {
                 if (contents.charging)
                     return Tr.trCtx("Charging", "battery state");
 
-                const s = UPower.displayDevice.timeToEmpty;
+                const s = Reserve.secondsLeft;
                 if (s === 0)
                     return "...";
 
@@ -142,7 +143,7 @@ ClipRect {
             }
 
             StyledText {
-                text: Strings.percentOne(UPower.displayDevice.percentage)
+                text: Strings.percentOne(Reserve.percent / 100)
                 color: contents.accentColour
                 font: Tokens.font.headline.medium
             }

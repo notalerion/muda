@@ -9,6 +9,7 @@ import Caelestia.I18n
 import Caelestia.Scheme
 import qs.components
 import qs.components.effects
+import qs.services
 import qs.utils
 
 StyledRect {
@@ -111,9 +112,9 @@ StyledRect {
 
                         if (hasBatt) {
                             const charging = [UPowerDeviceState.Charging, UPowerDeviceState.FullyCharged, UPowerDeviceState.PendingCharge].includes(UPower.displayDevice.state);
-                            const pct = Math.round(UPower.displayDevice.percentage * 100);
+                            const pct = Reserve.percent;
                             // TRANSLATORS: keep the label padded to 4 chars, (+) marks charging
-                            items.push(charging ? Tr.tr("BATT: (+) %1%").arg(pct) : Tr.tr("BATT: %1%").arg(pct));
+                            items.push(Reserve.on ? Tr.tr("BATT: %1").arg(Reserve.leftText) : charging ? Tr.tr("BATT: (+) %1%").arg(pct) : Tr.tr("BATT: %1%").arg(pct));
                         }
 
                         return items;

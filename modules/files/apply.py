@@ -39,11 +39,9 @@ import shutil
 import stat
 import sys
 import tempfile
-import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any, Iterator
 from urllib.parse import quote
-from xml.sax.saxutils import escape as xml_escape
 
 SAFE_NAME_RE = re.compile(r"^[a-zA-Z0-9_-]+$")
 CTRL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f]")
@@ -437,6 +435,11 @@ def read_xdg_user_dirs(config_dir: Path, home: Path) -> dict[str, Path]:
             continue
         defaults[short] = resolved
     return defaults
+
+
+def xml_escape(text: str) -> str:
+    """That of xml.sax.saxutils, which loads all of urllib.request for it"""
+    return text.replace("&", "&amp;").replace(">", "&gt;").replace("<", "&lt;")
 
 
 def file_uri(path: Path) -> str:
@@ -1306,6 +1309,7 @@ def _place_group_re(group: str, state: str) -> re.Pattern[str]:
 
 def _own_places(text: str) -> list[tuple[str, str]] | None:
     """Address and title of every place except drives; None if unreadable or something is hidden by hand."""
+    import xml.etree.ElementTree as ET
     try:
         root = ET.fromstring(text)
     except ET.ParseError:

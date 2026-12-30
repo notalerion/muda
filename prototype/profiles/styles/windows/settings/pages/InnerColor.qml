@@ -35,7 +35,7 @@ InnerRow {
                 border.width: swatch.modelData === root.value.toLowerCase() ? 2 : 1
                 border.color: (swatch.modelData === root.value.toLowerCase() ? root.page?.kit?.accent : root.page?.kit?.inputBorder) ?? "#4cc2ff"
 
-                MouseArea {
+                Tap {
                     anchors.fill: parent
                     onClicked: root.picked(swatch.modelData)
                 }

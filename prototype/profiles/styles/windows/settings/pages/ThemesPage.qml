@@ -135,11 +135,10 @@ Page {
                         text: root.titleOf(theme.modelData)
                         font.pixelSize: 12
                     }
-                    MouseArea {
+                    Tap {
                         id: area
 
                         anchors.fill: parent
-                        hoverEnabled: true
                         onClicked: {
                             if (!theme.chosen)
                                 root.bridge.switchTo(theme.modelData.name);

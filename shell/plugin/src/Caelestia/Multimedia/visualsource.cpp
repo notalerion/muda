@@ -573,7 +573,10 @@ void VisualSource::loadBucket(const QSize& bucket) {
     }
 
     if (cached.isEmpty()) {
-        cache->store(m_key, path, bucket, aspectMode());
+        cache->store(m_key, path, bucket, aspectMode()).then(this, [this, key = m_key](bool stored) {
+            if (stored && key == m_key)
+                onPictureStored();
+        });
         // Qt decodes the whole image, and scales before it transforms
         const auto cover = ktx::coverFor(path, bucket);
         if (m_fillMode == FillMode::PreserveAspectCrop && cover.size.isValid())
@@ -584,6 +587,16 @@ void VisualSource::loadBucket(const QSize& bucket) {
         setSourceSize(bucket);
         setImagePath(cached);
     }
+}
+
+// Qt keeps a decoded picture in memory for as long as it shows: 8 MB for a full screen. The stored one goes to the graphics card
+void VisualSource::onPictureStored() {
+    const auto cached = ImageCache::instance()->lookupSync(m_key);
+    if (cached.isEmpty())
+        return;
+    m_textureSize = m_bucket;
+    setImagePath(cached);
+    updateImageRect();
 }
 
 void VisualSource::onPreviewStored() {
