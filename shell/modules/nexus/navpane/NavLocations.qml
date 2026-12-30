@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import Caelestia.Config
+import Caelestia.I18n
 import Caelestia.Scheme
 import qs.components
 import qs.components.containers
@@ -12,6 +13,22 @@ VerticalFadeFlickable {
     id: root
 
     required property NexusState nState
+    // Kinds together, in this order; a search keeps the pages that have every word
+    readonly property var found: {
+        const kinds = ["appearance", "connectivity", "system", "shell", "about"];
+        const words = root.nState.searchText.toLowerCase().split(/\s+/).filter(Boolean);
+        return PageRegistry.pages.map((page, at) => ({ page, at })).filter(p => {
+            const text = `${p.page.label} ${p.page.description} ${p.page.words ?? ""}`.toLowerCase();
+            return words.every(w => text.includes(w));
+        }).sort((a, b) => kinds.indexOf(a.page.category) - kinds.indexOf(b.page.category) || a.at - b.at);
+    }
+
+    function openFirst(): void {
+        if (root.nState.searchText && root.found.length > 0)
+            root.nState.currentPageIdx = root.found[0].at;
+    }
+
+    onFoundChanged: root.contentY = -root.topMargin
 
     topMargin: Tokens.padding.large
     bottomMargin: Tokens.padding.large
@@ -19,6 +36,14 @@ VerticalFadeFlickable {
 
     TapHandler {
         onTapped: root.focus = true
+    }
+
+    StyledText {
+        visible: root.found.length === 0
+        width: parent.width
+        horizontalAlignment: Text.AlignHCenter
+        text: Tr.tr("Nothing found")
+        color: Colours.palette.onSurfaceVariant
     }
 
     ColumnLayout {
@@ -31,17 +56,18 @@ VerticalFadeFlickable {
         Repeater {
             id: list
 
-            model: PageRegistry.pages
+            model: root.found
 
             StyledRect {
                 id: item
 
                 required property var modelData
                 required property int index
+                readonly property var page: item.modelData.page
 
-                readonly property bool isCurrentPage: index === root.nState.currentPageIdx
-                readonly property bool isCategoryStart: index === 0 || PageRegistry.pages[index - 1].category !== modelData.category
-                readonly property bool isCategoryEnd: index === list.model.length - 1 || PageRegistry.pages[index + 1].category !== modelData.category
+                readonly property bool isCurrentPage: item.modelData.at === root.nState.currentPageIdx
+                readonly property bool isCategoryStart: index === 0 || root.found[index - 1]?.page.category !== page.category
+                readonly property bool isCategoryEnd: index === list.model.length - 1 || root.found[index + 1]?.page.category !== page.category
 
                 Layout.fillWidth: true
                 Layout.topMargin: index !== 0 && isCategoryStart ? Tokens.spacing.medium : 0
@@ -71,7 +97,7 @@ VerticalFadeFlickable {
                     bottomLeftRadius: parent.bottomLeftRadius
                     bottomRightRadius: parent.bottomRightRadius
 
-                    onClicked: root.nState.currentPageIdx = item.index
+                    onClicked: root.nState.currentPageIdx = item.modelData.at
                 }
 
                 RowLayout {
@@ -94,11 +120,11 @@ VerticalFadeFlickable {
                             anchors.centerIn: parent
                             anchors.verticalCenterOffset: 1
 
-                            text: item.modelData.icon
+                            text: item.page.icon
                             color: item.isCurrentPage ? Colours.palette.onPrimary : Colours.palette.onSecondaryContainer
                             fontStyle: Tokens.font.icon.builders.medium.weight(Font.Medium).build()
                             grade: 25
-                            fill: item.modelData.noFill ? 0 : 1
+                            fill: item.page.noFill ? 0 : 1
                         }
                     }
 
@@ -108,14 +134,14 @@ VerticalFadeFlickable {
 
                         StyledText {
                             Layout.fillWidth: true
-                            text: item.modelData.label
+                            text: item.page.label
                             font: Tokens.font.body.medium
                             elide: Text.ElideRight
                         }
 
                         StyledText {
                             Layout.fillWidth: true
-                            text: item.modelData.description
+                            text: item.page.description
                             color: Colours.palette.onSurfaceVariant
                             font: Tokens.font.label.small
                             elide: Text.ElideRight

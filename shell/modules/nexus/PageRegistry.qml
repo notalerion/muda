@@ -12,6 +12,7 @@ QtObject {
             label: Tr.tr("Wallpaper & style"),
             icon: "palette",
             description: Tr.tr("Wallpaper, fonts, colours"),
+            words: Tr.tr("dark light theme blur transparency background"),
             category: "appearance"
         },
 
@@ -27,12 +28,14 @@ QtObject {
             label: Tr.tr("Network"),
             icon: "wifi",
             description: Tr.tr("Wi-Fi, ethernet, VPN"),
+            words: Tr.tr("internet ip dns proxy"),
             category: "connectivity"
         },
         {
             label: Tr.tr("Connected devices"),
             icon: "devices_other",
             description: Tr.tr("Bluetooth, pairing"),
+            words: Tr.tr("headphones controller"),
             category: "connectivity",
             noFill: true
         },
@@ -40,6 +43,7 @@ QtObject {
             label: Tr.tr("Audio"),
             icon: "volume_up",
             description: Tr.tr("App volumes, sound devices"),
+            words: Tr.tr("microphone speaker equaliser"),
             category: "connectivity"
         },
 
@@ -63,12 +67,14 @@ QtObject {
             label: Tr.tr("Panels"),
             icon: "dock_to_bottom",
             description: Tr.tr("Dashboard, taskbar, launcher, sidebar"),
+            words: Tr.tr("bar notifications lock screen tray"),
             category: "shell"
         },
         {
             label: Tr.tr("Apps"),
             icon: "apps",
             description: Tr.tr("Default apps, favourites, hidden apps"),
+            words: Tr.tr("browser terminal"),
             category: "shell"
         },
         {
@@ -81,6 +87,7 @@ QtObject {
             label: Tr.tr("Language & region"),
             icon: "globe",
             description: Tr.tr("UI language, weather location, display units"),
+            words: Tr.tr("time date keyboard layout temperature"),
             category: "shell"
         },
 
@@ -97,7 +104,7 @@ QtObject {
             id: "styles",
             label: Tr.tr("Styles"),
             icon: "widgets",
-            description: Tr.tr("Switch, mix parts, save profiles"),
+            description: Tr.tr("Themes and setups: widgets, wallpaper, colours"),
             category: "appearance"
         },
 
@@ -116,6 +123,7 @@ QtObject {
             label: Tr.tr("Devices & storage"),
             icon: "hard_drive",
             description: Tr.tr("Drives, printers, mouse, touchpad, storage"),
+            words: Tr.tr("keyboard pointer cursor lights fans special keys disk usb"),
             category: "system"
         },
 
@@ -143,6 +151,7 @@ QtObject {
             label: Tr.tr("Power"),
             icon: "coffee",
             description: Tr.tr("Keep awake: how long, screen, lid, battery"),
+            words: Tr.tr("sleep suspend charge limit"),
             category: "system"
         },
 
