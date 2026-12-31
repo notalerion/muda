@@ -33,15 +33,15 @@ PageBase {
     title: Tr.tr("Workspaces")
     isSubPage: true
 
-    MultitaskingService {
-        id: multitasking
-    }
-
     ColumnLayout {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.top: parent.top
         width: root.cappedWidth
         spacing: Tokens.spacing.extraSmall / 2
+
+        MultitaskingService {
+            id: multitasking
+        }
 
         StepperRow {
             first: true

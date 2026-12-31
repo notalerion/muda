@@ -900,7 +900,8 @@ uninstall() {
 
 # --- Safe loading ---
 # $state/starting names the release while it starts; it goes after 20 s on the screen
-# (settle), and an end in order too, whenever it comes, unless no shell lives by then (ended). Still there at the next login: that start failed, and this one goes with less.
+# (settle), and an end in order too, whenever it comes, unless no shell lives by then (ended). Still there at the next login: that start failed. The first time
+# $state/missed gets the release and everything is tried once more (the power may have gone), the second time in a row it goes with less.
 # $state/safe: level, release, reason. It stays until `muda shell retry`, another release or the try below.
 # $state/again: the release that held for 20 s with less; the next login tries everything, once: it becomes $state/tried,
 # and there is no second try until a session with everything has ended in order, or `muda shell retry`.
@@ -925,15 +926,24 @@ safer() { # release reason: one step
 
 names() { [[ $(cat "$state/$1" 2>/dev/null) == "$2" ]]; } # file release
 
-young() { (($(date +%s) - $(stat -c %Y "$1") < 25)); } # file
+young() { # file
+    local now made
+    printf -v now '%(%s)T' -1
+    made=$(stat -c %Y "$1" 2>/dev/null) || made=$now
+    ((now - made < 25))
+}
 
 # start_shell and run_shell take the file of a shell away that died. An older mark without one means that there is no
-# desktop: whoever sits before a black screen presses the power button, in order
+# desktop: whoever sits before a black screen presses the power button, in order.
+# systemd ends the programs started here too, https://www.freedesktop.org/software/systemd/man/latest/systemd.kill.html#SendSIGHUP=
 ended() {
-    local release mark=$state/starting
-    release=$(sed -n 2p "$runtime/muda-session" 2>/dev/null) || return 0
+    local release='' mark=$state/starting
+    { read -r _; read -r release; } 2>/dev/null <"$runtime/muda-session" || return 0
     if [[ -e $mark ]]; then
-        if young "$mark" || [[ $runtime/muda-shell.pid -nt $mark || $runtime/muda-shell.up -nt $mark ]]; then rm -f "$mark"; fi
+        if [[ $runtime/muda-shell.pid -nt $mark || $runtime/muda-shell.up -nt $mark ]] || young "$mark"; then
+            : >"$mark"
+            rm -f "$mark" || true
+        fi
     elif [[ $(safe_level "$release") == 0 ]]; then
         rm -f "$state/tried"
     fi
@@ -1020,9 +1030,12 @@ session() {
         if ((crashes == 0)) && [[ -e $mended ]] && [[ $mended -nt $state/mended || $state/mended -nt $mended ]] &&
             mkdir -p "$state" && touch -r "$mended" "$state/mended" 2>/dev/null &&
             [[ $mended -nt $state/starting && $mended -nt $state/safe ]]; then
-            rm -f "$state"/{starting,safe,again} || true
+            rm -f "$state"/{starting,safe,again,missed} || true
         fi
-        if names starting "$release" || ((crashes > 1)); then
+        if ((crashes == 0)) && names starting "$release" && [[ $(safe_level "$release") == 0 ]] &&
+            ! names tried "$release" && ! names missed "$release" && echo "$release" 2>/dev/null >"$state/missed"; then
+            :
+        elif names starting "$release" || ((crashes > 1)); then
             if [[ $(safe_level "$release") != 0 ]] && ! worked "$release" && back=$(go_back "$release"); then
                 release=$back
             elif ((crashes)); then
@@ -1148,7 +1161,7 @@ settle() { # process folder release
     local up=$runtime/muda-shell.up
     sleep "${MUDA_SETTLE:-20}"
     [[ $(cat "$up" 2>/dev/null) == "$1" ]] && kill -0 "$1" 2>/dev/null || return 0
-    rm -f "$state/starting"
+    rm -f "$state/starting" "$state/missed"
     [[ $(safe_level "$3") == 0 ]] || names tried "$3" || echo "$3" >"$state/again"
     if [[ $2 == "$3"/* && $(safe_level "$3") == 0 ]] && ! worked "$3"; then
         { tail -n 9 "$state/good" 2>/dev/null || true; echo "${3##*/}"; } >"$state/good.new" && mv "$state/good.new" "$state/good"
@@ -1254,7 +1267,7 @@ shell() {
     [[ $action == run || ! ${MUDA_SAFE+set} ]] || export MUDA_PROFILE=${MUDA_PROFILE_ASKED:-}
     [[ $action == run ]] || export MUDA_PROFILE_ASKED=${MUDA_PROFILE:-}
     # A shutdown: Hyprland gets the same signal and tells nobody. From the first moment on, not only once the shell runs
-    [[ $action != start && $action != run ]] || trap 'ended; exit' TERM
+    [[ $action != start && $action != run ]] || trap 'ended; exit' TERM HUP
     case $action in
         start) ;;
         run) run_shell "$2" "$3"; return ;;
@@ -1280,7 +1293,7 @@ shell() {
                 safer "$release" "you asked for it"
                 plugins_now no
             elif [[ $action == retry ]]; then
-                rm -f "$state"/{safe,again,tried} "$runtime/muda-shell.ends"
+                rm -f "$state"/{safe,again,tried,missed} "$runtime/muda-shell.ends"
                 echo "$release" >"$state/starting"
                 [[ $(built_for "$release" | head -n1) != "$(hyprland_version)" ]] || plugins_now yes
             fi

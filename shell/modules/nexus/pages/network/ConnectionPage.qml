@@ -151,19 +151,19 @@ PageBase {
     onUuidChanged: root.load()
     Component.onCompleted: root.load()
 
-    Timer {
-        running: root.visible && root.cable && root.connected
-        repeat: true
-        triggeredOnStart: true
-        interval: 5000
-        onTriggered: root.net.readUsage(root.cardId)
-    }
-
     ColumnLayout {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.top: parent.top
         width: root.cappedWidth
         spacing: Tokens.spacing.extraSmall / 2
+
+        Timer {
+            running: root.visible && root.cable && root.connected
+            repeat: true
+            triggeredOnStart: true
+            interval: 5000
+            onTriggered: root.net.readUsage(root.cardId)
+        }
 
         Group {
             first: true

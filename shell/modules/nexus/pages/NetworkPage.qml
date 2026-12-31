@@ -52,32 +52,32 @@ PageBase {
     }
     Component.onDestruction: root.net?.watch(false)
 
-    Timer {
-        running: root.asked !== ""
-        interval: 6000
-        onTriggered: root.asked = ""
-    }
-
-    Timer {
-        running: root.visible && Boolean(root.net?.wifiEnabled)
-        repeat: true
-        interval: GlobalConfig.nexus.networkRescanInterval
-        onTriggered: root.net.rescan()
-    }
-
-    Timer {
-        running: root.visible
-        repeat: true
-        triggeredOnStart: true
-        interval: 5000
-        onTriggered: root.net?.refreshVpn()
-    }
-
     ColumnLayout {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.top: parent.top
         width: root.cappedWidth
         spacing: Tokens.spacing.extraSmall / 2
+
+        Timer {
+            running: root.asked !== ""
+            interval: 6000
+            onTriggered: root.asked = ""
+        }
+
+        Timer {
+            running: root.visible && Boolean(root.net?.wifiEnabled)
+            repeat: true
+            interval: GlobalConfig.nexus.networkRescanInterval
+            onTriggered: root.net.rescan()
+        }
+
+        Timer {
+            running: root.visible
+            repeat: true
+            triggeredOnStart: true
+            interval: 5000
+            onTriggered: root.net?.refreshVpn()
+        }
 
         Group {
             first: true
