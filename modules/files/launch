@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Managed by muda modules/files. Starts Dolphin with the look of the active style, through
 # XDG_CONFIG_DIRS, XDG_DATA_DIRS and options only: the user's own files win.
+# MUDA_FILES_PROGRAM: another program in the same look (plugins/file-dialog).
 set -euo pipefail
 
 real_data="${XDG_DATA_HOME:-$HOME/.local/share}"
@@ -19,7 +20,8 @@ IFS=: read -ra dirs <<<"$PATH"
 for dir in "${dirs[@]}"; do
     [[ $dir == "$script_dir"/* ]] || path+="${path:+:}$dir"
 done
-dolphin="$(PATH="$path" type -P dolphin)" || { echo "files: Dolphin is not installed" >&2; exit 127; }
+dolphin="$(PATH="$path" type -P "${MUDA_FILES_PROGRAM:-dolphin}")" || { echo "files: Dolphin is not installed" >&2; exit 127; }
+unset MUDA_FILES_PROGRAM
 
 if [[ ! -d $cur/config ]]; then
     PATH="$path" exec "$dolphin" "$@"
@@ -46,9 +48,8 @@ target="$(readlink -- "$cur" 2>/dev/null || printf '%s' "$cur")"
 style="${target##*/}"
 if [[ $look && -r $cur/qt/styles/muda-explorer.so ]]; then
     look=(-style muda-explorer)
-    [[ $style == windows ]] || look=(-style muda-files)
     export QT_PLUGIN_PATH="$cur/qt${QT_PLUGIN_PATH:+:$QT_PLUGIN_PATH}"
-    export MUDA_FILES_UI="$cur/ui/kxmlgui5/dolphin/dolphinui.rc"
+    export MUDA_FILES_UI="$cur/ui/kxmlgui5/dolphin/dolphinui.rc" MUDA_FILES_LOOK="$cur/explorer.json"
     # Views of folders and the size of the window: apart from those of the user's own Dolphin
     view="$real_data/muda/files-$style/dolphin/view_properties/global"
     if [[ -r $cur/view.directory && ( ! -r $view/shipped || $cur/view.directory -nt $view/shipped ) ]] && ! cmp -s "$cur/view.directory" "$view/shipped"; then
@@ -58,7 +59,7 @@ if [[ $look && -r $cur/qt/styles/muda-explorer.so ]]; then
     if [[ -d $state ]] || mkdir -p "$state"; then
         export MUDA_FILES_STATE="${XDG_STATE_HOME:-}" XDG_STATE_HOME="$state" # the plugin gives the user's back
     fi
-    if [[ $style == windows ]]; then
+    if [[ -e $cur/like-explorer ]]; then
         # KDE has gaps in European Portuguese: better Brazilian words there than English ones
         [[ ${LC_ALL:-${LC_MESSAGES:-${LANG:-}}} != pt_PT* || ${LANGUAGE:-} ]] || export LANGUAGE=pt_PT:pt:pt_BR
         (($#)) || set -- recentlyused:/files # Explorer opens on Home

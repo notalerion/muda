@@ -3,14 +3,16 @@
 import QtQuick
 import Quickshell
 import Caelestia.I18n
+import qs.services
+import qs.utils
 
 Scope {
     id: root
 
-
     // "" not asked yet, "missing" (no AccountsService) or "on"
     property string state: ""
     // [{ uid, name, fullName, email, picture, admin, locked, here }], me among them
+    property var clock: null
     property var users: []
     property var me: null
     readonly property var others: root.users.filter(u => u.uid !== root.me?.uid && !(root.special.guest && u.name === "guest"))
@@ -29,16 +31,51 @@ Scope {
     property int touches: 0
     readonly property bool learning: helper.running === "finger"
     readonly property bool busy: helper.busy && helper.running !== "list" || secrets.busy
+    readonly property bool can: root.state === "on" && !root.busy
     property string error: ""
+    readonly property string trouble: root.error ? Tr.tr(root.error) : root.state === "missing" ? Tr.tr("Accounts cannot be changed here: the package accountsservice is missing or does not run.") : ""
 
-    // Opens the file dialog of the shell, which answers with chosen(path)
-    property var chooser: null
+    readonly property var fingerNames: ({
+            "right-index-finger": Tr.tr("Right index finger"),
+            "right-middle-finger": Tr.tr("Right middle finger"),
+            "right-thumb": Tr.tr("Right thumb"),
+            "left-index-finger": Tr.tr("Left index finger"),
+            "left-middle-finger": Tr.tr("Left middle finger"),
+            "left-thumb": Tr.tr("Left thumb"),
+            "right-ring-finger": Tr.tr("Right ring finger"),
+            "right-little-finger": Tr.tr("Right little finger"),
+            "left-ring-finger": Tr.tr("Left ring finger"),
+            "left-little-finger": Tr.tr("Left little finger")
+        })
+    readonly property string freeFinger: Object.keys(root.fingerNames).find(f => !(root.fingers ?? []).includes(f)) ?? ""
+
     // Moves and zooms a picture in its round frame: source, zoom, save(done)
     readonly property string cropper: Qt.resolvedUrl("PhotoCrop.qml").toString()
 
     // A picture to crop: from the file dialog or the camera
     signal chosen(path: string)
     signal pictureChanged
+
+    function called(user: var): string {
+        return user?.fullName || user?.name || "";
+    }
+
+    function about(user: var): var {
+        return [user.name, user.admin ? Tr.tr("Administrator") : Tr.tr("Local account"), user.here ? Tr.tr("Signed in") : ""].filter(Boolean);
+    }
+
+    function pictureOf(user: var): string {
+        return Paths.address(user?.picture ?? "");
+    }
+
+    // The rule of NAME in accounts.py
+    function nameAllowed(name: string): bool {
+        return /^[a-z_][a-z0-9_-]{0,30}$/.test(name);
+    }
+
+    function nameFrom(fullName: string): string {
+        return fullName.trim().split(/\s+/)[0].normalize("NFD").toLowerCase().replace(/[^a-z0-9_-]/g, "").replace(/^[^a-z_]+/, "").slice(0, 31);
+    }
 
     function refresh(): void {
         helper.call(["list"], said => {
@@ -67,8 +104,11 @@ Scope {
     }
 
     function setName(text: string): void {
-        if (root.me)
-            root.change(["name", root.me.uid, text], null);
+        const name = text.trim();
+        if (!root.me || name === "" || name === root.me.fullName)
+            return;
+        root.me = Object.assign({}, root.me, { fullName: name });
+        root.change(["name", root.me.uid, name], null);
     }
 
     function setEmail(text: string): void {
@@ -81,8 +121,19 @@ Scope {
         root.change(["picture", file], () => root.pictureChanged());
     }
 
+    // crop: PhotoCrop.qml. A cut that fails leaves the old picture
+    function savePicture(crop: var, done: var): void {
+        crop.save(file => {
+            if (file !== "")
+                root.setPicture(file);
+            else
+                root.error = "This picture cannot be read";
+            done();
+        });
+    }
+
     function choosePicture(): void {
-        root.chooser?.();
+        FilePick.picture(Tr.tr("Choose a picture"), false, path => root.chosen(path));
     }
 
     function takePhoto(): void {
@@ -170,7 +221,7 @@ Scope {
     }
 
     function hourText(minute: int): string {
-        return minute === 1440 ? "24:00" : new Date(2000, 0, 1, Math.floor(minute / 60), minute % 60).toLocaleTimeString(Qt.locale(), Locale.ShortFormat);
+        return minute === 1440 && !root.clock?.twelve ? "24:00" : root.clock?.time(new Date(2000, 0, 1, 0, minute)) ?? "";
     }
 
     function addFinger(name: string): void {
@@ -186,15 +237,20 @@ Scope {
         root.change(["finger", "remove", name], null);
     }
 
-    // done({ ok, error, disk }); disk: why that of the disk is still the old one. The passwords go to stdin of the helper and are not kept
-    function changePassword(old: string, next: string, disk: bool, done: var): void {
-        root.tell(["password"], { old: old, new: next, disk: disk }, done);
+    // word: { old, new, again, disk }; done({ ok, error, again, disk }); again: that field is the wrong one; disk: why that of the
+    // disk is still the old one. The passwords go to stdin of the helper and are not kept
+    function changePassword(word: var, done: var): void {
+        if (word.new !== word.again)
+            return done({ ok: false, again: true, error: Tr.tr("The new passwords are not the same") });
+        root.tell(["password"], { old: word.old, new: word.new, disk: word.disk && Boolean(root.login.disk) }, done);
     }
 
-    // left: the account is made, this is what did not go with it
-    function add(name: string, fullName: string, password: string, admin: bool, done: var): void {
+    // person: { name, fullName, password, again, admin }. left: the account is made, this is what did not go with it
+    function add(person: var, done: var): void {
+        if (person.password !== person.again)
+            return done({ ok: false, again: true, error: Tr.tr("The passwords are not the same") });
         root.error = "";
-        root.tell(["add"], { name: name, fullName: fullName, password: password, admin: admin }, said => {
+        root.tell(["add"], { name: person.name, fullName: person.fullName.trim(), password: person.password, admin: person.admin }, said => {
             root.error = said.left ?? "";
             done(said);
         });

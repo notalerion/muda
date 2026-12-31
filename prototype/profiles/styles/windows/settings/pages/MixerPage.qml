@@ -2,6 +2,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import Quickshell
 
 Page {
     id: root
@@ -13,15 +14,8 @@ Page {
 
     readonly property var sound: root.services?.sound ?? null
     readonly property var sounds: root.services?.sounds ?? null
-    property var held: null
 
-    onSoundChanged: {
-        if (root.sound && !root.held) {
-            root.held = root.sound;
-            root.held.hold(true);
-        }
-    }
-    Component.onDestruction: root.held?.hold(false)
+    holds: root.sound
 
     Heading {
         page: root
@@ -32,7 +26,7 @@ Page {
         page: root
         icon: "speaker"
         title: root.tr("Output device")
-        choices: root.outputs.map(d => ({ text: d.name, value: d.id }))
+        choices: root.audio?.choices(root.outputs) ?? []
         value: root.outputs.find(d => d.isDefault)?.id ?? null
         otherText: root.tr("No output device found")
         onPicked: v => root.audio.setSink(v)
@@ -41,7 +35,7 @@ Page {
         page: root
         icon: "mic"
         title: root.tr("Input device")
-        choices: root.inputs.map(d => ({ text: d.name, value: d.id }))
+        choices: root.audio?.choices(root.inputs) ?? []
         value: root.inputs.find(d => d.isDefault)?.id ?? null
         otherText: root.tr("No input device found")
         onPicked: v => root.audio.setSource(v)
@@ -94,19 +88,20 @@ Page {
         onMoved: v => root.sound.setEvents(v, false)
     }
     Repeater {
-        // By number: the row stays while its volume is dragged
-        model: root.streams.length
+        model: ScriptModel {
+            values: root.streams
+        }
 
         Expander {
             id: row
 
-            required property int index
-            readonly property var stream: root.streams[row.index] ?? null
+            required property var modelData
+            readonly property var stream: row.modelData
             readonly property var route: root.sound?.stream(row.stream?.id ?? "") ?? null
-            readonly property bool records: row.route?.kind === "in"
+            readonly property bool records: row.stream?.plays === false
 
             page: root
-            picture: root.services?.apps?.iconForAny([row.stream?.name ?? ""]) ?? ""
+            picture: root.services?.apps?.iconForAny([row.stream?.iconName, row.stream?.name]) ?? ""
             icon: "apps"
             title: row.stream?.name ?? ""
             sub: row.records ? root.tr("Uses the microphone") : ""
@@ -117,7 +112,7 @@ Page {
                 title: root.tr("Volume")
                 to: Math.round((root.sys?.maxVolume ?? 1) * 100)
                 value: Math.round((row.stream?.volume ?? 0) * 100)
-                onPicked: v => root.audio.setStreamVolume(row.stream.id, v / 100)
+                onPicked: v => row.stream.setVolume(v / 100)
             }
             InnerRow {
                 page: root
@@ -129,14 +124,14 @@ Page {
                     anchors.rightMargin: 16
                     anchors.verticalCenter: parent.verticalCenter
                     on: Boolean(row.stream?.muted)
-                    onMoved: root.audio.toggleStreamMute(row.stream.id)
+                    onMoved: row.stream.toggleMute()
                 }
             }
             InnerCombo {
                 page: root
                 visible: row.route !== null
                 title: row.records ? root.tr("Input device") : root.tr("Output device")
-                choices: [{ text: root.tr("Default"), value: "" }, ...(row.records ? root.inputs : root.outputs).map(d => ({ text: d.name, value: d.id }))]
+                choices: [{ text: root.tr("Default"), value: "" }, ...root.audio.choices(root.audio.devicesFor(row.stream))]
                 value: row.route?.pinned ? row.route.device : ""
                 onPicked: v => root.sound.move(row.stream.id, v)
             }

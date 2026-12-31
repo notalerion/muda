@@ -3,6 +3,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import qs.pieces
 import "../../../styles/windows"
 
 WKeyPanel {
@@ -12,17 +13,11 @@ WKeyPanel {
 
     slot: "emoji"
     keyboard: !root.source.busy
-    onOpenChanged: root.open ? root.source.load() : root.source.forget()
 
     card: Rectangle {
         id: panel
 
-        property string tab: "emoji"
-        readonly property int columns: panel.tab === "kaomoji" && search.text === "" ? 2 : 8
-        readonly property var lines: root.source.lines(panel.tab, search.text, panel.columns)
-        property var place: ({ line: 0, at: 0 })
-        readonly property var chosen: panel.lines[panel.place.line]?.items[panel.place.at] ?? null
-        readonly property var groups: panel.tab !== "emoji" || search.text !== "" ? [] : [
+        readonly property var groups: choice.tab !== "emoji" || choice.searching ? [] : [
             { icon: "history", title: "Recently used" }, { icon: "emoji", title: "Smileys & Emotion" }, { icon: "person", title: "People & Body" },
             { icon: "animal", title: "Animals & Nature" }, { icon: "food", title: "Food & Drink" }, { icon: "vehicle", title: "Travel & Places" },
             { icon: "trophy", title: "Activities" }, { icon: "lightbulb", title: "Objects" }, { icon: "heart", title: "Symbols" }, { icon: "flag", title: "Flags" }
@@ -31,21 +26,22 @@ WKeyPanel {
         readonly property string group: {
             const top = Math.max(0, list.indexAt(10, list.contentY + 20));
             for (let i = top; i >= 0; i--) {
-                if (panel.lines[i]?.title)
-                    return panel.lines[i].title;
+                if (choice.lines[i]?.title)
+                    return choice.lines[i].title;
             }
             return "";
         }
 
-        function start(): void {
-            const first = root.source.moved(panel.lines, { line: -1, at: 0 }, 0, 1);
-            panel.place = first.line < 0 ? { line: 0, at: 0 } : first;
-            list.positionViewAtBeginning();
-        }
+        EmojiChoice {
+            id: choice
 
-        function go(dx: int, dy: int): void {
-            panel.place = root.source.moved(panel.lines, panel.place, dx, dy);
-            list.positionViewAtIndex(panel.place.line, ListView.Contain);
+            source: root.source
+            field: search
+            list: list
+            emojiInLine: 8
+            facesInLine: 2
+            tabTurns: false
+            onDone: root.dismiss()
         }
 
         implicitWidth: 360
@@ -53,21 +49,7 @@ WKeyPanel {
         width: 360
         height: 420
         color: Looks.colors.bgPanelBody
-        onLinesChanged: Qt.callLater(panel.start)
-        Component.onCompleted: search.forceActiveFocus()
-
-        Keys.onPressed: event => {
-            event.accepted = true;
-            if (event.key === Qt.Key_Escape)
-                root.dismiss();
-            else if (event.key === Qt.Key_Up || event.key === Qt.Key_Down)
-                panel.go(0, event.key === Qt.Key_Up ? -1 : 1);
-            else if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && panel.chosen) {
-                root.source.write(panel.chosen);
-                root.dismiss();
-            } else
-                event.accepted = false;
-        }
+        Keys.onPressed: event => choice.press(event)
 
         Row {
             x: 8
@@ -75,22 +57,19 @@ WKeyPanel {
             spacing: 4
 
             Repeater {
-                model: [{ id: "emoji", icon: "emoji", text: "Emoji" }, { id: "kaomoji", icon: "kaomoji", text: "Kaomoji" }, { id: "symbols", icon: "math-symbols", text: "Symbols" }]
+                model: choice.tabs
 
                 WPanelIconButton {
                     id: tab
 
                     required property var modelData
 
-                    iconName: tab.modelData.icon
+                    iconName: tab.modelData.id === "symbols" ? "math-symbols" : tab.modelData.id
                     iconSize: 20
-                    onClicked: {
-                        search.text = "";
-                        panel.tab = tab.modelData.id;
-                    }
+                    onClicked: choice.show(tab.modelData.id)
 
                     Rectangle {
-                        visible: panel.tab === tab.modelData.id
+                        visible: choice.tab === tab.modelData.id
                         anchors.horizontalCenter: parent.horizontalCenter
                         anchors.bottom: parent.bottom
                         width: 16
@@ -127,9 +106,7 @@ WKeyPanel {
             focus: true
             leftPadding: 34
             placeholderText: root.tr("Search emoji and symbols")
-            // Left and right belong to the emoji
-            Keys.onLeftPressed: panel.go(-1, 0)
-            Keys.onRightPressed: panel.go(1, 0)
+            Keys.onPressed: event => choice.press(event)
 
             FluentIcon {
                 x: 10
@@ -142,7 +119,7 @@ WKeyPanel {
 
         WText {
             anchors.centerIn: list
-            visible: search.text !== "" && panel.lines.length === 0
+            visible: choice.unmatched
             text: root.tr("Nothing found")
             color: Looks.colors.subfg
         }
@@ -159,7 +136,7 @@ WKeyPanel {
             }
             clip: true
             boundsBehavior: Flickable.StopAtBounds
-            model: panel.lines
+            model: choice.lines
 
             delegate: Item {
                 id: line
@@ -186,13 +163,13 @@ WKeyPanel {
 
                         required property var modelData
                         required property int index
-                        readonly property bool current: panel.place.line === line.index && panel.place.at === cell.index
+                        readonly property bool current: choice.isAt(line.index, cell.index)
 
-                        x: cell.index * line.width / panel.columns + 1
-                        width: line.width / panel.columns - 2
+                        x: cell.index * line.width / choice.columns + 1
+                        width: line.width / choice.columns - 2
                         height: 40
                         radius: Looks.radius.medium
-                        color: area.pressed ? Looks.colors.bg2Active : area.containsMouse ? Looks.colors.bg2Hover : panel.columns === 2 ? Looks.colors.bg2 : "transparent"
+                        color: area.pressed ? Looks.colors.bg2Active : area.containsMouse ? Looks.colors.bg2Hover : choice.faces ? Looks.colors.bg2 : "transparent"
                         border.width: cell.current ? 2 : 0
                         border.color: Looks.colors.fg
 
@@ -204,7 +181,7 @@ WKeyPanel {
                             text: cell.modelData[0]
                             textFormat: Text.PlainText
                             color: Looks.colors.fg
-                            font.pixelSize: panel.columns === 2 ? 13 : 24
+                            font.pixelSize: choice.faces ? 13 : 24
                         }
 
                         MouseArea {
@@ -212,7 +189,7 @@ WKeyPanel {
 
                             anchors.fill: parent
                             hoverEnabled: true
-                            onEntered: panel.place = { line: line.index, at: cell.index }
+                            onPositionChanged: choice.place = { line: line.index, at: cell.index }
                             onClicked: root.source.write(cell.modelData)
                         }
                     }
@@ -231,7 +208,7 @@ WKeyPanel {
                 anchors.centerIn: parent
 
                 Repeater {
-                    model: panel.groups.filter(g => g.icon !== "history" || root.source.recent.length > 0)
+                    model: panel.groups.filter(group => choice.lines.some(line => line.title === group.title))
 
                     WPanelIconButton {
                         id: jump
@@ -242,7 +219,7 @@ WKeyPanel {
                         implicitHeight: 34
                         iconName: jump.modelData.icon
                         iconSize: 18
-                        onClicked: list.positionViewAtIndex(panel.lines.findIndex(l => l.title === jump.modelData.title), ListView.Beginning)
+                        onClicked: list.positionViewAtIndex(choice.lines.findIndex(l => l.title === jump.modelData.title), ListView.Beginning)
 
                         Rectangle {
                             visible: panel.group === jump.modelData.title
@@ -267,7 +244,7 @@ WKeyPanel {
                 width: parent.width - 32
                 visible: panel.groups.length === 0
                 elide: Text.ElideRight
-                text: panel.chosen?.[1] ?? ""
+                text: choice.chosen?.[1] ?? ""
                 color: Looks.colors.subfg
             }
         }

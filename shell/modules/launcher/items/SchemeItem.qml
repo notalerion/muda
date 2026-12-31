@@ -10,6 +10,10 @@ Item {
     required property Schemes.Scheme modelData
     required property var list
 
+    function launch(): void {
+        root.modelData?.onClicked(root.list);
+    }
+
     implicitHeight: Tokens.sizes.launcher.itemHeight
 
     anchors.left: parent?.left
@@ -25,7 +29,7 @@ Item {
 
     StateLayer {
         radius: Tokens.rounding.large
-        onClicked: root.modelData?.onClicked(root.list)
+        onClicked: root.launch()
     }
 
     Item {

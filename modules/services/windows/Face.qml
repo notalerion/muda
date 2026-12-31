@@ -14,17 +14,12 @@ Skin {
     readonly property color content: look.sheet
     readonly property color strip: look.content
     readonly property color card: look.card
-    readonly property color cardStroke: dark ? "#1affffff" : "#0f000000"
+    readonly property color cardStroke: look.shade("cardLine", "#1affffff", "#0f000000")
     readonly property color line: Qt.alpha(look.text, 0.1)
     readonly property color selection: Qt.tint(look.content, Qt.alpha(look.accentColor, 0.14))
     readonly property color control: look.control
     readonly property color controlHover: Qt.tint(look.control, Qt.alpha(look.text, 0.03))
     readonly property color controlStroke: look.cardLine
-    // Heat behind the numbers, as in Task Manager
-    readonly property var heat: (dark ? [0.16, 0.34, 0.5, 0.66, 0.82] : [0.09, 0.22, 0.36, 0.5, 0.66]).map(a => {
-        const c = Qt.color(root.dark ? "#0078d4" : "#4a5fc0"), b = root.content;
-        return Qt.rgba(b.r + (c.r - b.r) * a, b.g + (c.g - b.g) * a, b.b + (c.b - b.b) * a, 1);
-    })
 
     readonly property bool roomy: width >= 1080
     property int navWish: -1               // what the menu button said: 1 open, 0 closed
@@ -728,7 +723,7 @@ Skin {
                         y: 4
                         width: parent.width - 24
                         height: 1
-                        color: root.dark ? "#1affffff" : "#14000000"
+                        color: root.look.shade("line", "#1affffff", "#14000000")
                     }
                 }
 

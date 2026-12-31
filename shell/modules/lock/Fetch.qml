@@ -2,7 +2,6 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
-import Quickshell.Services.UPower
 import Caelestia
 import Caelestia.Config
 import Caelestia.I18n
@@ -94,7 +93,7 @@ StyledRect {
                 Repeater {
                     model: {
                         const items = [];
-                        const hasBatt = UPower.displayDevice.isLaptopBattery;
+                        const hasBatt = Power.hasBattery;
                         const rHeight = root.rootHeight;
 
                         if (!hasBatt && rHeight > Tokens.sizes.lock.fetch4LinesHeight)
@@ -113,10 +112,9 @@ StyledRect {
                         items.push(Tr.tr("UP  : %1").arg(SysInfo.uptime));
 
                         if (hasBatt) {
-                            const charging = [UPowerDeviceState.Charging, UPowerDeviceState.FullyCharged, UPowerDeviceState.PendingCharge].includes(UPower.displayDevice.state);
                             const pct = Reserve.percent;
                             // TRANSLATORS: keep the label padded to 4 chars, (+) marks charging
-                            items.push(Reserve.on ? Tr.tr("BATT: %1").arg(Reserve.leftText) : charging ? Tr.tr("BATT: (+) %1%").arg(pct) : Tr.tr("BATT: %1%").arg(pct));
+                            items.push(Reserve.on ? Tr.tr("BATT: %1").arg(Reserve.leftText) : Power.charging ? Tr.tr("BATT: (+) %1%").arg(pct) : Tr.tr("BATT: %1%").arg(pct));
                         }
 
                         return items;

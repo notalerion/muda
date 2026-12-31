@@ -10,26 +10,15 @@ Page {
     readonly property var care: root.services?.care ?? null
     property string kind: "disk"
     property string disk: ""
-    readonly property bool far: root.kind === "server" || root.kind === "share"
-    readonly property bool complete: password.text.length >= 8 && password.text === twice.text && (root.kind === "disk" ? root.disk !== "" : root.kind === "folder" ? path.text.startsWith("/") : host.text !== "" && (root.kind !== "share" || share.text !== ""))
+    readonly property bool far: Boolean(root.care?.isFar(root.kind))
+    readonly property var form: ({ kind: root.kind, uuid: root.disk, path: path.text, folder: folder.text, user: user.text, host: host.text, share: share.text, password: password.text, twice: twice.text, secret: secret.text })
+    readonly property bool complete: Boolean(root.care?.fits(root.form))
 
     Component.onCompleted: root.care?.loadBackup()
 
     function send(): void {
-        if (!root.complete || root.care.connecting)
-            return;
-        const disk = root.care.backup.disks.find(d => d.uuid === root.disk);
-        root.care.connect({
-            kind: root.kind,
-            uuid: root.disk,
-            name: disk?.name ?? "",
-            path: root.far ? folder.text : path.text,
-            user: user.text,
-            host: host.text,
-            share: share.text
-        }, password.text, secret.text, () => {
+        root.care.connect(root.form, () => {
             password.text = twice.text = secret.text = "";
-            root.care.start();
             root.nState.goBack();
         });
     }
@@ -57,7 +46,7 @@ Page {
 
             page: root
             title: modelData.name
-            sub: modelData.mount ? root.tr("%1 free of %2").arg(root.care.size(modelData.free)).arg(root.care.size(modelData.size)) : root.care.size(modelData.size)
+            sub: root.care.diskText(modelData)
             on: root.disk === modelData.uuid
             onClicked: root.disk = modelData.uuid
         }

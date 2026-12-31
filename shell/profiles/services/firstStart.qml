@@ -28,6 +28,7 @@ Scope {
     property string progress: ""
     property string error: ""
     property bool installed: false
+    readonly property string programsText: root.error || (root.installing ? root.progress || Tr.tr("Installing...") : root.installed ? Tr.tr("Installed") : "")
 
     function show(): void {
         root.open = true;
@@ -37,7 +38,12 @@ Scope {
         kept.change(part);
     }
 
-    // Closed on the way: it does not come back by itself
+    // Closed on the way: it does not come back by itself, and opened again it goes on where it was
+    function close(): void {
+        root.open = false;
+        root.save({ wanted: false, done: true });
+    }
+
     function finish(): void {
         root.open = false;
         root.save({ wanted: false, done: true, step: "", answered: undefined });

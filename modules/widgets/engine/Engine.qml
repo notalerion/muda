@@ -53,7 +53,7 @@ Scope {
     function raise(key: string): void {
         const i = root.item(key);
         if (i?.desktop && root.desktopKeys[root.desktopKeys.length - 1] !== key)
-            root.change(key, { desktop: Object.assign({}, i.desktop, { order: root.above(root.items) }) });
+            root.write(root.changed(root.items, key, { desktop: Object.assign({}, i.desktop, { order: root.above(root.items) }) }));
     }
 
     readonly property Look look: Look {
@@ -81,6 +81,10 @@ Scope {
         return w?.free ? Qt.size(w.width * (w.grid || 1), w.height * (w.grid || 1)) : Qt.size(root.look.cardWidth, root.look.heightOf(size));
     }
 
+    function sizeText(size: string): string {
+        return ({ small: root.tr("Small"), medium: root.tr("Medium"), large: root.tr("Large") })[size] ?? size;
+    }
+
     function item(key: string): var {
         return root.items.find(i => i.key === key) ?? null;
     }
@@ -92,9 +96,15 @@ Scope {
         return out;
     }
 
-    function keep(items: var): void {
+    function write(items: var): void {
         root.items = items;
         kept.change({ items });
+    }
+
+    function keep(items: var): void {
+        if (root.arranging)
+            root.before = [...root.before.slice(-29), root.items];
+        root.write(items);
     }
 
     function change(key: string, what: var): void {
@@ -145,8 +155,6 @@ Scope {
         const i = root.item(key);
         if (!i)
             return;
-        if (root.arranging)
-            root.remember();
         root.change(key, { settings: Object.assign({}, i.settings, { [name]: value }) });
     }
 
@@ -167,14 +175,10 @@ Scope {
         root.arranging = on && root.ready && !root.locked;
     }
 
-    function remember(): void {
-        root.before = [...root.before.slice(-29), root.items];
-    }
-
     function undo(): void {
         if (root.before.length === 0)
             return;
-        root.keep(root.before[root.before.length - 1]);
+        root.write(root.before[root.before.length - 1]);
         root.before = root.before.slice(0, -1);
     }
 
@@ -240,11 +244,11 @@ Scope {
         root.roomsBefore = Object.assign({}, root.roomsBefore, root.rooms);
         if (next.every((i, n) => i === root.items[n]))
             return;
-        root.keep(next);
+        root.write(next);
     }
 
     function settledOn(screen: string): var {
-        return root.items.map(i => i.desktop?.home && i.desktop.screen === screen ? Object.assign({}, i, { desktop: Places.settled(i.desktop, root.rooms[screen]) }) : i);
+        return !root.rooms[screen] ? root.items : root.items.map(i => i.desktop?.home && i.desktop.screen === screen ? Object.assign({}, i, { desktop: Places.settled(i.desktop, root.rooms[screen]) }) : i);
     }
 
     function joined(items: var, id: string, size: string, screen: string, at: var): var {
@@ -262,15 +266,39 @@ Scope {
         return next[next.length - 1].key;
     }
 
-    // dress ("card", "glass", "bare"), zoom, screen
+    function placeOf(key: string): var {
+        return Places.shown(root.item(key)?.desktop, Quickshell.screens.map(s => s.name));
+    }
+
+    function stand(key: string, what: var): void {
+        const d = root.item(key)?.desktop;
+        const room = root.rooms[d?.screen];
+        if (d && room)
+            root.keep(root.changed(root.settledOn(d.screen), key, { desktop: Places.settled(Object.assign({}, d, what), room) }));
+        else if (d)
+            root.change(key, { desktop: Object.assign({}, d, { order: what.order ?? d.order, guest: Places.guest(Object.assign({}, root.placeOf(key), what)) }) });
+    }
+
+    function place(key: string, x: real, y: real): void {
+        root.stand(key, { x: Math.round(x), y: Math.round(y), fixed: undefined, order: root.above(root.items) });
+    }
+
+    // dress ("card", "glass", "bare"), effect, zoom, fixed
     function wear(key: string, what: var): void {
         const d = root.item(key)?.desktop;
-        if (!d)
+        if ("zoom" in what || ("fixed" in what && !root.rooms[d?.screen]))
+            root.stand(key, what);
+        else if (d)
+            root.change(key, { desktop: Object.assign({}, d, what) });
+    }
+
+    function send(key: string, screen: string): void {
+        const d = root.item(key)?.desktop;
+        const room = root.rooms[screen];
+        if (!d || !room)
             return;
-        if (!("zoom" in what || "screen" in what))
-            return root.change(key, { desktop: Object.assign({}, d, what) });
-        const desktop = Object.assign({}, "screen" in what ? Places.moved(Object.assign({}, d, { room: root.rooms[d.screen] }), root.rooms[what.screen]) : d, what);
-        root.keep(root.changed(root.settledOn(d.screen), key, { desktop: Places.settled(desktop, root.rooms[desktop.screen]) }));
+        const there = Places.moved(Object.assign({}, d, { room: root.rooms[d.screen] ?? d.room }), room);
+        root.keep(root.changed(root.settledOn(d.screen), key, { desktop: Places.settled(Object.assign(there, { screen, guest: undefined }), room) }));
     }
 
     // Version 1 kept "undefined" as the style of a layout chosen by hand, and nothing of it was seen
@@ -303,14 +331,6 @@ Scope {
             root.change(key, { desktop: null });
         else
             root.forget(key);
-    }
-
-    function place(key: string, x: real, y: real): void {
-        const d = root.item(key)?.desktop;
-        if (!d)
-            return;
-        const desktop = Object.assign({}, d, { x: Math.round(x), y: Math.round(y), fixed: undefined, order: root.above(root.items) });
-        root.keep(root.changed(root.settledOn(d.screen), key, { desktop: Places.settled(desktop, root.rooms[d.screen]) }));
     }
 
     function spot(desktop: var, width: real, height: real, room: size): point {

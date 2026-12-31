@@ -29,7 +29,7 @@ Rectangle {
     implicitHeight: 32
     radius: 4
     color: ui.control
-    border.color: wrong ? "#c42b1c" : ui.stroke
+    border.color: wrong ? ui.look.shade("bad", "#c42b1c", "#c42b1c") : ui.stroke
 
     Rectangle {
         readonly property bool written: input.activeFocus && !input.readOnly

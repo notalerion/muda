@@ -33,13 +33,13 @@ Column {
         return comps.join(Tr.trCtx(", ", "duration component separator"));
     }
 
-    function powerProfileToString(p: int): string {
-        switch (p) {
-        case PowerProfile.Balanced:
+    function powerProfileToString(mode: string): string {
+        switch (mode) {
+        case "balanced":
             return Tr.trCtx("Balanced", "power profile");
-        case PowerProfile.Performance:
+        case "performance":
             return Tr.trCtx("Performance", "power profile");
-        case PowerProfile.PowerSaver:
+        case "power-saver":
             return Tr.trCtx("Power saver", "power profile");
         default:
             return Tr.trCtx("Unknown", "power profile");
@@ -139,7 +139,7 @@ Column {
         text: {
             const dev = UPower.displayDevice;
             if (!dev.isLaptopBattery)
-                return Tr.tr("Power profile: %1").arg(root.powerProfileToString(Power.hasProfiles ? PowerProfiles.profile : PowerProfile.Balanced));
+                return Tr.tr("Power profile: %1").arg(root.powerProfileToString(Power.mode));
 
             if (UPower.onBattery) {
                 const time = root.formatSeconds(Reserve.secondsLeft);
@@ -225,15 +225,8 @@ Column {
     StyledRect {
         id: profiles
 
-        visible: Power.hasProfiles && !Reserve.on // the least the computer can do is set already
-        property string current: {
-            const p = Power.hasProfiles ? PowerProfiles.profile : PowerProfile.Balanced;
-            if (p === PowerProfile.PowerSaver)
-                return saver.icon;
-            if (p === PowerProfile.Performance)
-                return perf.icon;
-            return balance.icon;
-        }
+        visible: Power.hasModes && !Reserve.on // the least the computer can do is set already
+        readonly property string current: Power.mode === "power-saver" ? saver.icon : Power.mode === "performance" ? perf.icon : balance.icon
 
         anchors.horizontalCenter: parent.horizontalCenter
 
@@ -286,7 +279,7 @@ Column {
             anchors.left: parent.left
             anchors.leftMargin: Tokens.padding.extraSmall
 
-            profile: PowerProfile.PowerSaver
+            mode: "power-saver"
             icon: "energy_savings_leaf"
         }
 
@@ -295,7 +288,7 @@ Column {
 
             anchors.centerIn: parent
 
-            profile: PowerProfile.Balanced
+            mode: "balanced"
             icon: "balance"
         }
 
@@ -306,7 +299,7 @@ Column {
             anchors.right: parent.right
             anchors.rightMargin: Tokens.padding.extraSmall
 
-            profile: PowerProfile.Performance
+            mode: "performance"
             icon: "rocket_launch"
         }
     }
@@ -323,7 +316,7 @@ Column {
 
     component Profile: Item {
         required property string icon
-        required property int profile
+        required property string mode
 
         implicitWidth: icon.implicitHeight + Tokens.padding.small
         implicitHeight: icon.implicitHeight + Tokens.padding.small
@@ -331,7 +324,7 @@ Column {
         StateLayer {
             radius: Tokens.rounding.full
             color: profiles.current === parent.icon ? Colours.palette.onPrimary : Colours.palette.onSurface
-            onClicked: PowerProfiles.profile = parent.profile
+            onClicked: Power.setMode(parent.mode)
         }
 
         MaterialIcon {

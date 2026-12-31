@@ -23,6 +23,7 @@ FloatingWindow {
     readonly property real clear: look.clear // of the window's own colour, when the style blurs behind windows
     default property alias body: body.data
     readonly property alias overlay: overlay
+    readonly property alias look: look
 
     readonly property color accentColor: look.accentColor
     readonly property color accentInk: look.accentInk
@@ -37,7 +38,7 @@ FloatingWindow {
     readonly property color menu: look.menu
     readonly property color stroke: look.stroke
     readonly property color control: look.control
-    readonly property string font: Glyphs.uiFont
+    readonly property string font: look.font
 
     function time(ms: real): int {
         return look.time(ms);
@@ -56,7 +57,7 @@ FloatingWindow {
     Look {
         id: look
 
-        name: "windows"
+        drawnFor: "windows"
     }
 
     Loader {

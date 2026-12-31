@@ -19,6 +19,7 @@ import os
 import re
 import shutil
 import stat
+import subprocess
 import sys
 import tempfile
 from collections.abc import Callable, Iterable, Iterator
@@ -79,6 +80,72 @@ def owned(base: Path, *parts: str) -> Path:
         if folder.is_symlink():
             raise ValueError(f"refusing to write through symlink: {folder}")
     return folder
+
+
+def styles_of(asked: dict[str, Any]) -> list[str]:
+    """The worn style, then the one it extends; empty for "default", which is no style. By hand a hook may hear only `profile`"""
+    named = asked["styles"] if isinstance(asked.get("styles"), list) else [asked.get("profile"), asked.get("fallback")]
+    return [name for name in dict.fromkeys(filter(is_safe_name, named)) if name != "default"]
+
+
+def first_with(styles: Iterable[str], has: Callable[[str], Any]) -> str:
+    """The first of `styles` that has what is asked for, "" where none has it"""
+    return next(filter(has, styles), "")
+
+
+def profile_says(styles: Iterable[str], part: str) -> dict[str, Any]:
+    """What the profile file of the first style that says something about `part` has there; empty where none does"""
+    def said(style: str) -> dict[str, Any]:
+        found = (read_json(Path(__file__).resolve().parents[1] / "themes" / "profiles" / f"{style}.json") or {}).get(part)
+        return found if isinstance(found, dict) else {}
+
+    style = first_with(styles, said)
+    return said(style) if style else {}
+
+
+TERMINAL_COLOURS = Path(__file__).resolve().parent / "terminal" / "kitty" / "themes"
+
+
+def terminal_colours(styles: Iterable[str], mode: str, folder: Path = TERMINAL_COLOURS) -> Path | None:
+    """The kitty theme of the first style that has one: the only place where terminal colours are written down"""
+    style = first_with(styles, lambda name: (folder / f"{name}.conf").is_file())
+    light = folder / f"{style}-light.conf"
+    if mode == "light" and light.is_file():
+        return light
+    return folder / f"{style}.conf" if style else None
+
+
+def installed_font(names: Iterable[str], usual: str) -> str:
+    for name in names:
+        with contextlib.suppress(OSError, subprocess.SubprocessError):
+            if subprocess.run(["fc-list", f":family={name}", "family"], capture_output=True, text=True, timeout=5).stdout.strip():
+                return name
+    return usual
+
+
+def catches(pid: int | str, number: int) -> bool:
+    try:
+        caught = re.search(r"^SigCgt:\s*(\w+)", Path(f"/proc/{pid}/status").read_text(errors="replace"), re.MULTILINE)
+    except OSError:
+        return False
+    return caught is not None and bool(int(caught[1], 16) >> (number - 1) & 1)
+
+
+def signal_open(names: tuple[str, ...], number: int) -> None:
+    """To the programs of this session that read their config again on it; one that still starts does not catch it and would end"""
+    def session(env: Any) -> list[str]:
+        return [env.get("XDG_RUNTIME_DIR", ""), env.get("WAYLAND_DISPLAY", ""), env.get("XDG_CONFIG_HOME") or f"{env.get('HOME', '')}/.config"]
+
+    for entry in Path("/proc").glob("[0-9]*"):
+        try:
+            if entry.stat().st_uid != os.getuid() or (entry / "comm").read_text(errors="replace").strip() not in names:
+                continue
+            said = (entry / "environ").read_bytes().decode("utf-8", "surrogateescape").split("\0")
+            theirs = session(dict(item.split("=", 1) for item in said if "=" in item))
+            if all(not own or own == other for own, other in zip(session(os.environ), theirs)) and catches(entry.name, number):
+                os.kill(int(entry.name), number)
+        except OSError:
+            continue
 
 
 def clamp(value: Any, lowest: float, highest: float, usual: Any) -> Any:
@@ -338,5 +405,5 @@ def run(name: str, **actions: Callable[[dict[str, Any]], None]) -> None:
         raise SystemExit(2)
     try:
         action(asked_on_stdin())
-    except (OSError, ValueError, KeyError) as error:
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
         raise SystemExit(f"{name}: {error}") from None

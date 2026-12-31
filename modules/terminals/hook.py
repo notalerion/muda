@@ -38,21 +38,16 @@ def output(*command):
         return ""
 
 
-def palette(style, mode):
-    folder = HERE.parent / "terminal/kitty/themes"
-    for name in ([f"{style}-light"] if mode == "light" else []) + [style]:
-        text = read(folder / f"{name}.conf")
-        if text:
-            found = dict(re.findall(r"^(\w+)\s+(#[0-9a-fA-F]{6})\s*$", text, re.M))
-            return found if len([k for k in found if re.fullmatch(r"color\d+", k)]) == 16 else None
-    return None
+def palette(styles, mode):
+    theme = hooks.terminal_colours(styles, mode)
+    found = dict(re.findall(r"^(\w+)\s+(#[0-9a-fA-F]{6})\s*$", read(theme), re.M)) if theme else {}
+    return found if len([k for k in found if re.fullmatch(r"color\d+", k)]) == 16 else None
 
 
-def looks(style):
-    """What the style's profile file says under "terminal"; what is not there is as in modules/terminal"""
-    own = json.loads(read(HERE.parents[1] / "themes/profiles" / f"{style}.json") or "{}").get("terminal", {})
-    names = [*own.get("font", []), "JetBrainsMono Nerd Font"]
-    font = next((n for n in names if output("fc-list", f":family={n}", "family").strip()), "monospace")
+def looks(styles):
+    """What the profile file of the style, or of the one it extends, says under "terminal"; what is not there is as in modules/terminal"""
+    own = hooks.profile_says(styles, "terminal")
+    font = hooks.installed_font([*own.get("font", []), "JetBrainsMono Nerd Font"], "monospace")
     return {"font": font, "pad": own.get("padding", 10), "opacity": own.get("opacity", 0.88)}
 
 
@@ -183,29 +178,9 @@ def without(text):
     return "".join(out)
 
 
-def reload_ghostty():
-    """Ghostty reads its config again on SIGUSR2; one that does not catch it is left alone"""
-    for entry in Path("/proc").glob("[0-9]*"):
-        try:
-            if entry.stat().st_uid != os.getuid() or read(entry / "comm").strip() not in ("ghostty", ".ghostty-wrapped"):
-                continue
-            environment = (entry / "environ").read_bytes().split(b"\0")
-            if f"XDG_RUNTIME_DIR={os.environ.get('XDG_RUNTIME_DIR', '')}".encode() not in environment \
-                    or f"WAYLAND_DISPLAY={os.environ.get('WAYLAND_DISPLAY', '')}".encode() not in environment:
-                continue
-            caught = int(re.search(r"^SigCgt:\s*(\w+)", read(entry / "status"), re.M)[1], 16)
-            if caught >> (signal.SIGUSR2 - 1) & 1:
-                os.kill(int(entry.name), signal.SIGUSR2)
-        except (OSError, TypeError, UnicodeDecodeError):
-            continue
-
-
 def apply(payload, folder, state):
-    style, mode = str(payload.get("profile") or "default"), str(payload.get("mode") or "dark")
-    if not re.fullmatch(r"[A-Za-z0-9_-]+", style):
-        raise ValueError("not a style")
-    colours = None if style == "default" else palette(style, mode)
-    look = looks(style)
+    styles = hooks.styles_of(payload)
+    colours, look = palette(styles, str(payload.get("mode") or "dark")), looks(styles)
     agreed = payload.get("consentedPaths") or []
     problems = []
     for command, (ours, theirs, consent, content, line, empty) in PROGRAMS.items():
@@ -230,7 +205,7 @@ def apply(payload, folder, state):
             write(user, changed)
         elif command == "alacritty":
             os.utime(user)
-    reload_ghostty()
+    hooks.signal_open(("ghostty", ".ghostty-wrapped"), signal.SIGUSR2)
     if problems:
         print("; ".join(problems), file=sys.stderr)
 
@@ -260,7 +235,7 @@ def ours(payload):
 
 
 def check(_payload):
-    if not palette("default", "dark"):
+    if not palette(["default"], "dark"):
         raise ValueError("no colours: modules/terminal is missing")
 
 

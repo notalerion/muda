@@ -3,7 +3,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import Quickshell
+import qs.pieces
 import "../../../styles/nothing"
 import "../../../styles/nothing/glyph"
 
@@ -13,9 +13,10 @@ Item {
     required property var services
     required property var finder
     property int index: 0
+    property string chosenKey: ""
     readonly property var hits: {
-        const names = (root.finder?.names ?? []).map(f => ({ file: f, head: "names" }));
-        return names.concat((root.finder?.texts ?? []).map(f => ({ file: f, head: "inside" })));
+        const under = (list, head) => (list ?? []).map(f => ({ key: `${head}:${f.path}:${f.line ?? ""}`, file: f, head: head }));
+        return under(root.finder?.names, "names").concat(under(root.finder?.texts, "inside"));
     }
     readonly property var current: root.hits[Math.min(root.index, root.hits.length - 1)]?.file ?? null
 
@@ -25,8 +26,18 @@ Item {
         return root.services.i18n.tr(text);
     }
 
+    onHitsChanged: {
+        if (root.chosenKey !== "")
+            root.choose(Math.max(0, root.hits.findIndex(h => h.key === root.chosenKey)));
+    }
+
+    function choose(at: int): void {
+        root.index = at;
+        root.chosenKey = root.hits[at]?.key ?? "";
+    }
+
     function move(by: int): void {
-        root.index = Math.max(0, Math.min(root.hits.length - 1, root.index + by));
+        root.choose(Math.max(0, Math.min(root.hits.length - 1, root.index + by)));
         list.positionViewAtIndex(root.index, ListView.Contain);
     }
 
@@ -82,107 +93,113 @@ Item {
         clip: true
         spacing: 4
         boundsBehavior: Flickable.StopAtBounds
-        model: ScriptModel {
-            values: root.hits
-        }
-        section.property: "modelData.head"
-        section.delegate: Lb {
-            required property string section
-
-            height: 34
-            verticalAlignment: Text.AlignVCenter
-            text: section === "inside" ? root.tr("inside files") : root.tr("names")
+        model: KeyedRows {
+            objectProp: "key"
+            rows: root.hits
         }
 
-        delegate: Rectangle {
-            id: row
+        delegate: Column {
+            id: entry
 
             required property var modelData
             required property int index
-            readonly property var file: row.modelData.file
-            readonly property bool on: root.index === row.index
+            readonly property string head: entry.modelData.head
 
-            width: list.width
-            height: 64
-            radius: Theme.corner(32)
-            color: row.on ? Theme.fg : area.containsMouse ? Theme.s2 : "transparent"
-
-            MouseArea {
-                id: area
-
-                anchors.fill: parent
-                hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
-                onClicked: root.start(row.file, false)
+            Lb {
+                visible: root.hits[entry.index - 1]?.head !== entry.head
+                height: 34
+                verticalAlignment: Text.AlignVCenter
+                text: entry.head === "inside" ? root.tr("inside files") : root.tr("names")
             }
 
             Rectangle {
-                id: dot
+                id: row
 
-                x: 8
-                anchors.verticalCenter: parent.verticalCenter
-                width: 48
-                height: 48
-                radius: 24
-                color: row.on ? (Theme.light ? Theme.s1 : Theme.ink) : Theme.tile("panels")
+                readonly property var file: entry.modelData.file
+                readonly property bool on: root.index === entry.index
 
-                GlyphAppImage {
-                    anchors.centerIn: parent
-                    width: 28
-                    height: 28
-                    services: root.services
-                    names: Array.from(root.finder?.icons(row.file) ?? [])
-                    layer.enabled: true
-                    layer.effect: Tone {}
-                }
-            }
+                width: list.width
+                height: 64
+                radius: Theme.corner(32)
+                color: row.on ? Theme.fg : area.containsMouse ? Theme.s2 : "transparent"
 
-            Column {
-                anchors { left: dot.right; leftMargin: 14; right: folder.left; rightMargin: 14; verticalCenter: parent.verticalCenter }
-                spacing: 3
+                MouseArea {
+                    id: area
 
-                Text {
-                    width: parent.width
-                    text: row.file.name
-                    textFormat: Text.PlainText
-                    elide: Text.ElideMiddle
-                    color: row.on ? Theme.ink : Theme.fg
-                    font { family: Theme.ui; pixelSize: 15; weight: Font.Medium }
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.start(row.file, false)
                 }
 
-                Text {
-                    width: parent.width
-                    text: row.file.line || root.finder?.place(row.file) || ""
-                    textFormat: Text.PlainText
-                    elide: Text.ElideRight
-                    color: row.on ? Theme.ink : Theme.grey
-                    font { family: Theme.ui; pixelSize: 12 }
-                }
-            }
+                Rectangle {
+                    id: dot
 
-            Rectangle {
-                id: folder
+                    x: 8
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 48
+                    height: 48
+                    radius: 24
+                    color: row.on ? (Theme.light ? Theme.s1 : Theme.ink) : Theme.tile("panels")
 
-                anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter }
-                width: folderText.width + 32
-                height: 48
-                radius: 24
-                color: "transparent"
-
-                Lb {
-                    id: folderText
-
-                    anchors.centerIn: parent
-                    text: row.on || area.containsMouse || folderTap.containsMouse ? root.tr("folder") : new Date(row.file.time).toLocaleDateString(Qt.locale(), Locale.ShortFormat)
-                    px: 10
-                    color: row.on ? Theme.ink : Theme.grey
+                    GlyphAppImage {
+                        anchors.centerIn: parent
+                        width: 28
+                        height: 28
+                        services: root.services
+                        names: Array.from(root.finder?.icons(row.file) ?? [])
+                        layer.enabled: true
+                        layer.effect: Tone {}
+                    }
                 }
 
-                Tap {
-                    id: folderTap
+                Column {
+                    anchors { left: dot.right; leftMargin: 14; right: folder.left; rightMargin: 14; verticalCenter: parent.verticalCenter }
+                    spacing: 3
 
-                    activeFocusOnTab: false
-                    onTapped: root.start(row.file, true)
+                    Text {
+                        width: parent.width
+                        text: row.file.name
+                        textFormat: Text.PlainText
+                        elide: Text.ElideMiddle
+                        color: row.on ? Theme.ink : Theme.fg
+                        font { family: Theme.ui; pixelSize: 15; weight: Font.Medium }
+                    }
+
+                    Text {
+                        width: parent.width
+                        text: row.file.line || root.finder?.place(row.file) || ""
+                        textFormat: Text.PlainText
+                        elide: Text.ElideRight
+                        color: row.on ? Theme.ink : Theme.grey
+                        font { family: Theme.ui; pixelSize: 12 }
+                    }
+                }
+
+                Rectangle {
+                    id: folder
+
+                    anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter }
+                    width: folderText.width + 32
+                    height: 48
+                    radius: 24
+                    color: "transparent"
+
+                    Lb {
+                        id: folderText
+
+                        anchors.centerIn: parent
+                        text: row.on || area.containsMouse || folderTap.containsMouse ? root.tr("folder") : new Date(row.file.time).toLocaleDateString(Qt.locale(), Locale.ShortFormat)
+                        px: 10
+                        color: row.on ? Theme.ink : Theme.grey
+                    }
+
+                    Tap {
+                        id: folderTap
+
+                        activeFocusOnTab: false
+                        onTapped: root.start(row.file, true)
+                    }
                 }
             }
         }

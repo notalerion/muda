@@ -3,6 +3,7 @@
 use crate::{
     aur,
     catalog::{Catalog, Entry, is_flat, is_pkg, slug},
+    source::Source,
     util::{self, ask, fold, has},
 };
 use serde_json::Value;
@@ -247,32 +248,32 @@ impl Local {
     }
 
     /// Where it is installed from: source, name there, record.
-    pub fn of(&self, e: &Entry) -> Option<(&'static str, String, Installed)> {
+    pub fn of(&self, e: &Entry) -> Option<(Source, String, Installed)> {
         if let Some(p) = e.pkgs.iter().find(|p| self.pkgs.contains_key(*p)) {
-            return Some(("system", p.clone(), self.pkgs[p].clone()));
+            return Some((Source::System, p.clone(), self.pkgs[p].clone()));
         }
         if let Some(f) = self.flats.get(&e.flat) {
-            return Some(("flathub", e.flat.clone(), f.clone()));
+            return Some((Source::Flathub, e.flat.clone(), f.clone()));
         }
         if let Some(name) = Some(&e.aur).filter(|a| self.pkgs.contains_key(*a)).or_else(|| self.foreign.get(&e.key)) {
             let source = match &self.made {
-                Some(all) if all.contains(name) => "aur",
+                Some(all) if all.contains(name) => Source::Aur,
                 // Made here, or by somebody who is no longer there
-                Some(_) => "other",
-                None => "",
+                Some(_) => Source::Other,
+                None => Source::Unknown,
             };
             return Some((source, name.clone(), self.pkgs.get(name)?.clone()));
         }
-        e.key.starts_with("other:").then(|| ("other", e.name.clone(), Installed { asked: true, ..Installed::default() }))
+        e.key.starts_with("other:").then(|| (Source::Other, e.name.clone(), Installed { asked: true, ..Installed::default() }))
     }
 
     /// Whether the store does not remove it: the system needs it, or it was put there by hand and nobody knows its files.
-    pub fn stays(&self, source: &str, name: &str, one: &Installed) -> bool {
-        source != "flathub" && (one.folder.as_os_str().is_empty() || self.kept.contains(name))
+    pub fn stays(&self, source: Source, name: &str, one: &Installed) -> bool {
+        source != Source::Flathub && (one.folder.as_os_str().is_empty() || self.kept.contains(name))
     }
 
     /// (state, source) for a card.
-    pub fn state(&self, e: &Entry) -> (&'static str, &'static str) {
+    pub fn state(&self, e: &Entry) -> (&'static str, Source) {
         if let Some((source, name, _)) = self.of(e) {
             return (if self.newer.contains_key(&name) { "update" } else { "installed" }, source);
         }
@@ -280,13 +281,13 @@ impl Local {
     }
 
     /// The system's own lists, then Flathub, then the AUR.
-    pub fn best(&self, e: &Entry) -> &'static str {
+    pub fn best(&self, e: &Entry) -> Source {
         if !e.pkgs.is_empty() {
-            "system"
+            Source::System
         } else if !e.flat.is_empty() {
-            "flathub"
+            Source::Flathub
         } else {
-            "aur"
+            Source::Aur
         }
     }
 }
@@ -299,13 +300,13 @@ mod tests {
     fn the_best_source_is_chosen_and_what_is_installed_wins() {
         let mut l = Local::default();
         let mut e = Entry { pkgs: vec!["bee".into()], flat: "org.bee.Bee".into(), aur: "bee-git".into(), ..Entry::default() };
-        assert_eq!(l.state(&e), ("none", "system"));
+        assert_eq!(l.state(&e), ("none", Source::System));
         l.flats.insert("org.bee.Bee".into(), Installed::default());
-        assert_eq!(l.state(&e), ("installed", "flathub"));
+        assert_eq!(l.state(&e), ("installed", Source::Flathub));
         l.flats.clear();
         e.pkgs.clear();
-        assert_eq!(l.state(&e), ("none", "flathub"));
+        assert_eq!(l.state(&e), ("none", Source::Flathub));
         e.flat.clear();
-        assert_eq!(l.state(&e), ("none", "aur"));
+        assert_eq!(l.state(&e), ("none", Source::Aur));
     }
 }

@@ -38,13 +38,6 @@ Singleton {
 
     signal finished(ssid: string)
 
-    // A file to choose: { title, filters, done }; modules/signin shows the dialog
-    property var picking: null
-
-    function pick(title: string, filters: var, done: var): void {
-        root.picking = { title, filters, done };
-    }
-
     function pickFile(what: string, done: var): void {
         const kinds = {
             school: [Tr.tr("Select the file of your school"), ["*.eap-config", "*.xml"]],
@@ -52,7 +45,7 @@ Singleton {
             key: [Tr.tr("Select your own certificate"), ["*.p12", "*.pfx", "*.pem", "*.key"]],
             vpn: [Tr.tr("Select a WireGuard or OpenVPN file"), ["*.conf", "*.ovpn"]]
         };
-        root.pick(...kinds[what], done);
+        FilePick.ask(...kinds[what], done);
     }
 
     // ---- Failures outside of the window ----

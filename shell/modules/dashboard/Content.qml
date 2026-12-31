@@ -7,14 +7,12 @@ import Caelestia
 import Caelestia.Config
 import Caelestia.I18n
 import qs.components
-import qs.components.filedialog
 import qs.modules.nexus
 
 Item {
     id: root
 
     required property ScreenState screenState
-    required property FileDialog facePicker
 
     readonly property var dashboardTabs: {
         const allTabs = [
@@ -175,7 +173,6 @@ Item {
 
                 Dash {
                     screenState: root.screenState
-                    facePicker: root.facePicker
                 }
             }
 

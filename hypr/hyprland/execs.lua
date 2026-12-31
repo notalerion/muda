@@ -13,6 +13,7 @@ hl.on("hyprland.start", function()
     -- The shell next: every program below takes a share of the seconds until it shows
     local release = os.getenv("MUDA_RELEASE")
     if release and release ~= "" then
+        hl.exec_cmd("'" .. release:gsub("'", "'\\''") .. "/plugins/file-dialog/register'")
         hl.exec_cmd("muda shell start")
     else
         hl.exec_cmd("caelestia shell start -d")

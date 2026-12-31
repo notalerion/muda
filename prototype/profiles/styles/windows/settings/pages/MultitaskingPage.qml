@@ -2,6 +2,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import qs.pieces
 
 // System > Multitasking: what this desktop has of it. The choices live in services.multitasking
 Page {
@@ -82,7 +83,7 @@ Page {
             width: parent.width
             height: ways.height + 12
 
-            DesktopWays {
+            ScreenWays {
                 id: ways
 
                 x: 16

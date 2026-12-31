@@ -2,6 +2,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import qs.pieces
 
 // Looks for devices as long as it is open
 Page {
@@ -115,7 +116,10 @@ Page {
     }
 
     Repeater {
-        model: root.pairing ? [] : root.found
+        model: KeyedRows {
+            objectProp: "id"
+            rows: root.pairing ? [] : root.found
+        }
 
         Rectangle {
             id: entry

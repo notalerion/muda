@@ -23,7 +23,8 @@ SAID, LOG = f"{MAIN}/build/eye/watch.json", f"{MAIN}/build/eye/watch.log"
 MIN = 60
 KEEP = 25 * MIN  # how far back a conversation is read
 SHARED = {"docs/goals/version-2.md"}  # everybody adds a line there
-COMMON = SHARED | {"docs/goals/walk.md", "docs/goals/security.md", "docs/goals/191-elegant-ticket.md"}  # more than one writes there, each its own lines
+COMMON = SHARED | {"docs/goals/walk.md", "docs/goals/security.md", "docs/goals/191-elegant-ticket.md", "docs/goals/204-better-ticket.md",
+                   "docs/goals/next.md", "docs/goals/queue.md", "docs/goals/pace.md"}  # more than one writes there, each its own lines
 FREE, BIG, MACHINE = 4, 3, 7  # GB: so much stays available; more for one process of ours is a fault; a virtual machine has 6
 CAP = f"{MAIN}/.agents-out/cap.log"  # what cap.py beside it has ended at 6 GB, often before a round here sees it
 

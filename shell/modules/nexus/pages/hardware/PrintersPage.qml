@@ -5,6 +5,7 @@ import QtQuick
 import QtQuick.Layouts
 import Caelestia.Config
 import Caelestia.I18n
+import qs.pieces
 import qs.components
 import qs.modules.nexus
 import qs.modules.nexus.common
@@ -60,7 +61,10 @@ PageBase {
         }
 
         Repeater {
-            model: root.list
+            model: KeyedRows {
+                objectProp: "name"
+                rows: root.list
+            }
 
             ColumnLayout {
                 id: printer
@@ -82,12 +86,15 @@ PageBase {
                 }
 
                 Repeater {
-                    model: !printer.open ? [] : [
-                        ...printer.modelData.jobs.map(j => ({ text: Tr.tr("Cancel %1").arg(j.id), sub: `${j.user}, ${j.when}`, run: () => root.pr.cancel(j.id) })),
-                        { text: Tr.tr("Print test page"), run: () => root.pr.testPage(printer.modelData.name) },
-                        ...(printer.modelData.default ? [] : [{ text: Tr.tr("Set as default"), run: () => root.pr.setDefault(printer.modelData.name) }]),
-                        { text: Tr.tr("Remove"), run: () => root.pr.remove(printer.modelData.name) }
-                    ]
+                    model: KeyedRows {
+                        objectProp: "text"
+                        rows: !printer.open ? [] : [
+                            ...printer.modelData.jobs.map(j => ({ text: Tr.tr("Cancel %1").arg(j.id), sub: `${j.user}, ${j.when}`, run: () => root.pr.cancel(j.id) })),
+                            { text: Tr.tr("Print test page"), run: () => root.pr.testPage(printer.modelData.name) },
+                            ...(printer.modelData.default ? [] : [{ text: Tr.tr("Set as default"), run: () => root.pr.setDefault(printer.modelData.name) }]),
+                            { text: Tr.tr("Remove"), run: () => root.pr.remove(printer.modelData.name) }
+                        ]
+                    }
 
                     RowButton {
                         required property var modelData

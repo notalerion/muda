@@ -75,6 +75,17 @@ Scope {
         root.look(true);
     }
 
+    // One answer for all of it, as the first start asks
+    readonly property string level: !root.recent.on ? "strict" : root.recent.days > 0 && root.recent.days <= 30 ? "balanced" : "open"
+
+    function setLevel(level: string): void {
+        root.setRecent(level !== "strict");
+        if (level !== "strict")
+            root.setRecentDays(level === "balanced" ? 30 : -1);
+        for (const kind of ["camera", "microphone"])
+            root.setOff(kind, level === "strict");
+    }
+
     function setOff(kind: string, off: bool): void {
         helper.call(["off", kind, off ? "on" : "off"], root.takeAccess, null);
     }

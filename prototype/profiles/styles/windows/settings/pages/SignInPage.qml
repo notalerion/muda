@@ -7,23 +7,6 @@ Page {
     id: root
 
     readonly property var accounts: root.services?.accounts ?? null
-    readonly property var fingerNames: ["right-index-finger", "right-middle-finger", "right-thumb", "left-index-finger", "left-middle-finger", "left-thumb"]
-    readonly property var freeFingers: root.fingerNames.filter(f => !(root.accounts?.fingers ?? []).includes(f))
-
-    function fingerText(name: string): string {
-        return root.tr(({
-                "right-index-finger": "Right index finger",
-                "right-middle-finger": "Right middle finger",
-                "right-ring-finger": "Right ring finger",
-                "right-little-finger": "Right little finger",
-                "right-thumb": "Right thumb",
-                "left-index-finger": "Left index finger",
-                "left-middle-finger": "Left middle finger",
-                "left-ring-finger": "Left ring finger",
-                "left-little-finger": "Left little finger",
-                "left-thumb": "Left thumb"
-            })[name] ?? name);
-    }
 
     Component.onCompleted: root.accounts?.refresh()
 
@@ -50,7 +33,7 @@ Page {
                 required property string modelData
 
                 page: root
-                title: root.fingerText(known.modelData)
+                title: root.accounts.fingerNames[known.modelData] ?? known.modelData
 
                 PushButton {
                     page: root
@@ -65,8 +48,8 @@ Page {
         }
         InnerRow {
             page: root
-            visible: root.freeFingers.length > 0
-            title: root.fingerText(root.freeFingers[0] ?? "")
+            visible: Boolean(root.accounts?.freeFinger)
+            title: root.accounts?.fingerNames[root.accounts.freeFinger] ?? ""
             sub: root.tr("Not set up")
 
             PushButton {
@@ -76,7 +59,7 @@ Page {
                 anchors.verticalCenter: parent.verticalCenter
                 enabled: !root.accounts?.busy
                 text: root.tr("Set up")
-                onClicked: root.accounts.addFinger(root.freeFingers[0])
+                onClicked: root.accounts.addFinger(root.accounts.freeFinger)
             }
         }
     }

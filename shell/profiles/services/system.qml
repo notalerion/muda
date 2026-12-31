@@ -106,6 +106,28 @@ Scope {
     readonly property real netDown: root.graphs ? NetworkUsage.downloadSpeed : 0
     readonly property real netUp: root.graphs ? NetworkUsage.uploadSpeed : 0
 
+    signal trafficMeasured()
+
+    Connections {
+        target: root.graphs ? NetworkUsage.uploadBuffer : null
+
+        function onValuesChanged(): void {
+            root.trafficMeasured();
+        }
+    }
+
+    // [[down, up]] of the last times it was measured, the newest at the end
+    function traffic(count: int): var {
+        const down = NetworkUsage.downloadBuffer;
+        const up = NetworkUsage.uploadBuffer;
+        const shown = Math.min(count, down.count, up.count);
+        return Array.from({ length: shown }, (_, i) => [down.at(down.count - shown + i), up.at(up.count - shown + i)]);
+    }
+
+    function speed(bytes: real): string {
+        return bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)} MB/s` : `${Math.round(bytes / 1024)} KB/s`;
+    }
+
     function setUptimeActive(on) {
         uptimeHolders = Math.max(0, uptimeHolders + (on ? 1 : -1));
     }

@@ -7,6 +7,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import Quickshell
 import QtQuick.Layouts
 import qs.pieces
 import "../../../styles/windows"
@@ -296,19 +297,19 @@ FocusScope {
         }
 
         Repeater {
-            // By number, or a slider would be made anew under the hand that moves it
-            model: Math.min(6, root.audio.streams.length)
+            model: ScriptModel {
+                values: root.audio.streams.slice(0, 6)
+            }
 
             VolumeLine {
-                required property int index
-                readonly property var stream: root.audio.streams[index] ?? null
+                required property var modelData
 
-                width: parent.width
-                text: stream?.name ?? ""
-                icon: stream?.muted ? "speaker-mute" : "speaker"
-                value: stream?.volume ?? 0
-                onMuted: root.audio.toggleStreamMute(stream.id)
-                onChanged: v => root.audio.setStreamVolume(stream.id, v)
+                width: parent?.width ?? 0
+                text: modelData?.name ?? ""
+                icon: modelData?.muted ? "speaker-mute" : "speaker"
+                value: modelData?.volume ?? 0
+                onMuted: modelData.toggleMute()
+                onChanged: v => modelData.setVolume(v)
             }
         }
     }

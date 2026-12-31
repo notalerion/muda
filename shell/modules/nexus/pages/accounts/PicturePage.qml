@@ -61,11 +61,7 @@ PageBase {
             nState: root.nState
             accept: Tr.tr("Use it")
             ready: Boolean(crop.item?.ready) && !root.accounts?.busy
-            onAccepted: crop.item.save(file => {
-                if (file !== "")
-                    root.accounts.setPicture(file);
-                root.nState.closeSubPage();
-            })
+            onAccepted: root.accounts.savePicture(crop.item, () => root.nState.closeSubPage())
         }
     }
 }

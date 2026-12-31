@@ -46,15 +46,16 @@ def plugin(name):
     return any((Path(d) / "kf6/kfileitemaction" / name).exists() for d in ("/usr/lib/qt6/plugins", "/usr/lib64/qt6/plugins"))
 
 
-def has_own_dolphin(style):
-    """modules/files gives this style a Dolphin of its own, where Ark's entries can be hidden"""
-    return bool(style) and (HERE.parent / "files/styles" / style).is_dir()
+def own_dolphin(ask):
+    """The style whose Dolphin modules/files lays down, where Ark's entries can be hidden; empty when there is none"""
+    folders = (CONFIG / "modules/files/styles", HERE.parent / "files/styles")
+    return hooks.first_with(hooks.styles_of(ask), lambda style: any((folder / style).is_dir() for folder in folders))
 
 
-def wanted(name, style):
+def wanted(name, dolphin):
     """Without a Dolphin of our own, Ark and KDE's own entries stay where they are; ours only fill gaps"""
     if name in ("archive", "pack"):
-        return have("7z") and (has_own_dolphin(style) or not have("ark"))
+        return have("7z") and (bool(dolphin) or not have("ark"))
     return {"picture": have("vips") or have("magick"), "pdf": have("qpdf"), "media": have("ffmpeg"), "iso": have("udisksctl") and not plugin("mountisoaction.so"),
             "versions": (HERE.parent / "care").is_dir()}.get(name, True)
 
@@ -78,13 +79,14 @@ def files(ask):
                    'for dir in "$MUDA_MODULES_ROOT" "${MUDA_RELEASE:+$MUDA_RELEASE/modules}" "$share/current/modules"; do\n'
                    '    [ -x "$dir/filetools/open" ] && exec "$dir/filetools/open" "$@"\ndone\n'}
     if ask.get("settings", {}).get("menu_entries", True):
+        dolphin = own_dolphin(ask)
         for name in ENTRIES:
-            if not wanted(name, ask.get("profile", "")):
+            if not wanted(name, dolphin):
                 continue
             out[DATA / MENUS / f"muda-{name}.desktop"] = menu(name, opener)
-            if name == "pack" and has_own_dolphin(ask.get("profile")):
+            if name == "pack" and dolphin:
                 # Read by the Dolphin of modules/files only: Ark's entries would say the same as ours
-                out[CONFIG / f"files/profiles/{ask['profile']}/config/kservicemenurc"] = "[Show]\ncompressfileitemaction=false\nextractfileitemaction=false\n"
+                out[CONFIG / f"files/profiles/{dolphin}/config/kservicemenurc"] = "[Show]\ncompressfileitemaction=false\nextractfileitemaction=false\n"
     # Dolphin looks here before /usr/share. Its own script starts a converter for every document it meets
     out[DATA / "kio_filenamesearch/kio-filenamesearch-grep"] = (HERE / "dolphin-search").read_text()
     return out

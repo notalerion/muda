@@ -38,8 +38,8 @@ ShellRoot {
         readonly property var area: tab?.area ?? null
         readonly property real zoom: tab?.zoom ?? 1
         readonly property string mono: Glyphs.monoFont
-        readonly property color paper: Qt.alpha(dark ? "#272727" : "#fdfdfd", clear > 0 ? 0.35 : 1)
-        readonly property color strip: Qt.alpha(dark ? "#2d2d2d" : "#f9f9f9", clear > 0 ? 0.35 : 1)
+        readonly property color paper: Qt.alpha(look.shade("content", "#272727", "#fdfdfd"), clear > 0 ? 0.35 : 1)
+        readonly property color strip: Qt.alpha(look.shade("card", "#2d2d2d", "#f9f9f9"), clear > 0 ? 0.35 : 1)
         readonly property alias options: options
         readonly property bool picked: (area?.selectedText.length ?? 0) > 0
 
@@ -58,13 +58,17 @@ ShellRoot {
             { text: tr("Close window"), key: "Ctrl+Shift+W", keys: ["Ctrl+Shift+W"], act: () => closeAll() },
             { text: tr("Exit"), act: () => closeAll() }
         ]
-        readonly property var editActs: [
+        readonly property var textActs: [
             { text: tr("Undo"), key: "Ctrl+Z", off: !area?.canUndo, act: () => area.undo() },
             null,
             { text: tr("Cut"), key: "Ctrl+X", off: !picked, act: () => area.cut() },
             { text: tr("Copy"), key: "Ctrl+C", off: !picked, act: () => area.copy() },
             { text: tr("Paste"), key: "Ctrl+V", off: !area?.canPaste, act: () => area.paste() },
-            { text: tr("Delete"), key: "Del", off: !picked, act: () => area.remove(area.selectionStart, area.selectionEnd) },
+            { text: tr("Delete"), key: "Del", off: !picked, act: () => area.remove(area.selectionStart, area.selectionEnd) }
+        ]
+        readonly property var allOfIt: ({ text: tr("Select all"), key: "Ctrl+A", act: () => area.selectAll() })
+        readonly property var editActs: [
+            ...textActs,
             null,
             { text: tr("Find"), key: "Ctrl+F", keys: ["Ctrl+F"], act: () => finder.show(false) },
             { text: tr("Find next"), key: "F3", off: !finder.what, act: () => finder.next(1) },
@@ -72,7 +76,7 @@ ShellRoot {
             { text: tr("Replace"), key: "Ctrl+H", keys: ["Ctrl+H"], act: () => finder.show(true) },
             { text: tr("Go to"), key: "Ctrl+G", keys: ["Ctrl+G"], act: () => goTo() },
             null,
-            { text: tr("Select all"), key: "Ctrl+A", act: () => area.selectAll() },
+            allOfIt,
             { text: tr("Time/Date"), key: "F5", keys: ["F5"], act: () => stamp() },
             null,
             { text: tr("Font"), act: () => showSettings() }
@@ -242,8 +246,7 @@ ShellRoot {
         minimumSize: Qt.size(420, 240)
         titleHeight: 40
         plainTitle: false
-        titleColor: dark ? "#202020" : "#e8e8e8"
-        base: dark ? "#202020" : "#f3f3f3"
+        titleColor: look.shade("base", "#202020", "#e8e8e8")
         askClose: closeAll
 
         Component.onCompleted: {
@@ -489,7 +492,7 @@ ShellRoot {
         }
 
         function newWindow(): void {
-            Quickshell.execDetached({ command: ["qs", "-p", Quickshell.shellPath("notepad.qml")], environment: { MUDA_TWIN_FILES: "[]" } });
+            Quickshell.execDetached({ command: ["qs", "--no-detailed-logs", "-p", Quickshell.shellPath("notepad.qml")], environment: { MUDA_TWIN_FILES: "[]" } });
         }
 
         Item {

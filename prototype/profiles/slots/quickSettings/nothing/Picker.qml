@@ -3,7 +3,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import Quickshell
+import qs.pieces
 import "../../../styles/nothing/glyph"
 
 Rectangle {
@@ -180,9 +180,9 @@ Rectangle {
             }
 
             Repeater {
-                model: ScriptModel {
+                model: KeyedRows {
                     objectProp: "id"
-                    values: root.rows
+                    rows: root.rows
                 }
 
                 Rectangle {

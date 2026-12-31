@@ -2,12 +2,10 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
-import QtCore
 import Caelestia.Config
 import Caelestia.I18n
 import Caelestia.Scheme
 import qs.components
-import qs.utils
 
 Item {
     id: root
@@ -34,56 +32,18 @@ Item {
             font: Tokens.font.title.medium
         }
 
-        Place {
-            path: Paths.location(StandardPaths.HomeLocation).split("/")
-            icon: "home"
-            label: Tr.trCtx("Home", "file location")
-        }
+        Repeater {
+            model: root.dState.places
 
-        Place {
-            path: Paths.location(StandardPaths.DesktopLocation).split("/")
-            icon: "desktop_windows"
-            label: Tr.trCtx("Desktop", "file location")
-        }
-
-        Place {
-            path: Paths.location(StandardPaths.DocumentsLocation).split("/")
-            icon: "description"
-            label: Tr.trCtx("Documents", "file location")
-        }
-
-        Place {
-            path: Paths.location(StandardPaths.DownloadLocation).split("/")
-            icon: "file_download"
-            label: Tr.trCtx("Downloads", "file location")
-        }
-
-        Place {
-            path: Paths.location(StandardPaths.MusicLocation).split("/")
-            icon: "music_note"
-            label: Tr.trCtx("Music", "file location")
-        }
-
-        Place {
-            path: Paths.location(StandardPaths.PicturesLocation).split("/")
-            icon: "image"
-            label: Tr.trCtx("Pictures", "file location")
-        }
-
-        Place {
-            path: Paths.location(StandardPaths.MoviesLocation).split("/")
-            icon: "video_library"
-            label: Tr.trCtx("Videos", "file location")
+            Place {}
         }
     }
 
     component Place: StyledRect {
         id: place
 
-        required property list<string> path
-        required property string icon
-        required property string label
-        readonly property bool selected: path.join("/") === root.dState.cwd.join("/")
+        required property var modelData
+        readonly property bool selected: modelData.path === root.dState.cwd.join("/")
 
         Layout.fillWidth: true
         implicitHeight: placeInner.implicitHeight + Tokens.padding.medium * 2
@@ -93,7 +53,7 @@ Item {
 
         StateLayer {
             color: place.selected ? Colours.palette.onSecondaryContainer : Colours.palette.onSurface
-            onClicked: root.dState.cdTo(place.path)
+            onClicked: root.dState.cdTo(place.modelData.path.split("/"))
         }
 
         RowLayout {
@@ -107,7 +67,7 @@ Item {
             spacing: Tokens.spacing.medium
 
             MaterialIcon {
-                text: place.icon
+                text: place.modelData.icon
                 color: place.selected ? Colours.palette.onSecondaryContainer : Colours.palette.onSurfaceVariant
                 fontStyle: Tokens.font.icon.medium
                 fill: place.selected ? 1 : 0
@@ -121,7 +81,7 @@ Item {
 
             StyledText {
                 Layout.fillWidth: true
-                text: place.label
+                text: place.modelData.label
                 color: place.selected ? Colours.palette.onSecondaryContainer : Colours.palette.onSurface
                 font: Tokens.font.body.small
                 elide: Text.ElideRight

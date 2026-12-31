@@ -8,7 +8,6 @@ import Quickshell
 
 Singleton {
     readonly property var installedFonts: new Set(Qt.fontFamilies())
-    readonly property string uiFont: installedFonts.has("Selawik") ? "Selawik" : "Noto Sans"
     readonly property string monoFont: ["Consolas", "Cascadia Mono", "Cascadia Mono NF", "Noto Sans Mono"].find(f => installedFonts.has(f)) ?? "monospace"
     readonly property string family: font.status === FontLoader.Ready ? font.name : ""
     readonly property var codes: ({

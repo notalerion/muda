@@ -2,6 +2,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import qs.pieces
 
 // Printers & scanners: set up, queue, default, test page
 Page {
@@ -164,7 +165,10 @@ Page {
     }
 
     Repeater {
-        model: root.list
+        model: KeyedRows {
+            objectProp: "name"
+            rows: root.list
+        }
 
         Expander {
             id: printer
@@ -190,7 +194,10 @@ Page {
                 sub: printer.modelData.jobs.length === 0 ? root.tr("Nothing is waiting") : ""
             }
             Repeater {
-                model: printer.modelData.jobs
+                model: KeyedRows {
+                    objectProp: "id"
+                    rows: printer.modelData.jobs
+                }
 
                 InnerRow {
                     id: job

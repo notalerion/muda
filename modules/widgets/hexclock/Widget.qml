@@ -8,16 +8,12 @@ Item {
     id: root
 
     property var w
-    readonly property string time: Qt.formatTime(now.date, root.w.settings.twelve ? "h:mm ap" : "HH:mm").split(" ")[0].padStart(5, " ")
+    readonly property string time: root.w.clockText(now.date).padStart(5, " ")
 
     // Times of the day go from 0 to 1. From "7:54" or "7:54 AM"; not a number while the place is not known
-    function part(text: string): real {
-        const m = /(\d+):(\d+)\s*([AP])?/i.exec(text);
-        return m ? ((m[3] ? Number(m[1]) % 12 + (m[3].toUpperCase() === "P" ? 12 : 0) : Number(m[1])) + Number(m[2]) / 60) / 24 : NaN;
-    }
     readonly property real today: (now.date.getHours() + now.date.getMinutes() / 60) / 24
-    readonly property real rise: root.part(root.w.services.weather?.sunrise ?? "")
-    readonly property real fall: root.part(root.w.services.weather?.sunset ?? "")
+    readonly property real rise: (root.w.services.weather?.rises ?? -1) / 1440
+    readonly property real fall: (root.w.services.weather?.sets ?? -1) / 1440
     readonly property bool known: root.rise < root.fall
     // Above 0 the sun is down, at 1 for 40 minutes. The light in the stone goes by it; from 7 to 19 while the place is not known.
     // Both as for the wallpapers that follow the sun
@@ -35,7 +31,7 @@ Item {
     readonly property var pages: {
         const tr = root.w.tr, sunny = root.today >= root.rise && root.today < root.fall;
         const names = ["New moon", "Waxing crescent", "First quarter", "Waxing gibbous", "Full moon", "Waning gibbous", "Last quarter", "Waning crescent"];
-        const clock = at => root.w.locale.toString(new Date(2000, 0, 1, 0, Math.round(at * 1440)), root.w.settings.twelve ? "h:mm ap" : "HH:mm");
+        const clock = at => root.w.locale.toString(new Date(2000, 0, 1, 0, Math.round(at * 1440)), root.w.twelve ? "h:mm ap" : "HH:mm");
         const left = Math.round(((sunny ? root.fall : root.rise) - root.today + 1) % 1 * 1440);
         const date = root.w.locale.toString(now.date, root.w.locale.name === "en_US" ? "dddd · MMMM d" : "dddd · d MMMM");
         const moon = `${tr(names[Math.floor(root.moon * 8 + 0.5) % 8])} · ${Math.round((1 - Math.cos(root.moon * 2 * Math.PI)) * 50)} %`;

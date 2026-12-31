@@ -151,7 +151,7 @@ Pieces.WallpaperSurface {
                         WText {
                             width: parent.width
                             elide: Text.ElideRight
-                            text: root.choice.current ? `${root.choice.current.baseName} (${root.choice.current.orientation})` : root.tr("Choose a photo for your desktop")
+                            text: root.choice.current ? `${root.choice.current.baseName} (${root.services.wallpaper.shapeOf(root.choice.current.path)})` : root.tr("Choose a photo for your desktop")
                             font.pixelSize: Looks.font.pixelSize.large
                             color: Looks.colors.fg1
                         }

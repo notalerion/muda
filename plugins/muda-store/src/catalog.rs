@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! All programs that are offered, one entry for each, whoever offers it. Read once from the lists of the system and of
 //! Flathub, and kept as one small file with what a search needs and one with the long texts, which are read one at a time.
+use crate::source::Source;
 use crate::util::{self, ask, fold, has};
 use roxmltree::{Document, Node};
 use serde::{Deserialize, Serialize};
@@ -675,10 +676,10 @@ pub fn categories(e: &Entry) -> Vec<&'static str> {
     known.iter().filter(|(all, _)| e.cats.iter().any(|c| all.contains(&c.as_str()))).map(|k| k.1).collect()
 }
 
-pub fn card(e: &Entry, state: &str, source: &str) -> serde_json::Value {
+pub fn card(e: &Entry, state: &str, source: Source) -> serde_json::Value {
     let verified = match source {
-        "system" => true,
-        "flathub" => e.verified,
+        Source::System => true,
+        Source::Flathub => e.verified,
         _ => false,
     };
     // Qt reads this kind of picture only with kimageformats

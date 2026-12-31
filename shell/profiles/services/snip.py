@@ -3,6 +3,7 @@
 # Pictures and text from the screen. Nothing leaves this computer.
 #   snip.py image "X,Y WxH" [SHAPE]                   saves it, prints the path and holds the clipboard; SHAPE:
 #                                                     points inside the area as JSON, the rest is clear
+#   snip.py keep PICTURE                              the same with a picture that is there, which then goes
 #   snip.py copy PICTURE                              into the clipboard
 #   snip.py open PICTURE                              in the program that marks up pictures
 #   snip.py text PICTURE X Y W H                      parts 0-1 of the picture; prints the lines found
@@ -12,6 +13,7 @@
 #                                                     note that says how many lines
 import csv
 import ctypes
+import errno
 import io
 import json
 import os
@@ -58,22 +60,19 @@ def folder():
     return (Path(base) if base and Path(base) != Path.home() else Path.home() / "Pictures") / "Screenshots"
 
 
-def put_in_clipboard(file):
-    # --foreground keeps clipboard ownership in this child; it exits as soon as anything else is copied.
-    me = os.getpid()
-    with open(file, "rb") as data:
-        return subprocess.Popen(
-            ["wl-copy", "--foreground", "-t", "image/png"],
-            stdin=data,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            preexec_fn=lambda: die_with_parent(me),
-        )
+def become_clipboard(file):
+    with open(file, "rb") as data, open(os.devnull, "wb") as nothing:
+        os.dup2(data.fileno(), 0)
+        os.dup2(nothing.fileno(), 1)
+        os.dup2(nothing.fileno(), 2)
+    for number in (signal.SIGPIPE, signal.SIGXFSZ):
+        signal.signal(number, signal.SIG_DFL)
+    os.execvp("wl-copy", ["wl-copy", "--foreground", "-t", "image/png"])
 
 
 def copy(file):
     die_with_parent(os.getppid())
-    put_in_clipboard(file).wait()
+    become_clipboard(file)
 
 
 def grab(area):
@@ -99,14 +98,19 @@ def cut_out(shot, area, shape):
 def image(area, shape):
     die_with_parent(os.getppid())
     shot = grab(area)
-    if shape:
-        shot = cut_out(shot, area, shape)
+    keep(cut_out(shot, area, shape) if shape else shot)
+
+
+def keep(shot, source=None):
     file = hooks.reserve(folder() / time.strftime("Screenshot %Y-%m-%d %H%M%S.png"))
     file.write_bytes(shot)
     del shot
-    held = put_in_clipboard(file)
+    if source:
+        Path(source).unlink(missing_ok=True)
+    if not shutil.which("wl-copy"):
+        raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), "wl-copy")
     print(file, flush=True)
-    held.wait()
+    become_clipboard(file)
 
 
 # What tesseract calls the languages that it names in another way than the system
@@ -193,9 +197,13 @@ def main(args):
         except (OSError, ImportError, subprocess.CalledProcessError) as error:
             note("The text could not be read", os.path.basename(str(getattr(error, "filename", "") or "")) or type(error).__name__)
             raise
-    elif args[0] == "image":
+    elif args[0] in ("image", "keep"):
         try:
-            image(args[1], json.loads(args[2]) if len(args) > 2 else None)
+            if args[0] == "keep":
+                die_with_parent(os.getppid())
+                keep(Path(args[1]).read_bytes(), args[1])
+            else:
+                image(args[1], json.loads(args[2]) if len(args) > 2 else None)
         except (OSError, ImportError, subprocess.CalledProcessError) as error:
             note("The screenshot could not be taken", os.path.basename(str(getattr(error, "filename", "") or "")) or type(error).__name__)
             raise

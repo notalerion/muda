@@ -2,29 +2,22 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
-import Quickshell.Wayland
 import Caelestia.Components
 import Caelestia.Config
 import Caelestia.Scheme
-import qs.components
-import qs.components.containers
-import qs.components.effects
 import qs.services
 
-LazyLoader {
+OverlayLoader {
     id: root
 
     property bool annotate
     property rect region
-    property bool open
     property bool canReadText
-    property real contentOpacity: open ? 1 : 0
 
     signal saved(path: string)
     signal copied(path: string)
     signal failed
     signal unsupported
-    signal cancelled
     signal textWanted(path: string)
 
     onTextWanted: open = false
@@ -32,15 +25,6 @@ LazyLoader {
     onCopied: open = false
     onFailed: open = false
     onUnsupported: open = false
-    onCancelled: open = false
-
-    activeAsync: contentOpacity > 0
-
-    Behavior on contentOpacity {
-        Anim {
-            type: Anim.SlowEffects
-        }
-    }
 
     Scope {
         id: scope
@@ -76,27 +60,11 @@ LazyLoader {
         Variants {
             model: Screens.screens
 
-            StyledWindow {
+            OverlayWindow {
                 id: win
 
-                required property ShellScreen modelData
-
-                anchors.left: true
-                anchors.right: true
-                anchors.top: true
-                anchors.bottom: true
-
-                screen: modelData
                 name: "capture-overlay"
-                animType: StyledWindow.NoAnim
-                WlrLayershell.exclusionMode: ExclusionMode.Ignore
-                WlrLayershell.layer: WlrLayer.Overlay
-                WlrLayershell.keyboardFocus: root.open ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
-                mask: root.open ? null : empty
-
-                Region {
-                    id: empty
-                }
+                open: root.open
 
                 CaptureSurface {
                     anchors.fill: parent
@@ -104,11 +72,6 @@ LazyLoader {
                     screen: win.modelData
                     session: captureSession
                     contentOpacity: root.contentOpacity
-                }
-
-                InvertedCorners {
-                    anchors.fill: parent
-                    radius: Config.border.screenRounding * (ShellState.componentsFor(win.modelData)?.rootWindow?.roundingScale ?? 0)
                 }
             }
         }

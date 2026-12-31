@@ -56,7 +56,7 @@ PREVIEW = MODULE_ROOT / "preview"
 THEMES_PROFILES_DIR = REPO_ROOT / "themes" / "profiles"
 APPS_STYLES_DIR = REPO_ROOT / "modules" / "apps" / "styles"
 
-SUPPORTED_STYLES = ("windows", "nothing")
+STYLES = MODULE_ROOT / "styles"
 VALID_MODES = ("dark", "light")
 
 LOCK_FILENAME = "files.lock"
@@ -87,12 +87,6 @@ MARKER_FILENAME = ".muda-files-managed"
 
 # Fast, local-only preview plugins (no video/office/blender/raw/ebook/directory/text plugins)
 FAST_LOCAL_PREVIEW_PLUGINS = "imagethumbnail,jpegthumbnail,svgthumbnail"
-
-# Default fallback names/icons if modules/apps is absent (docs/FOCUS.md stub rule)
-FALLBACK_IDENTITY = {
-    "windows": {"name": "File Explorer", "icon": "system-file-manager"},
-    "nothing": {"name": "Files", "icon": "system-file-manager"},
-}
 
 DEFAULT_SETTINGS: dict[str, Any] = {
     "set_default_for_folders": True,
@@ -156,31 +150,62 @@ def normalize_settings(raw: dict[str, Any] | None) -> dict[str, Any]:
     return s
 
 
-def resolve_effective_style(style: str, fallback: str | None = None) -> str | None:
-    if style == "default":
-        return None
-    if style in SUPPORTED_STYLES:
-        return style
-    if fallback in SUPPORTED_STYLES:
-        return fallback
-    return None
+def filled(own: dict[str, Any], usual: dict[str, Any]) -> dict[str, Any]:
+    """`own`, and what it leaves out or gives in another form from `usual`"""
+    def one(key: str, value: Any) -> Any:
+        if key not in usual:
+            return value
+        if isinstance(value, dict) and isinstance(usual[key], dict):
+            return filled(value, usual[key])
+        return value if type(value) is type(usual[key]) else usual[key]
+
+    return {key: one(key, value) for key, value in own.items()} | {key: value for key, value in usual.items() if key not in own}
 
 
-def resolve_apps_identity(
-    style: str,
-    config_dir: Path,
-    apps_styles_dir: Path = APPS_STYLES_DIR,
-) -> tuple[str, str]:
+@dataclass(frozen=True)
+class Style:
+    """A style that has a folder of its own in styles/, or the one it extends; the user's folder comes before the shipped one"""
+
+    name: str
+    layers: tuple[tuple[str, Path], ...]
+
+    @staticmethod
+    def of(styles: list[str], config_dir: Path) -> Style | None:
+        folders = (config_dir / "muda" / "modules" / "files" / "styles", STYLES)
+
+        layers = tuple((name, folder / name) for name in styles for folder in folders if (folder / name).is_dir())
+        return Style(layers[0][0], layers) if layers else None
+
+    @property
+    def names(self) -> list[str]:
+        return list(dict.fromkeys(name for name, _ in self.layers))
+
+    def file(self, name: str) -> Path | None:
+        return next((folder / name for _, folder in self.layers if (folder / name).is_file()), None)
+
+    def pictures(self, folder: str) -> list[Path]:
+        found = {src.name: src for _, layer in reversed(self.layers) for src in (layer / folder).glob("*.svg")}
+        return [found[name] for name in sorted(found)]
+
+    def says(self, part: str) -> dict[str, Any]:
+        said = (hooks.read_json(STYLES / "usual.json") or {})[part]
+        for _, folder in reversed(self.layers):
+            said = filled(hooks.read_json(folder / f"{part}.json") or {}, said)
+        return said
+
+    def theme(self, mode: str) -> dict[str, Any]:
+        """Letters, icons and colours: the profile file that themes/apply.py gives to the other programs"""
+        said: dict[str, Any] = {}
+        for name in reversed(self.names):
+            said |= ((hooks.read_json(THEMES_PROFILES_DIR / f"{name}.json") or {}).get("modes") or {}).get(mode) or {}
+        return said
+
+
+def resolve_apps_identity(style: Style, config_dir: Path, apps_styles_dir: Path = APPS_STYLES_DIR) -> tuple[str, str]:
     """Read file-manager name and icon from @apps- style map; degrade cleanly if absent."""
-    fallback = FALLBACK_IDENTITY.get(style, {"name": "Files", "icon": "system-file-manager"})
-    name = fallback["name"]
-    icon = fallback["icon"]
-
-    candidates = [
-        apps_styles_dir / f"{style}.json",
-        config_dir / "muda" / "modules" / "apps" / "styles" / f"{style}.json",
-    ]
-    for path in candidates:
+    usual = (style.says("dolphin")["name"], "system-file-manager")
+    name, icon = usual
+    for path in (folder / f"{each}.json" for each in reversed(style.names) for folder in (apps_styles_dir, config_dir / "muda" / "modules" / "apps" / "styles")):
         data = hooks.read_json(path)
         if not data or data.get("format") != 1:
             continue
@@ -195,7 +220,7 @@ def resolve_apps_identity(
         if isinstance(spec.get("icon"), str) and spec["icon"].strip():
             icon = spec["icon"].strip()
 
-    return hooks.desktop_value(name) or fallback["name"], hooks.desktop_value(icon) or fallback["icon"]
+    return hooks.desktop_value(name) or usual[0], hooks.desktop_value(icon) or usual[1]
 
 
 def read_xdg_user_dirs(config_dir: Path, home: Path) -> dict[str, Path]:
@@ -352,7 +377,7 @@ def device_xml(uuid: str, device: str) -> str:
     )
 
 
-def build_dolphinrc(style: str, settings: dict[str, Any], icon_theme: str = "") -> str:
+def build_dolphinrc(says: dict[str, Any], settings: dict[str, Any], icon_theme: str) -> str:
     changes = {
         "KDE": {"SingleClick": "true" if settings["single_click_open"] else "false"},
         "PreviewSettings": {
@@ -360,24 +385,21 @@ def build_dolphinrc(style: str, settings: dict[str, Any], icon_theme: str = "") 
             "MaximumSize": str(int(settings["max_preview_mb"]) * 1024 * 1024),
         },
     }
-    if style == "windows":
-        # Rows are the icon + 4 px, Explorer has 28. The free Win11 set has coloured small folders only at 16 px
-        row_icon = "20" if icon_theme.startswith("Muda-Windows-Private") else "16"
-        changes |= {
-            "ContentDisplay": {"DirectorySizeMode": "None", "UseShortRelativeDates": "false"},
-            "DetailsMode": {"IconSize": row_icon, "PreviewSize": row_icon, "LeftPadding": "8"},
-            "MainWindow][Toolbar commandBar": {"IconSize": "16", "ToolButtonStyle": "TextBesideIcon"},
-        }
-    return ini.patched((MODULE_ROOT / "styles" / "dolphinrc").read_text(encoding="utf-8"), ini.flat(changes))
+    row_icon = next((str(size) for theme, size in says["rowIcon"].items() if icon_theme.startswith(theme)), None)
+    if row_icon:
+        changes["DetailsMode"] = {"IconSize": row_icon, "PreviewSize": row_icon}
+    for section, values in says["dolphinrc"].items():
+        changes[section] = changes.get(section, {}) | values
+    return ini.patched((STYLES / "dolphinrc").read_text(encoding="utf-8"), ini.flat(changes))
 
 
-def build_view_properties(style: str, settings: dict[str, Any]) -> str:
+def build_view_properties(says: dict[str, Any], settings: dict[str, Any]) -> str:
     """Build Dolphin's global view properties (.directory)."""
     view_mode = 1 if settings["details_view_default"] else 0  # 1=DetailsView, 0=IconsView
     previews = "true" if settings["local_previews"] else "false"
     hidden = "true" if settings["show_hidden_files"] else "false"
-    roles = "text,modificationtime,type,size" if style == "windows" else "text,size,modificationtime"
-    roles = ",".join(f"Details_{role}" for role in roles.split(","))
+    roles = ",".join(f"Details_{role}" for role in says["columns"])
+    widths = ",".join(map(str, says["columnWidths"]))
     return (
         "[Dolphin]\n"
         "Version=4\n"
@@ -388,7 +410,7 @@ def build_view_properties(style: str, settings: dict[str, Any]) -> str:
         "SortOrder=0\n"
         f"VisibleRoles={roles}\n"
         "GroupedSorting=false\n"
-        + ("HeaderColumnWidths=300,150,170,100\n" if style == "windows" else "") + "\n"
+        + (f"HeaderColumnWidths={widths}\n" if widths else "") + "\n"
         "[Settings]\n"
         f"HiddenFilesShown={hidden}\n"
     )
@@ -436,26 +458,17 @@ def has_icon_theme(name: str, data_dir: Path) -> bool:
     return False
 
 
-def choose_icon_theme(style: str, mode: str, data_dir: Path, data_out: Path, laid: Laid) -> str:
-    if style == "windows":
-        candidates = (
-            ("Muda-Windows-Private-dark", "Muda-Windows-Private", "Win11-dark", "Qogir-Dark", "breeze-dark")
-            if mode == "dark"
-            else ("Muda-Windows-Private", "Win11", "Qogir-Light", "breeze")
-        )
-        for c in candidates:
-            if has_icon_theme(c, data_dir):
-                return c
-        return "breeze-dark" if mode == "dark" else "breeze"
-
-    preferred = "Muda-Nothing-Light" if mode == "light" else "Muda-Nothing"
-    if has_icon_theme(preferred, data_dir):
-        direct_muda = data_dir / "muda" / "icons" / preferred
-        exported_xdg = data_dir / "icons" / preferred
-        if (direct_muda / "index.theme").is_file() and not (exported_xdg / "index.theme").is_file():
-            laid.link(str(direct_muda), data_out / "icons" / preferred)
-        return preferred
-    return write_black_folders(data_out, mode, laid)
+def choose_icon_theme(style: Style, mode: str, data_dir: Path, data_out: Path, laid: Laid) -> str:
+    breeze = "breeze" if mode == "light" else "breeze-dark"
+    wanted = style.theme(mode).get("icon_theme") or []
+    black = style.says("dolphin")["blackFolders"]
+    name = next((name for name in (wanted[:1] if black else wanted) if has_icon_theme(name, data_dir)), None)
+    if name is None:
+        return write_black_folders(data_out, mode, laid) if black else breeze
+    built = data_dir / "muda" / "icons" / name
+    if (built / "index.theme").is_file() and not (data_dir / "icons" / name / "index.theme").is_file():
+        laid.link(str(built), data_out / "icons" / name)
+    return name
 
 
 def choose_qt_style() -> str:
@@ -464,36 +477,16 @@ def choose_qt_style() -> str:
     return "Breeze" if any(Path(d, "breeze6.so").is_file() for d in dirs) else "Fusion"
 
 
-def load_color_scheme_text(style: str, mode: str) -> str:
-    """Load profile-specific Dolphin KDE color scheme (self-contained in module, or themes/profiles/)."""
-    fname = f"{style}-{mode}.colors"
-    candidates = [
-        THEMES_PROFILES_DIR / fname,
-        MODULE_ROOT / "styles" / fname,
-    ]
+def load_color_scheme_text(style: Style, mode: str) -> str:
+    """The colours of the style, else the free schemes its profile file names, else Breeze"""
     env_root = os.environ.get("MUDA_REPO_ROOT", "").strip()
-    if env_root:
-        candidates.insert(0, Path(env_root) / "themes" / "profiles" / fname)
-    for p in candidates:
-        if p.is_file():
-            return p.read_text(encoding="utf-8")
-    sys_candidates = (
-        ("FluentDark.colors", "BreezeDark.colors")
-        if style == "windows" and mode == "dark"
-        else ("FluentLight.colors", "BreezeLight.colors")
-        if style == "windows"
-        else ("KvFlat.colors", "BreezeDark.colors")
-        if mode == "dark"
-        else ("KvFlatLight.colors", "BreezeLight.colors")
-    )
-    for sys_fname in sys_candidates:
-        p = Path("/usr/share/color-schemes") / sys_fname
-        if p.is_file():
-            return p.read_text(encoding="utf-8")
-    return ""
+    folders = [*([Path(env_root) / "themes" / "profiles"] if env_root else []), THEMES_PROFILES_DIR, *(folder.parent for _, folder in style.layers), Path("/usr/share/color-schemes")]
+    names = [f"{style.name}-{mode}", *(style.theme(mode).get("kde_color_scheme") or []), f"Breeze{mode.title()}"]
+    found = next((path for name in names for path in (folder / f"{name}.colors" for folder in folders) if path.is_file()), None)
+    return found.read_text(encoding="utf-8") if found else ""
 
 
-def write_overlay_kdeglobals_and_qtengine(*, style: str, mode: str, icon_theme: str, qt_style: str, cfg_out: Path, laid: Laid) -> None:
+def write_overlay_kdeglobals_and_qtengine(*, style: Style, mode: str, icon_theme: str, qt_style: str, cfg_out: Path, laid: Laid) -> None:
     """Write XDG_CONFIG_DIRS fallback kdeglobals/qtengine files inside our overlay dir.
 
     Copies the color scheme into cfg_out/qtengine/muda-dolphin.colors so no release/repo
@@ -502,8 +495,7 @@ def write_overlay_kdeglobals_and_qtengine(*, style: str, mode: str, icon_theme: 
     cs_text = load_color_scheme_text(style, mode)
     cs_sections = ini.read(cs_text)
 
-    # Letters of the style: its profile file, the same that themes/apply.py gives to the other programs
-    look = ((hooks.read_json(THEMES_PROFILES_DIR / f"{style}.json") or {}).get("modes") or {}).get(mode) or {}
+    look = style.theme(mode)
     family, size = (look.get("font") or ["Inter"])[0], int(look.get("font_size") or 10)
 
     changes: dict[str, dict[str, str | None]] = {
@@ -512,14 +504,14 @@ def write_overlay_kdeglobals_and_qtengine(*, style: str, mode: str, icon_theme: 
     }
     general_patch: dict[str, str | None] = {
         "font": f"{family},{size},-1,5,50,0,0,0,0,0",
-        "ColorScheme": cs_sections.get("General", {}).get("ColorScheme") or f"Muda{style.title()}{mode.title()}",
+        "ColorScheme": cs_sections.get("General", {}).get("ColorScheme") or f"Muda{style.name.title()}{mode.title()}",
     }
     changes["General"] = general_patch
 
     for sec, kvs in cs_sections.items():
         if sec.startswith("Colors:") or sec.startswith("ColorEffects:") or sec == "WM":
             changes[sec] = dict(kvs)
-    if style == "windows" and "Colors:Selection" in changes:  # Explorer marks in grey, so the text keeps its colour
+    if style.says("dolphin")["markKeepsText"] and "Colors:Selection" in changes:
         changes["Colors:Selection"].update({k: v for k, v in cs_sections.get("Colors:View", {}).items() if k.startswith("Foreground")})
 
     # [$i]: these colours, font and icons win over the user's kdeglobals, for this program only
@@ -903,11 +895,11 @@ def apply_style(
     eff_settings = normalize_settings(settings)
 
     roots = cfg_root, data_root = hooks.owned(cdir, "muda", "files"), hooks.owned(ddir, "muda", "files")
-    eff_style = resolve_effective_style(style, fallback)
+    look = Style.of(hooks.styles_of({"profile": style, "fallback": fallback}), cdir)
 
     with hooks.locked(sdir / "muda" / LOCK_FILENAME):
         drop_closed_link(resolve_user_home(cdir), sdir)
-        if eff_style is None:
+        if look is None:
             warnings: list[str] = []
             revert_mime_default(cdir, sdir, warnings)
             pinned = PLACES_REL in (user_data_consent or set())
@@ -926,6 +918,7 @@ def apply_style(
 
         home = resolve_user_home(cdir)
         laid = Laid()
+        eff_style, says = look.name, look.says("dolphin")
 
         cfg_profile = cfg_root / "profiles" / eff_style
         data_profile = data_root / "profiles" / eff_style
@@ -936,31 +929,35 @@ def apply_style(
         for marker in (cfg_root / MARKER_FILENAME, data_root / MARKER_FILENAME):
             laid.write(marker, "muda-files\n")
 
-        icon_theme = choose_icon_theme(eff_style, mode, ddir, data_out, laid)
+        icon_theme = choose_icon_theme(look, mode, ddir, data_out, laid)
         # 1. Overlay dolphinrc (XDG_CONFIG_DIRS)
         drc_path = cfg_out / "dolphinrc"
         # [$i]: Dolphin of this style neither reads nor writes the dolphinrc of the user's own Dolphin
-        laid.write(drc_path, "[$i]\n" + build_dolphinrc(eff_style, eff_settings, icon_theme))
+        laid.write(drc_path, "[$i]\n" + build_dolphinrc(says, eff_settings, icon_theme))
 
         # 2. Toolbars. Apart from data/, because `launch` offers them only to users without their own
-        style_src = MODULE_ROOT / "styles" / eff_style
-        for src, dst in (
-            (style_src / "dolphinui.rc", cfg_profile / "ui" / "kxmlgui5" / "dolphin" / "dolphinui.rc"),
-            (style_src / "dolphin.qss", cfg_profile / "dolphin.qss"),
+        for name, dst in (
+            ("dolphinui.rc", cfg_profile / "ui" / "kxmlgui5" / "dolphin" / "dolphinui.rc"),
+            ("dolphin.qss", cfg_profile / "dolphin.qss"),
         ):
-            laid.write(dst, src.read_text(encoding="utf-8"))
-        for src in sorted((style_src / "icons").glob("*.svg")):
+            if src := look.file(name):
+                laid.write(dst, src.read_text(encoding="utf-8"))
+        explorer = json.dumps(look.says("explorer") | {"style": eff_style}, indent=2, ensure_ascii=False)
+        laid.write(cfg_profile / "explorer.json", explorer + "\n")
+        if says["likeExplorer"]:
+            laid.write(cfg_profile / "like-explorer", "")
+        for src in look.pictures("icons"):
             dst = data_out / "icons" / "hicolor" / "scalable" / "actions" / src.name
             laid.write(dst, src.read_text(encoding="utf-8"))
-        for src in sorted((style_src / "places").glob("*.svg")):
+        for src in look.pictures("places"):
             for theme in ("Win11", "Win11-dark"):
                 for size in (f"{at}/{px}" for at in ("places", "places@2x") for px in SMALL_SIZES):
-                    for name in (src.stem, *SMALL_PLACES[src.stem]):
+                    for name in (src.stem, *SMALL_PLACES.get(src.stem, ())):
                         dst = data_out / "icons" / theme / size / f"{name}.svg"
                         laid.write(dst, src.read_text(encoding="utf-8"))
         # First view of folders; `launch` puts it where Dolphin of this style keeps its views
         dst = cfg_profile / "view.directory"
-        laid.write(dst, build_view_properties(eff_style, eff_settings))
+        laid.write(dst, build_view_properties(says, eff_settings))
         # The Explorer look, when it is built (plugins/explorer); without it Breeze and the qss stay
         if EXPLORER_PLUGIN.is_file():
             dst = cfg_profile / "qt" / "styles" / "muda-explorer.so"
@@ -972,7 +969,7 @@ def apply_style(
         shim = cfg_profile / "bin" / "dolphin"
         laid.write(shim, NEW_WINDOW_SCRIPT, executable=True)
         # Properties of modules/twins; plugins/explorer looks for this command
-        if eff_style == "windows" and TWIN.is_file():
+        if says["properties"] and TWIN.is_file():
             shim = cfg_profile / "bin" / "muda-properties"
             laid.write(shim, f'#!/usr/bin/env bash\nexec {shlex.quote(str(TWIN))} properties "$@"\n', executable=True)
         if PREVIEW.is_file():
@@ -980,14 +977,14 @@ def apply_style(
             laid.write(shim, f'#!/usr/bin/env bash\nexec {shlex.quote(str(PREVIEW))}\n', executable=True)
 
         qt_style = choose_qt_style()
-        write_overlay_kdeglobals_and_qtengine(style=eff_style, mode=mode, icon_theme=icon_theme, qt_style=qt_style, cfg_out=cfg_out, laid=laid)
+        write_overlay_kdeglobals_and_qtengine(style=look, mode=mode, icon_theme=icon_theme, qt_style=qt_style, cfg_out=cfg_out, laid=laid)
 
         # 6. Launcher wrapper at fixed user path ($XDG_CONFIG_HOME/muda/files/launch)
         launch_path = cfg_root / "launch"
         laid.write(launch_path, (MODULE_ROOT / "launch").read_bytes(), executable=True)
 
         # 7. Desktop entry using name & icon from @apps-
-        app_name, app_icon = resolve_apps_identity(eff_style, cdir, apps_styles_dir=apps_styles_dir)
+        app_name, app_icon = resolve_apps_identity(look, cdir, apps_styles_dir=apps_styles_dir)
         de_path = data_profile / "applications" / DESKTOP_ID
         laid.write(de_path, build_desktop_entry(eff_style, app_name, app_icon, launch_path))
 
@@ -1011,7 +1008,7 @@ def apply_style(
             sdir,
             {
                 PLACES_REL: build_user_places_xbel(cdir, home),
-                VIEW_REL: build_view_properties(eff_style, eff_settings),
+                VIEW_REL: build_view_properties(says, eff_settings),
             },
             user_data_consent or set(),
         )
@@ -1092,9 +1089,8 @@ def hook_check(_asked: dict[str, Any]) -> None:
     missing = [cmd for cmd in ("dolphin", "python3") if shutil.which(cmd) is None]
     if missing:
         raise ValueError(f"missing required commands: {', '.join(missing)}")
-    for style in SUPPORTED_STYLES:
-        if not (MODULE_ROOT / "styles" / style / "dolphinui.rc").is_file():
-            raise ValueError(f"missing style resource: {style}/dolphinui.rc")
+    if not hooks.read_json(STYLES / "usual.json"):
+        raise ValueError("missing style resource: usual.json")
 
 
 def expand_consent_path(raw: str, config_dir: Path, data_dir: Path) -> Path:
@@ -1157,6 +1153,7 @@ def by_hand(words: list[str]) -> None:
     apply, undo = commands.add_parser("apply"), commands.add_parser("undo")
     apply.add_argument("style")
     apply.add_argument("--mode", choices=VALID_MODES, default="dark")
+    apply.add_argument("--fallback", help="The style it extends")
     for each in (apply, undo):
         for folder in ("config", "data", "state"):
             each.add_argument(f"--{folder}-dir", type=Path)

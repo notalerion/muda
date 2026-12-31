@@ -173,7 +173,7 @@ Scope {
     }
 
     function load(key: string): void {
-        NetworkSignIn.pick(Tr.tr("Choose an equaliser preset"), ["*.json"], path => {
+        FilePick.ask(Tr.tr("Choose an equaliser preset"), ["*.json"], path => {
             root.error = root.message = "";
             shell.call(["-c", 'exec head -c 20000 -- "$1"', "sh", path], said => {
                 let read = null;

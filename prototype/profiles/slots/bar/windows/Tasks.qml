@@ -231,6 +231,6 @@ MouseArea {
         services: root.services
         barAtBottom: root.barAtBottom
         tasksHovered: root.containsMouse || root.draggedButton !== null
-        allTaskEntries: previewPopup.visible ? root.groups : []
+        allTaskEntries: root.groups
     }
 }

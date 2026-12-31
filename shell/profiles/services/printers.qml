@@ -30,7 +30,8 @@ Scope {
                 return;
             }
             root.state = said.state;
-            root.printers = said.printers;
+            if (JSON.stringify(said.printers) !== JSON.stringify(root.printers))
+                root.printers = said.printers;
         }, null);
     }
 

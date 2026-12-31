@@ -5,6 +5,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
+import qs.pieces
 import "../../../styles/windows"
 
 BodyRectangle {
@@ -13,6 +14,7 @@ BodyRectangle {
     required property string searchQuery
     required property StartPins pins
     property int currentIndex: 0
+    property string currentKey: ""
     property string activeFilter: "all"
 
     readonly property var services: root.pins.services
@@ -20,34 +22,40 @@ BodyRectangle {
     readonly property string query: root.searchQuery.trim()
     readonly property bool searching: root.query !== "" && root.visible
 
+    readonly property var none: []
     readonly property var sums: {
         const answer = root.query !== "" ? root.services.search?.answer ?? "" : "";
         if (answer === "")
-            return [];
+            return root.none;
         const day = root.services.search.ratesOf(root.query);
         const about = day === "" ? root.query : root.tr("Rates of %1").arg(day);
         return [{ group: "sum", id: "muda-sum", name: answer, about: about, note: `${about} · ${root.tr("Enter copies the answer")}`, run: () => root.services.search.copyAnswer() }];
     }
-    readonly property var apps: root.query === "" ? [] : root.services.apps.search(root.query).map(e => ({
-        group: "apps", id: e.id, name: e.name, picture: root.services.apps.iconFor(e.id), about: root.tr("App"),
-        run: () => root.services.apps.launch(e.id)
-    }))
-    readonly property var pages: root.query === "" ? [] : (root.services.pages?.search(root.query) ?? []).map(p => ({
-        group: "settings", id: p.id, name: p.name, picture: root.services.apps.iconFor(p.id), about: root.tr("System settings"),
-        run: () => root.services.session.openSettings(p.page)
-    }))
+
+    function appsFor(query: string): var {
+        return root.services.apps.search(query).map(e => ({
+            group: "apps", id: e.id, name: e.name, picture: root.services.apps.iconFor(e.id), about: root.tr("App"),
+            run: () => root.services.apps.launch(e.id)
+        }));
+    }
+
+    function pagesFor(query: string): var {
+        return (root.services.pages?.search(query) ?? []).map(p => ({
+            group: "settings", id: p.id, page: p.page, name: p.name, picture: root.services.apps.iconFor(p.id), about: root.tr("System settings"),
+            run: () => root.services.session.openSettings(p.page)
+        }));
+    }
+
+    readonly property var found: root.query === "" ? { apps: [], pages: [] } : { apps: root.appsFor(root.query), pages: root.pagesFor(root.query) }
     readonly property var results: {
-        if (root.query === "")
-            return [];
         const lists = ({
-            all: () => root.sums.concat(root.apps, root.pages, root.files(6)),
-            apps: () => root.apps,
+            all: () => root.sums.concat(root.found.apps, root.found.pages, root.files(6)),
+            apps: () => root.found.apps,
             files: () => root.files(60),
-            settings: () => root.pages,
-            pinned: () => root.apps.filter(e => root.pins.has(e.id))
+            settings: () => root.found.pages,
+            pinned: () => root.found.apps.filter(e => root.pins.has(e.id))
         });
-        const list = lists[root.activeFilter];
-        return list();
+        return lists[root.activeFilter]().map(e => Object.assign({ key: `${e.group}:${e.id}:${e.page ?? e.file?.line ?? ""}` }, e));
     }
     readonly property var selected: root.results[Math.max(0, Math.min(root.currentIndex, root.results.length - 1))] ?? null
     readonly property bool showPreview: root.width >= 540 && root.selected !== null
@@ -69,7 +77,7 @@ BodyRectangle {
     }
 
     function whenOf(file: var): string {
-        const size = file.dir ? "" : ` · ${Qt.locale().formattedDataSize(file.size, 1)}`;
+        const size = file.dir ? "" : ` · ${Size.words(file.size)}`;
         return new Date(file.time).toLocaleDateString(Qt.locale(), Locale.ShortFormat) + size;
     }
 
@@ -100,13 +108,30 @@ BodyRectangle {
             root.press({ run: root.selected.run, leaves: true });
     }
 
+    function choose(at: int): void {
+        root.currentIndex = at;
+        root.currentKey = root.results[at]?.key ?? "";
+    }
+
+    function chooseAgain(): void {
+        if (root.currentKey === "")
+            return;
+        const at = root.results.findIndex(e => e.key === root.currentKey);
+        at < 0 ? root.chooseBest() : root.choose(at);
+    }
+
+    function chooseBest(): void {
+        root.currentIndex = 0;
+        root.currentKey = "";
+    }
+
     function moveSelection(by: int): void {
-        root.currentIndex = Math.max(0, Math.min(root.results.length - 1, root.currentIndex + by));
+        root.choose(Math.max(0, Math.min(root.results.length - 1, root.currentIndex + by)));
         resultsList.positionViewAtIndex(root.currentIndex, ListView.Contain);
     }
 
     function toTop(): void {
-        root.currentIndex = 0;
+        root.chooseBest();
         resultsList.contentY = 0;
     }
 
@@ -115,31 +140,15 @@ BodyRectangle {
         root.services.search?.wonder(root.query);
     }
 
-    function sync(): void {
-        const rows = root.results.map(e => ({ group: e.group, name: e.name, picture: e.picture ?? "", note: e.note ?? "", appId: e.id }));
-        if (rows.some((row, i) => i < shown.count && shown.get(i).group !== row.group)) {
-            resultsList.model = null;
-            shown.clear();
-            resultsList.model = shown;
-        }
-        if (shown.count > rows.length)
-            shown.remove(rows.length, shown.count - rows.length);
-        rows.forEach((row, i) => i < shown.count ? shown.set(i, row) : shown.append(row));
-    }
-
     onSearchingChanged: root.searching ? root.services.search?.begin() : root.services.search?.end()
     Component.onCompleted: root.find()
     Component.onDestruction: if (root.searching) root.services.search?.end()
-    onResultsChanged: root.sync()
+    onResultsChanged: root.chooseAgain()
     onQueryChanged: {
         root.find();
         root.toTop();
     }
     onActiveFilterChanged: root.toTop()
-
-    ListModel {
-        id: shown
-    }
 
     ColumnLayout {
         anchors {
@@ -240,106 +249,102 @@ BodyRectangle {
                 Layout.fillHeight: true
                 clip: true
                 spacing: 4
-                reuseItems: false // with sections, reused rows stay visible below new ones
                 displaced: null
-                model: shown
-                section.property: "group"
-                section.delegate: Item {
-                    id: groupHead
-
-                    required property string section
-                    readonly property bool written: groupHead.section === "files" || groupHead.section === "inside"
-
-                    width: resultsList.width
-                    height: groupHead.written ? 32 : 0
-
-                    WText {
-                        visible: groupHead.written
-                        anchors {
-                            left: parent.left
-                            leftMargin: 10
-                            bottom: parent.bottom
-                            bottomMargin: 6
-                        }
-                        text: groupHead.section === "inside" ? root.tr("Found inside files") : root.tr("Files and folders")
-                        font.weight: Looks.font.weight.strong
-                    }
+                model: KeyedRows {
+                    objectProp: "key"
+                    rows: root.results
                 }
 
-                delegate: WChoiceButton {
-                    id: resultRow
+                delegate: Column {
+                    id: entry
 
-                    required property string appId
-                    required property string group
-                    required property string name
-                    required property string picture
-                    required property string note
+                    required property var modelData
                     required property int index
-                    readonly property bool first: resultRow.index === 0
+                    readonly property string group: entry.modelData.group
 
-                    width: resultsList.width
-                    checked: root.currentIndex === resultRow.index
-                    animateChoiceHighlight: false
-                    implicitHeight: resultRow.first || resultRow.note !== "" ? 54 : 40
-                    horizontalPadding: 10
-                    verticalPadding: 6
-
-                    onClicked: root.press({ run: root.results[resultRow.index].run, leaves: true })
-                    altAction: () => {
-                        if (resultRow.group !== "apps")
-                            return;
-                        root.currentIndex = resultRow.index;
-                        rowMenu.popup();
+                    WText {
+                        visible: ["files", "inside"].includes(entry.group) && root.results[entry.index - 1]?.group !== entry.group
+                        height: 32
+                        leftPadding: 10
+                        bottomPadding: 6
+                        verticalAlignment: Text.AlignBottom
+                        text: entry.group === "inside" ? root.tr("Found inside files") : root.tr("Files and folders")
+                        font.weight: Looks.font.weight.strong
                     }
 
-                    WMenuLoader {
-                        id: rowMenu
+                    WChoiceButton {
+                        id: resultRow
 
-                        rows: () => root.pins.menu(resultRow.appId)
-                        onLeave: root.leave()
-                    }
+                        readonly property var modelData: entry.modelData
+                        readonly property int index: entry.index
+                        readonly property string group: entry.group
+                        readonly property string note: resultRow.modelData.note ?? ""
+                        readonly property bool first: resultRow.index === 0
 
-                    contentItem: RowLayout {
-                        spacing: 10
+                        width: resultsList.width
+                        checked: root.currentIndex === resultRow.index
+                        animateChoiceHighlight: false
+                        implicitHeight: resultRow.first || resultRow.note !== "" ? 54 : 40
+                        horizontalPadding: 10
+                        verticalPadding: 6
 
-                        Picture {
-                            picture: resultRow.picture
-                            size: resultRow.first ? 28 : 22
-                            signSize: resultRow.first ? 22 : 18
+                        onClicked: root.press({ run: resultRow.modelData.run, leaves: true })
+                        altAction: () => {
+                            if (resultRow.group !== "apps")
+                                return;
+                            root.choose(resultRow.index);
+                            rowMenu.popup();
                         }
 
-                        ColumnLayout {
-                            Layout.fillWidth: true
-                            spacing: 1
+                        WMenuLoader {
+                            id: rowMenu
 
-                            WText {
-                                Layout.fillWidth: true
-                                text: resultRow.name
-                                elide: Text.ElideRight
-                                font.pixelSize: Looks.font.pixelSize.large
-                                font.weight: resultRow.first ? Looks.font.weight.strong : Looks.font.weight.regular
-                            }
-
-                            WText {
-                                visible: resultRow.first || resultRow.note !== ""
-                                Layout.fillWidth: true
-                                text: resultRow.note !== "" ? resultRow.note : resultRow.group === "settings" ? root.tr("Best match · Settings") : root.tr("Best match · App")
-                                color: Looks.colors.subfg
-                                elide: Text.ElideRight
-                            }
+                            rows: () => root.pins.menu(resultRow.modelData.id)
+                            onLeave: root.leave()
                         }
 
-                        WBorderlessButton {
-                            visible: !resultRow.checked && root.showPreview
-                            implicitWidth: 28
-                            implicitHeight: 28
-                            onClicked: root.currentIndex = resultRow.index
+                        contentItem: RowLayout {
+                            spacing: 10
 
-                            contentItem: Item {
-                                FluentIcon {
-                                    anchors.centerIn: parent
-                                    icon: "chevron-right"
-                                    implicitSize: 12
+                            Picture {
+                                picture: resultRow.modelData.picture ?? ""
+                                size: resultRow.first ? 28 : 22
+                                signSize: resultRow.first ? 22 : 18
+                            }
+
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 1
+
+                                WText {
+                                    Layout.fillWidth: true
+                                    text: resultRow.modelData.name
+                                    elide: Text.ElideRight
+                                    font.pixelSize: Looks.font.pixelSize.large
+                                    font.weight: resultRow.first ? Looks.font.weight.strong : Looks.font.weight.regular
+                                }
+
+                                WText {
+                                    visible: resultRow.first || resultRow.note !== ""
+                                    Layout.fillWidth: true
+                                    text: resultRow.note !== "" ? resultRow.note : resultRow.group === "settings" ? root.tr("Best match · Settings") : root.tr("Best match · App")
+                                    color: Looks.colors.subfg
+                                    elide: Text.ElideRight
+                                }
+                            }
+
+                            WBorderlessButton {
+                                visible: !resultRow.checked && root.showPreview
+                                implicitWidth: 28
+                                implicitHeight: 28
+                                onClicked: root.choose(resultRow.index)
+
+                                contentItem: Item {
+                                    FluentIcon {
+                                        anchors.centerIn: parent
+                                        icon: "chevron-right"
+                                        implicitSize: 12
+                                    }
                                 }
                             }
                         }

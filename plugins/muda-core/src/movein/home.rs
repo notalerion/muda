@@ -40,6 +40,10 @@ pub fn named(file: &str, index: usize) -> Option<PathBuf> {
     inside(value.trim().trim_matches('"').strip_prefix("$HOME/")?.trim_end_matches('/'))
 }
 
+fn hidden(path: &Path) -> bool {
+    path.components().any(|part| part.as_os_str().to_string_lossy().starts_with('.'))
+}
+
 fn has_folders(tree: &Tree, path: &Path) -> bool {
     NAMES.iter().any(|names| names.iter().any(|n| tree.is_folder(&path.join(n))))
 }
@@ -72,7 +76,7 @@ pub fn homes(tree: &Tree, label: &str) -> Vec<Home> {
 /// Where the files of one of FOLDERS are. Windows moves them into OneDrive and leaves the old folder behind
 pub fn places(tree: &Tree, home: &Home, index: usize) -> Vec<PathBuf> {
     if home.system != "windows" {
-        if let Some(own) = named(&tree.text(&home.path.join(".config/user-dirs.dirs")), index).map(|p| home.path.join(p)) {
+        if let Some(own) = named(&tree.text(&home.path.join(".config/user-dirs.dirs")), index).filter(|p| !hidden(p)).map(|p| home.path.join(p)) {
             if tree.is_folder(&own) {
                 return vec![own];
             }

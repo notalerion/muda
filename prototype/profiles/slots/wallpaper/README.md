@@ -8,7 +8,7 @@
    - `models::FileSystemEntry` (`shell/plugin/src/Caelestia/Models/filesystemmodel.hpp:18-68`) exposes `path`, `relativePath`, `name`, `baseName`, `parentDir`, `suffix`, `isImage`, `mimeType`.
 
 2. **Search**
-   - `Find.likest` (`shell/pieces/Find.js`) over `Wallpapers.model.entries`, by `relativePath`.
+   - `services.wallpaper.search`: `Find.likest` (`shell/pieces/Find.js`) by `relativePath`, for the choosers and Start alike.
 
 3. **Preview, commit, random & colour extraction**
    - `Wallpapers::setWallpaper(path, commit)` (`wallpapers.cpp:92-98`) and `Wallpapers::setRandom(commit)` (`wallpapers.cpp:81-90`) stage (`commit = false`) or persist (`commit = true`) via `caelestia::wallpaper::set(path, smart)` and watch `caelestia::wallpaper::statePath()`.
@@ -30,7 +30,7 @@
    - Keep all existing `Wallpapers` properties, signals, and invokables intact (`current`, `currentCommitted`, `committed`, `colours`, `model`, `setWallpaper`, `setRandom`, `commit`, `reset`, `defaultWallpaper`, `categoryFor`).
    - Persist versioned state at `$XDG_STATE_HOME/muda/wallpapers.json` (`{ "version": 2, "profiles": { "<profile>": { "global": "<path>", "screens": { "<screenName>": "<path>" } } } }`; `""` / `"default"` shares the plain desktop bucket).
    - Add `activeProfile` (`QString`): switching profiles saves the outgoing profile's committed map and restores the incoming profile's `global` + per-screen wallpapers (falling back to the current/default wallpaper if unset or if a file was deleted from disk, and updating `m_current` so `Colours` follows the profile's primary wallpaper).
-   - Add `screenWallpapers` (`QVariantMap`, reactive notify `screenWallpapersChanged`), `wallpaperForScreen(screenName)` (`screens[screenName]` if non-empty and exists, else `current`), `hasScreenWallpaper(screenName)`, `setWallpaperForScreen(screenName, path, commit)`, `clearScreenWallpaper(screenName, commit)`, `setRandomForScreen(screenName, preferPortrait, commit)`, and cached header-only `imageOrientation(path)` (`"portrait"` | `"landscape"` | `"square"` via `QImageReader::size()` + `transformation()`, no pixel decode).
+   - Add `screenWallpapers` (`QVariantMap`, reactive notify `screenWallpapersChanged`), `wallpaperForScreen(screenName)` (`screens[screenName]` if non-empty and exists, else `current`), `hasScreenWallpaper(screenName)`, `setWallpaperForScreen(screenName, path, commit)`, `clearScreenWallpaper(screenName, commit)`, and cached header-only `imageOrientation(path)` (`"portrait"` | `"landscape"` | `"square"` via `QImageReader::size()` + `transformation()`, no pixel decode).
 
 2. **`Background.qml` per-screen binding**
    - Bind `WallpaperImpl.source` in `shell/modules/background/Background.qml` to `Wallpapers.wallpaperForScreen(win.modelData.name)` (tracking `Wallpapers.current` and `Wallpapers.screenWallpapers`), so each monitor transitions independently with the existing shader & video pipeline.

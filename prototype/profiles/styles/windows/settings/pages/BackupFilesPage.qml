@@ -9,7 +9,6 @@ Page {
 
     readonly property var care: root.services?.care ?? null
     readonly property var shown: root.care?.shown ?? null
-    readonly property bool atTop: root.shown?.path === root.care?.backup.home || root.shown?.path === "/"
 
     property int rows: 100
 
@@ -21,7 +20,7 @@ Page {
         width: parent.width
         elide: Text.ElideMiddle
         font.weight: Font.DemiBold
-        text: root.shown ? `${root.care.when(root.care.copies?.find(c => c.id === root.shown.copy)?.time ?? 0)}  ·  ${root.shown.path}` : root.tr("Choose a copy")
+        text: root.shown ? `${root.care.shownTime}  ·  ${root.shown.path}` : root.tr("Choose a copy")
     }
     Label {
         page: root
@@ -41,13 +40,8 @@ Page {
 
         PushButton {
             page: root
-            text: root.atTop ? root.tr("All copies") : root.tr("Up")
-            onClicked: {
-                if (root.atTop)
-                    root.care.shown = null;
-                else
-                    root.care.browse(root.shown.copy, root.shown.path.replace(/\/[^/]+$/, "") || "/");
-            }
+            text: root.care?.atTop ? root.tr("All copies") : root.tr("Up")
+            onClicked: root.care.goUp()
         }
         PushButton {
             page: root
@@ -65,8 +59,8 @@ Page {
             page: root
             icon: "history"
             title: root.care.when(modelData.time)
-            sub: root.tr("%1 files, %2").arg(modelData.files).arg(root.care.size(modelData.size))
-            onOpened: root.care.browse(modelData.id, modelData.folders.length === 1 ? modelData.folders[0] : root.care.backup.home)
+            sub: root.care.copyFacts(modelData)
+            onOpened: root.care.openCopy(modelData)
         }
     }
     Repeater {
@@ -78,14 +72,10 @@ Page {
             page: root
             icon: modelData.folder ? "folder" : "draft"
             title: modelData.name
-            sub: modelData.folder ? "" : `${root.care.size(modelData.size)} · ${root.care.when(modelData.time)}`
+            sub: root.care.entryFacts(modelData)
             onOpened: {
-                if (modelData.folder) {
-                    root.care.browse(root.shown.copy, modelData.path);
-                } else {
-                    root.care.versions(modelData.path);
+                if (root.care.openEntry(modelData))
                     root.go(1106, -1);
-                }
             }
         }
     }

@@ -7,43 +7,15 @@ import QtQuick.Layouts
 import qs.pieces
 import "../../../styles/windows"
 
-PanelView {
+PowerContent {
     id: contentRoot
 
-    required property var services
-    property int selectedIndex: 0
-
     motion: way
-    onOpening: contentRoot.selectedIndex = 0
-
-    // Top to bottom, only what is offered; the last one is the power button
-    readonly property var buttons: [lockButton, switchButton, signOutButton, passwordButton, taskManagerButton, cancelButton, powerButton].filter(b => b !== switchButton || contentRoot.services.session.canSwitchUser)
-    readonly property var selected: contentRoot.buttons[contentRoot.selectedIndex] ?? null
-
-    function moveFocus(delta: int): void {
-        contentRoot.selectedIndex = (contentRoot.selectedIndex + delta + contentRoot.buttons.length) % contentRoot.buttons.length;
-    }
-
-    function activateSelected(): void {
-        contentRoot.selected?.clicked();
-    }
-
-    Keys.onPressed: event => {
-        if (event.key === Qt.Key_Escape) {
-            contentRoot.closeRequested();
-            event.accepted = true;
-        } else if (event.key === Qt.Key_Down || event.key === Qt.Key_Tab) {
-            contentRoot.moveFocus(1);
-            event.accepted = true;
-        } else if (event.key === Qt.Key_Up || event.key === Qt.Key_Backtab) {
-            contentRoot.moveFocus(-1);
-            event.accepted = true;
-        } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) {
-            if (!event.isAutoRepeat)
-                contentRoot.activateSelected();
-            event.accepted = true;
-        }
-    }
+    choices: [
+        ...contentRoot.services.session.offers(["lock", "switchUser", "logout", "password", "taskManager"]),
+        { id: "cancel", text: contentRoot.services.i18n.tr("Cancel"), run: () => {} },
+        { id: "power", text: "", stays: true, run: () => powerButton.clicked() }
+    ]
 
     AtOnce {
         id: way
@@ -61,73 +33,24 @@ PanelView {
         width: Math.min(240, contentRoot.width - 48)
         spacing: 4
 
-        SessionOptionButton {
-            id: lockButton
+        Repeater {
+            model: contentRoot.choices.slice(0, -2)
 
-            Layout.fillWidth: true
-            focused: contentRoot.selected === lockButton
-            labelText: contentRoot.services.i18n.tr("Lock")
-            onClicked: {
-                contentRoot.closeRequested();
-                contentRoot.services.session.lock();
-            }
-        }
+            SessionOptionButton {
+                required property var modelData
+                required property int index
 
-        SessionOptionButton {
-            id: switchButton
-
-            Layout.fillWidth: true
-            visible: contentRoot.services.session.canSwitchUser
-            focused: contentRoot.selected === switchButton
-            labelText: contentRoot.services.i18n.tr("Switch user")
-            onClicked: {
-                contentRoot.closeRequested();
-                contentRoot.services.session.switchUser();
-            }
-        }
-
-        SessionOptionButton {
-            id: signOutButton
-
-            Layout.fillWidth: true
-            focused: contentRoot.selected === signOutButton
-            labelText: contentRoot.services.i18n.tr("Sign out")
-            onClicked: {
-                contentRoot.closeRequested();
-                contentRoot.services.session.logout();
-            }
-        }
-
-        SessionOptionButton {
-            id: passwordButton
-
-            Layout.fillWidth: true
-            focused: contentRoot.selected === passwordButton
-            labelText: contentRoot.services.i18n.tr("Change a password")
-            onClicked: {
-                contentRoot.closeRequested();
-                contentRoot.services.session.changePassword();
-            }
-        }
-
-        SessionOptionButton {
-            id: taskManagerButton
-
-            Layout.fillWidth: true
-            focused: contentRoot.selected === taskManagerButton
-            labelText: contentRoot.services.i18n.tr("Task Manager")
-            onClicked: {
-                contentRoot.closeRequested();
-                contentRoot.services.session.execApp("taskManager");
+                Layout.fillWidth: true
+                focused: contentRoot.index === index
+                labelText: modelData.text
+                onClicked: contentRoot.take(modelData)
             }
         }
 
         CancelButton {
-            id: cancelButton
-
             Layout.fillWidth: true
             Layout.topMargin: 36
-            focused: contentRoot.selected === cancelButton
+            focused: contentRoot.chosen?.id === "cancel"
             labelText: contentRoot.services.i18n.tr("Cancel")
             onClicked: contentRoot.closeRequested()
         }
@@ -164,7 +87,7 @@ PanelView {
             id: powerButton
 
             services: contentRoot.services
-            focusRingShown: contentRoot.selected === powerButton
+            focusRingShown: contentRoot.chosen?.id === "power"
         }
     }
 

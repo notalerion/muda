@@ -8,49 +8,18 @@ import qs.pieces
 import "../../../styles/nothing"
 import "../../../styles/nothing/glyph"
 
-PanelView {
+PowerContent {
     id: root
 
     required property ShellScreen screen
-    required property var services
-    property bool open: false
-
-    property int sel: 0
     property bool counted: false
 
-    readonly property var session: root.services.session
     readonly property int uptimeMinutes: Math.floor((root.services.system?.uptimeSeconds ?? 0) / 60)
     readonly property string uptimeText: root.hoursAndMinutes(root.uptimeMinutes)
     readonly property int windows: root.services.wm?.toplevels?.length ?? 0
 
-    readonly property var items: [
-        { label: root.tr("LOCK"), run: () => root.session.lock() },
-        ...(root.session.canSuspend === false ? [] : [{ label: root.tr("SLEEP"), run: () => root.session.suspend() }]),
-        { label: root.tr("SHUT DOWN"), run: () => root.session.poweroff() },
-        { label: root.tr("REBOOT"), run: () => root.session.reboot() },
-        { label: root.tr("LOG OUT"), run: () => root.session.logout() },
-        ...(root.session.canSwitchUser ? [{ label: root.tr("SWITCH USER"), run: () => root.session.switchUser() }] : []),
-        { label: root.tr("TASK MANAGER"), run: () => root.session.execApp("taskManager") }
-    ]
-
     function tr(text: string): string {
         return root.services.i18n?.tr(text) ?? text;
-    }
-
-    function close(): void {
-        root.closeRequested();
-    }
-
-    function accept(): void {
-        if (!root.open)
-            return;
-        const item = root.items[root.sel];
-        root.close();
-        item.run();
-    }
-
-    function step(by: int): void {
-        root.sel = (root.sel + by + root.items.length) % root.items.length;
     }
 
     function count(on: bool): void {
@@ -65,9 +34,8 @@ PanelView {
     }
 
     motion: way
-    firstFocus: stage
-    onOpening: root.sel = 0
-    onItemsChanged: root.sel = Math.min(root.sel, root.items.length - 1)
+    choices: root.services.session.offers(["lock", "suspend", "poweroff", "reboot", "logout", "switchUser", "taskManager"])
+    otherKeys: ({ [Qt.Key_K]: Qt.Key_Up, [Qt.Key_J]: Qt.Key_Down })
     onVisibleChanged: root.count(root.visible)
     Component.onCompleted: root.count(root.visible)
     Component.onDestruction: root.count(false)
@@ -91,23 +59,6 @@ PanelView {
         screen: root.screen
         opacity: way.fade
         enabled: root.open
-        focus: true
-        Keys.onPressed: event => {
-            const key = event.key;
-            if ([Qt.Key_Up, Qt.Key_K, Qt.Key_Backtab].includes(key))
-                root.step(-1);
-            else if ([Qt.Key_Down, Qt.Key_J, Qt.Key_Tab].includes(key))
-                root.step(1);
-            else if (key === Qt.Key_Home || key === Qt.Key_End)
-                root.sel = key === Qt.Key_Home ? 0 : root.items.length - 1;
-            else if ([Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space].includes(key))
-                root.accept();
-            else if (key === Qt.Key_Escape)
-                root.close();
-            else
-                return;
-            event.accepted = true;
-        }
 
         Column {
             id: list
@@ -119,14 +70,14 @@ PanelView {
             spacing: 26
 
             Repeater {
-                model: root.items
+                model: root.choices
 
                 Row {
                     id: item
 
                     required property var modelData
                     required property int index
-                    readonly property bool on: root.sel === item.index
+                    readonly property bool on: root.index === item.index
 
                     spacing: 30
 
@@ -149,7 +100,7 @@ PanelView {
                             id: word
 
                             anchors.verticalCenter: parent.verticalCenter
-                            text: item.modelData.label
+                            text: item.modelData.text.toUpperCase()
                             font.pixelSize: 168
                             transformOrigin: Item.Left
                             scale: Math.min(list.room / Math.max(1, word.implicitWidth), item.on ? 1 : 66 / 168)
@@ -163,10 +114,10 @@ PanelView {
                             anchors.fill: parent
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
-                            onPositionChanged: root.sel = item.index
+                            onPositionChanged: root.index = item.index
                             onClicked: {
-                                root.sel = item.index;
-                                root.accept();
+                                root.index = item.index;
+                                root.take(item.modelData);
                             }
                         }
                     }

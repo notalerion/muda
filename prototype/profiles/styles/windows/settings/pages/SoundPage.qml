@@ -2,21 +2,15 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import qs.pieces
 
 Page {
     id: root
 
     readonly property var audio: root.services?.audio ?? null
     readonly property var sound: root.services?.sound ?? null
-    property var held: null
 
-    onSoundChanged: {
-        if (root.sound && !root.held) {
-            root.held = root.sound;
-            root.held.hold(true);
-        }
-    }
-    Component.onDestruction: root.held?.hold(false)
+    holds: root.sound
 
     function properties(id: string): void {
         root.sound.shown = id;
@@ -36,7 +30,10 @@ Page {
         sub: (root.audio?.sinks ?? []).length > 0 ? "" : root.tr("No output device found")
 
         Repeater {
-            model: root.audio?.sinks ?? []
+            model: KeyedRows {
+                objectProp: "id"
+                rows: root.audio?.sinks ?? []
+            }
 
             ChoiceRow {
                 required property var modelData
@@ -85,7 +82,10 @@ Page {
         sub: (root.audio?.sources ?? []).length > 0 ? "" : root.tr("No input device found")
 
         Repeater {
-            model: root.audio?.sources ?? []
+            model: KeyedRows {
+                objectProp: "id"
+                rows: root.audio?.sources ?? []
+            }
 
             ChoiceRow {
                 required property var modelData

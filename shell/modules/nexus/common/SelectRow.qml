@@ -1,16 +1,12 @@
 import QtQuick
 import QtQuick.Layouts
 import Caelestia.Config
-import Caelestia.Scheme
-import qs.components
 import qs.components.controls
-import qs.modules.nexus
-import qs.modules.nexus.common
 
-ConnectedRect {
+KitRow {
     id: root
 
-    property alias label: label.text
+    property alias label: words.text
     property string subtext
     property alias menuItems: splitButton.menuItems
     property alias active: splitButton.active
@@ -18,22 +14,12 @@ ConnectedRect {
     property alias fallbackIcon: splitButton.fallbackIcon
     property alias menuOnTop: splitButton.menuOnTop
 
-    readonly property bool useKit: kitLoader.used
-
     signal selected(item: MenuItem)
 
-    useKitChrome: root.useKit
-    Layout.fillWidth: true
-    implicitHeight: root.useKit ? kitLoader.implicitHeight : (rowLayout.implicitHeight + rowLayout.anchors.margins * 2)
+    kitName: "SelectRow"
+    plainHeight: rowLayout.implicitHeight + rowLayout.anchors.margins * 2
     clip: false
-    z: (root.useKit && kitLoader.item?.expanded) ? 10 : (splitButton.expanded ? 1 : 0)
-
-    KitLoader {
-        id: kitLoader
-
-        row: root
-        name: "SelectRow"
-    }
+    z: (root.useKit && root.kitItem?.expanded) ? 10 : (splitButton.expanded ? 1 : 0)
 
     RowLayout {
         id: rowLayout
@@ -45,26 +31,10 @@ ConnectedRect {
         anchors.rightMargin: Tokens.padding.largeIncreased
         spacing: Tokens.spacing.medium
 
-        ColumnLayout {
-            Layout.fillWidth: true
-            spacing: 0
+        RowWords {
+            id: words
 
-            StyledText {
-                id: label
-
-                Layout.fillWidth: true
-                font: Tokens.font.body.small
-                elide: Text.ElideRight
-            }
-
-            StyledText {
-                Layout.fillWidth: true
-                visible: root.subtext
-                text: root.subtext
-                color: Colours.palette.onSurfaceVariant
-                font: Tokens.font.label.small
-                elide: Text.ElideRight
-            }
+            subtext: root.subtext
         }
 
         SplitButton {

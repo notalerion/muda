@@ -3,10 +3,8 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
-import Quickshell.Services.Pipewire
 import Caelestia.Config
 import Caelestia.I18n
-import qs.services
 import qs.utils
 import qs.modules.nexus
 import qs.modules.nexus.common
@@ -14,6 +12,8 @@ import qs.modules.nexus.common
 PageBase {
     id: root
 
+    readonly property var audio: SettingsKit.services?.audio ?? null
+    readonly property var streams: root.audio?.streams ?? []
     readonly property var sounds: SettingsKit.services?.sounds ?? null
     readonly property var sound: SettingsKit.services?.sound ?? null
 
@@ -29,7 +29,7 @@ PageBase {
         spacing: Tokens.spacing.extraSmall / 2
 
         Group {
-            visible: Audio.streams.length === 0
+            visible: root.streams.length === 0
             first: true
 
             InfoRow {
@@ -40,32 +40,32 @@ PageBase {
 
         Repeater {
             model: ScriptModel {
-                values: [...Audio.streams]
+                values: root.streams
             }
 
             Group {
                 id: stream
 
-                required property PwNode modelData
+                required property var modelData
                 required property int index
-                readonly property var route: root.sound?.stream(String(stream.modelData?.id ?? "")) ?? null
-                readonly property bool records: stream.route?.kind === "in"
+                readonly property var route: root.sound?.stream(stream.modelData?.id ?? "") ?? null
+                readonly property bool records: stream.modelData?.plays === false
 
                 first: stream.index === 0
 
                 SliderRow {
-                    icon: Icons.getVolumeIcon(stream.modelData?.audio?.volume ?? 0, stream.modelData?.audio?.muted ?? false)
-                    label: Audio.getStreamName(stream.modelData)
+                    icon: Icons.getVolumeIcon(stream.modelData?.volume ?? 0, stream.modelData?.muted ?? false)
+                    label: stream.modelData?.name ?? ""
                     valueLabel: Strings.percentOne(value)
-                    value: stream.modelData?.audio?.volume ?? 0
-                    enabled: !stream.modelData?.audio?.muted
-                    onMoved: v => Audio.setStreamVolume(stream.modelData, v)
+                    value: stream.modelData?.volume ?? 0
+                    enabled: !stream.modelData?.muted
+                    onMoved: v => stream.modelData.setVolume(v)
                 }
 
                 ToggleRow {
                     text: Tr.trCtx("Muted", "audio output muted")
-                    checked: stream.modelData?.audio?.muted ?? false
-                    onToggled: Audio.setStreamMuted(stream.modelData, checked)
+                    checked: stream.modelData?.muted ?? false
+                    onToggled: stream.modelData.toggleMute()
                 }
 
                 Repeater {
@@ -75,9 +75,9 @@ PageBase {
                         page: root
                         icon: stream.records ? "mic" : "speaker"
                         label: stream.records ? Tr.tr("Input device") : Tr.tr("Output device")
-                        choices: [{ text: Tr.tr("The default one"), value: "" }, ...(stream.records ? Audio.sources : Audio.sinks).map(n => ({ text: n.description || n.name, value: n.name }))]
+                        choices: [{ text: Tr.tr("The default one"), value: "" }, ...root.audio.choices(root.audio.devicesFor(stream.modelData))]
                         value: stream.route?.pinned ? stream.route.device : ""
-                        onPicked: value => root.sound.move(String(stream.modelData.id), value)
+                        onPicked: value => root.sound.move(stream.modelData.id, value)
                     }
                 }
             }

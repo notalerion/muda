@@ -4,6 +4,7 @@ import QtQuick
 import Caelestia.Config
 import Caelestia.Scheme
 import qs.components
+import qs.pieces
 
 Item {
     id: root
@@ -21,36 +22,10 @@ Item {
     readonly property real handlePadding: Tokens.padding.small
     readonly property real handleSpace: handleLength + handleSize + handlePadding * 4
 
-    StyledRect {
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.top: parent.top
-        anchors.bottom: selectionRect.top
-        color: Qt.alpha("black", root.dim)
-    }
-
-    StyledRect {
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.top: selectionRect.bottom
-        anchors.bottom: parent.bottom
-        color: Qt.alpha("black", root.dim)
-    }
-
-    StyledRect {
-        anchors.left: parent.left
-        anchors.right: selectionRect.left
-        anchors.top: selectionRect.top
-        anchors.bottom: selectionRect.bottom
-        color: Qt.alpha("black", root.dim)
-    }
-
-    StyledRect {
-        anchors.left: selectionRect.right
-        anchors.right: parent.right
-        anchors.top: selectionRect.top
-        anchors.bottom: selectionRect.bottom
-        color: Qt.alpha("black", root.dim)
+    Cutout {
+        anchors.fill: parent
+        tone: Qt.alpha("black", root.dim)
+        hole: Snip.rounded(root.rect)
     }
 
     StyledRect {
@@ -151,76 +126,19 @@ Item {
             }
         }
 
-        ResizeHandle {
-            anchors.horizontalCenter: parent.left
-            anchors.verticalCenter: parent.verticalCenter
-            cursorShape: Qt.SizeHorCursor
-            innerHeight: root.handleLength
-            xPoint: "start"
-        }
+        Repeater {
+            model: [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]]
 
-        ResizeHandle {
-            anchors.horizontalCenter: parent.left
-            anchors.verticalCenter: parent.top
-            cursorShape: Qt.SizeFDiagCursor
-            xPoint: "start"
-            yPoint: "start"
-        }
-
-        ResizeHandle {
-            anchors.horizontalCenter: parent.horizontalCenter
-            anchors.verticalCenter: parent.top
-            cursorShape: Qt.SizeVerCursor
-            innerWidth: root.handleLength
-            yPoint: "start"
-        }
-
-        ResizeHandle {
-            anchors.horizontalCenter: parent.right
-            anchors.verticalCenter: parent.top
-            cursorShape: Qt.SizeBDiagCursor
-            xPoint: "end"
-            yPoint: "start"
-        }
-
-        ResizeHandle {
-            anchors.horizontalCenter: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            cursorShape: Qt.SizeHorCursor
-            innerHeight: root.handleLength
-            xPoint: "end"
-        }
-
-        ResizeHandle {
-            anchors.horizontalCenter: parent.right
-            anchors.verticalCenter: parent.bottom
-            cursorShape: Qt.SizeFDiagCursor
-            xPoint: "end"
-            yPoint: "end"
-        }
-
-        ResizeHandle {
-            anchors.horizontalCenter: parent.horizontalCenter
-            anchors.verticalCenter: parent.bottom
-            cursorShape: Qt.SizeVerCursor
-            innerWidth: root.handleLength
-            yPoint: "end"
-        }
-
-        ResizeHandle {
-            anchors.horizontalCenter: parent.left
-            anchors.verticalCenter: parent.bottom
-            cursorShape: Qt.SizeBDiagCursor
-            xPoint: "start"
-            yPoint: "end"
+            ResizeHandle {}
         }
     }
 
     component ResizeHandle: MouseArea {
-        property alias innerWidth: resizeInner.implicitWidth
-        property alias innerHeight: resizeInner.implicitHeight
-        property string xPoint
-        property string yPoint
+        required property var modelData
+        readonly property int sideX: modelData[0]
+        readonly property int sideY: modelData[1]
+        readonly property string xPoint: ["start", "", "end"][sideX + 1]
+        readonly property string yPoint: ["start", "", "end"][sideY + 1]
         readonly property bool fits: (xPoint && yPoint) || (xPoint ? root.rect.height : root.rect.width) >= root.handleSpace
 
         property point pressPos
@@ -228,6 +146,9 @@ Item {
         property real startY
         property real startRatio
 
+        x: border.width * (sideX + 1) / 2 - width / 2
+        y: border.height * (sideY + 1) / 2 - height / 2
+        cursorShape: sideX * sideY > 0 ? Qt.SizeFDiagCursor : sideX * sideY < 0 ? Qt.SizeBDiagCursor : sideX ? Qt.SizeHorCursor : Qt.SizeVerCursor
         enabled: root.resizeMode && !root.selection.empty && fits
         preventStealing: true
 
@@ -289,8 +210,8 @@ Item {
             anchors.centerIn: parent
             color: Colours.palette.primary
             radius: Tokens.rounding.full
-            implicitWidth: root.handleSize
-            implicitHeight: root.handleSize
+            implicitWidth: sideX ? root.handleSize : root.handleLength
+            implicitHeight: sideY ? root.handleSize : root.handleLength
         }
     }
 }

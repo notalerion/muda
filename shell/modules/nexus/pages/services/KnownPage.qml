@@ -5,6 +5,7 @@ import QtQuick
 import QtQuick.Layouts
 import Caelestia.Config
 import Caelestia.I18n
+import qs.pieces
 import qs.modules.nexus
 import qs.modules.nexus.common
 
@@ -12,7 +13,6 @@ PageBase {
     id: root
 
     readonly property var known: SettingsKit.services?.known ?? null
-    readonly property var inputs: SettingsKit.services?.inputs?.values ?? ({})
     readonly property var layouts: (SettingsKit.services?.layouts?.list ?? []).map(l => ({ text: l.name, value: l.layout }))
     property string opened
     property string naming
@@ -55,7 +55,10 @@ PageBase {
             }
 
             Repeater {
-                model: root.known?.places ?? []
+                model: KeyedRows {
+                    objectProp: "id"
+                    rows: root.known?.places ?? []
+                }
 
                 FoldRow {
                     id: place
@@ -115,7 +118,10 @@ PageBase {
             title: Tr.tr("Displays")
 
             Repeater {
-                model: root.known?.screens ?? []
+                model: KeyedRows {
+                    objectProp: "key"
+                    rows: root.known?.screens ?? []
+                }
 
                 FoldRow {
                     id: display
@@ -165,7 +171,10 @@ PageBase {
             title: Tr.tr("Sound devices")
 
             Repeater {
-                model: root.known?.sounds ?? []
+                model: KeyedRows {
+                    objectProp: "id"
+                    rows: root.known?.sounds ?? []
+                }
 
                 ToggleRow {
                     required property var modelData
@@ -190,22 +199,22 @@ PageBase {
             }
 
             Repeater {
-                model: root.known?.devices ?? []
+                model: KeyedRows {
+                    objectProp: "name"
+                    rows: root.known?.devices ?? []
+                }
 
                 FoldRow {
                     id: device
 
                     required property var modelData
                     readonly property string name: device.modelData.name
-                    readonly property var own: root.known.inputOf(device.name)
-                    readonly property bool differs: Object.keys(device.own).length > 0
-                    readonly property bool pointer: device.modelData.kind !== "keyboard"
-                    readonly property real speed: device.own.speed ?? root.inputs.speed ?? 0
+                    readonly property var facts: root.known.inputFacts(device.modelData)
 
-                    icon: device.pointer ? "mouse" : "keyboard"
+                    icon: device.facts.pointer ? "mouse" : "keyboard"
                     text: device.modelData.title
-                    subtext: device.differs ? Tr.tr("Has its own settings") : Tr.tr("Like all others")
-                    actions: device.differs ? [{ icon: "undo", text: Tr.tr("Like all others"), run: () => root.known.forgetInput(device.name) }] : []
+                    subtext: device.facts.differs ? Tr.tr("Has its own settings") : Tr.tr("Like all others")
+                    actions: device.facts.differs ? [{ icon: "undo", text: Tr.tr("Like all others"), run: () => root.known.forgetInput(device.name) }] : []
                     open: root.opened === device.name
                     onClicked: root.turn(device.name)
 
@@ -213,27 +222,27 @@ PageBase {
                         first: true
 
                         SliderRow {
-                            visible: device.pointer
+                            visible: device.facts.pointer
                             icon: "speed"
                             label: Tr.tr("Pointer speed")
-                            valueLabel: String(Math.round(device.speed * 10))
-                            value: (device.speed + 1) / 2
+                            valueLabel: String(Math.round(device.facts.speed * 10))
+                            value: (device.facts.speed + 1) / 2
                             onMoved: value => root.known.setInput(device.name, { speed: Math.round(value * 20 - 10) / 10 })
                         }
 
                         ToggleRow {
-                            visible: device.pointer
+                            visible: device.facts.pointer
                             text: Tr.tr("Natural scrolling")
-                            checked: device.own.natural ?? Boolean(root.inputs[device.modelData.kind === "touchpad" ? "touchpadNatural" : "naturalScroll"])
+                            checked: device.facts.natural
                             onToggled: root.known.setInput(device.name, { natural: checked })
                         }
 
                         ChoiceRow {
-                            visible: !device.pointer
+                            visible: !device.facts.pointer
                             label: Tr.tr("Keyboard layout")
                             fallbackText: Tr.tr("Like all others")
                             choices: root.layouts
-                            value: device.own.layout ?? null
+                            value: device.facts.own.layout ?? null
                             onPicked: value => root.known.setInput(device.name, { layout: value })
                         }
                     }

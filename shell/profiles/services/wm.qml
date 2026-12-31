@@ -282,6 +282,19 @@ QtObject {
         Hypr.desktopCall("focus_id", Number(wsId), String(monName ?? ""));
     }
 
+    // by: 1 or -1. round: after the last one comes the first
+    function stepDesktop(screenName, by, round) {
+        const ids = root.desktopsFor(screenName).map(d => d.id);
+        const at = ids.indexOf(root.activeWorkspaceFor(screenName));
+        const next = round ? ids[(Math.max(0, at) + by + ids.length) % ids.length] : ids[at + by];
+        if (next !== undefined)
+            root.focusWorkspace(next, screenName);
+    }
+
+    function fullscreenOn(screenName) {
+        return Hypr.monitors.values.find(m => m.name === screenName)?.activeWorkspace?.hasFullscreen ?? false;
+    }
+
     function focusWindow(addr) {
         Hypr.focusWindow(String(addr ?? ""));
     }

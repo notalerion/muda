@@ -41,8 +41,12 @@ Scope {
     property string error: ""
     // Seconds in which the last change still waits for "keep"; 0 when it does not
     property int left: 0
-    // null: not asked yet
-    property var checks: null
+    // What `check` found; null: not asked yet, empty: no answer
+    property var found: null
+    // [{ id, good, title, sub }]; good: true, false, or null for what is only to know or could not be read
+    readonly property var checks: root.found?.map(c => Object.assign({}, c, root.checkText(c))) ?? null
+    readonly property string outcome: !root.checks ? Tr.tr("One moment...") : root.checks.length === 0 ? Tr.tr("This computer could not be checked.")
+        : root.checks.some(c => c.good === false) ? Tr.tr("Something needs your attention") : Tr.tr("No action needed")
     property var leak: null
     property bool panicked: false
 
@@ -150,6 +154,9 @@ Scope {
                 taken: Tr.tr("There is already one with this name."),
                 file: Tr.tr("The file could not be read."),
                 offline: Tr.tr("There is no network now."),
+                moved: Tr.tr("The network has changed meanwhile. Look which one it is now, then choose again."),
+                online: Tr.tr("The network could not be switched off."),
+                slow: Tr.tr("A program gave no answer in time."),
                 password: Tr.tr("The password is incorrect."),
                 short: Tr.tr("At least 8 characters."),
                 busy: Tr.tr("A program still uses a file in it.")
@@ -183,24 +190,29 @@ Scope {
             root.load();
     }
 
+    function word(value: var): string {
+        return value === true ? "on" : value === false ? "off" : typeof value === "object" ? JSON.stringify(value) : String(value);
+    }
+
     function setMode(name: string): void {
         root.act(["mode", name], null);
     }
 
     function setSystem(key: string, value: var): void {
-        root.act(["system", key, value === true ? "on" : value === false ? "off" : String(value)], null);
+        root.act(["system", key, root.word(value)], null);
     }
 
     function setApp(id: string, key: string, value: var): void {
-        root.act(["app", id, key, value === true ? "on" : value === false ? "off" : String(value)], null);
+        root.act(["app", id, key, root.word(value)], null);
     }
 
     function setOption(key: string, value: var): void {
-        root.act(["option", key, value === true ? "on" : value === false ? "off" : typeof value === "string" ? value : JSON.stringify(value)], null);
+        root.act(["option", key, root.word(value)], null);
     }
 
-    function trust(on: bool): void {
-        root.act(["trust", on ? "on" : "off"], null);
+    // asked: the networks the person saw when asked, never those that came meanwhile
+    function trust(on: bool, asked = root.state.asked ?? ""): void {
+        root.act(["trust", on ? "on" : "off", asked], null);
     }
 
     function keep(): void {
@@ -216,7 +228,7 @@ Scope {
     }
 
     function pickTunnel(name: string): void {
-        NetworkSignIn.pick(Tr.tr("The WireGuard file of your provider"), ["conf"], file => root.addTunnel(name, String(file)));
+        FilePick.ask(Tr.tr("The WireGuard file of your provider"), ["*.conf"], file => root.addTunnel(name, String(file)));
     }
 
     function removeTunnel(name: string): void {
@@ -253,8 +265,8 @@ Scope {
     }
 
     function check(): void {
-        root.checks = null;
-        helper.call(["check"], said => root.checks = said.items ?? [], null);
+        root.found = null;
+        helper.call(["check"], said => root.found = said.items ?? [], null);
     }
 
     function testLeak(name: string): void {
@@ -267,7 +279,7 @@ Scope {
     }
 
     function pickClean(): void {
-        NetworkSignIn.pick(Tr.tr("A file to copy without hidden data"), [], file => root.clean([String(file)]));
+        FilePick.ask(Tr.tr("A file to copy without hidden data"), [], file => root.clean([String(file)]));
     }
 
     // "camera", "microphone" or "screen": whoever uses it now loses it
@@ -325,17 +337,17 @@ Scope {
     }
 
     function checkText(c: var): var {
-        const d = c.detail;
+        const d = c.detail, unread = Tr.tr("Could not be read");
         return ({
-                firewall: { title: Tr.tr("Firewall"), sub: c.good ? d ? Tr.tr("%1 is on").arg(d) : Tr.tr("Nothing gets in that was not asked for") : Tr.tr("Off. Switch on “Block what comes in”") },
-                ports: { title: Tr.tr("Programs that wait for others"), sub: d === "" ? Tr.tr("None") : c.good ? Tr.tr("Behind the firewall: %1").arg(d) : Tr.tr("The network can reach: %1").arg(d) },
-                disk: { title: Tr.tr("Disk encryption"), sub: c.good ? Tr.tr("On") : c.good === null ? Tr.tr("Could not be read") : Tr.tr("Off: whoever has the disk can read it. It can only be chosen when the system is installed") },
+                firewall: { title: Tr.tr("Firewall"), sub: c.good === null ? unread : c.good ? d ? Tr.tr("%1 is on").arg(d) : Tr.tr("Nothing gets in that was not asked for") : Tr.tr("Off. Switch on “Block what comes in”") },
+                ports: { title: Tr.tr("Programs that wait for others"), sub: c.good === null ? unread : d === "" ? Tr.tr("None") : c.good ? Tr.tr("Behind the firewall: %1").arg(d) : Tr.tr("The network can reach: %1").arg(d) },
+                disk: { title: Tr.tr("Disk encryption"), sub: c.good ? Tr.tr("On") : c.good === null ? unread : Tr.tr("Off: whoever has the disk can read it. It can only be chosen when the system is installed") },
                 boot: { title: Tr.tr("Secure Boot"), sub: c.good ? Tr.tr("On") : c.good === null ? Tr.tr("This computer does not have it") : Tr.tr("Off: another system could start before yours") },
-                holes: { title: Tr.tr("Updates against known holes"), sub: c.good ? Tr.tr("None is waiting") : c.good === null ? Tr.tr("Could not be read") : Tr.tr("Update these: %1").arg(d) },
+                holes: { title: Tr.tr("Updates against known holes"), sub: c.good ? Tr.tr("None is waiting") : c.good === null ? unread : Tr.tr("Update these: %1").arg(d) },
                 restart: { title: Tr.tr("Running system"), sub: c.good ? Tr.tr("The one that is installed") : Tr.tr("It was updated: restart the computer") },
                 ssh: { title: Tr.tr("Remote sign-in (SSH)"), sub: Tr.tr("On. Switch it off if you do not use it") },
                 watch: { title: Tr.tr("Which program talks to whom"), sub: Tr.tr("%1 watches it").arg(d) },
-                dns: { title: Tr.tr("Encrypted names (DNS)"), sub: c.good ? Tr.tr("On") : Tr.tr("Off: the network sees which sites you look up") }
+                dns: { title: Tr.tr("Encrypted names (DNS)"), sub: c.good === null ? unread : c.good ? Tr.tr("On") : Tr.tr("Off: the network sees which sites you look up") }
             })[c.id] ?? { title: c.id, sub: d };
     }
 
@@ -413,23 +425,25 @@ Scope {
 
     // An unknown network: is it a home? Asked once for each
     onPlaceChanged: {
-        if (root.place !== "" && root.installed && root.mode !== "")
+        notices.takeBack("home");
+        if (!root.installed || root.mode === "")
+            return;
+        if (root.place !== "")
             helper.call(["network"], said => {
-                if (said.raised)
-                    root.load();
                 if (said.ok && said.unknown)
-                    root.askHome(said.name);
+                    root.askHome(said.name, said.asked);
             }, null);
+        root.load();
     }
 
-    function askHome(name: string): void {
+    function askHome(name: string, asked: string): void {
         notices.takeBack("home");
         notices.tell(Tr.tr("Is this a home network?"), Tr.tr("%1. In a home network your phone and your other computers may reach this one.").arg(name), "network-wireless", {
             about: "home",
             buttons: [["home", Tr.tr("Yes, home")], ["other", Tr.tr("No")]],
             pressed: key => {
                 if (["home", "other"].includes(key))
-                    root.trust(key === "home");
+                    root.trust(key === "home", asked);
             }
         });
     }

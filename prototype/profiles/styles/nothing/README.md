@@ -35,9 +35,9 @@ Once in each Surface: `Skin { tokens: root.tokens; services: root.services }`. I
 - `GlyphDotAvatar.qml` (`Item`)
   - Circular 7x7 halftone dot-matrix user badge with optional centered `initial` glyph.
   - Properties: `fgColor`, `dimColor`, `accentColor`, `initial` (`string`), `activeAccent` (`bool`).
-- `DotMark.qml` (`Item`)
-  - Compact 8-dot circular emblem with red center dot used in bars and headers.
-  - Properties: `dotColor`, `centerColor`.
+- `GlyphWindowCard.qml` (`Item`)
+  - One window as a picture with its icon, title, close button and menu, for the task view and the bar.
+  - Inputs: `services`, `theme`, `toplevel`, `previewSize`; answers `activateRequested()`.
 - `GlyphTheme.qml` (`QtObject`)
   - Mode-reactive wrapper over `GlyphPalette` + `GlyphFonts` that tracks `services.profile.mode` and switches cleanly between dark and light ramps even when inherited profile tokens carry dark values.
   - Inputs: `tokens`, `services`. Exposes the `GlyphPalette` color ramp, `fonts`, `light`, `glideMs`, and `fade(color, alpha)`.

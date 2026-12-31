@@ -4,7 +4,6 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import Quickshell
 import qs.pieces
 import "../../../styles/windows"
 
@@ -158,9 +157,9 @@ WMouseAreaButton {
                     }
 
                     Repeater {
-                        model: ScriptModel {
+                        model: KeyedRows {
                             objectProp: "address"
-                            values: wsCard.desk.windows
+                            rows: wsCard.desk.windows
                         }
 
                         delegate: WindowOnDesktop {

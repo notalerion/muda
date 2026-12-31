@@ -178,7 +178,8 @@ QtObject {
                     Qt.resolvedUrl("pages/accounts/PasswordPage.qml"),
                     Qt.resolvedUrl("pages/accounts/UserPage.qml"),
                     Qt.resolvedUrl("pages/accounts/AddUserPage.qml"),
-                    Qt.resolvedUrl("pages/accounts/LimitsPage.qml")
+                    Qt.resolvedUrl("pages/accounts/LimitsPage.qml"),
+                    Qt.resolvedUrl("pages/accounts/MoveInPage.qml")
                 ]
             }
         },

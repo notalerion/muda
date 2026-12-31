@@ -13,14 +13,15 @@ Item {
     required property FirstStart start
     readonly property var time: page.start.all.timelang
     readonly property string now: String(page.time.locale.LANG ?? "")
+    readonly property var every: page.time.named(page.time.everyId.filter(id => page.here(id) || id.endsWith(".UTF-8")))
     readonly property var found: {
-        const list = [...new Set([...page.time.installed, ...page.time.available.filter(id => id.endsWith(".UTF-8"))])].map(id => ({
-                    id,
-                    name: page.time.languageName(id),
-                    here: page.time.installed.includes(id)
-                }));
-        const shown = find.word === "" ? list.filter(l => l.here || /^(en_US|en_GB|es_ES|es_MX|pt_PT|pt_BR|fr_FR|de_DE|it_IT|nl_NL|pl_PL|ru_RU|uk_UA|tr_TR|ja_JP|ko_KR|zh_CN|ar_EG|hi_IN)\./.test(l.id)) : Find.find(list, find.word, l => `${l.name} ${l.id}`);
-        return shown.sort((a, b) => Number(b.id === page.now) - Number(a.id === page.now) || Number(b.here) - Number(a.here) || a.name.localeCompare(b.name));
+        const shown = find.word === "" ? page.every.filter(l => page.here(l.value) || /^(en_US|en_GB|es_ES|es_MX|pt_PT|pt_BR|fr_FR|de_DE|it_IT|nl_NL|pl_PL|ru_RU|uk_UA|tr_TR|ja_JP|ko_KR|zh_CN|ar_EG|hi_IN)\./.test(l.value)) : Find.find(page.every, find.word, l => `${l.text} ${l.value}`);
+        const rank = l => l.value === page.now ? 2 : Number(page.here(l.value));
+        return [...shown].sort((a, b) => rank(b) - rank(a));
+    }
+
+    function here(id: string): bool {
+        return page.time.installed.includes(id);
     }
 
     LookSearch {
@@ -39,9 +40,9 @@ Item {
             required property var modelData
 
             width: ListView.view.width
-            title: modelData.name
-            chosen: modelData.id === page.now
-            onClicked: page.time.setLanguage(modelData.id, null)
+            title: modelData.text
+            chosen: modelData.value === page.now
+            onClicked: page.time.speak(modelData.value)
         }
     }
     LookText {

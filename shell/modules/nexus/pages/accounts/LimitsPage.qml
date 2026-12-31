@@ -15,7 +15,7 @@ PageBase {
     readonly property var accounts: SettingsKit.services?.accounts ?? null
     readonly property var apps: SettingsKit.services?.apps ?? null
     readonly property var draft: root.accounts?.draft ?? null
-    readonly property bool can: root.accounts?.state === "on" && !root.accounts.busy && root.accounts.special.can
+    readonly property bool can: Boolean(root.accounts?.can) && root.accounts.special.can
     readonly property bool chosenOnly: Array.isArray(root.draft?.programs)
     property string problem
 

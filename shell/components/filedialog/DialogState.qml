@@ -1,7 +1,10 @@
 import QtQuick
+import QtCore
 import Caelestia
+import Caelestia.I18n
 import Caelestia.Models
 import Caelestia.Multimedia
+import qs.utils
 
 QtObject {
     property list<string> cwd
@@ -14,12 +17,26 @@ QtObject {
     property FileSystemEntry selectedPath
     property string search
 
+    readonly property var places: [
+        [StandardPaths.HomeLocation, "home", "home", Tr.trCtx("Home", "file location")],
+        [StandardPaths.DesktopLocation, "desktop", "desktop_windows", Tr.trCtx("Desktop", "file location")],
+        [StandardPaths.DocumentsLocation, "documents", "description", Tr.trCtx("Documents", "file location")],
+        [StandardPaths.DownloadLocation, "downloads", "file_download", Tr.trCtx("Downloads", "file location")],
+        [StandardPaths.MusicLocation, "music", "music_note", Tr.trCtx("Music", "file location")],
+        [StandardPaths.PicturesLocation, "pictures", "image", Tr.trCtx("Pictures", "file location")],
+        [StandardPaths.MoviesLocation, "videos", "video_library", Tr.trCtx("Videos", "file location")]
+    ].map(([where, folder, icon, label]) => ({ path: Paths.location(where), folder, icon, label }))
+
+    readonly property bool takesOpenFolder: !save && !selectedPath && (filters & FileSystemModel.Dirs) !== 0
+    readonly property string openFolder: cwd.join("/") || "/"
+    readonly property string answer: save ? `${cwd.join("/")}/${search}` : takesOpenFolder ? openFolder : selectedPath?.path ?? ""
+
     readonly property bool selectionValid: {
         if (save)
             return search.length > 0;
 
         if (!selectedPath)
-            return false;
+            return takesOpenFolder;
 
         const files = (filters & FileSystemModel.Files) !== 0;
         const images = (filters & FileSystemModel.Images) !== 0;

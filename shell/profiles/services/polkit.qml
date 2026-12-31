@@ -165,6 +165,8 @@ Scope {
             return parts === 0 ? Tr.tr("Install %1").arg(names) : parts === 1 ? Tr.tr("Install %1 and 1 part it needs").arg(names) : parts > 1 ? Tr.tr("Install %1 and %2 parts it needs").arg(names).arg(parts) : Tr.tr("Install %1 and what it needs").arg(names);
         case "needed":
             return Tr.tr("Install parts that another program needs: %1").arg(names);
+        case "programs":
+            return Tr.tr("Bring the system up to date and install %1").arg(names);
         case "strangers":
             return Tr.tr("Install a program made by other users: %1").arg(names);
         case "remove":

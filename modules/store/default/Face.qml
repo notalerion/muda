@@ -53,6 +53,13 @@ FocusScope {
         field.end();
     })
 
+    component Leave: Parts.Press {
+        look: face.look
+        icon: "close"
+        says: face.model.tr("Close")
+        onClicked: face.model.askClose()
+    }
+
     // --- Left: search and places ---
     Flickable {
         id: pane
@@ -167,7 +174,7 @@ FocusScope {
                 Parts.Search {
                     id: topSearch
 
-                    width: parent.width - 4 * 52
+                    width: parent.width - 5 * 52
                     look: face.look
                     hint: face.model.tr("Search")
                     text: face.model.query
@@ -188,6 +195,10 @@ FocusScope {
                         chosen: face.page === modelData
                         onClicked: face.model.visit(modelData, "")
                     }
+                }
+
+                Leave {
+                    implicitHeight: 48
                 }
             }
 
@@ -222,7 +233,7 @@ FocusScope {
             }
 
             Item {
-                visible: face.title !== "" || face.model.canBack
+                visible: face.wide || face.title !== "" || face.model.canBack
                 width: parent.width
                 height: 44
 
@@ -272,6 +283,10 @@ FocusScope {
                             says: deed.text
                             onClicked: face.model.doDeed(modelData)
                         }
+                    }
+
+                    Leave {
+                        visible: face.wide
                     }
                 }
             }

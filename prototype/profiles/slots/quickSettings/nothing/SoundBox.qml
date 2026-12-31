@@ -4,6 +4,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
+import qs.pieces
 import "../../../styles/nothing/glyph"
 
 Box {
@@ -11,8 +12,8 @@ Box {
 
     readonly property var audio: root.services.audio
     readonly property var eq: root.services.equaliser ?? null
-    readonly property var sinks: Array.from(root.audio.sinks ?? [])
-    readonly property var players: Array.from(root.audio.streams ?? []).filter(s => s.plays)
+    readonly property var sinks: root.audio.sinks
+    readonly property var players: root.audio.players
 
     Component.onCompleted: root.eq?.hold(true)
     Component.onDestruction: root.eq?.hold(false)
@@ -23,14 +24,17 @@ Box {
     }
 
     Repeater {
-        model: root.sinks
+        model: KeyedRows {
+            objectProp: "id"
+            rows: root.sinks
+        }
 
         Line {
             required property var modelData
 
-            on: Boolean(modelData.isDefault)
+            on: modelData.isDefault
             text: modelData.name
-            onTapped: root.audio.setSink(modelData.id)
+            onTapped: modelData.use()
         }
     }
 
@@ -58,7 +62,6 @@ Box {
         Column {
             Repeater {
                 model: ScriptModel {
-                    objectProp: "id"
                     values: root.players
                 }
 
@@ -89,7 +92,7 @@ Box {
 
                         Tap {
                             activeFocusOnTab: false
-                            onTapped: root.audio.toggleStreamMute(app.modelData.id)
+                            onTapped: app.modelData.toggleMute()
                         }
                     }
 
@@ -110,8 +113,8 @@ Box {
                         icon: app.modelData.muted ? "\u{F075F}" : "\u{F057E}"
                         value: app.modelData.muted ? 0 : app.modelData.volume
                         sign: true
-                        onMoved: v => root.audio.setStreamVolume(app.modelData.id, v)
-                        onSignTapped: root.audio.toggleStreamMute(app.modelData.id)
+                        onMoved: v => app.modelData.setVolume(v)
+                        onSignTapped: app.modelData.toggleMute()
                         onActiveFocusChanged: {
                             if (activeFocus)
                                 apps.contentY = Math.max((app.index + 1) * apps.row - apps.height, Math.min(apps.contentY, app.index * apps.row));

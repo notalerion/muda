@@ -2,14 +2,12 @@ import QtQuick.Layouts
 import Caelestia.Config
 import Caelestia.Scheme
 import qs.components
-import qs.components.filedialog
 import qs.modules.dashboard.dash
 
 GridLayout {
     id: root
 
     required property ScreenState screenState
-    required property FileDialog facePicker
 
     rowSpacing: Tokens.spacing.medium
     columnSpacing: Tokens.spacing.medium
@@ -26,7 +24,6 @@ GridLayout {
             id: user
 
             screenState: root.screenState
-            facePicker: root.facePicker
         }
     }
 

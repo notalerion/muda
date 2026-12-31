@@ -2,6 +2,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import qs.pieces
 
 // Known screens and places: what is remembered of each, and what comes back with it
 Page {
@@ -76,7 +77,10 @@ Page {
         text: root.tr("Places")
     }
     Repeater {
-        model: root.known?.places ?? []
+        model: KeyedRows {
+            objectProp: "id"
+            rows: root.known?.places ?? []
+        }
 
         Expander {
             id: place
@@ -147,7 +151,10 @@ Page {
         text: root.tr("Displays")
     }
     Repeater {
-        model: root.known?.screens ?? []
+        model: KeyedRows {
+            objectProp: "key"
+            rows: root.known?.screens ?? []
+        }
 
         Expander {
             id: display
@@ -204,7 +211,10 @@ Page {
         text: root.tr("Sound devices")
     }
     Repeater {
-        model: root.known?.sounds ?? []
+        model: KeyedRows {
+            objectProp: "id"
+            rows: root.known?.sounds ?? []
+        }
 
         Expander {
             id: sound
@@ -254,52 +264,54 @@ Page {
         onMoved: v => root.known.setPadOff(v)
     }
     Repeater {
-        model: root.known?.devices ?? []
+        model: KeyedRows {
+            objectProp: "name"
+            rows: root.known?.devices ?? []
+        }
 
         Expander {
             id: device
 
             required property var modelData
-            readonly property var own: root.known.inputOf(device.modelData.name)
-            readonly property bool pointer: device.modelData.kind !== "keyboard"
+            readonly property var facts: root.known.inputFacts(device.modelData)
 
             page: root
             icon: device.modelData.kind === "keyboard" ? "keyboard" : device.modelData.kind === "touchpad" ? "touchpad" : "mouse"
             title: device.modelData.title
-            sub: Object.keys(device.own).length > 0 ? root.tr("Has its own settings") : root.tr("Like all others")
+            sub: device.facts.differs ? root.tr("Has its own settings") : root.tr("Like all others")
 
             InnerSlider {
                 page: root
-                visible: device.pointer
+                visible: device.facts.pointer
                 title: root.tr("Pointer speed")
                 from: -10
                 to: 10
-                value: Math.round((device.own.speed ?? root.services?.inputs?.values.speed ?? 0) * 10)
+                value: Math.round(device.facts.speed * 10)
                 onPicked: v => root.known.setInput(device.modelData.name, { speed: v / 10 })
             }
             InnerRow {
                 page: root
-                visible: device.pointer
+                visible: device.facts.pointer
                 title: root.tr("Natural scrolling")
 
                 RowSwitch {
                     page: root
                     anchors.rightMargin: 16
-                    on: device.own.natural ?? Boolean(root.services?.inputs?.values[device.modelData.kind === "touchpad" ? "touchpadNatural" : "naturalScroll"])
+                    on: device.facts.natural
                     onMoved: v => root.known.setInput(device.modelData.name, { natural: v })
                 }
             }
             InnerCombo {
                 page: root
-                visible: !device.pointer
+                visible: !device.facts.pointer
                 title: root.tr("Keyboard layout")
                 otherText: root.tr("Like all others")
                 choices: (root.services?.layouts?.list ?? []).map(l => ({ text: l.name, value: l.layout }))
-                value: device.own.layout ?? null
+                value: device.facts.own.layout ?? null
                 onPicked: v => root.known.setInput(device.modelData.name, { layout: v })
             }
             Buttons {
-                visible: Object.keys(device.own).length > 0
+                visible: device.facts.differs
 
                 PushButton {
                     page: root

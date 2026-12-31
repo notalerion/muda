@@ -116,7 +116,10 @@ Item {
             visible: root.icons.shown
 
             Repeater {
-                model: root.icons.laidOutItems
+                model: KeyedRows {
+                    objectProp: "id"
+                    rows: root.icons.laidOutItems
+                }
 
                 IconTile {
                     id: tile
@@ -255,7 +258,7 @@ Item {
 
                 MouseArea {
                     anchors.fill: parent
-                    onClicked: root.icons.noticeText = ""
+                    onClicked: root.icons.pressNotice()
                 }
             }
         }

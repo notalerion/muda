@@ -3,36 +3,23 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import Caelestia.Config
-import Caelestia.Scheme
-import qs.components
 import qs.components.controls
-import qs.modules.nexus
 import qs.modules.nexus.common
 
-ConnectedRect {
+KitRow {
     id: root
 
-    property alias label: label.text
+    property alias label: words.text
     property string subtext
     property real value
     property real from: 0
     property real to: 99
     property real stepSize: 1
 
-    readonly property bool useKit: kitLoader.used
-
     signal moved(value: real)
 
-    useKitChrome: root.useKit
-    Layout.fillWidth: true
-    implicitHeight: root.useKit ? kitLoader.implicitHeight : (rowLayout.implicitHeight + rowLayout.anchors.margins * 2)
-
-    KitLoader {
-        id: kitLoader
-
-        row: root
-        name: "StepperRow"
-    }
+    kitName: "StepperRow"
+    plainHeight: rowLayout.implicitHeight + rowLayout.anchors.margins * 2
 
     RowLayout {
         id: rowLayout
@@ -44,26 +31,10 @@ ConnectedRect {
         anchors.rightMargin: Tokens.padding.largeIncreased
         spacing: Tokens.spacing.medium
 
-        ColumnLayout {
-            Layout.fillWidth: true
-            spacing: 0
+        RowWords {
+            id: words
 
-            StyledText {
-                id: label
-
-                Layout.fillWidth: true
-                font: Tokens.font.body.small
-                elide: Text.ElideRight
-            }
-
-            StyledText {
-                Layout.fillWidth: true
-                visible: root.subtext
-                text: root.subtext
-                color: Colours.palette.onSurfaceVariant
-                font: Tokens.font.label.small
-                elide: Text.ElideRight
-            }
+            subtext: root.subtext
         }
 
         StyledSpinBox {

@@ -4,29 +4,26 @@ import QtQuick
 import QtQuick.Layouts
 import Caelestia.Config
 import Caelestia.Scheme
+import qs.pieces
 import qs.components
 import qs.components.controls
-import qs.modules.nexus
 import qs.modules.nexus.common
 
-ConnectedRect {
+KitRow {
     id: root
 
-    property alias label: label.text
+    property alias label: words.text
     property string subtext
     property alias value: value.text
     property var actions: [] // [{ text, bad, off, run }]
     property string icon
-    property string kitName: "InfoRow"
     property color iconColour: Colours.palette.onSurfaceVariant
     property Component leadingComponent: icon ? iconComp : null
 
     readonly property bool hasCustomLeading: root.leadingComponent !== null && root.leadingComponent !== iconComp
-    readonly property bool useKit: kitLoader.used
 
-    useKitChrome: root.useKit
-    Layout.fillWidth: true
-    implicitHeight: root.useKit ? kitLoader.implicitHeight : (rowLayout.implicitHeight + rowLayout.anchors.margins * 2)
+    kitName: "InfoRow"
+    plainHeight: rowLayout.implicitHeight + rowLayout.anchors.margins * 2
 
     Component {
         id: iconComp
@@ -36,13 +33,6 @@ ConnectedRect {
             color: root.iconColour
             fontStyle: Tokens.font.icon.small
         }
-    }
-
-    KitLoader {
-        id: kitLoader
-
-        row: root
-        name: root.kitName
     }
 
     RowLayout {
@@ -61,26 +51,10 @@ ConnectedRect {
             sourceComponent: root.leadingComponent
         }
 
-        ColumnLayout {
-            Layout.fillWidth: true
-            spacing: 0
+        RowWords {
+            id: words
 
-            StyledText {
-                id: label
-
-                Layout.fillWidth: true
-                font: Tokens.font.body.small
-                elide: Text.ElideRight
-            }
-
-            StyledText {
-                Layout.fillWidth: true
-                visible: root.subtext
-                text: root.subtext
-                color: Colours.palette.onSurfaceVariant
-                font: Tokens.font.label.small
-                elide: Text.ElideRight
-            }
+            subtext: root.subtext
         }
 
         StyledText {
@@ -94,7 +68,10 @@ ConnectedRect {
         }
 
         Repeater {
-            model: root.useKit ? [] : root.actions
+            model: KeyedRows {
+                objectProp: "text"
+                rows: root.useKit ? [] : root.actions
+            }
 
             TextButton {
                 required property var modelData

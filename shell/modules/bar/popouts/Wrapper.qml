@@ -2,7 +2,6 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
-import Quickshell.Hyprland
 import Quickshell.Wayland
 import Caelestia.Config
 import qs.components
@@ -85,12 +84,6 @@ Item {
 
         screenName: root.screen.name
         onDetachRequested: mode => root.detach(mode)
-    }
-
-    HyprlandFocusGrab {
-        active: root.isDetached
-        windows: [QsWindow.window]
-        onCleared: root.close()
     }
 
     readonly property bool typing: root.hasCurrent && root.currentName === "wirelesspassword"

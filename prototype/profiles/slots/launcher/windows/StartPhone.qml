@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
+import qs.pieces
 import "../../../styles/windows"
 
 // The phone beside the Start menu, as in Windows 11; without a phone: how to connect one
@@ -84,7 +85,10 @@ WPane {
                 text: !root.near?.phoneInstalled ? root.tr("%1 is not installed.").arg("kdeconnect") : root.near.shut ? root.tr("Closed in the mode Strict of Security.") : root.near.walled ? root.tr("The firewall of this computer keeps phones out.") : root.near.error || root.tr("Notifications, photos, files and clipboard, with the free app KDE Connect")
             }
             Repeater {
-                model: root.asking.slice(0, 3)
+                model: KeyedRows {
+                    objectProp: "id"
+                    rows: root.asking.slice(0, 3)
+                }
 
                 WBorderedButton {
                     id: other
@@ -181,10 +185,10 @@ WPane {
 
                 Repeater {
                     model: [
-                        { what: "share", icon: "share", text: root.tr("Send a file"), can: Boolean(root.phone?.allowed.share) },
-                        { what: "files", icon: "image", text: root.tr("Photos"), can: Boolean(root.phone?.allowed.sftp) && !root.near.lacks.includes("sshfs") },
-                        { what: "clipboard", icon: "clipboard", text: root.tr("Clipboard"), can: Boolean(root.phone?.allowed.clipboard) },
-                        { what: "ring", icon: "alert", text: root.tr("Ring"), can: Boolean(root.phone?.allowed.findmyphone) }
+                        { what: "share", icon: "share", text: root.tr("Send a file"), needs: "share" },
+                        { what: "files", icon: "image", text: root.tr("Photos"), needs: "sftp" },
+                        { what: "clipboard", icon: "clipboard", text: root.tr("Clipboard"), needs: "clipboard" },
+                        { what: "ring", icon: "alert", text: root.tr("Ring"), needs: "findmyphone" }
                     ]
 
                     WBorderedButton {
@@ -195,7 +199,7 @@ WPane {
                         Layout.fillWidth: true
                         Layout.preferredWidth: 1
                         implicitHeight: 60
-                        enabled: root.here && act.modelData.can
+                        enabled: root.here && Boolean(root.phone?.allowed[act.modelData.needs]) && !(act.modelData.needs === "sftp" && root.near.lacks.includes("sshfs"))
                         opacity: act.enabled ? 1 : 0.45
                         onClicked: {
                             const id = root.phone.id;
@@ -251,7 +255,10 @@ WPane {
                 clip: true
                 spacing: 4
                 boundsBehavior: Flickable.StopAtBounds
-                model: root.phone?.notes ?? []
+                model: KeyedRows {
+                    objectProp: "id"
+                    rows: root.phone?.notes ?? []
+                }
 
                 WText {
                     anchors.centerIn: parent

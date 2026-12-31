@@ -12,11 +12,25 @@ Skin {
     readonly property color content: look.sheet
     readonly property color strip: dark ? look.content : look.sheet
     readonly property color line: Qt.alpha(look.text, 0.1)
-    // Heat behind the numbers: the accent on the background
-    readonly property var heat: (main.dark ? [0.16, 0.34, 0.5, 0.66, 0.82] : [0.09, 0.22, 0.36, 0.5, 0.66]).map(a => {
-        const c = Qt.color(main.dark ? "#0078d4" : "#4a5fc0"), b = main.content;
-        return Qt.rgba(b.r + (c.r - b.r) * a, b.g + (c.g - b.g) * a, b.b + (c.b - b.b) * a, 1);
-    })
+    readonly property var shades: look.shades({
+            field: ["card", "#2d2d2d", "#fbfcfd"],
+            fieldInUse: ["content", "#1f1f1f", "#ffffff"],
+            fieldLine: ["cardLine", "#3a3a3a", "#dfe3e6"],
+            fieldFoot: ["dim", "#9a9a9a", "#868686"],
+            scroll: ["dim", "#9b9b9b", "#8a8a8a"],
+            graph: ["sheet", "#191919", "#ffffff"],
+            smallGraph: ["card", "#292929", "#ffffff"],
+            grid: ["cardLine", "#2a2a2a", "#f0f0f0"],
+            graphEdge: ["stroke", "#4a4a4a", "#8a8a8a"],
+            smallGraphEdge: ["stroke", "#303030", "#8a8a8a"],
+            device: ["card", "#292929", "#f3f3f3"],
+            chosen: ["cardHover", "#2f3b46", "#dfe8f5"],
+            card: ["card", "#2b2b2b", "#fbfbfb"],
+            box: ["control", "#343434", "#fefefe"],
+            boxHover: ["control", "#3a3a3a", "#f6f6f6"],
+            deviceText: ["text", "#e0e0e0", "#1a1a1a"],
+            cellLine: ["line", "#1d1d1d", "#dfe3ea"]
+        })
     readonly property var kinds: main.dark ? ({
             cpu: ["#41b8d5", "#2b8da3"], memory: ["#8b97f0", "#6171ba"], disk: ["#3fb0a2", "#257d73"], net: ["#f28bcb", "#a85a8c"], gpu: ["#b79be0", "#7d67a3"]
         }) : ({

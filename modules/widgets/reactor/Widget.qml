@@ -151,7 +151,7 @@ Item {
         face: "tech"
         px: 72
         tone: "#ffffff"
-        text: Qt.formatTime(root.time, "HH:mm")
+        text: root.w.clockText(root.time)
     }
     Ink {
         y: 120

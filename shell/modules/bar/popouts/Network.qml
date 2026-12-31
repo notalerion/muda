@@ -8,6 +8,7 @@ import Caelestia.I18n
 import Caelestia.Scheme
 import qs.components
 import qs.components.controls
+import qs.modules.nexus
 import qs.services
 import qs.utils
 
@@ -16,86 +17,90 @@ ColumnLayout {
 
     required property PopoutState popouts
 
-    property string view: "wireless" // "wireless" or "ethernet"
+    property bool wired: false
+    readonly property var net: SettingsKit.services?.network ?? null
+    readonly property bool scanning: Boolean(root.net?.scanning)
+    readonly property var all: root.wired ? (root.net?.cards ?? []).filter(c => c.kind === "ethernet").sort((a, b) => (b.connected - a.connected) || a.id.localeCompare(b.id)).map(c => ({
+                key: c.id,
+                icon: "cable",
+                locked: false,
+                on: c.connected,
+                busy: c.connecting
+            })) : (root.net?.networks ?? []).map(n => ({
+                key: n.ssid,
+                icon: Icons.getNetworkIcon(n.strength),
+                locked: n.secured,
+                on: n.active,
+                busy: n.connecting,
+                needsKey: n.needsKey
+            }))
+
+    function press(row: var): void {
+        if (root.wired)
+            return root.net.setCard(row.key, !row.on);
+        if (row.on)
+            return root.net.disconnect();
+        const popouts = root.popouts;
+        const ask = () => {
+            if (!popouts.hasCurrent || popouts.currentName !== "network")
+                return;
+            popouts.passwordSsid = row.key;
+            popouts.currentName = "wirelesspassword";
+        };
+        if (row.needsKey)
+            ask();
+        else
+            NetworkConnection.handleConnect(row.key, ask);
+    }
 
     spacing: Tokens.spacing.small
     width: Tokens.sizes.bar.networkWidth
 
-    // Wireless section
     StyledText {
-        visible: root.view === "wireless"
-        Layout.preferredHeight: visible ? implicitHeight : 0
-        Layout.topMargin: visible ? Tokens.padding.medium : 0
+        Layout.topMargin: Tokens.padding.medium
         Layout.rightMargin: Tokens.padding.extraSmall
-        text: Tr.tr("Wireless")
+        text: root.wired ? Tr.tr("Ethernet") : Tr.tr("Wireless")
         font: Tokens.font.body.builders.medium.weight(Font.Medium).build()
     }
 
-    Toggle {
-        visible: root.view === "wireless"
-        Layout.preferredHeight: visible ? implicitHeight : 0
-        label: Tr.trCtx("Enabled", "toggle label")
+    SwitchLine {
+        visible: !root.wired
+        text: Tr.trCtx("Enabled", "toggle label")
         checked: Nmcli.wifiEnabled
-        toggle.onToggled: Nmcli.enableWifi(checked)
+        onToggled: on => root.net.setWifi(on)
     }
 
     StyledText {
-        visible: root.view === "wireless"
-        Layout.preferredHeight: visible ? implicitHeight : 0
-        Layout.topMargin: visible ? Tokens.spacing.small : 0
+        Layout.topMargin: Tokens.spacing.small
         Layout.rightMargin: Tokens.padding.extraSmall
-        text: Tr.trN("%n network available", "%n networks available", Nmcli.networks.length)
+        text: root.wired ? Tr.trN("%n device available", "%n devices available", root.all.length) : Tr.trN("%n network available", "%n networks available", root.all.length)
         color: Colours.palette.onSurfaceVariant
         font: Tokens.font.body.small
     }
 
     Repeater {
-        visible: root.view === "wireless"
         model: ScriptModel {
-            values: [...Nmcli.networks].sort((a, b) => {
-                if (a.active !== b.active)
-                    return b.active - a.active;
-                return b.strength - a.strength;
-            }).slice(0, 8)
+            values: root.all.slice(0, 8).map(r => r.key)
         }
 
-        RowLayout {
-            id: networkItem
+        LinkRow {
+            id: line
 
-            required property Nmcli.AccessPoint modelData
-            readonly property bool loading: Nmcli.joiningSsid === modelData.ssid
+            required property string modelData
+            readonly property var row: root.all.find(r => r.key === line.modelData) ?? null
 
-            visible: root.view === "wireless"
-            Layout.preferredHeight: visible ? implicitHeight : 0
-            Layout.fillWidth: true
-            Layout.rightMargin: Tokens.padding.extraSmall
-            spacing: Tokens.spacing.small
+            on: Boolean(line.row?.on)
+            busy: Boolean(line.row?.busy)
+            disabled: !root.wired && !root.net?.wifiEnabled
+            onPressed: root.press(line.row)
 
-            opacity: 0
-            scale: 0.7
-
-            Component.onCompleted: {
-                opacity = 1;
-                scale = 1;
-            }
-
-            Behavior on opacity {
-                Anim {
-                    type: Anim.DefaultEffects
-                }
-            }
-
-            Behavior on scale {
-                Anim {}
+            MaterialIcon {
+                text: line.row?.icon ?? ""
+                color: line.on ? Colours.palette.primary : Colours.palette.onSurfaceVariant
             }
 
             MaterialIcon {
-                text: Icons.getNetworkIcon(networkItem.modelData.strength)
-                color: networkItem.modelData.active ? Colours.palette.primary : Colours.palette.onSurfaceVariant
-            }
-
-            MaterialIcon {
-                visible: networkItem.modelData.isSecure
+                visible: Boolean(line.row?.locked)
                 text: "lock"
                 fontStyle: Tokens.font.icon.small
             }
@@ -104,68 +109,18 @@ ColumnLayout {
                 Layout.leftMargin: Tokens.spacing.extraSmall
                 Layout.rightMargin: Tokens.spacing.extraSmall
                 Layout.fillWidth: true
-                text: networkItem.modelData.ssid
+                text: line.modelData
+                textFormat: Text.PlainText
                 elide: Text.ElideRight
-                font: Tokens.font.body.builders.medium.weight(networkItem.modelData.active ? Font.Medium : Font.Normal).build()
-                color: networkItem.modelData.active ? Colours.palette.primary : Colours.palette.onSurface
-            }
-
-            StyledRect {
-                implicitWidth: implicitHeight
-                implicitHeight: wirelessConnectIcon.implicitHeight + Tokens.padding.extraSmall
-
-                radius: Tokens.rounding.full
-                color: Qt.alpha(Colours.palette.primary, networkItem.modelData.active ? 1 : 0)
-
-                CircularIndicator {
-                    anchors.fill: parent
-                    running: networkItem.loading
-                }
-
-                StateLayer {
-                    color: networkItem.modelData.active ? Colours.palette.onPrimary : Colours.palette.onSurface
-                    disabled: networkItem.loading || !Nmcli.wifiEnabled
-
-                    onClicked: {
-                        if (networkItem.modelData.active) {
-                            Nmcli.disconnectFromNetwork();
-                        } else {
-                            const popouts = root.popouts;
-                            const ssid = networkItem.modelData.ssid;
-                            NetworkConnection.handleConnect(networkItem.modelData, () => {
-                                if (!popouts.hasCurrent || popouts.currentName !== "network")
-                                    return;
-                                popouts.passwordSsid = ssid;
-                                popouts.currentName = "wirelesspassword";
-                            });
-                        }
-                    }
-                }
-
-                MaterialIcon {
-                    id: wirelessConnectIcon
-
-                    anchors.centerIn: parent
-                    animate: true
-                    text: networkItem.modelData.active ? "link_off" : "link"
-                    color: networkItem.modelData.active ? Colours.palette.onPrimary : Colours.palette.onSurface
-
-                    opacity: networkItem.loading ? 0 : 1
-
-                    Behavior on opacity {
-                        Anim {
-                            type: Anim.DefaultEffects
-                        }
-                    }
-                }
+                font: Tokens.font.body.builders.medium.weight(line.on ? Font.Medium : Font.Normal).build()
+                color: line.on ? Colours.palette.primary : Colours.palette.onSurface
             }
         }
     }
 
     StyledRect {
-        visible: root.view === "wireless"
-        Layout.preferredHeight: visible ? implicitHeight : 0
-        Layout.topMargin: visible ? Tokens.spacing.small : 0
+        visible: !root.wired
+        Layout.topMargin: Tokens.spacing.small
         Layout.fillWidth: true
         implicitHeight: rescanBtn.implicitHeight + Tokens.padding.small
 
@@ -174,8 +129,8 @@ ColumnLayout {
 
         StateLayer {
             color: Colours.palette.onPrimaryContainer
-            disabled: Nmcli.scanning || !Nmcli.wifiEnabled
-            onClicked: Nmcli.rescanWifi()
+            disabled: root.scanning || !root.net?.wifiEnabled
+            onClicked: root.net.rescan()
         }
 
         RowLayout {
@@ -183,7 +138,7 @@ ColumnLayout {
 
             anchors.centerIn: parent
             spacing: Tokens.spacing.small
-            opacity: Nmcli.scanning ? 0 : 1
+            opacity: root.scanning ? 0 : 1
 
             MaterialIcon {
                 id: scanIcon
@@ -212,167 +167,12 @@ ColumnLayout {
             strokeWidth: Tokens.padding.extraSmall / 2
             bgColour: "transparent"
             implicitSize: parent.implicitHeight - Tokens.padding.large
-            running: Nmcli.scanning
+            running: root.scanning
         }
     }
 
-    // Ethernet section
-    StyledText {
-        visible: root.view === "ethernet"
-        Layout.preferredHeight: visible ? implicitHeight : 0
-        Layout.topMargin: visible ? Tokens.padding.medium : 0
-        Layout.rightMargin: Tokens.padding.extraSmall
-        text: Tr.tr("Ethernet")
-        font: Tokens.font.body.builders.medium.weight(Font.Medium).build()
-    }
-
-    StyledText {
-        visible: root.view === "ethernet"
-        Layout.preferredHeight: visible ? implicitHeight : 0
-        Layout.topMargin: visible ? Tokens.spacing.small : 0
-        Layout.rightMargin: Tokens.padding.extraSmall
-        text: Tr.trN("%n device available", "%n devices available", Nmcli.ethernetDevices.length)
-        color: Colours.palette.onSurfaceVariant
-        font: Tokens.font.body.small
-    }
-
-    Repeater {
-        visible: root.view === "ethernet"
-        model: ScriptModel {
-            values: [...Nmcli.ethernetDevices].sort((a, b) => {
-                if (a.connected !== b.connected)
-                    return b.connected - a.connected;
-                return (a.iface || "").localeCompare(b.iface || "");
-            }).slice(0, 8)
-        }
-
-        RowLayout {
-            id: ethernetItem
-
-            required property var modelData
-            readonly property bool loading: false
-
-            visible: root.view === "ethernet"
-            Layout.preferredHeight: visible ? implicitHeight : 0
-            Layout.fillWidth: true
-            Layout.rightMargin: Tokens.padding.extraSmall
-            spacing: Tokens.spacing.small
-
-            opacity: 0
-            scale: 0.7
-
-            Component.onCompleted: {
-                opacity = 1;
-                scale = 1;
-            }
-
-            Behavior on opacity {
-                Anim {
-                    type: Anim.DefaultEffects
-                }
-            }
-
-            Behavior on scale {
-                Anim {}
-            }
-
-            MaterialIcon {
-                text: "cable"
-                color: ethernetItem.modelData.connected ? Colours.palette.primary : Colours.palette.onSurfaceVariant
-            }
-
-            StyledText {
-                Layout.leftMargin: Tokens.spacing.extraSmall
-                Layout.rightMargin: Tokens.spacing.extraSmall
-                Layout.fillWidth: true
-                text: ethernetItem.modelData.iface || Tr.trCtx("Unknown", "unknown network interface")
-                elide: Text.ElideRight
-                font: Tokens.font.body.builders.medium.weight(ethernetItem.modelData.connected ? Font.Medium : Font.Normal).build()
-                color: ethernetItem.modelData.connected ? Colours.palette.primary : Colours.palette.onSurface
-            }
-
-            StyledRect {
-                implicitWidth: implicitHeight
-                implicitHeight: connectIcon.implicitHeight + Tokens.padding.extraSmall
-
-                radius: Tokens.rounding.full
-                color: Qt.alpha(Colours.palette.primary, ethernetItem.modelData.connected ? 1 : 0)
-
-                CircularIndicator {
-                    anchors.fill: parent
-                    running: ethernetItem.loading
-                }
-
-                StateLayer {
-                    color: ethernetItem.modelData.connected ? Colours.palette.onPrimary : Colours.palette.onSurface
-                    disabled: ethernetItem.loading
-
-                    onClicked: {
-                        if (ethernetItem.modelData.connected && ethernetItem.modelData.connection) {
-                            Nmcli.disconnectEthernet(ethernetItem.modelData.connection, () => {});
-                        } else {
-                            Nmcli.connectEthernet(ethernetItem.modelData.connection || "", ethernetItem.modelData.iface || "", () => {});
-                        }
-                    }
-                }
-
-                MaterialIcon {
-                    id: connectIcon
-
-                    anchors.centerIn: parent
-                    animate: true
-                    text: ethernetItem.modelData.connected ? "link_off" : "link"
-                    color: ethernetItem.modelData.connected ? Colours.palette.onPrimary : Colours.palette.onSurface
-
-                    opacity: ethernetItem.loading ? 0 : 1
-
-                    Behavior on opacity {
-                        Anim {
-                            type: Anim.DefaultEffects
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    IconTextButton {
-        Layout.fillWidth: true
-        Layout.topMargin: Tokens.spacing.medium
-        inactiveColour: Colours.palette.primaryContainer
-        inactiveOnColour: Colours.palette.onPrimaryContainer
-        verticalPadding: Tokens.padding.extraSmall
-        text: Tr.tr("Open settings")
-        icon: "settings"
-
-        onClicked: root.popouts.detachRequested("network")
-    }
-
-    Connections {
-        function onScanningChanged(): void {
-            if (!Nmcli.scanning)
-                scanIcon.rotation = 0;
-        }
-
-        target: Nmcli
-    }
-
-    component Toggle: RowLayout {
-        required property string label
-        property alias checked: toggle.checked
-        property alias toggle: toggle
-
-        Layout.fillWidth: true
-        Layout.rightMargin: Tokens.padding.extraSmall
-        spacing: Tokens.spacing.medium
-
-        StyledText {
-            Layout.fillWidth: true
-            text: parent.label
-        }
-
-        StyledSwitch {
-            id: toggle
-        }
+    SettingsButton {
+        popouts: root.popouts
+        page: "network"
     }
 }

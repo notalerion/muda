@@ -5,6 +5,7 @@ import Caelestia.Config
 import Caelestia.Scheme
 import Caelestia.Shaders
 import qs.components
+import qs.pieces
 import qs.services
 
 Item {
@@ -99,7 +100,7 @@ Item {
     function rectAt(x: real, y: real): var {
         for (const c of clients) {
             const rect = rectForClient(c);
-            if (rect.x <= x && rect.y <= y && rect.x + rect.width >= x && rect.y + rect.height >= y)
+            if (Snip.has(rect, x, y))
                 return rect;
         }
         return null;

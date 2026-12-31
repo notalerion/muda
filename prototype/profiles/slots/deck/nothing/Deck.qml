@@ -3,6 +3,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import qs.pieces
 import "../../../styles/nothing/glyph"
 
 Rectangle {
@@ -24,7 +25,6 @@ Rectangle {
     readonly property var busiest: root.system.load.top.length > 0 ? root.system.load.top : Array(4).fill({ name: "--", cpu: 0 })
     readonly property var columns: root.paired(root.system.load.cores, 20)
     property var traffic: []
-    property real position: 0
 
     readonly property var signOf: ({
         clear_day: "\u{F0599}",
@@ -42,40 +42,9 @@ Rectangle {
     function tr(text: string): string {
         return root.services.i18n.tr(text);
     }
-    function degrees(text: string): string {
-        const value = parseInt(text);
-        return isNaN(value) ? "--" : value + "°";
-    }
-    function week(d: date): int {
-        const t0 = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
-        t0.setUTCDate(t0.getUTCDate() + 4 - (t0.getUTCDay() || 7));
-        return Math.ceil(((t0 - Date.UTC(t0.getUTCFullYear(), 0, 1)) / 86400000 + 1) / 7);
-    }
-    function minuteOf(text: string): int {
-        const m = /(\d+):(\d+)\s*([AP]M)?/i.exec(text);
-        if (!m)
-            return -1;
-        const hours = m[3] ? Number(m[1]) % 12 + (m[3].toUpperCase() === "PM" ? 12 : 0) : Number(m[1]);
-        return hours * 60 + Number(m[2]);
-    }
-    function daylight(): real {
-        const rise = root.minuteOf(root.weather.sunrise);
-        const set = root.minuteOf(root.weather.sunset);
-        return rise < 0 || set <= rise ? 0 : (root.now.getHours() * 60 + root.now.getMinutes() - rise) / (set - rise);
-    }
-    function rate(bytes: real): var {
-        return bytes >= 1048576 ? [(bytes / 1048576).toFixed(1), "MB/s"] : [String(Math.round(bytes / 1024)), "KB/s"];
-    }
-    function time(seconds: real): string {
-        const s = Math.max(0, Math.floor(seconds));
-        return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
-    }
     function paired(values: var, most: int): var {
         const each = Math.max(1, Math.ceil(values.length / most));
         return Array.from({ length: Math.ceil(values.length / each) }, (_, i) => Math.max(...values.slice(i * each, (i + 1) * each)));
-    }
-    function sample(): void {
-        root.traffic = root.traffic.concat([[root.system.netDown, root.system.netUp]]).slice(-20);
     }
 
     onMeasuresChanged: {
@@ -92,18 +61,19 @@ Rectangle {
         }
     }
 
-    Timer {
-        running: root.measures
-        interval: 2000
-        repeat: true
-        onTriggered: root.sample()
+    Connections {
+        target: root.open && root.parts.includes("net") ? root.system : null
+
+        function onTrafficMeasured(): void {
+            root.traffic = root.system.traffic(20);
+        }
     }
-    Timer {
-        running: root.open && root.parts.includes("media")
-        interval: 1000
-        repeat: true
-        triggeredOnStart: true
-        onTriggered: root.position = root.media.position()
+    Played {
+        id: played
+
+        media: root.media
+        live: root.open && root.parts.includes("media")
+        counts: true
     }
 
     width: row.width + 52
@@ -147,9 +117,9 @@ Rectangle {
                 text: Theme.hh(root.now) + Qt.formatTime(root.now, ":mm")
                 font.pixelSize: 72
             }
-            Lb { id: date; topPadding: 12; text: `${root.spoken.toString(root.now, "d MMMM")} · ${root.tr("Week %1").arg(root.week(root.now))}` }
+            Lb { id: date; topPadding: 12; text: `${root.spoken.toString(root.now, "d MMMM")} · ${root.tr("Week %1").arg(Days.weekOfYear(root.now))}` }
             Item { width: 1; height: 24 }
-            Seg { width: parent.width; height: 6; n: 24; f: root.daylight() }
+            Seg { width: parent.width; height: 6; n: 24; f: root.weather.daylight(root.now) || 0 }
             Item {
                 width: parent.width
                 height: 28
@@ -174,9 +144,9 @@ Rectangle {
                     layer.enabled: true
                     layer.effect: Dm { step: 3 }
                 }
-                Num { anchors.verticalCenter: parent.verticalCenter; text: root.degrees(root.weather.temp); font.pixelSize: 54 }
+                Num { anchors.verticalCenter: parent.verticalCenter; text: root.weather.degrees(root.weather.temp) || "--"; font.pixelSize: 54 }
             }
-            Lb { topPadding: 8; width: parent.width; elide: Text.ElideRight; visible: root.sky; text: `${root.tr("Feels like %1").arg(root.degrees(root.weather.feelsLike))} · ${Math.round(root.weather.windSpeed / 3.6)} m/s`; px: 11 }
+            Lb { topPadding: 8; width: parent.width; elide: Text.ElideRight; visible: root.sky; text: `${root.tr("Feels like %1").arg(root.weather.degrees(root.weather.feelsLike))} · ${Math.round(root.weather.windSpeed / 3.6)} m/s`; px: 11 }
             Item { width: 1; height: 18 }
             Row {
                 spacing: 8
@@ -194,8 +164,8 @@ Rectangle {
                             layer.enabled: true
                             layer.effect: Dm { step: 2 }
                         }
-                        Lb { anchors.horizontalCenter: parent.horizontalCenter; topPadding: 6; text: root.degrees(modelData.maxTemp); px: 11; color: Theme.fg }
-                        Lb { anchors.horizontalCenter: parent.horizontalCenter; text: root.degrees(modelData.minTemp); px: 11 }
+                        Lb { anchors.horizontalCenter: parent.horizontalCenter; topPadding: 6; text: root.weather.degrees(modelData.maxTemp) || "--"; px: 11; color: Theme.fg }
+                        Lb { anchors.horizontalCenter: parent.horizontalCenter; text: root.weather.degrees(modelData.minTemp) || "--"; px: 11 }
                     }
                 }
             }
@@ -228,14 +198,15 @@ Rectangle {
                     spacing: 4
                     Lb { id: heading; bottomPadding: 2; text: root.tr("Processes"); px: 10 }
                     Repeater {
-                        model: root.busiest.slice(0, Math.floor(programs.room / (heading.contentHeight + programs.spacing)))
+                        model: Math.max(0, Math.min(root.busiest.length, Math.floor(programs.room / (heading.contentHeight + programs.spacing))))
                         Row {
                             id: program
-                            required property var modelData
+                            required property int index
+                            readonly property var task: root.busiest[program.index] ?? ({ name: "", cpu: 0 })
                             spacing: 6
-                            Lb { width: 78; elide: Text.ElideRight; text: program.modelData.name; px: 10; color: Theme.fg }
-                            Lb { width: 34; horizontalAlignment: Text.AlignRight; text: Math.round(program.modelData.cpu) + "%"; px: 10 }
-                            Seg { anchors.verticalCenter: parent.verticalCenter; width: 36; height: 5; n: 6; spacing: 3; f: program.modelData.cpu / 100 }
+                            Lb { width: 78; elide: Text.ElideRight; text: program.task.name; px: 10; color: Theme.fg }
+                            Lb { width: 34; horizontalAlignment: Text.AlignRight; text: Math.round(program.task.cpu) + "%"; px: 10 }
+                            Seg { anchors.verticalCenter: parent.verticalCenter; width: 36; height: 5; n: 6; spacing: 3; f: program.task.cpu / 100 }
                         }
                     }
                 }
@@ -280,7 +251,7 @@ Rectangle {
         id: netC
         Column {
             width: 176
-            Lb { width: parent.width; elide: Text.ElideRight; text: [root.tr("Network"), !root.services.network.connected ? root.tr("Offline") : root.services.network.type === "wifi" ? root.services.network.ssid : "ethernet"].filter(Boolean).join(" · ") }
+            Lb { width: parent.width; elide: Text.ElideRight; text: `${root.tr("Network")} · ${root.services.network.name || root.tr("Offline")}` }
             Item { width: 1; height: 10 }
             Speed { icon: "\u{F0045}"; b: root.system.netDown }
             Item { width: 1; height: 8 }
@@ -362,13 +333,13 @@ Rectangle {
                 }
             }
             Item { width: 1; height: 16 }
-            Seg { width: parent.width; height: 6; n: 20; f: root.media.length > 0 ? root.position / root.media.length : 0 }
+            Seg { width: parent.width; height: 6; n: 20; f: played.part }
             Item {
                 width: parent.width
                 height: 26
                 visible: root.media.identity !== ""
-                Lb { y: 8; text: root.time(root.position); px: 11 }
-                Lb { y: 8; anchors.right: parent.right; visible: root.media.length > 0; text: root.time(root.media.length); px: 11 }
+                Lb { y: 8; text: played.clock(played.at); px: 11 }
+                Lb { y: 8; anchors.right: parent.right; visible: played.known; text: played.clock(played.length); px: 11 }
             }
             Item { width: 1; height: 8 }
             Controls { anchors.horizontalCenter: parent.horizontalCenter; size: 20; play: 48 }
@@ -394,7 +365,7 @@ Rectangle {
         id: sp
         property string icon
         property real b
-        readonly property var v: root.rate(b)
+        readonly property var v: root.system.speed(b).split(" ")
         spacing: 8
         Icon { anchors.verticalCenter: parent.verticalCenter; text: sp.icon; font.pixelSize: 18 }
         Num { anchors.verticalCenter: parent.verticalCenter; text: sp.v[0]; font.pixelSize: 44 }

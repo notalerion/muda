@@ -2,6 +2,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import qs.pieces
 
 Page {
     id: root
@@ -49,7 +50,10 @@ Page {
     }
 
     Repeater {
-        model: root.groups
+        model: KeyedRows {
+            objectProp: "title"
+            rows: root.groups
+        }
 
         Column {
             id: group
@@ -64,7 +68,10 @@ Page {
                 text: group.modelData.title
             }
             Repeater {
-                model: group.modelData.devices
+                model: KeyedRows {
+                    objectProp: "id"
+                    rows: group.modelData.devices
+                }
 
                 BluetoothRow {
                     required property var modelData
@@ -86,7 +93,10 @@ Page {
     Repeater {
         id: drives
 
-        model: root.services?.devices?.drives ?? []
+        model: KeyedRows {
+            objectProp: "id"
+            rows: root.services?.devices?.drives ?? []
+        }
 
         LinkRow {
             id: drive

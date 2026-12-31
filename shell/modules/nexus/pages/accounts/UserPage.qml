@@ -22,7 +22,7 @@ PageBase {
             root.nState.closeSubPage();
     }
 
-    title: root.user?.fullName || root.user?.name || ""
+    title: root.accounts?.called(root.user) ?? ""
     isSubPage: true
     Component.onCompleted: {
         if (root.accounts)
@@ -36,7 +36,7 @@ PageBase {
         spacing: Tokens.spacing.extraSmall / 2
 
         PersonHead {
-            source: root.user?.picture ? `file://${root.user.picture.split("/").map(encodeURIComponent).join("/")}` : ""
+            source: root.accounts?.pictureOf(root.user) ?? ""
             detail: root.user?.name ?? ""
         }
 
@@ -89,7 +89,7 @@ PageBase {
         // Below the buttons, so that it never moves one under the pointer
         NoteText {
             bad: true
-            text: Tr.tr(root.accounts?.error ?? "")
+            text: root.accounts?.trouble ?? ""
         }
     }
 }

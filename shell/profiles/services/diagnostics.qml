@@ -10,10 +10,12 @@ import Quickshell.Io
 import Caelestia.I18n
 import Caelestia.Services
 import qs.utils
+import "consent.js" as Consent
 
 Scope {
     id: root
 
+    property var clock: null
     property string style: ""
     // Only the real shell writes things down
     property bool collects: false
@@ -69,8 +71,13 @@ Scope {
     }
 
     // What goes by itself (reports.py). Nothing does before toldAlone: a person has seen the sentence with the switch
-    readonly property string aloneTitle: Tr.tr("Report what breaks")
-    readonly property string aloneText: Tr.tr("When a part of Muda fails, this computer tells it by itself: which part, the line in our program, how often, and how the installation and updates went. With it go the version and style of Muda, the model of this computer, its graphics card and Wi-Fi chip. Never your name, your files, your windows, your networks or anything you wrote. It goes to a public box at ntfy.sh that anybody can read, and that service sees your internet address. This switch turns all of it off.")
+    readonly property string aloneTitle: root.agreed(Tr.tr("Report what breaks"))
+    readonly property string aloneText: root.agreed(Tr.tr("When a part of Muda fails, this computer tells it by itself: which part, the line in our program, how often, and how the installation and updates went. With it go the version and style of Muda, the model of this computer, its graphics card and Wi-Fi chip. Never your name, your files, your windows, your networks or anything you wrote. It goes to a public box at ntfy.sh that anybody can read, and that service sees your internet address. This switch turns all of it off."))
+
+    function agreed(text: string): string {
+        return Consent.say(text, Qt.locale().uiLanguages);
+    }
+
     property bool sendsAlone: false
     property bool toldAlone: true
     readonly property int sentence: 3
@@ -117,7 +124,7 @@ Scope {
     function judgeAlone(said: var): void {
         root.aloneLost = !(said.ok && said.told && said.send === root.aloneAsked);
         root.failed = root.aloneLost;
-        root.message = root.aloneLost ? Tr.tr("That was not kept. Please try again") : "";
+        root.message = root.aloneLost ? root.agreed(Tr.tr("That was not kept. Please try again")) : "";
         if (root.aloneLost && !root.aloneAskedThere)
             root.sendsAlone = !root.aloneAsked;
         else if (!root.aloneLost && root.aloneAnswered)
@@ -401,7 +408,8 @@ Scope {
     }
 
     function when(seconds: real): string {
-        return Qt.formatDateTime(new Date(seconds * 1000), "d MMM yyyy, hh:mm");
+        const then = new Date(seconds * 1000);
+        return `${Qt.formatDate(then, "d MMM yyyy")}, ${root.clock?.time(then) ?? ""}`;
     }
 
     function often(error: var): string {
@@ -468,7 +476,8 @@ Scope {
             return Tr.tr("%1 on average").arg(root.amount(which, known.reduce((sum, v) => sum + v[which], 0) / known.length));
         const index = Math.min(root.values.length - 1, Math.floor(at * root.values.length)), value = root.values[index];
         const length = root.span === "week" ? 604800 : 86400;
-        const time = Qt.formatDateTime(new Date(Date.now() - length * 1000 * (1 - index / root.values.length)), root.span === "week" ? "ddd hh:mm" : "hh:mm");
+        const then = new Date(Date.now() - length * 1000 * (1 - index / root.values.length));
+        const time = `${root.span === "week" ? Qt.formatDate(then, "ddd ") : ""}${root.clock?.time(then) ?? ""}`;
         return `${time}  ${value ? root.amount(which, value[which]) : Tr.tr("off")}`;
     }
 

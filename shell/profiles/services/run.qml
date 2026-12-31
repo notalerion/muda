@@ -2,6 +2,8 @@
 // The Run box: opens an address, a file, a folder or a command as the user (run.py).
 import QtQuick
 import Quickshell
+import Caelestia.I18n
+import qs.services
 import qs.utils
 
 QtObject {
@@ -9,7 +11,7 @@ QtObject {
 
     // Newest first
     property var history: []
-    property bool canBrowse: false
+    readonly property bool canBrowse: true
     readonly property bool busy: helper.busy
 
     // ok false: there is no such thing
@@ -29,7 +31,7 @@ QtObject {
     }
 
     function browse(): void {
-        root.start("browse", "");
+        FilePick.ask(Tr.tr("Browse"), [], path => root.chosen(path));
     }
 
     function start(action: string, text: string): void {
@@ -40,12 +42,8 @@ QtObject {
                 if (said.ok)
                     AppRun.start(said.command, Quickshell.env("HOME"));
                 root.opened(said.ok, text);
-            } else if (action === "browse") {
-                if (said.ok)
-                    root.chosen(said.path);
             } else if (said.ok) {
                 root.history = said.history;
-                root.canBrowse = said.browse;
             }
         }, null);
     }

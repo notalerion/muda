@@ -19,7 +19,7 @@ ClippingRectangle {
     readonly property bool none: shot.none || picture.status === Image.Error
     readonly property real shape: there ? picture.implicitWidth / Math.max(1, picture.implicitHeight) : 0
 
-    color: root.ui.dark ? "#2a2d33" : "#dfe5ee"
+    color: root.ui.look.shade("tile", "#2a2d33", "#dfe5ee")
 
     Store.ShotSource {
         id: shot

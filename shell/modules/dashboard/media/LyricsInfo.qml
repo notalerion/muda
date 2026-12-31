@@ -183,7 +183,7 @@ Item {
                 StyledText {
                     id: placeholderText
 
-                    text: Lyrics.loading ? Tr.tr("Loading...") : Tr.tr("No lyrics found")
+                    text: Lyrics.loading ? Tr.tr("Loading...") : Lyrics.state === Lyrics.Failed ? Tr.tr("Could not ask for lyrics") : Tr.tr("No lyrics found")
                     color: Colours.palette.onSurfaceVariant
                     font: Tokens.font.body.medium
                     animate: true

@@ -103,11 +103,9 @@ Singleton {
     }
 
     function audioDeviceIcon(node) {
-        if (!node)
-            return "speaker";
-        if (node.isSink === false)
+        if (node?.output === false)
             return "mic-on";
-        const label = `${node.nickname ?? ""} ${node.description ?? ""} ${node.name ?? ""}`;
+        const label = node?.name ?? "";
         if (/monitor|hdmi/i.test(label))
             return "desktop-speaker";
         if (/headset|headphone|bluez|wireless/i.test(label))
@@ -116,15 +114,8 @@ Singleton {
     }
 
     function audioAppIcon(node) {
-        if (!node)
-            return "";
-        const iconProp = node.iconName ?? node.properties?.["application.icon-name"] ?? node.properties?.["node.name"] ?? node.name ?? "";
-        if (root.services?.apps?.iconFor) {
-            const resolved = root.services.apps.iconFor(iconProp);
-            if (resolved)
-                return resolved;
-        }
-        return String(iconProp);
+        const name = node?.iconName ?? "";
+        return root.services?.apps?.iconFor(name) || name;
     }
 
     function bluetoothDeviceIcon(device) {
@@ -138,16 +129,10 @@ Singleton {
         return "bluetooth";
     }
 
-    // From sunrise to sunset; the weather service gives them as "2026-12-29 07:42" or "07:42"
     readonly property bool isNight: {
-        const minutesOf = text => {
-            const time = /(\d{1,2}):(\d{2})\s*$/.exec(String(text ?? ""));
-            return time ? Number(time[1]) * 60 + Number(time[2]) : -1;
-        };
-        const now = Number(root.services?.clock?.hours ?? 12) * 60 + Number(root.services?.clock?.minutes ?? 0);
-        const rise = minutesOf(root.services?.weather?.sunrise);
-        const set = minutesOf(root.services?.weather?.sunset);
-        return rise >= 0 && set > rise ? now < rise || now >= set : now < 360 || now >= 1200;
+        const now = root.services?.clock?.date ?? new Date(2000, 0, 1, 12);
+        const day = root.services?.weather?.daylight?.(now) ?? NaN;
+        return isNaN(day) ? now.getHours() < 6 || now.getHours() >= 20 : day < 0 || day >= 1;
     }
 
     // Coloured picture for a condition of the weather service (Material names), "" when unknown.

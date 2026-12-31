@@ -33,6 +33,15 @@ Item {
         root.edited = Object.assign({}, root.edited, { time: `${String(Math.floor(all / 60)).padStart(2, "0")}:${String(all % 60).padStart(2, "0")}` });
     }
 
+    function dateOf(time: string): date {
+        const [h, m] = time.split(":").map(Number);
+        return new Date(2000, 0, 1, h, m);
+    }
+
+    function halfOfDay(time: string): string {
+        return root.w.twelve ? Qt.formatTime(root.dateOf(time), "AP") : "";
+    }
+
     function daysText(alarm: var): string {
         const days = alarm.days ?? [];
         if (days.length === 0)
@@ -72,13 +81,23 @@ Item {
             button: true
             onClicked: root.edit(line.modelData)
 
-            Num {
+            Column {
                 x: 12
                 anchors.verticalCenter: parent.verticalCenter
                 width: 66
-                px: root.w.small ? 18 : 22
                 opacity: line.modelData.on ? 1 : 0.5
-                text: line.modelData.time
+
+                Num {
+                    width: parent.width
+                    px: root.w.small ? 18 : 22
+                    text: root.w.clockText(root.dateOf(line.modelData.time))
+                }
+                Txt {
+                    visible: text !== ""
+                    sub: true
+                    font.pixelSize: 10
+                    text: root.halfOfDay(line.modelData.time)
+                }
             }
 
             Column {
@@ -145,7 +164,7 @@ Item {
                     Num {
                         anchors.verticalCenter: parent.verticalCenter
                         px: 30
-                        text: root.edited?.time.split(":")[0] ?? ""
+                        text: root.edited ? root.w.clockText(root.dateOf(root.edited.time)).split(":")[0] : ""
 
                         MouseArea {
                             anchors.fill: parent
@@ -189,6 +208,13 @@ Item {
                     anchors.centerIn: parent
                     px: 30
                     text: ":"
+                }
+                Txt {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    anchors.bottom: parent.bottom
+                    sub: true
+                    font.pixelSize: 10
+                    text: root.edited ? root.halfOfDay(root.edited.time) : ""
                 }
             }
 

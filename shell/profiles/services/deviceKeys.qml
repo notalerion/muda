@@ -48,6 +48,20 @@ Scope {
         { id: "nothing", name: Tr.tr("Nothing") }
     ]
 
+    readonly property var kindChoices: root.kinds.map(k => ({ text: k.name, value: k.id }))
+    readonly property var stepChoices: [...root.kindChoices.filter(k => k.value !== "macro" && k.value !== "nothing"), { text: Tr.tr("Wait a moment"), value: "wait" }]
+    readonly property var actionChoices: root.actions.map(a => ({ text: `${a.group}: ${a.name}`, value: a.id }))
+    readonly property var programChoices: root.programs.map(p => ({ text: p.name, value: p.id }))
+    readonly property var layoutChoices: (root.layouts?.all ?? []).map(l => ({ text: l.name, value: root.layoutCode(l) }))
+
+    function layoutCode(layout: var): string {
+        return layout ? `${layout.layout}:${layout.variant}` : "";
+    }
+
+    function layoutOf(board: string): string {
+        return root.layoutCode(root.ownLayouts[board]);
+    }
+
     function refresh(): void {
         root.ask(["status"]);
     }
@@ -113,6 +127,10 @@ Scope {
         return notes.join(". ");
     }
 
+    function facts(key: var): var {
+        return key ? [root.describe(key.job), root.note(key)].filter(Boolean) : [];
+    }
+
     function set(board: string, code: string, job: var): void {
         root.ask(["set", board, code, JSON.stringify(job)]);
     }
@@ -138,8 +156,8 @@ Scope {
     }
 
     // "" for the layout of the system
-    function setLayout(board: string, layout: string, variant: string): void {
-        root.ask(["layout", board, ...(layout ? [`${layout}:${variant}`] : [])]);
+    function setLayout(board: string, code: string): void {
+        root.ask(["layout", board, ...(code ? [code] : [])]);
     }
 
     function ask(args: var): void {
@@ -204,6 +222,31 @@ Scope {
         } else {
             root.set(root.edited.board, root.edited.code, job);
         }
+    }
+
+    function chooseAction(id: string): void {
+        root.choose({ do: "action", id });
+    }
+
+    function chooseProgram(id: string): void {
+        root.choose({ do: "program", app: id, name: root.programs.find(p => p.id === id)?.name ?? "" });
+    }
+
+    function chooseStep(kind: string): void {
+        if (kind === "wait")
+            root.choose({ do: "wait", ms: 300 });
+        else
+            root.stepKind = kind;
+    }
+
+    function dropStep(index: int): void {
+        root.setSteps(root.steps.filter((s, i) => i !== index));
+    }
+
+    function undoEdited(): void {
+        const { board, code } = root.edited;
+        root.reset(board, code);
+        root.close();
     }
 
     function setSteps(steps: var): void {

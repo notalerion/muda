@@ -19,6 +19,7 @@ Scope {
     // Set by a button just before it opens the panel, taken by the panel: { x, y, side ("top", "bottom"
     // or "left"), menu }, where on the screen it belongs. Null is the usual place
     property var place: null
+    signal asked(screenName: string, place: var)
     // { key, kind ("text" or "image"), text, picture (a path), pinned }, newest first; after refresh()
     property var items: []
     property string error: ""

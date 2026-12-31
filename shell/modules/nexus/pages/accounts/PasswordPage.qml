@@ -21,19 +21,16 @@ PageBase {
         if (!root.ready)
             return;
         root.done = false;
-        if (next.text !== again.text) {
-            root.problem = Tr.tr("The new passwords are not the same");
-            again.takeKeys();
-            return;
-        }
         root.problem = "";
-        root.accounts.changePassword(old.text, next.text, Boolean(root.accounts.login.disk) && disk.checked, said => {
+        root.accounts.changePassword({ old: old.text, new: next.text, again: again.text, disk: disk.checked }, said => {
             root.done = said.ok;
             root.problem = !said.ok ? Tr.tr(said.error) : said.disk ? `${Tr.tr("Your password was changed. Use the new one the next time you sign in.")} ${Tr.tr(said.disk)}` : "";
+            if (said.again)
+                return again.takeKeys();
+            old.clear();
+            next.clear();
+            again.clear();
         });
-        old.clear();
-        next.clear();
-        again.clear();
     }
 
     title: Tr.tr("Change your password")

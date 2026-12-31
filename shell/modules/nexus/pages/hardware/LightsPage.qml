@@ -9,6 +9,7 @@ import Caelestia.Scheme
 import qs.components
 import qs.modules.nexus
 import qs.modules.nexus.common
+import qs.pieces
 import qs.profiles.services
 
 // Every light of the computer: how bright, which effect and colour, and when it goes dark
@@ -51,40 +52,24 @@ PageBase {
                 id: part
 
                 required property int index
-                readonly property var light: root.shown[part.index] ?? null
-                readonly property var look: part.light ? root.hw.look(part.light.id) : ({})
-                readonly property var effect: part.light?.effects.find(e => e.id === part.look.effect) ?? null
-                property int zone: -1
-                readonly property var zones: part.light?.places ?? []
-                readonly property bool ownColours: (part.effect?.colors ?? 0) > 0 && !part.look.accent && !part.look.palette
-                readonly property bool byZone: part.zones.length > 1 && part.ownColours && Boolean(part.effect?.zones || part.light?.draws)
-                readonly property string color: part.zone >= 0 && part.byZone ? part.colorOf(part.zone) : part.look.color ?? "#ffffff"
-
-                function colorOf(index: int): string {
-                    return part.look.zones?.[part.zones[index]?.id] ?? part.look.color ?? "#ffffff";
-                }
-
-                function setColor(color: string): void {
-                    if (part.zone >= 0 && part.byZone)
-                        root.hw.setZone(part.light.id, part.zones[part.zone].id, color);
-                    else
-                        part.set({ color, zones: ({}), on: true });
-                }
-
-                function set(what: var): void {
-                    root.hw.setLook(part.light.id, what);
-                }
 
                 Layout.fillWidth: true
                 spacing: Tokens.spacing.extraSmall / 2
 
+                LampChoice {
+                    id: lamp
+
+                    hardware: root.hw
+                    index: part.index
+                }
+
                 NoteText {
-                    text: part.light?.why ?? ""
+                    text: lamp.light?.why ?? ""
                 }
 
                 Group {
                     first: part.index === 0
-                    title: root.hw?.together ? Tr.tr("All lights") : Tr.tr(part.light?.name ?? "")
+                    title: root.hw?.together ? Tr.tr("All lights") : Tr.tr(lamp.light?.name ?? "")
 
                     ConnectedRect {
                         width: parent?.width ?? 0
@@ -98,67 +83,67 @@ PageBase {
                             anchors.leftMargin: SettingsKit.active ? 0 : Tokens.padding.large
                             anchors.rightMargin: anchors.leftMargin
                             hardware: root.hw
-                            light: part.light
+                            light: lamp.light
                             radius: Tokens.rounding.medium
                             off: SettingsKit.colorValue("navActive", Colours.palette.surfaceContainerHighest)
                             line: SettingsKit.colorValue("cardBorderColor", Colours.palette.outlineVariant)
                             ink: SettingsKit.colorValue("fg", Colours.palette.onSurface)
-                            pick: part.byZone
-                            chosen: part.zone
-                            onPicked: index => part.zone = index
+                            pick: lamp.byZone
+                            chosen: lamp.zone
+                            onPicked: index => lamp.zone = index
                         }
                     }
 
                     ToggleRow {
                         text: Tr.tr("On")
                         subtext: root.hw?.dark ? Tr.tr("Dark now, by the rules below") : ""
-                        disabled: !part.light?.usable
-                        checked: part.look.on === true
-                        onToggled: part.set({ on: checked })
+                        disabled: !lamp.light?.usable
+                        checked: lamp.look.on === true
+                        onToggled: lamp.set({ on: checked })
                     }
 
                     SliderRow {
-                        visible: Boolean(part.light?.hasLevel)
-                        enabled: Boolean(part.light?.usable)
+                        visible: Boolean(lamp.light?.hasLevel)
+                        enabled: Boolean(lamp.light?.usable)
                         icon: "brightness_6"
                         label: Tr.tr("Brightness")
-                        value: (part.look.level ?? 0) / 100
-                        valueLabel: `${Math.round(part.look.level ?? 0)}%`
-                        onMoved: value => root.hw.setLevelPart(part.light.id, value)
+                        value: (lamp.look.level ?? 0) / 100
+                        valueLabel: `${Math.round(lamp.look.level ?? 0)}%`
+                        onMoved: value => root.hw.setLevelPart(lamp.light.id, value)
                     }
 
                     ChoiceRow {
                         visible: choices.length > 0
                         label: Tr.tr("Ready looks")
                         fallbackText: Tr.tr("Choose")
-                        choices: part.light ? root.hw.presetChoices(part.light.id) : []
-                        onPicked: value => root.hw.usePreset(part.light.id, value)
+                        choices: lamp.light ? root.hw.presetChoices(lamp.light.id) : []
+                        onPicked: value => root.hw.usePreset(lamp.light.id, value)
                     }
 
                     ChoiceRow {
-                        visible: (part.light?.effects.length ?? 0) > 0
+                        visible: (lamp.light?.effects.length ?? 0) > 0
                         label: Tr.tr("Effect")
                         fallbackText: Tr.tr("Choose")
-                        choices: part.light ? root.hw.effectChoices(part.light.id) : []
-                        value: part.look.effect
-                        onPicked: value => root.hw.chooseEffect(part.light.id, value)
+                        choices: lamp.light ? root.hw.effectChoices(lamp.light.id) : []
+                        value: lamp.look.effect
+                        onPicked: value => root.hw.chooseEffect(lamp.light.id, value)
                     }
 
                     Repeater {
-                        model: root.hw?.listSettings(part.effect) ?? []
+                        model: root.hw?.listSettings(lamp.effect) ?? []
 
                         ChoiceRow {
                             required property var modelData
 
                             label: modelData.name
                             choices: modelData.choices
-                            value: root.hw.settingOf(part.light.id, modelData)
-                            onPicked: value => root.hw.setSetting(part.light.id, modelData.id, value)
+                            value: root.hw.settingOf(lamp.light.id, modelData)
+                            onPicked: value => root.hw.setSetting(lamp.light.id, modelData.id, value)
                         }
                     }
 
                     Repeater {
-                        model: root.hw?.rangeSettings(part.effect) ?? []
+                        model: root.hw?.rangeSettings(lamp.effect) ?? []
 
                         SliderRow {
                             id: amount
@@ -167,31 +152,31 @@ PageBase {
 
                             icon: "tune"
                             label: amount.modelData.name
-                            value: root.hw.settingPart(part.light.id, amount.modelData)
+                            value: root.hw.settingPart(lamp.light.id, amount.modelData)
                             valueLabel: `${Math.round(value * 100)}%`
-                            onMoved: value => root.hw.setSettingPart(part.light.id, amount.modelData, value)
+                            onMoved: value => root.hw.setSettingPart(lamp.light.id, amount.modelData, value)
                         }
                     }
 
                     ChoiceRow {
-                        visible: (part.effect?.colors ?? 0) > 0
+                        visible: (lamp.effect?.colors ?? 0) > 0
                         label: Tr.tr("Colours from")
-                        choices: part.light ? root.hw.sourceChoices(part.light.id) : []
-                        value: part.light ? root.hw.sourceOf(part.light.id) : null
-                        onPicked: value => root.hw.setSource(part.light.id, value)
+                        choices: lamp.light ? root.hw.sourceChoices(lamp.light.id) : []
+                        value: lamp.light ? root.hw.sourceOf(lamp.light.id) : null
+                        onPicked: value => root.hw.setSource(lamp.light.id, value)
                     }
 
                     ColourRow {
                         colors: root.hw?.palette ?? []
-                        visible: part.ownColours
-                        label: part.zone >= 0 && part.byZone ? Tr.tr(part.zones[part.zone].name) : Tr.tr("Colour")
-                        subtext: part.byZone ? Tr.tr("Click a part of the picture to give it its own") : ""
-                        current: part.color
-                        onPicked: color => part.setColor(color)
+                        visible: lamp.ownColours
+                        label: lamp.picked ? Tr.tr(lamp.picked.name) : Tr.tr("Colour")
+                        subtext: lamp.byZone ? Tr.tr("Click a part of the picture to give it its own") : ""
+                        current: lamp.color
+                        onPicked: color => lamp.setColor(color)
                     }
 
                     ConnectedRect {
-                        visible: part.ownColours
+                        visible: lamp.ownColours
                         width: parent?.width ?? 0
                         implicitHeight: 140 + Tokens.padding.large * 2
 
@@ -202,38 +187,38 @@ PageBase {
                             anchors.rightMargin: anchors.leftMargin
                             radius: Tokens.rounding.small
                             line: SettingsKit.colorValue("cardBorderColor", Colours.palette.outlineVariant)
-                            value: part.color
-                            onPicked: color => part.setColor(color)
+                            value: lamp.color
+                            onPicked: color => lamp.setColor(color)
                         }
                     }
 
                     ColourRow {
                         colors: root.hw?.palette ?? []
-                        visible: (part.effect?.colors ?? 0) > 1 && !part.look.palette
+                        visible: (lamp.effect?.colors ?? 0) > 1 && !lamp.look.palette
                         label: Tr.tr("Second colour")
-                        current: part.look.color2
-                        onPicked: color => part.set({ color2: color, on: true })
+                        current: lamp.look.color2
+                        onPicked: color => lamp.set({ color2: color, on: true })
                     }
 
                     RowButton {
-                        visible: part.byZone && part.look.effect === "static"
+                        visible: lamp.blends
                         icon: "gradient"
                         text: Tr.tr("Blend from the left colour to the right one")
-                        onClicked: root.hw.setGradient(part.light.id, part.colorOf(0), part.colorOf(part.zones.length - 1))
+                        onClicked: lamp.blend()
                     }
 
                     ChoiceRow {
-                        visible: Boolean(part.effect?.speed)
+                        visible: Boolean(lamp.effect?.speed)
                         label: Tr.tr("Speed")
                         choices: root.hw?.speeds ?? []
-                        value: part.look.speed
-                        onPicked: value => part.set({ speed: value })
+                        value: lamp.look.speed
+                        onPicked: value => lamp.set({ speed: value })
                     }
 
                     InfoRow {
                         label: Tr.tr("Works through")
-                        subtext: part.light?.tried || part.light?.driver === "generic" ? "" : Tr.tr("Not tried on a real one yet")
-                        value: part.light?.through ?? ""
+                        subtext: lamp.light?.tried || lamp.light?.driver === "generic" ? "" : Tr.tr("Not tried on a real one yet")
+                        value: lamp.light?.through ?? ""
                     }
                 }
             }

@@ -211,11 +211,7 @@ Scope {
     }
 
     function sizeText(bytes: real): string {
-        for (const [unit, step] of [["GB", 1e9], ["MB", 1e6]]) {
-            if (bytes >= step)
-                return `${(bytes / step).toFixed(unit === "GB" ? 1 : 0)} ${unit}`;
-        }
-        return bytes > 0 ? `${Math.ceil(bytes / 1000)} KB` : "";
+        return Size.wordsOrNone(bytes);
     }
 
     function dateText(seconds: real): string {
@@ -499,10 +495,10 @@ Scope {
         root.request("library", {}, a => {
             if (!a.ok)
                 return root.fault(a);
-            // What is gone is not installed any more, whatever list shows it
             const have = new Set(a.apps.map(c => c.key)), all = Object.assign({}, root.appById);
-            for (const id in all) {
-                if (all[id].state !== "none" && !have.has(id))
+            const removed = root.jobs.filter(j => j.verb === "remove" && j.state === "done").map(j => j.app);
+            for (const id of [...Object.keys(root.installedById), ...removed]) {
+                if (all[id] && !have.has(id))
                     all[id] = Object.assign({}, all[id], { state: "none" });
             }
             for (const c of a.apps)

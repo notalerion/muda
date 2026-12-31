@@ -201,7 +201,10 @@ ShellRoot {
                 { id: "alsa_output.usb", name: "USB Speakers", isDefault: true },
                 { id: "bluez_output.1", name: "WH-1000XM4 Headphones", isDefault: false },
                 { id: "alsa_output.hdmi", name: "Example 27 (HDMI)", isDefault: false }
-            ] : [], sources: root.full ? [{ id: "alsa_input.usb", name: "USB Microphone", isDefault: true }] : [], streams: root.full ? [{ id: "7", name: "Firefox", volume: 0.5, muted: false }] : [] }
+            ] : [], sources: root.full ? [{ id: "alsa_input.usb", name: "USB Microphone", isDefault: true }] : [], streams: root.full ? [{ id: "7", name: "Firefox", iconName: "firefox", plays: true, volume: 0.5, muted: false }] : [],
+                choices: list => list.map(d => ({ text: d.name, value: d.id })),
+                devicesFor: () => root.full ? [{ id: "alsa_output.usb", name: "USB Speakers", isDefault: true }] : [],
+                device: () => null }
         })
 
     QtObject {
@@ -218,10 +221,19 @@ ShellRoot {
         readonly property bool busy: false
         readonly property string error: ""
         readonly property string cropper: ""
+        readonly property bool can: root.full
+        readonly property string trouble: ""
+        readonly property var fingerNames: ({ "right-index-finger": "Right index finger", "right-thumb": "Right thumb" })
+        readonly property string freeFinger: "right-thumb"
 
         signal chosen(path: string)
 
         function refresh(): void {}
+        function called(user: var): string { return user?.fullName || user?.name || ""; }
+        function about(user: var): var { return [user.name]; }
+        function pictureOf(user: var): string { return ""; }
+        function nameAllowed(name: string): bool { return true; }
+        function nameFrom(fullName: string): string { return fullName; }
     }
 
     FloatingWindow {

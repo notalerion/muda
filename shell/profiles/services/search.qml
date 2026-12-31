@@ -157,8 +157,7 @@ Scope {
     function again(): void {
         root.textId = 0;
         if (root.words.length < 2) {
-            root.names = [];
-            root.texts = [];
+            root.forget();
             root.busy = false;
             later.stop();
             root.send(false); // ends a search that still runs
@@ -170,9 +169,17 @@ Scope {
             later.restart();
         } else {
             root.busy = false;
-            root.texts = [];
+            if (root.texts.length > 0)
+                root.texts = [];
             later.stop();
         }
+    }
+
+    function forget(): void {
+        if (root.names.length > 0)
+            root.names = [];
+        if (root.texts.length > 0)
+            root.texts = [];
     }
 
     function send(inside: bool): int {

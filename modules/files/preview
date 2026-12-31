@@ -127,7 +127,7 @@ def sandbox(shared, needs):
     command.append("--clearenv")
     for key, value in env.items():
         command += ["--setenv", key, value]
-    return [*command, "--", "qs", "-p", str(HERE / "preview.qml")]
+    return [*command, "--", "qs", "--no-detailed-logs", "-p", str(HERE / "preview.qml")]
 
 
 def end(viewer):

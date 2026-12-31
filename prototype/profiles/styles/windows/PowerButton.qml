@@ -41,21 +41,7 @@ WSessionScreenTextButton {
         powerMenu.visible = !powerMenu.visible;
     }
 
-    Action {
-        id: sleepAction
-
-        icon.name: "sleep"
-        text: root.tr("Sleep")
-        onTriggered: root.services?.session?.suspend()
-    }
-
-    Action {
-        id: hibernateAction
-
-        icon.name: "hibernate"
-        text: root.tr("Hibernate")
-        onTriggered: root.services?.session?.hibernate()
-    }
+    readonly property var signs: ({ suspend: "sleep", hibernate: "hibernate", poweroff: "power", reboot: "arrow-counterclockwise" })
 
     WMenu {
         id: powerMenu
@@ -64,14 +50,7 @@ WSessionScreenTextButton {
         x: -powerMenu.implicitWidth / 2 + root.implicitWidth / 2
         y: -powerMenu.implicitHeight
         color: Looks.darkColors.bg1Base
-        Component.onCompleted: {
-            powerMenu.backgroundPane.borderColor = Looks.applyContentTransparency(Looks.darkColors.bg2Border);
-            // Only what this computer can do
-            if (root.services?.session?.canHibernate)
-                powerMenu.insertAction(0, hibernateAction);
-            if (root.services?.session?.canSuspend)
-                powerMenu.insertAction(0, sleepAction);
-        }
+        Component.onCompleted: powerMenu.backgroundPane.borderColor = Looks.applyContentTransparency(Looks.darkColors.bg2Border)
         delegate: WMenuItem {
             genuineIcon: true
             colBackground: ColorUtils.transparentize(Looks.darkColors.bg1Base)
@@ -80,15 +59,17 @@ WSessionScreenTextButton {
             colForeground: Looks.darkColors.fg
         }
 
-        Action {
-            icon.name: "power"
-            text: root.tr("Shut down")
-            onTriggered: root.services?.session?.poweroff()
-        }
-        Action {
-            icon.name: "arrow-counterclockwise"
-            text: root.tr("Restart")
-            onTriggered: root.services?.session?.reboot()
+        Instantiator {
+            model: root.services?.session?.offers(["suspend", "hibernate", "poweroff", "reboot"]) ?? []
+            delegate: Action {
+                required property var modelData
+
+                icon.name: root.signs[modelData.id]
+                text: modelData.text
+                onTriggered: modelData.run()
+            }
+            onObjectAdded: (index, action) => powerMenu.insertAction(index, action)
+            onObjectRemoved: (index, action) => powerMenu.removeAction(action)
         }
     }
 }

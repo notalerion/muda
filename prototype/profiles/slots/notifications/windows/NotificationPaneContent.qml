@@ -3,7 +3,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
-import Quickshell
+import qs.pieces
 import "../../../styles/windows"
 
 FooterRectangle {
@@ -76,8 +76,8 @@ FooterRectangle {
             Layout.topMargin: 0
             clip: true
 
-            model: ScriptModel {
-                values: root.groups
+            model: KeyedRows {
+                rows: root.groups
                 objectProp: "appName"
             }
 

@@ -4,6 +4,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import "../kit"
+import "between.js" as Between
 
 FocusScope {
     id: root
@@ -11,20 +12,9 @@ FocusScope {
     property var ui: null
     property var from: new Date()
     property var to: new Date()
-    readonly property int days: Math.abs(Math.round((Date.UTC(to.getFullYear(), to.getMonth(), to.getDate()) - Date.UTC(from.getFullYear(), from.getMonth(), from.getDate())) / 86400000))
-    readonly property string parts: {
-        const a = root.from < root.to ? root.from : root.to, b = root.from < root.to ? root.to : root.from;
-        let months = (b.getFullYear() - a.getFullYear()) * 12 + b.getMonth() - a.getMonth();
-        const at = n => {
-            const last = new Date(a.getFullYear(), a.getMonth() + n + 1, 0).getDate();
-            return Date.UTC(a.getFullYear(), a.getMonth() + n, Math.min(a.getDate(), last));
-        };
-        const end = Date.UTC(b.getFullYear(), b.getMonth(), b.getDate());
-        if (at(months) > end)
-            months--;
-        const rest = Math.round((end - at(months)) / 86400000);
-        return [[Math.floor(months / 12), root.ui.tr("%1 years")], [months % 12, root.ui.tr("%1 months")], [Math.floor(rest / 7), root.ui.tr("%1 weeks")], [rest % 7, root.ui.tr("%1 days")]].filter(p => p[0]).map(p => p[1].arg(p[0])).join(", ");
-    }
+    readonly property var apart: Between.between(from, to)
+    readonly property int days: apart.days
+    readonly property string parts: ["%1 years", "%1 months", "%1 weeks", "%1 days"].map((words, i) => apart.parts[i] ? root.ui.tr(words).arg(apart.parts[i]) : "").filter(words => words).join(", ")
 
     component DateField: Column {
         id: field

@@ -189,12 +189,8 @@ def target(link):
         return "" # closed since, or not of this user
 
 
-def using():
-    found, heard = [], True
-    try:
-        dump = json.loads(run("pw-dump"))
-    except (OSError, ValueError, subprocess.TimeoutExpired):
-        dump, heard = [], False
+def recorders(dump):
+    """(number, kind, properties) of each stream that records camera, microphone or screen, from what pw-dump says"""
     nodes = {o["id"]: (o.get("info") or {}).get("props") or {} for o in dump if o.get("type", "").endswith(":Node")}
     sources = {}
     for o in dump:
@@ -211,7 +207,17 @@ def using():
             else:
                 kind = "camera" if source.get("device.api") in ("v4l2", "libcamera") else "screen"
             if kind:
-                found.append({"kind": kind, "app": p.get("application.name") or p.get("node.name", ""), "binary": p.get("application.process.binary", "")})
+                yield number, kind, p
+
+
+def using():
+    heard = True
+    try:
+        dump = json.loads(run("pw-dump"))
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        dump, heard = [], False
+    found = [{"kind": kind, "app": p.get("application.name") or p.get("node.name", ""), "binary": p.get("application.process.binary", "")}
+             for _, kind, p in recorders(dump)]
     # Many programs open the camera without PipeWire
     for process in filter(str.isdigit, os.listdir("/proc")):
         try:

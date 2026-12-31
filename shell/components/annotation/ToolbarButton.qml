@@ -1,8 +1,16 @@
+import QtQuick.Controls
 import Caelestia.Config
 import Caelestia.Scheme
 import qs.components.controls
 
 IconButton {
+    id: root
+
+    property string hint
+
+    ToolTip.visible: root.hovered && root.hint !== ""
+    ToolTip.delay: 500
+    ToolTip.text: root.hint
     shapeMorph: true
     isRound: true
     inactiveColour: Colours.palette.primaryContainer

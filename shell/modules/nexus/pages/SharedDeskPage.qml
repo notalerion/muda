@@ -22,7 +22,6 @@ PageBase {
 
     readonly property var desk: SharedDesk
     readonly property bool twin: desk.twin
-    readonly property var gone: root.twin && root.desk.deskEnabled ? root.desk.peers.filter(p => !p.connected) : []
 
     readonly property list<MenuItem> programItems: [
         MenuItem {
@@ -124,7 +123,7 @@ PageBase {
                 visible: text !== ""
                 anchors.horizontalCenter: parent.horizontalCenter
                 y: root.desk.computers.length > 0 ? parent.height - 30 : (parent.height - height) / 2
-                text: root.desk.computers.length > 1 ? "" : root.twin && !root.desk.deskEnabled ? Tr.tr("Turn on shared desk to arrange your computers") : root.desk.computers.length === 1 ? Tr.tr("No other computers yet") : root.desk.old ? "" : Tr.tr("Waiting for TwinDesk")
+                text: root.desk.mapText
                 color: root.subfgColor
                 font.family: map.family
                 font.pixelSize: 13
@@ -132,7 +131,7 @@ PageBase {
         }
 
         Repeater {
-            model: root.gone
+            model: root.desk.gone
 
             ConfirmRow {
                 id: goneRow

@@ -283,6 +283,13 @@ Singleton {
         evaluate(windowCall("minimize", addr) || 'require("hyprland.minimize").minimize()');
     }
 
+    function openWindow(win: HyprlandToplevel): void {
+        if (isMinimized(win))
+            restoreWindow(win.address);
+        else
+            focusWindow(win.address);
+    }
+
     function restoreWindow(addr = ""): void {
         evaluate(windowCall("restore", addr) || 'require("hyprland.minimize").restore_last()');
     }

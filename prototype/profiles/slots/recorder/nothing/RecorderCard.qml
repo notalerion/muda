@@ -167,8 +167,6 @@ Rectangle {
 
         RowLayout {
             Layout.fillWidth: true
-            // Caelestia itself has them in its dashboard
-            visible: root.services.system.memPercent > 0
             spacing: 16
 
             Repeater {

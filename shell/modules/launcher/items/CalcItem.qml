@@ -15,8 +15,8 @@ Item {
     required property var list
     readonly property string math: list.search.text.slice(`${GlobalConfig.launcher.actionPrefix}calc `.length)
 
-    function onClicked(): void {
-        Quickshell.execDetached(["wl-copy", Qalculator.rawResult]);
+    function launch(): void {
+        Quickshell.execDetached(["wl-copy", "--", Qalculator.rawResult]);
         root.list.screenState.launcher = false;
     }
 
@@ -32,7 +32,7 @@ Item {
 
     StateLayer {
         radius: Tokens.rounding.large
-        onClicked: root.onClicked()
+        onClicked: root.launch()
     }
 
     RowLayout {

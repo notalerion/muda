@@ -28,12 +28,12 @@ PanelWindow {
     readonly property var options: root.services.taskbar
     readonly property bool vert: Theme.barAt !== "top"
     readonly property string side: root.vert ? "left" : "top"
-    readonly property bool docked: root.options.get("shape") === "full"
-    readonly property int thickness: ({ small: 52, large: 76 })[root.options.get("height")] ?? Number(root.tokens?.thickness ?? 64)
-    readonly property int margin: root.docked ? 0 : root.options.get("margin")
+    readonly property bool docked: Theme.barDocked
+    readonly property int thickness: Theme.barThickness(root.tokens?.thickness)
+    readonly property int margin: Theme.barMargin
     readonly property int corner: root.docked ? 0 : Math.min(root.thickness / 2, root.options.get("radius"))
     readonly property int reservedSize: root.shown ? Math.ceil((root.thickness + root.margin) * stage.s) : 1
-    readonly property bool shown: !root.options.get("hiddenScreens").includes(root.screenNameKey)
+    readonly property bool shown: Theme.barOn(root.screenNameKey)
 
     readonly property var look: root.options.lookFor(root.screenNameKey, root.launcherOpen ? "launcher" : root.taskViewOpen ? "taskView" : "", root.services.power.saver || root.services.power.profile === "power-saver")
     readonly property bool plainLook: root.look.look === "normal" || root.look.look === "acrylic"
@@ -48,15 +48,6 @@ PanelWindow {
     readonly property int activeDesktop: root.wm.activeWorkspaceFor(root.screenNameKey) || 1
     readonly property var desktops: root.wm.desktopsFor(root.screenNameKey).map(d => d.id).slice(0, 10)
     readonly property var occupied: root.wm.toplevels.map(w => w.workspaceId)
-    readonly property string activeWindowTitle: {
-        const open = root.wm.toplevels.filter(w => !w.isMinimized);
-        const shown = open.find(w => w.activated && (!w.monitor || w.monitor === root.screenNameKey)) ?? open.find(w => w.workspaceId === root.activeDesktop);
-        if (!shown)
-            return "";
-        const title = shown.title.trim();
-        const program = shown.displayName && shown.displayName !== shown.appId ? shown.displayName : shown.appId.split(".").pop();
-        return program && title && title.toLowerCase() !== program.toLowerCase() ? `${program} · ${title}` : title || program;
-    }
 
     readonly property bool clock24: !root.options.get("hours12")
     readonly property bool seconds: Boolean(root.options.get("seconds"))
@@ -68,12 +59,6 @@ PanelWindow {
 
     function toggle(slot: string): void {
         root.bus.toggle(slot, root.screenNameKey);
-    }
-
-    function stepDesktop(by: int): void {
-        const n = root.desktops.length;
-        if (n > 0)
-            root.wm.focusWorkspace(root.desktops[(Math.max(0, root.desktops.indexOf(root.activeDesktop)) + by + n) % n], root.screenNameKey);
     }
 
     function openMenu(at: point, entries: var): void {
@@ -173,7 +158,7 @@ PanelWindow {
             border { width: root.options.get("line") === false ? 0 : 1; color: tones.s2 }
 
             Notch {
-                onNotch: d => root.stepDesktop(-d)
+                onNotch: d => root.wm.stepDesktop(root.screenNameKey, -d, true)
             }
 
             MouseArea {
@@ -257,7 +242,7 @@ PanelWindow {
             }
 
             Item {
-                readonly property real start: programs.shownKeys.length > 0 ? 24 : 0
+                readonly property real start: programs.shown.length > 0 ? 24 : 0
 
                 x: root.vert ? (parent.width - width) / 2 : programs.x + programs.width + start
                 y: root.vert ? programs.y + programs.height + start : (parent.height - height) / 2
@@ -272,7 +257,7 @@ PanelWindow {
                     width: root.vert ? parent.height : parent.width
                     rotation: root.vert ? 90 : 0
                     elide: Text.ElideRight
-                    text: root.activeWindowTitle
+                    text: root.options.titleOn(root.screenNameKey)
                     color: tones.grey
                     px: 11
                 }

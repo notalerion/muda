@@ -17,7 +17,6 @@ Singleton {
     property list<PwNode> sinks: []
     property list<PwNode> sources: []
     property list<PwNode> streams: []
-    readonly property list<PwNode> players: root.streams.filter(n => n.type === PwNodeType.AudioOutStream)
     // The equaliser's own nodes, which are no device and no program: [{ name, id }]
     property var filters: []
 
@@ -81,14 +80,6 @@ Singleton {
         if (stream?.ready && stream?.audio) {
             stream.audio.muted = muted;
         }
-    }
-
-    function getStreamVolume(stream: PwNode): real {
-        return stream?.audio?.volume ?? 0;
-    }
-
-    function getStreamMuted(stream: PwNode): bool {
-        return !!stream?.audio?.muted;
     }
 
     function getStreamName(stream: PwNode): string {

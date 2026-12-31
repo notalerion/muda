@@ -23,30 +23,24 @@ Item {
 
     property string currentDir: dState.cwd.join("/") || "/"
 
-    readonly property var locToIcon: {
-        return {
-            [Paths.location(StandardPaths.HomeLocation)]: "home",
-            [Paths.location(StandardPaths.DesktopLocation)]: "desktop",
-            [Paths.location(StandardPaths.DocumentsLocation)]: "documents",
-            [Paths.location(StandardPaths.DownloadLocation)]: "downloads",
-            [Paths.location(StandardPaths.MusicLocation)]: "music",
-            [Paths.location(StandardPaths.PicturesLocation)]: "pictures",
-            [Paths.location(StandardPaths.PublicShareLocation)]: "public",
-            [Paths.location(StandardPaths.TemplatesLocation)]: "templates",
-            [Paths.location(StandardPaths.MoviesLocation)]: "videos",
-            [Paths.location(StandardPaths.HomeLocation) + "/Games"]: "games",
-            [Paths.location(StandardPaths.HomeLocation) + "/.steam"]: "steam",
-            [Paths.location(StandardPaths.GenericDataLocation) + "/Steam"]: "steam",
-            [Paths.location(StandardPaths.HomeLocation) + "/.wine"]: "wine",
-            [Paths.location(StandardPaths.HomeLocation) + "/VirtualBox VMs"]: "vbox",
-            [Paths.location(StandardPaths.HomeLocation) + "/vmware"]: "vmware",
-            [Paths.location(StandardPaths.HomeLocation) + "/Dropbox"]: "dropbox",
-            [Paths.location(StandardPaths.HomeLocation) + "/Nextcloud"]: "nextcloud",
-            [Paths.location(StandardPaths.HomeLocation) + "/OneDrive"]: "onedrive",
-            [Paths.location(StandardPaths.HomeLocation) + "/MEGA"]: "mega",
-            [Paths.location(StandardPaths.HomeLocation) + "/Sync"]: "syncthing"
-        };
-    }
+    readonly property var locToIcon: Object.assign({}, ...[
+        [Paths.location(StandardPaths.PublicShareLocation), "public"],
+        [Paths.location(StandardPaths.TemplatesLocation), "templates"],
+        ...dState.places.map(p => [p.path, p.folder]),
+        [`${Paths.location(StandardPaths.GenericDataLocation)}/Steam`, "steam"],
+        ...Object.entries({
+            Games: "games",
+            ".steam": "steam",
+            ".wine": "wine",
+            "VirtualBox VMs": "vbox",
+            vmware: "vmware",
+            Dropbox: "dropbox",
+            Nextcloud: "nextcloud",
+            OneDrive: "onedrive",
+            MEGA: "mega",
+            Sync: "syncthing"
+        }).map(([name, icon]) => [`${Paths.location(StandardPaths.HomeLocation)}/${name}`, icon])
+    ].map(([path, icon]) => ({ [path]: icon })))
 
     function getSource(file: FileSystemEntry): string {
         if (!file.isDir) {

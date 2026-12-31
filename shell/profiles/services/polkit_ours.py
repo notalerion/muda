@@ -10,6 +10,8 @@ root already. Every process that may be the one that asks is looked at. If they 
 clear, nothing is said and the window shows the message as it came.
 """
 
+import importlib.machinery
+import importlib.util
 import json
 import os
 import re
@@ -20,6 +22,7 @@ import sys
 from pathlib import Path
 
 RELEASES = Path("/usr/lib/muda/releases")
+TREE = Path(__file__).resolve().parents[3]
 PACKAGE = r"[a-z0-9@_+][a-z0-9@._+-]{0,127}"
 COMMIT = r"[0-9a-f]{40}"
 SHOWN, WIDE, LONGEST = 5, 40, 4000
@@ -143,6 +146,27 @@ def accounts(args):
     return None
 
 
+def first_programs():
+    """What the first start hands to bash (modules/first-start/programs.py), only when nobody but root can change it there"""
+    asked = TREE / "modules/first-start/programs.py"
+    real = Path(os.path.realpath(asked))
+    for part in (asked, real, real.parent.parent / "hooks.py"):
+        if not of_root(part):
+            return None
+    sys.dont_write_bytecode = True
+    loader = importlib.machinery.SourceFileLoader("first_programs", str(real))
+    programs = importlib.util.module_from_spec(importlib.util.spec_from_loader("first_programs", loader))
+    loader.exec_module(programs)
+    return programs.ONE_LINE_SCRIPT
+
+
+def bash(args):
+    match args:
+        case ["-c", script, "muda-programs", *names] if packages(names) and script == first_programs():
+            return {"what": "programs", "names": names}
+    return None
+
+
 def setup(word):
     return lambda args: {"what": f"{word}-{args[0]}"} if args in (["install"], ["remove"]) else None
 
@@ -165,12 +189,15 @@ def ours(program, args, releases=RELEASES):
     if real.is_relative_to(releases) and len(real.relative_to(releases).parts) > 1:
         root = releases / real.relative_to(releases).parts[0]
     else:
-        root = Path(__file__).resolve().parents[3]
+        root = TREE
     # The path as asked too: a link in the folder of a user could lead elsewhere once the password is typed
     if not real.is_relative_to(root) or not real.is_file() or not of_root(real) or not of_root(asked):
         return None
     name, words = OURS.get(str(real.relative_to(root)), ("", None))
-    said = words(args) if words else None
+    return told(name, words(args) if words else None)
+
+
+def told(name, said):
     if not said:
         return None
     names = said.get("names", [])
@@ -186,7 +213,9 @@ def main(message, proc=Path("/proc")):
     line = shlex.join(args)
     if len(line) > LONGEST:
         line = line[:LONGEST] + " …"
-    said = ours(args[0], args[1:]) if user == "root" else None
+    said = None
+    if user == "root":
+        said = told("Muda", bash(args[1:])) if args[0] == "/usr/bin/bash" else ours(args[0], args[1:])
     return {"command": line, **({"ours": said} if said else {})}
 
 

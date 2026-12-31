@@ -116,6 +116,7 @@ Without a choice an upright screen shows what matters in the picture (`shell/ser
 |`w.trial`|true in the gallery|
 |`w.services`|the services of the shell: `system`, `media`, `audio`, `weather`, `files`, `near`, `care` ...|
 |`w.look`|colours and measures: `fg`, `sub`, `accent`, `tile`, `line`, `dark`, `windows`, `nothing`|
+|`w.twelve`, `w.clockText(date)`|12 hours, by the switch of this widget or by the clock of the person; the time in that way, without AM and PM|
 |`w.tr(text)`, `w.locale`, `w.timeText(ms)`, `w.longDate(date)`, `w.age(ms)`|words, dates|
 |`w.openLink(url)`, `w.openFile(path)`|opens it with the usual program|
 |`w.ask([...], seconds, done)`|runs `widgets.py`; an answer younger than `seconds` is used again|

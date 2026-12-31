@@ -6,6 +6,7 @@
     tools/eye/grow --lots 50,100,200 --rest 10  lot counts and rest seconds before each reading
     tools/eye/grow --check [--limit 4]          exit 1 when any action leaks or exceeds KB/time limit
     tools/eye/grow --release                    fast pre-release check across all three styles
+    tools/eye/grow --after-panels --style NAME  fresh, then 15, 75 and 90 s after each panel was open once
     tools/eye/grow --list                       list actions for each style
     tools/eye/grow --fresh                      reload the shell before measuring
     tools/eye/grow --stop                       stop this agent's lab
@@ -424,6 +425,59 @@ def run_styles_idle(args):
     show("(d) -> back to windows", pid)
 
 
+def read_js_heap_kb(pid):
+    kb = 0
+    inside = False
+    with open(f"/proc/{pid}/smaps", encoding="utf-8", errors="replace") as f:
+        for line in f:
+            if re.match(r"[0-9a-f]+-[0-9a-f]+ ", line):
+                inside = "JSGCHeap" in line
+            elif inside and line.startswith(("Rss:", "Swap:")):
+                kb += int(line.split()[1])
+    return kb
+
+
+def folder_kb(path):
+    r = subprocess.run(["du", "-skx", path], capture_output=True, text=True)
+    return int(r.stdout.split()[0]) if r.stdout else 0
+
+
+def toggle_panel(qs_pid, desktop, style, slot):
+    if style == "default" and slot in DRAWERS:
+        qs_call(qs_pid, "drawers", "toggle", slot)
+    else:
+        desktop.event(f"muda-shell>>toggle>>{'wallpaper' if slot == 'wallpaper-panel' else slot}")
+
+
+def run_after_panels(args):
+    seen, fresh_rest, readings = 1.5, 30.0, (15, 75, 90)
+    pid = fresh_shell_in(args.tree, args.style)
+    desktop = Desktop()
+    base_clients = len(desktop.clients())
+    print(f"{args.style:24} {'own MB':>8} {'JS heap':>8} {'hypr MB':>8} {'runtime':>8}", flush=True)
+
+    def show(label):
+        values = (read_private_kb(pid), read_js_heap_kb(pid), read_private_kb(pid_of("Hyprland")), folder_kb(os.environ["XDG_RUNTIME_DIR"]))
+        print(f"{label:24} " + " ".join(f"{v / 1024:8.1f}" for v in values), flush=True)
+
+    time.sleep(fresh_rest)
+    show("fresh")
+    for slot in SLOTS[args.style]:
+        toggle_panel(pid, desktop, args.style, slot)
+        time.sleep(seen)
+        toggle_panel(pid, desktop, args.style, slot)
+        time.sleep(0.5)
+        close_leftovers(pid, desktop, args.style, slot, base_clients)
+    desktop.event("muda-shell>>settings>>about")
+    time.sleep(2 * seen)
+    close_leftovers(pid, desktop, args.style, "settings", base_clients)
+    closed = time.monotonic()
+    print(f"windows left open: {len(desktop.clients()) - base_clients}", flush=True)
+    for after in readings:
+        time.sleep(max(0.0, closed + after - time.monotonic()))
+        show(f"{after} s after the panels")
+
+
 def close_leftovers(qs_pid, desktop, style, action, base_clients):
     if action in SLOTS.get(style, ()):
         slot = "wallpaper" if action == "wallpaper-panel" else action
@@ -759,6 +813,8 @@ def run_outside(args):
         forwarded.append("--release")
     if args.styles_idle:
         forwarded.append("--styles-idle")
+    if args.after_panels:
+        forwarded.append("--after-panels")
     forwarded += args.actions
     sys.exit(subprocess.run(forwarded).returncode)
 
@@ -793,6 +849,7 @@ def main():
     parser.add_argument("--check", action="store_true")
     parser.add_argument("--release", action="store_true")
     parser.add_argument("--styles-idle", action="store_true")
+    parser.add_argument("--after-panels", action="store_true")
     parser.add_argument("--verbose", action="store_true")
     parser.add_argument("--list", action="store_true")
     parser.add_argument("--stop", action="store_true")
@@ -812,11 +869,15 @@ def main():
             print(f"{s}: {' '.join(actions_for(s))}")
         print("all: style")
         return
+    if args.after_panels and args.style not in STYLES:
+        parser.exit(2, f"grow: --after-panels needs --style, one of {', '.join(STYLES)}\n")
     if args.release:
         apply_release_defaults(args)
     if inside:
         if args.styles_idle:
             run_styles_idle(args)
+        elif args.after_panels:
+            run_after_panels(args)
         else:
             run_inside(args)
     else:

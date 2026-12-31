@@ -4,7 +4,6 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import Quickshell
-import Quickshell.Services.Pipewire
 import Quickshell.Widgets
 import Caelestia.Config
 import Caelestia.I18n
@@ -20,6 +19,7 @@ Item {
     id: root
 
     required property PopoutState popouts
+    readonly property var audio: SettingsKit.services?.audio ?? null
     readonly property var eq: SettingsKit.services?.equaliser ?? null
 
     Component.onCompleted: root.eq?.hold(true)
@@ -50,18 +50,16 @@ Item {
         }
 
         Repeater {
-            model: Audio.sinks
+            model: root.audio?.sinks ?? []
 
             StyledRadioButton {
-                id: control
-
-                required property PwNode modelData
+                required property var modelData
 
                 Layout.fillWidth: true
                 ButtonGroup.group: sinks
-                checked: Audio.sink?.id === modelData.id
-                onClicked: Audio.setAudioSink(modelData)
-                text: modelData.description
+                checked: modelData.isDefault
+                onClicked: modelData.use()
+                text: modelData.name
             }
         }
 
@@ -72,16 +70,16 @@ Item {
         }
 
         Repeater {
-            model: Audio.sources
+            model: root.audio?.sources ?? []
 
             StyledRadioButton {
-                required property PwNode modelData
+                required property var modelData
 
                 Layout.fillWidth: true
                 ButtonGroup.group: sources
-                checked: Audio.source?.id === modelData.id
-                onClicked: Audio.setAudioSource(modelData)
-                text: modelData.description
+                checked: modelData.isDefault
+                onClicked: modelData.use()
+                text: modelData.name
             }
         }
 
@@ -142,14 +140,14 @@ Item {
                     id: players
 
                     model: ScriptModel {
-                        values: [...Audio.players]
+                        values: root.audio?.players ?? []
                     }
 
                     RowLayout {
                         id: player
 
-                        required property PwNode modelData
-                        readonly property bool muted: Audio.getStreamMuted(player.modelData)
+                        required property var modelData
+                        readonly property bool muted: player.modelData?.muted ?? false
 
                         width: parent.width
                         height: apps.row
@@ -158,7 +156,7 @@ Item {
                         IconImage {
                             asynchronous: String(source).startsWith("file:")
                             implicitSize: Tokens.padding.medium * 3
-                            source: Icons.getAppIcon(Audio.getStreamIcon(player.modelData), "application-x-executable")
+                            source: Icons.getAppIcon(player.modelData?.iconName ?? "", "application-x-executable")
                             opacity: player.muted ? 0.4 : 1
                         }
 
@@ -168,7 +166,7 @@ Item {
 
                             StyledText {
                                 Layout.fillWidth: true
-                                text: Audio.getStreamName(player.modelData)
+                                text: player.modelData?.name ?? ""
                                 textFormat: Text.PlainText
                                 elide: Text.ElideRight
                             }
@@ -177,21 +175,21 @@ Item {
                                 Layout.fillWidth: true
                                 implicitHeight: Tokens.padding.medium * 2
 
-                                onWheel: event => Audio.setStreamVolume(player.modelData, Audio.getStreamVolume(player.modelData) + Math.sign(event.angleDelta.y) * GlobalConfig.services.audioIncrement)
+                                onWheel: event => player.modelData.setVolume(player.modelData.volume + Math.sign(event.angleDelta.y) * GlobalConfig.services.audioIncrement)
 
                                 StyledSlider {
                                     anchors.fill: parent
                                     opacity: player.muted ? 0.4 : 1
-                                    value: Audio.getStreamVolume(player.modelData)
-                                    onInteraction: value => Audio.setStreamVolume(player.modelData, value)
+                                    value: player.modelData?.volume ?? 0
+                                    onInteraction: value => player.modelData.setVolume(value)
                                 }
                             }
                         }
 
                         IconButton {
                             type: IconButton.Text
-                            icon: Icons.getVolumeIcon(Audio.getStreamVolume(player.modelData), player.muted)
-                            onClicked: Audio.setStreamMuted(player.modelData, !player.muted)
+                            icon: Icons.getVolumeIcon(player.modelData?.volume ?? 0, player.muted)
+                            onClicked: player.modelData.toggleMute()
                         }
                     }
                 }
@@ -254,16 +252,9 @@ Item {
             }
         }
 
-        IconTextButton {
-            Layout.fillWidth: true
-            Layout.topMargin: Tokens.spacing.medium
-            inactiveColour: Colours.palette.primaryContainer
-            inactiveOnColour: Colours.palette.onPrimaryContainer
-            verticalPadding: Tokens.padding.extraSmall
-            text: Tr.tr("Open settings")
-            icon: "settings"
-
-            onClicked: root.popouts.detachRequested("audio")
+        SettingsButton {
+            popouts: root.popouts
+            page: "audio"
         }
     }
 }

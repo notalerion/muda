@@ -38,8 +38,7 @@ Item {
     }
 
     function speed(bytes: real): string {
-        const b = bytes || 0;
-        return b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB/s` : `${Math.round(b / 1024)} KB/s`;
+        return root.system?.speed(bytes || 0) ?? "";
     }
 
     function hold(on: bool): void {

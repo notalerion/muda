@@ -14,7 +14,7 @@ PageBase {
     id: root
 
     readonly property var care: SettingsKit.services?.care ?? null
-    readonly property bool busy: ["looking", "repairing"].includes(root.care?.phase)
+    readonly property bool busy: Boolean(root.care?.busy)
 
     title: root.care?.current?.title ?? Tr.tr("Something is wrong")
     isSubPage: true
@@ -32,7 +32,7 @@ PageBase {
 
         Group {
             first: true
-            visible: root.care?.phase === "done" && root.care.repairable.length > 0 && !root.care.again
+            visible: Boolean(root.care?.mendable)
 
             RowButton {
                 icon: "build"

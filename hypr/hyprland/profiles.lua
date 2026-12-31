@@ -1,270 +1,174 @@
 -- SPDX-License-Identifier: GPL-3.0-or-later
 --
--- Live Hyprland profile loader and reverser.
--- Applies hypr/profiles/<name>.lua (gaps, borders, decoration, animations,
--- rules, keybinds, optional title bars) live and restores base settings on switch.
+-- Puts a style on Hyprland and takes it off again: hypr/profiles/<name>.lua says what it changes.
+-- Whatever is changed says at once how it is taken back; taking off does that from the last to the first.
 
-local files      = require("utils.files")
-local animations = require("hyprland.animations")
-local decoration = require("hyprland.decoration")
-local keymap     = require("hyprland.keymap")
-local frame      = require("hyprland.frame")
+local files       = require("utils.files")
+local kept_config = require("utils.kept_config")
+local animations  = require("hyprland.animations")
+local decoration  = require("hyprland.decoration")
+local keymap      = require("hyprland.keymap")
+local frame       = require("hyprland.frame")
 
 local DEFAULT_PROFILE = "default"
 
-local DEFAULT_LOOK = {
-    mode         = "dark",
-    accent       = "#4CC2FF",
-    accent_frame = false,
+local function as_given(value)
+    return value
+end
+
+local LOOK = {
+    mode         = function(value) return value == "light" and "light" or "dark" end,
+    accent       = function(value) return type(value) == "string" and value:match("^#%x%x%x%x%x%x$") or "#4CC2FF" end,
+    accent_frame = function(value) return value == true end,
+    tint         = function(value) return type(value) == "number" and math.max(0, math.min(100, math.floor(value))) or 0 end,
+    blur         = as_given,
+    clear        = as_given,
+    softness     = as_given,
+    fade         = as_given,
+    corners      = as_given,
+    border       = as_given,
+    shadow       = as_given,
+    ramp         = as_given,
 }
 
-local active = {
-    name               = DEFAULT_PROFILE,
-    fallback           = nil,
-    look               = { mode = DEFAULT_LOOK.mode, accent = DEFAULT_LOOK.accent, accent_frame = DEFAULT_LOOK.accent_frame },
-    resolved_file      = nil,
-    spec               = nil,
-    ctx                = nil,
-    saved_config       = {},
-    touched_animations = false,
-    rules              = {},
-    replaced_rules     = {},
-    keybinds           = {},
-    replaced_binds     = {},
-    shipped_binds      = {},
-    subscriptions      = {},
-}
-
--- What the style draws windows with beyond colours (services/accent.qml "glass"); absent: as the style ships
-local EXTRAS = { "blur", "clear", "softness", "fade", "corners", "border", "shadow", "ramp" }
-
-local function normalize_look(look)
-    local out = {
-        mode         = DEFAULT_LOOK.mode,
-        accent       = DEFAULT_LOOK.accent,
-        accent_frame = false,
-        tint         = 0,
-    }
-    if type(look) == "table" then
-        if look.mode == "light" or look.mode == "dark" then
-            out.mode = look.mode
-        end
-        if type(look.accent) == "string" and look.accent:match("^#%x%x%x%x%x%x$") then
-            out.accent = look.accent
-        end
-        if look.accent_frame == true then
-            out.accent_frame = true
-        end
-        if type(look.tint) == "number" then
-            out.tint = math.max(0, math.min(100, math.floor(look.tint)))
-        end
-        for _, key in ipairs(EXTRAS) do
-            out[key] = look[key]
-        end
+local function clean_look(look)
+    local given, out = type(look) == "table" and look or {}, {}
+    for name, clean in pairs(LOOK) do
+        out[name] = clean(given[name])
     end
     return out
 end
 
-local function look_equal(a, b)
-    if a == b then
-        return true
-    end
-    if type(a) ~= "table" or type(b) ~= "table" then
-        return false
-    end
-    for _, key in ipairs(EXTRAS) do
-        if a[key] ~= b[key] then
+local function same_look(a, b)
+    for name in pairs(LOOK) do
+        if a[name] ~= b[name] then
             return false
         end
     end
-    return a.mode == b.mode
-        and a.accent == b.accent
-        and (a.accent_frame == true) == (b.accent_frame == true)
-        and (a.tint or 0) == (b.tint or 0)
+    return true
 end
 
--- Reuse rule handles per (resolved_file, kind, key) so repeated switches
--- toggle existing handles instead of leaking disabled rules.
-local rule_cache = {
-    window    = {},
-    workspace = {},
-    layer     = {},
-}
+local worn       = { name = DEFAULT_PROFILE, look = clean_look() }
+local undo       = {}
+local made_rules = {}
+
+local function same_style(a, b)
+    return a.name == b.name and a.fallback == b.fallback and a.file == b.file
+end
+
+local function warn(text)
+    hl.notification.create({ text = text, timeout = 5000, icon = "warning" })
+end
 
 local function is_safe_name(name)
     return type(name) == "string" and name:match("^[a-zA-Z0-9_%-]+$") ~= nil
 end
 
 local function profiles_dir()
-    if type(_G.MUDA_HYPR_PROFILES_DIR) == "string" and _G.MUDA_HYPR_PROFILES_DIR ~= "" then
-        return _G.MUDA_HYPR_PROFILES_DIR
-    end
-    local src = debug.getinfo(1, "S").source
-    local hypr_root = src and src:match("^@(.+)/hyprland/[^/]+$") or nil
-    if hypr_root then
-        return hypr_root .. "/profiles"
-    end
-    local home = os.getenv("HOME") or ""
-    return home .. "/.config/hypr/profiles"
+    local hypr = debug.getinfo(1, "S").source:match("^@(.+)/hyprland/[^/]+$")
+    return MUDA_HYPR_PROFILES_DIR or hypr and hypr .. "/profiles" or files.config("hypr/profiles")
 end
 
-local function state_file_path()
+local function state_path()
     return os.getenv("MUDA_HYPR_PROFILE_STATE") or MUDA_HYPR_PROFILE_STATE or files.session("muda-profile.json")
 end
 
-local function deep_copy(val, seen)
-    if type(val) ~= "table" then
-        return val
-    end
-    seen = seen or {}
-    if seen[val] then
-        return seen[val]
-    end
-    local copy = {}
-    seen[val] = copy
-    for k, v in pairs(val) do
-        copy[deep_copy(k, seen)] = deep_copy(v, seen)
-    end
-    return copy
+local function save(style)
+    files.write(state_path(), { name = style.name, fallback = style.fallback, look = style.look })
 end
 
-local function save_state()
-    local payload = { name = active.name }
-    if active.fallback and active.fallback ~= "" then
-        payload.fallback = active.fallback
-    end
-    if type(active.look) == "table" then
-        payload.look = {
-            mode         = active.look.mode,
-            accent       = active.look.accent,
-            accent_frame = active.look.accent_frame == true,
-            tint         = active.look.tint,
-        }
-        for _, key in ipairs(EXTRAS) do
-            payload.look[key] = active.look[key]
+local function file_of(name, fallback)
+    for _, each in ipairs({ name, fallback }) do
+        local path = profiles_dir() .. "/" .. each .. ".lua"
+        if files.exists(path) then
+            return path
         end
     end
-
-    files.write(state_file_path(), payload)
 end
 
-local function read_saved_state()
-    local decoded = files.read(state_file_path())
-    local name = is_safe_name(decoded.name) and decoded.name or nil
-    local fallback = is_safe_name(decoded.fallback) and decoded.fallback or nil
-    local look = type(decoded.look) == "table" and normalize_look(decoded.look) or nil
-    return name, fallback, look
-end
-
-local function is_composite_leaf(tbl)
-    if tbl[1] ~= nil then
-        return true
+local function read_spec(path)
+    local ok, spec = pcall(dofile, path)
+    if not ok then
+        return nil, "failed to load profile " .. path .. ": " .. tostring(spec)
+    elseif type(spec) ~= "table" then
+        return nil, "profile " .. path .. " must return a table"
     end
-    return tbl.colors ~= nil
-        or tbl.top ~= nil or tbl.right ~= nil or tbl.bottom ~= nil or tbl.left ~= nil
-        or (tbl.x ~= nil and tbl.y ~= nil)
+    return spec
 end
 
-local function collect_config_leaves(tbl, prefix, out)
-    for k, v in pairs(tbl) do
-        local key = prefix ~= "" and (prefix .. "." .. tostring(k)) or tostring(k)
-        if type(v) ~= "table" then
-            out[#out + 1] = { key = key, value = v }
+local function later(way_back)
+    undo[#undo + 1] = way_back
+end
+
+local function take_off()
+    while #undo > 0 do
+        pcall(table.remove(undo))
+    end
+    worn.spec, worn.ctx, worn.file = nil, nil, nil
+end
+
+local function config_keeper()
+    local before = {}
+    later(function()
+        for _, refused in ipairs(kept_config.give_back(before)) do
+            warn("Failed to restore config " .. refused)
+        end
+    end)
+    return function(config)
+        if type(config) == "table" then
+            kept_config.take(before, config)
+        end
+    end
+end
+
+local function add_workspace_rule_over_ours(rule)
+    local ours = (_G._muda_workspace_rules or {})[rule.workspace]
+    if not ours then
+        return nil
+    end
+    later(function() hl.workspace_rule(ours) end)
+    return hl.workspace_rule(rule)
+end
+
+local function rule_adder(kind, file)
+    return function(rule, key)
+        local over_ours = kind == "workspace" and add_workspace_rule_over_ours(rule)
+        if over_ours then
+            return over_ours
+        end
+        key = key or rule.name or rule.workspace
+        local id     = key and table.concat({ kind, file, key }, ":")
+        local handle = id and made_rules[id]
+        if handle then
+            handle:set_enabled(true)
         else
-            local existing, err = hl.get_config(key)
-            if (err == nil and existing ~= nil) or is_composite_leaf(v) or next(v) == nil then
-                out[#out + 1] = { key = key, value = v }
-            else
-                collect_config_leaves(v, key, out)
+            handle = hl[kind .. "_rule"](rule)
+            if id then
+                made_rules[id] = handle
             end
         end
-    end
-end
-
-local function set_nested(root, dotted_key, val)
-    local parts = {}
-    for part in dotted_key:gmatch("[^%.]+") do
-        parts[#parts + 1] = part
-    end
-    local node = root
-    for i = 1, #parts - 1 do
-        local p = parts[i]
-        if type(node[p]) ~= "table" then
-            node[p] = {}
+        if handle then
+            later(function() handle:set_enabled(false) end)
         end
-        node = node[p]
+        return handle
     end
-    node[parts[#parts]] = deep_copy(val)
 end
 
-local function apply_tracked_config(cfg)
-    if type(cfg) ~= "table" then
-        return
-    end
-
-    local leaves = {}
-    collect_config_leaves(cfg, "", leaves)
-    for _, item in ipairs(leaves) do
-        if active.saved_config[item.key] == nil then
-            local cur, err = hl.get_config(item.key)
-            if err == nil and cur ~= nil then
-                active.saved_config[item.key] = deep_copy(cur)
-            end
-        end
-    end
-
-    hl.config(cfg)
+local function add_event(event, heard)
+    local subscription = hl.on(event, heard)
+    later(function() subscription:remove() end)
+    return subscription
 end
 
-local function has_plugin(plugin_name)
-    for _, plugin in ipairs(hl.get_loaded_plugins()) do
-        if plugin.name == plugin_name then
-            return true
-        end
-    end
-    return false
-end
-
-local function add_tracked_rule(kind, rule_spec, cache_suffix)
-    local creator = hl[kind .. "_rule"]
-
-    -- Hyprland has one rule for each selector: the one of the style takes the place of ours (rules.lua)
-    local own = kind == "workspace" and (_G._muda_workspace_rules or {})[rule_spec.workspace] or nil
-    if own then
-        active.replaced_rules[#active.replaced_rules + 1] = own
-        return creator(rule_spec)
-    end
-
-    local cache_key = nil
-    if active.resolved_file and cache_suffix ~= nil then
-        cache_key = active.resolved_file .. ":" .. tostring(cache_suffix)
-    end
-
-    local handle = cache_key and rule_cache[kind][cache_key] or nil
-    if handle then
-        handle:set_enabled(true)
-    else
-        handle = creator(rule_spec)
-        if cache_key and handle then
-            rule_cache[kind][cache_key] = handle
-        end
-    end
-
-    if handle then
-        active.rules[#active.rules + 1] = handle
-    end
-    return handle
-end
-
-local function add_tracked_bind(key, action, flags, about)
-    local kb = keymap.bind(key, action, flags, about)
-    active.keybinds[#active.keybinds + 1] = kb
-    return kb
+local function add_bind(key, action, flags, about)
+    local bind = keymap.bind(key, action, flags, about)
+    later(function() bind:remove() end)
+    return bind
 end
 
 local function silence(bind)
     bind:set_enabled(false)
-    active.replaced_binds[#active.replaced_binds + 1] = bind
+    later(function() bind:set_enabled(true) end)
 end
 
 local function shipped_binds_by_id()
@@ -277,61 +181,126 @@ local function shipped_binds_by_id()
     return by_id
 end
 
-local function shipped_binds(key)
-    return active.shipped_binds[keymap.id(key)] or {}
-end
-
-local function replace_tracked_bind(key, action, flags, about)
-    for _, bind in ipairs(shipped_binds(key)) do
-        silence(bind)
+local function context(style)
+    local shipped = shipped_binds_by_id()
+    local function binds_of(key)
+        return shipped[keymap.id(key)] or {}
     end
-    return add_tracked_bind(key, action, flags, about)
-end
-
-local function drop_binds_until_undo(keys)
-    for _, key in ipairs(keys) do
-        for _, bind in ipairs(shipped_binds(key)) do
-            local moved_by_user = bind.now ~= bind.key
-            if not moved_by_user then
+    return {
+        state              = {},
+        look               = style.look,
+        set_config         = config_keeper(),
+        add_window_rule    = rule_adder("window", style.file),
+        add_workspace_rule = rule_adder("workspace", style.file),
+        add_layer_rule     = rule_adder("layer", style.file),
+        bind               = add_bind,
+        on                 = add_event,
+        has_plugin         = function(name)
+            for _, plugin in ipairs(hl.get_loaded_plugins()) do
+                if plugin.name == name then
+                    return true
+                end
+            end
+            return false
+        end,
+        replace_bind       = function(key, ...)
+            for _, bind in ipairs(binds_of(key)) do
                 silence(bind)
             end
-        end
+            return add_bind(key, ...)
+        end,
+        drop_binds         = function(keys)
+            for _, key in ipairs(keys) do
+                for _, bind in ipairs(binds_of(key)) do
+                    local moved_by_user = bind.now ~= bind.key
+                    if not moved_by_user then
+                        silence(bind)
+                    end
+                end
+            end
+        end,
+    }
+end
+
+local function play_animations(curves, moves)
+    later(animations.restore_base)
+    for _, curve in ipairs(curves) do
+        hl.curve(curve.name, curve.spec)
+    end
+    for _, move in ipairs(moves) do
+        animations.play(move)
     end
 end
 
-local function add_tracked_event(event, cb)
-    local sub = hl.on(event, cb)
-    active.subscriptions[#active.subscriptions + 1] = sub
-    return sub
+local function add_rules(add, rules)
+    for i, rule in ipairs(rules or {}) do
+        add(rule, rule.name or rule.workspace or "idx:" .. i)
+    end
 end
 
-local function take_windows_loose(loose)
-    require("hyprland.displays").hold_unless_chosen(false)
-    require("hyprland.floating").enable()
-    require("hyprland.snap").enable(loose)
-end
-
-local function give_windows_back()
-    local floating = require("hyprland.floating")
-    require("hyprland.displays").hold_unless_chosen(true)
-    floating.keep_places()
-    require("hyprland.snap").disable()
-    floating.disable()
-end
-
-local function take_keys(which)
+local function take_keys(ctx, which)
     local keys = require("hyprland.windows_keys")
     local list = keys.shared
     if which == "windows" then
-        drop_binds_until_undo(keys.tiling_keys_unknown_to_windows())
+        ctx.drop_binds(keys.tiling_keys_unknown_to_windows())
         list = function() return keys.windows(require("hyprland.snap"), require("hyprland.floating")) end
     end
     for _, key in ipairs(list()) do
-        replace_tracked_bind(key[1], key[2], key[3], key[4])
+        ctx.replace_bind(key[1], key[2], key[3], key[4])
     end
 end
 
-local function repaint(spec, ctx)
+local function take_windows_loose(loose)
+    local floating, snap, displays = require("hyprland.floating"), require("hyprland.snap"), require("hyprland.displays")
+    later(function() floating.disable() end)
+    later(function() snap.disable() end)
+    later(function() floating.keep_places() end)
+    later(function() displays.hold_unless_chosen(true) end)
+    displays.hold_unless_chosen(false)
+    floating.enable()
+    snap.enable(loose)
+    floating.settle()
+end
+
+local function put_on(style)
+    worn = style
+    local spec = style.spec
+    if not spec then
+        return
+    end
+    local ctx = context(style)
+    style.ctx = ctx
+
+    ctx.set_config(spec.config)
+    if spec.curves or spec.animations then
+        play_animations(spec.curves or {}, spec.animations or {})
+    end
+    add_rules(ctx.add_window_rule, spec.window_rules)
+    add_rules(ctx.add_workspace_rule, spec.workspace_rules)
+    add_rules(ctx.add_layer_rule, spec.layer_rules)
+    for _, bind in ipairs(spec.keybinds or {}) do
+        ctx.bind(bind.key, bind.action, bind.flags, bind.about)
+    end
+    if spec.keys then
+        take_keys(ctx, spec.keys)
+    end
+    if spec.frame then
+        later(frame.stop)
+        frame.start(ctx, spec.frame, spec.glass)
+    end
+    if spec.loose_windows then
+        take_windows_loose(spec.loose_windows)
+    end
+    if type(spec.undo) == "function" then
+        later(function() spec.undo(ctx) end)
+    end
+    if type(spec.apply) == "function" then
+        spec.apply(ctx)
+    end
+end
+
+local function repaint()
+    local spec, ctx = worn.spec, worn.ctx
     if spec.frame then
         frame.paint(ctx, spec.frame)
     end
@@ -341,289 +310,96 @@ local function repaint(spec, ctx)
 end
 
 decoration.on_change(function()
-    if active.spec then
-        apply_tracked_config(active.spec.config)
-        repaint(active.spec, active.ctx)
+    if worn.spec then
+        worn.ctx.set_config(worn.spec.config)
+        repaint()
     end
 end)
-
-local function undo_active()
-    local spec = active.spec or {}
-    if type(spec.undo) == "function" then
-        pcall(spec.undo, active.ctx)
-    end
-    if spec.loose_windows then
-        pcall(give_windows_back)
-    end
-    if spec.frame then
-        pcall(frame.stop)
-    end
-
-    for _, sub in ipairs(active.subscriptions) do
-        pcall(sub.remove, sub)
-    end
-    active.subscriptions = {}
-
-    for _, kb in ipairs(active.keybinds) do
-        pcall(kb.remove, kb)
-    end
-    active.keybinds = {}
-
-    for _, kb in ipairs(active.replaced_binds) do
-        pcall(kb.set_enabled, kb, true)
-    end
-    active.replaced_binds = {}
-
-    for _, handle in ipairs(active.rules) do
-        pcall(handle.set_enabled, handle, false)
-    end
-    active.rules = {}
-
-    for _, rule in ipairs(active.replaced_rules) do
-        pcall(hl.workspace_rule, rule)
-    end
-    active.replaced_rules = {}
-
-    if active.touched_animations then
-        pcall(animations.restore_base)
-        active.touched_animations = false
-    end
-
-    if next(active.saved_config) ~= nil then
-        local saved = active.saved_config
-        active.saved_config = {}
-
-        local restore_tbl = {}
-        for dotted_key, val in pairs(saved) do
-            set_nested(restore_tbl, dotted_key, val)
-        end
-
-        local ok = pcall(hl.config, restore_tbl)
-        if not ok then
-            -- Fall back to per-key restore so one rejected key does not block the rest.
-            for dotted_key, val in pairs(saved) do
-                local single = {}
-                set_nested(single, dotted_key, val)
-                local key_ok, key_err = pcall(hl.config, single)
-                if not key_ok and hl.notification and hl.notification.create then
-                    hl.notification.create({
-                        text    = "Failed to restore config " .. dotted_key .. ": " .. tostring(key_err),
-                        timeout = 5000,
-                        icon    = "warning",
-                    })
-                end
-            end
-        end
-    end
-
-    active.spec          = nil
-    active.ctx           = nil
-    active.resolved_file = nil
-end
-
-local function resolve_profile_file(name, fallback)
-    local dir = profiles_dir()
-    local direct = dir .. "/" .. name .. ".lua"
-    if files.exists(direct) then
-        return direct
-    end
-    if fallback and fallback ~= "" and fallback ~= name then
-        local fb = dir .. "/" .. fallback .. ".lua"
-        if files.exists(fb) then
-            return fb
-        end
-    end
-    return nil
-end
-
-local function load_profile_spec(path)
-    if not path then
-        return true, nil
-    end
-    local ok, spec = pcall(dofile, path)
-    if not ok then
-        return false, "failed to load profile " .. path .. ": " .. tostring(spec)
-    end
-    if type(spec) ~= "table" then
-        return false, "profile " .. path .. " must return a table"
-    end
-    return true, spec
-end
-
-local function apply_spec(resolved_file, spec, look)
-    active.resolved_file = resolved_file
-    active.spec          = spec
-    active.shipped_binds = shipped_binds_by_id()
-    active.ctx           = {
-        state              = {},
-        look               = normalize_look(look),
-        has_plugin         = has_plugin,
-        set_config         = apply_tracked_config,
-        add_window_rule    = function(rule, key) return add_tracked_rule("window", rule, key or rule.name) end,
-        add_workspace_rule = function(rule, key) return add_tracked_rule("workspace", rule, key or rule.workspace) end,
-        add_layer_rule     = function(rule, key) return add_tracked_rule("layer", rule, key or rule.name) end,
-        bind               = add_tracked_bind,
-        replace_bind       = replace_tracked_bind,
-        drop_binds         = drop_binds_until_undo,
-        on                 = add_tracked_event,
-    }
-
-    if not spec then
-        return true
-    end
-
-    if spec.config then
-        apply_tracked_config(spec.config)
-    end
-
-    if spec.curves or spec.animations then
-        active.touched_animations = true
-        for _, c in ipairs(spec.curves or {}) do
-            hl.curve(c.name, c.spec)
-        end
-        for _, a in ipairs(spec.animations or {}) do
-            animations.play(a)
-        end
-    end
-
-    for i, rule in ipairs(spec.window_rules or {}) do
-        add_tracked_rule("window", rule, rule.name or ("idx:" .. i))
-    end
-    for i, rule in ipairs(spec.workspace_rules or {}) do
-        add_tracked_rule("workspace", rule, rule.workspace or ("idx:" .. i))
-    end
-    for i, rule in ipairs(spec.layer_rules or {}) do
-        add_tracked_rule("layer", rule, rule.name or ("idx:" .. i))
-    end
-
-    for _, bind in ipairs(spec.keybinds or {}) do
-        add_tracked_bind(bind.key, bind.action, bind.flags, bind.about)
-    end
-
-    if spec.loose_windows then
-        take_windows_loose(spec.loose_windows)
-    end
-    if spec.keys then
-        take_keys(spec.keys)
-    end
-    if spec.frame then
-        frame.start(active.ctx, spec.frame, spec.glass)
-    end
-    if spec.loose_windows then
-        require("hyprland.floating").settle()
-    end
-
-    if type(spec.apply) == "function" then
-        spec.apply(active.ctx)
-    end
-
-    return true
-end
 
 -- Hyprland stops an eval after 250 ms, a slow computer needs longer for a style; a reload has 1500 ms:
 -- https://github.com/hyprwm/Hyprland/blob/v0.57.2/src/config/lua/LuaCaller.hpp#L36
 local reading_config = true
 
+local function was_too_slow(why)
+    return not reading_config and tostring(why):find("execution timed out", 1, true) ~= nil
+end
+
+local function change(style)
+    local before = { name = worn.name, fallback = worn.fallback, look = worn.look, file = worn.file, spec = worn.spec }
+    take_off()
+    local ok, why = pcall(put_on, style)
+    if not ok then
+        take_off()
+        pcall(put_on, before)
+    end
+    return ok, why
+end
+
 local function apply(name, fallback, look)
-    if not is_safe_name(name) then
-        return false, "invalid profile name"
-    end
-    if fallback ~= nil and fallback ~= "" and not is_safe_name(fallback) then
-        return false, "invalid fallback profile name"
-    end
     if fallback == "" then
         fallback = nil
     end
-
-    local next_look = normalize_look(look)
-    local resolved_file = resolve_profile_file(name, fallback)
-
-    -- Idempotent no-op if already active with the same resolved file and look.
-    if active.name == name
-        and active.fallback == fallback
-        and active.resolved_file == resolved_file
-        and look_equal(active.look, next_look) then
-        return true
+    if not is_safe_name(name) then
+        return false, "invalid profile name"
+    elseif fallback ~= nil and not is_safe_name(fallback) then
+        return false, "invalid fallback profile name"
     end
 
-    -- Only dark, light or accent changed: repaint. Taking the style off and on would tile every window
-    if active.name == name
-        and active.fallback == fallback
-        and active.resolved_file == resolved_file
-        and active.spec and (active.spec.frame or active.spec.restyle) then
-        active.ctx.look = next_look
-        repaint(active.spec, active.ctx)
-        active.look = next_look
-        save_state()
-        return true
-    end
-
-    -- Load and validate the target file before touching live compositor state.
-    local loaded_ok, spec_or_err = load_profile_spec(resolved_file)
-    if not loaded_ok then
-        return false, spec_or_err
-    end
-
-    local prev_name     = active.name
-    local prev_fallback = active.fallback
-    local prev_look     = active.look
-    local prev_file     = active.resolved_file
-    local prev_spec     = active.spec
-
-    local ok, err = decoration.with_full_effects(function()
-        undo_active()
-        local done, why = pcall(apply_spec, resolved_file, spec_or_err, next_look)
-        if not done then
-            undo_active()
-            if prev_spec then
-                pcall(apply_spec, prev_file, prev_spec, prev_look)
-            end
+    local style = { name = name, fallback = fallback, look = clean_look(look), file = file_of(name, fallback) }
+    if same_style(worn, style) then
+        if same_look(worn.look, style.look) then
+            return true
         end
-        return done, why
-    end)
-    local needs_reload = not ok and not reading_config and tostring(err):find("execution timed out", 1, true) ~= nil
-    if not ok and not needs_reload then
-        active.name     = prev_name
-        active.fallback = prev_fallback
-        active.look     = prev_look
-        return false, tostring(err)
+        -- Taking the style off and on would tile every window
+        if worn.spec and (worn.spec.frame or worn.spec.restyle) then
+            worn.look, worn.ctx.look = style.look, style.look
+            repaint()
+            save(worn)
+            return true
+        end
     end
 
-    active.name     = name
-    active.fallback = fallback
-    active.look     = next_look
-    save_state()
-    if needs_reload then
-        hl.exec_cmd("hyprctl reload")
+    if style.file then
+        local why
+        style.spec, why = read_spec(style.file)
+        if not style.spec then
+            return false, why
+        end
     end
-    return true
+
+    local ok, why = decoration.with_full_effects(function() return change(style) end)
+    if ok then
+        save(style)
+        return true
+    elseif was_too_slow(why) then
+        save(style)
+        hl.exec_cmd("hyprctl reload")
+        return true
+    end
+    return false, tostring(why)
 end
 
 local function reset()
-    return apply(DEFAULT_PROFILE, nil, DEFAULT_LOOK)
+    return apply(DEFAULT_PROFILE)
 end
 
-local function current()
-    return active.name
-end
-
--- Restore persisted profile on Hyprland config reload (no-op for default/fresh session).
-local saved_name, saved_fallback, saved_look = read_saved_state()
-if saved_name and saved_name ~= DEFAULT_PROFILE then
-    local ok, err = apply(saved_name, saved_fallback, saved_look)
-    if not ok and hl.notification and hl.notification.create then
-        hl.notification.create({
-            text    = "Failed to restore Hyprland profile " .. saved_name .. ": " .. tostring(err),
-            timeout = 5000,
-            icon    = "warning",
-        })
+local function wear_again_after_reload()
+    local kept = files.read(state_path())
+    local name = is_safe_name(kept.name) and kept.name or DEFAULT_PROFILE
+    if name == DEFAULT_PROFILE then
+        return
+    end
+    local ok, why = apply(name, is_safe_name(kept.fallback) and kept.fallback or nil, kept.look)
+    if not ok then
+        warn("Failed to restore Hyprland profile " .. name .. ": " .. tostring(why))
     end
 end
 
+wear_again_after_reload()
 reading_config = false
 
 return {
     apply   = apply,
     reset   = reset,
-    current = current,
+    current = function() return worn.name end,
 }

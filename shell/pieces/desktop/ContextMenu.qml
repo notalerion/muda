@@ -33,8 +33,9 @@ FocusScope {
     property real pointX: 0
     property real pointY: 0
     property bool preferUp: false
-    property int openedRow: -1
-    property int wantedRow: -1
+    property string openedId: ""
+    property string wantedId: ""
+    readonly property int openedRow: main.placeOf(root.openedId)
     property bool inSubmenu: false
 
     readonly property int gap: 4
@@ -52,9 +53,9 @@ FocusScope {
         root.pointX = x;
         root.pointY = y;
         root.preferUp = up;
-        root.openedRow = -1;
+        root.openedId = "";
         root.inSubmenu = false;
-        main.current = -1;
+        main.mark(-1);
         main.keyboard = false;
         root.open = true;
         root.forceActiveFocus();
@@ -73,8 +74,8 @@ FocusScope {
     function openSubmenu(index: int, byKey: bool): void {
         submenuDelay.stop();
         if (root.openedRow !== index) {
-            root.openedRow = index;
-            sub.current = -1;
+            root.openedId = main.idAt(index);
+            sub.mark(-1);
             if (index >= 0)
                 subAppear.restart();
         }
@@ -93,7 +94,7 @@ FocusScope {
         for (let n = 1; n <= pane.count; n++) {
             const i = ((from + direction * n) % pane.count + pane.count) % pane.count;
             if (pane.enabledAt(i)) {
-                pane.current = i;
+                pane.mark(i);
                 pane.showRow(i);
                 return;
             }
@@ -166,7 +167,7 @@ FocusScope {
             if (hits.length === 1)
                 root.activate(pane, hits[0], true);
             else if (hits.length > 1)
-                pane.current = hits.find(i => i > pane.current) ?? hits[0];
+                pane.mark(hits.find(i => i > pane.current) ?? hits[0]);
         }
         }
     }
@@ -175,7 +176,7 @@ FocusScope {
         id: submenuDelay
 
         interval: 400 // SPI_GETMENUSHOWDELAY of a fresh Windows
-        onTriggered: root.openSubmenu(root.wantedRow, false)
+        onTriggered: root.openSubmenu(main.placeOf(root.wantedId), false)
     }
 
     MouseArea {
@@ -206,14 +207,14 @@ FocusScope {
 
         onHovered: index => {
             main.keyboard = false;
-            main.current = index;
+            main.mark(index);
             root.inSubmenu = false;
-            sub.current = -1;
+            sub.mark(-1);
             const wanted = index >= 0 && root.hasSubmenu(index) ? index : -1;
             if (wanted === root.openedRow) {
                 submenuDelay.stop();
-            } else if (!submenuDelay.running || root.wantedRow !== wanted) {
-                root.wantedRow = wanted;
+            } else if (!submenuDelay.running || root.wantedId !== main.idAt(wanted)) {
+                root.wantedId = main.idAt(wanted);
                 submenuDelay.restart();
             }
         }
@@ -238,9 +239,9 @@ FocusScope {
         onHovered: index => {
             submenuDelay.stop();
             root.inSubmenu = true;
-            main.current = root.openedRow;
+            main.mark(root.openedRow);
             sub.keyboard = false;
-            sub.current = index;
+            sub.mark(index);
         }
         onClicked: index => root.activate(sub, index, false)
     }

@@ -2,32 +2,15 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
-import Quickshell.Wayland
 import Caelestia.Config
-import qs.components
-import qs.components.containers
-import qs.components.effects
 import qs.services
 
-LazyLoader {
+OverlayLoader {
     id: root
 
-    property bool open
-    property real contentOpacity: open ? 1 : 0
-
     signal selected(region: rect)
-    signal cancelled
 
     onSelected: open = false
-    onCancelled: open = false
-
-    activeAsync: contentOpacity > 0
-
-    Behavior on contentOpacity {
-        Anim {
-            type: Anim.SlowEffects
-        }
-    }
 
     Scope {
         id: scope
@@ -48,27 +31,11 @@ LazyLoader {
         Variants {
             model: Screens.screens
 
-            StyledWindow {
+            OverlayWindow {
                 id: win
 
-                required property ShellScreen modelData
-
-                anchors.left: true
-                anchors.right: true
-                anchors.top: true
-                anchors.bottom: true
-
-                screen: modelData
                 name: "region-select-overlay"
-                animType: StyledWindow.NoAnim
-                WlrLayershell.exclusionMode: ExclusionMode.Ignore
-                WlrLayershell.layer: WlrLayer.Overlay
-                WlrLayershell.keyboardFocus: root.open ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
-                mask: root.open ? null : empty
-
-                Region {
-                    id: empty
-                }
+                open: root.open
 
                 RegionSelectSurface {
                     anchors.fill: parent
@@ -77,11 +44,6 @@ LazyLoader {
                     contentOpacity: root.contentOpacity
                     onSelected: region => root.selected(region)
                     Component.onCompleted: open = Qt.binding(() => root.open)
-                }
-
-                InvertedCorners {
-                    anchors.fill: parent
-                    radius: Config.border.screenRounding * (ShellState.componentsFor(win.modelData)?.rootWindow?.roundingScale ?? 0)
                 }
             }
         }

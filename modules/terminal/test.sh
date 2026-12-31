@@ -13,12 +13,14 @@ export XDG_CACHE_HOME="$tmproot/cache"
 export XDG_STATE_HOME="$tmproot/state"
 mkdir -p "$HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME" "$XDG_STATE_HOME"
 
+apply() {
+    printf '{"consentGranted": true, "profile": "%s", "mode": "%s"}' "$1" "$2" | python3 "$here/hook.py" apply
+    readlink "$XDG_CONFIG_HOME/muda/terminal/current-theme.conf"
+}
 for p in default nothing windows; do
-    bash "$here/apply-profile.sh" "$p" dark
-    [[ -L "$XDG_CONFIG_HOME/muda/terminal/current-theme.conf" ]]
+    [[ "$(apply "$p" dark)" == "themes/$p.conf" ]]
 done
-bash "$here/apply-profile.sh" windows light
-[[ "$(readlink "$XDG_CONFIG_HOME/muda/terminal/current-theme.conf")" == *windows-light.conf ]]
+[[ "$(apply windows light)" == themes/windows-light.conf ]]
 
 if command -v kitty >/dev/null 2>&1; then
     kitty +runpy "
@@ -41,7 +43,7 @@ assert any('MUDA_NO_AUTO_FETCH=1' in d and '--location=split' in d for d in defs
 assert not any(d == 'new_window' for d in defs), f'default kitty split shortcut should be cleared: {defs}'
 print('kitty.conf parsed cleanly:', o.font_size, o.scrollback_lines, o.tab_bar_style, o.tab_powerline_style, f'mappings={len(defs)}')
 "
-    echo "PASS: kitty.conf parsed with 0 bad lines and apply-profile.sh verified"
+    echo "PASS: kitty.conf parsed with 0 bad lines, themes linked"
 else
-    echo "PASS: apply-profile.sh verified (kitty binary not installed)"
+    echo "PASS: themes linked (kitty binary not installed)"
 fi

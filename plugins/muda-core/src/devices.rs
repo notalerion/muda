@@ -394,6 +394,6 @@ pub fn main(args: &[String]) -> ExitCode {
         ["tree"] => tree(),
         _ => Err("usage: muda-core devices drives | mount DEVICE | unlock DEVICE | eject ID | tree".into()),
     };
-    println!("{}", said.unwrap_or_else(|error| json!({"ok": false, "error": error})));
+    util::answer(said);
     ExitCode::SUCCESS
 }

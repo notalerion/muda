@@ -43,17 +43,19 @@ FocusScope {
         width: root.wide ? parent.width - 288 : parent.width - 8
         height: root.wide ? parent.height - 4 : parent.height - panel.height - 8
         radius: 4
-        color: root.ui.dark ? "#1c1c1c" : "#ffffff"
+        color: root.ui.look.shade("content", "#1c1c1c", "#ffffff")
         border.color: root.ui.stroke
 
         Canvas {
             id: paper
 
             readonly property color ink: root.ui.text
+            readonly property color rule: root.ui.look.shade("line", "#333333", "#e5e5e5")
 
             anchors.fill: parent
             anchors.margins: 1
             onInkChanged: requestPaint()
+            onRuleChanged: requestPaint()
             onPaint: {
                 const c = getContext("2d"), w = width, h = height, k = root.perPixel;
                 const px = x => w / 2 + (x - root.middleX) / k, py = y => h / 2 - (y - root.middleY) / k;
@@ -62,7 +64,7 @@ FocusScope {
                 c.font = `11px "${root.ui.font}"`;
                 const step = Curves.step(k, 60), digits = Math.max(0, -Math.floor(Math.log10(step) + 1e-9));
                 const label = v => (Math.abs(v) >= 1e6 || step < 1e-5 ? v.toExponential(2) : v.toFixed(digits)).replace(".", Qt.locale().decimalPoint);
-                const grid = String(root.ui.dark ? "#333333" : "#e5e5e5"), dim = String(root.ui.dim), ink = String(root.ui.text);
+                const grid = String(paper.rule), dim = String(root.ui.dim), ink = String(root.ui.text);
                 const axisX = Math.max(0, Math.min(w - 1, px(0))), axisY = Math.max(0, Math.min(h - 1, py(0)));
                 c.lineWidth = 1;
                 const stroke = (colour, x1, y1, x2, y2) => {
@@ -194,7 +196,7 @@ FocusScope {
                 height: 40
                 radius: 4
                 color: root.ui.control
-                border.color: wrong ? (root.ui.dark ? "#ff99a4" : "#c42b1c") : input.activeFocus ? root.inks[index % root.inks.length] : root.ui.stroke
+                border.color: wrong ? root.ui.look.bad : input.activeFocus ? root.inks[index % root.inks.length] : root.ui.stroke
 
                 Rectangle {
                     width: 40

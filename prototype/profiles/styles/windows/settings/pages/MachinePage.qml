@@ -2,6 +2,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import qs.pieces
 
 Page {
     id: root
@@ -42,7 +43,7 @@ Page {
         icon: "speed"
         title: root.tr("Fan mode")
         sub: root.hw?.fans.own ? root.tr("Fans and power together") : root.tr("The power mode of the system; the fans follow it")
-        choices: (root.hw?.fans.modes ?? []).map(m => ({ text: root.hw.modeNames[m], value: m }))
+        choices: root.hw?.fanChoices ?? []
         value: root.mode
         onPicked: v => root.hw.setFanMode(v)
     }
@@ -54,7 +55,10 @@ Page {
         sub: (root.hw?.fans.fans.length ?? 0) > 0 ? "" : root.tr("This computer does not tell how fast its fans turn")
 
         Repeater {
-            model: [...(root.hw?.fans.temps ?? []).map(t => ({ name: root.tr(t.name), value: `${t.degrees} °C` })), ...(root.hw?.fans.fans ?? []).map(f => ({ name: root.hw.fanName(f.name), value: root.tr("%1 rpm").arg(f.rpm) }))]
+            model: KeyedRows {
+                objectProp: "name"
+                rows: [...(root.hw?.fans.temps ?? []).map(t => ({ name: root.tr(t.name), value: `${t.degrees} °C` })), ...(root.hw?.fans.fans ?? []).map(f => ({ name: root.hw.fanName(f.name), value: root.tr("%1 rpm").arg(f.rpm) }))]
+            }
 
             InnerRow {
                 id: reading

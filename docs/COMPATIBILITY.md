@@ -11,7 +11,8 @@ States: **ok** = tested here, **read** = the parts are there, by reading only, *
 |"Open with" in KDE programs|fixed|`XDG_MENU_PREFIX` is set to the menu file that is installed (`hypr/hyprland/env.lua`). In a session: unknown|
 |Programs that start at login|fixed|`~/.config/autostart` and `/etc/xdg/autostart` through systemd, after the shell (`bin/muda`, `login_apps`). Tested with a stand-in for systemd. In a real login: unknown|
 |Password prompt (polkit)|fixed|An agent of the system used to start first, so the prompt of the style could never show. Now the shell runs exactly one. Test: `tests/offscreen/polkit-agent`. With a real password: unknown|
-|File chooser, dark mode, links|read|`xdg-desktop-portal` with the `gtk` portal, chosen by the `hyprland-portals.conf` that Hyprland's portal brings. `muda doctor` names what is not installed|
+|File chooser|read|`xdg-desktop-portal` with our own (`plugins/file-dialog`), else the one of `gtk`|
+|Dark mode, links|read|`xdg-desktop-portal` with the `gtk` portal, chosen by the `hyprland-portals.conf` that Hyprland's portal brings. `muda doctor` names what is not installed|
 |Screen sharing (Discord, OBS, browsers)|read|`xdg-desktop-portal-hyprland` and PipeWire. Never tried here|
 |Default programs|read|`mimeapps.list` of the user, which we do not change without asking|
 |Passwords of programs (keyring)|read|`gnome-keyring` starts with the session. Unlocking it at login depends on the PAM files of the login screen|

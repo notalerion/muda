@@ -75,7 +75,6 @@ Page {
             }
             Link {
                 anchors.horizontalCenter: parent.horizontalCenter
-                visible: Boolean(root.fonts?.picker)
                 page: root
                 text: root.tr("Browse and install fonts")
                 onClicked: root.fonts.choose()

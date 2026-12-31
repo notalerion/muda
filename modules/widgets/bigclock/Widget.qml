@@ -11,7 +11,7 @@ Item {
     readonly property date now: clock.date
     readonly property string heading: root.w.locale.toString(root.now, "dddd")
     readonly property string face: root.w.small && root.w.settings.face === "stack" ? "line" : root.w.settings.face ?? "line"
-    readonly property string hours: root.w.settings.twelve ? String((root.now.getHours() + 11) % 12 + 1) : Qt.formatTime(root.now, "HH")
+    readonly property string hours: root.w.twelve ? String((root.now.getHours() + 11) % 12 + 1) : Qt.formatTime(root.now, "HH")
     readonly property string minutes: Qt.formatTime(root.now, "mm")
     readonly property real dateRoom: root.w.settings.date ? 24 : 0
 

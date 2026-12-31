@@ -6,10 +6,9 @@ import Caelestia.Config
 import Caelestia.Scheme
 import qs.components
 import qs.components.controls
-import qs.modules.nexus
 import qs.modules.nexus.common
 
-ConnectedRect {
+KitRow {
     id: root
 
     property alias icon: icon.text
@@ -17,22 +16,10 @@ ConnectedRect {
     property alias valueLabel: valueLabel.text
     property real value
 
-    readonly property bool useKit: kitLoader.used
-
     signal moved(value: real)
 
-    useKitChrome: root.useKit
-    Layout.fillWidth: true
-    implicitHeight: root.useKit
-        ? kitLoader.implicitHeight
-        : (rowLayout.implicitHeight + rowLayout.anchors.margins + rowLayout.anchors.topMargin)
-
-    KitLoader {
-        id: kitLoader
-
-        row: root
-        name: "SliderRow"
-    }
+    kitName: "SliderRow"
+    plainHeight: rowLayout.implicitHeight + rowLayout.anchors.margins + rowLayout.anchors.topMargin
 
     RowLayout {
         id: rowLayout

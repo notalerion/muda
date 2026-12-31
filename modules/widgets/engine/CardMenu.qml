@@ -15,7 +15,7 @@ Rectangle {
     readonly property bool pinned: Boolean(root.context.item?.desktop)
     readonly property var entries: {
         const c = root.context;
-        const sizes = (c.info?.sizes ?? []).length < 2 ? [] : c.info.sizes.map(s => ({ text: ({ small: root.engine.tr("Small"), medium: root.engine.tr("Medium"), large: root.engine.tr("Large") })[s], on: s === c.size, act: () => root.engine.resize(c.key, s) }));
+        const sizes = (c.info?.sizes ?? []).length < 2 ? [] : c.info.sizes.map(s => ({ text: root.engine.sizeText(s), on: s === c.size, act: () => root.engine.resize(c.key, s) }));
         const set = (c.info?.settings ?? []).length > 0 ? [{ text: root.engine.tr("Customize widget"), icon: "settings", stay: true, act: () => root.card.page = "settings" }] : [];
         const desk = root.pinned ? { text: root.engine.tr("Remove from desktop"), icon: "keep_off", act: () => root.engine.unpin(c.key) } : { text: root.engine.tr("Pin to desktop"), icon: "push_pin", act: () => root.engine.pin(c.key, c.screen) };
         const away = root.card.onDesktop ? [] : [{ text: root.engine.tr("Remove widget"), icon: "delete", act: () => root.engine.remove(c.key) }];

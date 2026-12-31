@@ -2,6 +2,7 @@
   "format": 1,
   "style": "windows",
   "description": "Windows 11 undercover names and freedesktop icon names for everyday app roles. Brand apps (browsers, Discord, Steam, VS Code) keep their own identity.",
+  "privatePictures": true,
   "roles": {
     "files": {
       "name": "File Explorer",

@@ -2,6 +2,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import qs.pieces
 
 Page {
     id: root
@@ -47,34 +48,20 @@ Page {
             id: part
 
             required property int index
-            readonly property var light: root.shown[part.index] ?? null
-            readonly property var look: part.light ? root.hw.look(part.light.id) : ({})
-            readonly property var effect: part.light?.effects.find(e => e.id === part.look.effect) ?? null
-            readonly property var zones: part.light?.places ?? []
-            readonly property bool byZone: part.zones.length > 1 && (part.effect?.colors ?? 0) > 0 && Boolean(part.effect?.zones || part.light?.draws) && !part.look.accent && !part.look.palette
-            property int zone: -1
-
-            function set(what: var): void {
-                root.hw.setLook(part.light.id, what);
-            }
-
-            function setColor(color: string): void {
-                if (part.zone >= 0 && part.byZone)
-                    root.hw.setZone(part.light.id, part.zones[part.zone].id, color);
-                else
-                    part.set({ color, zones: ({}), on: true });
-            }
-
-            function colorOf(index: int): string {
-                return part.look.zones?.[part.zones[index]?.id] ?? part.look.color ?? "#ffffff";
-            }
 
             width: root.width
             spacing: 4
 
+            LampChoice {
+                id: lamp
+
+                hardware: root.hw
+                index: part.index
+            }
+
             Heading {
                 page: root
-                text: root.hw?.together ? root.tr("All lights") : root.tr(part.light?.name ?? "")
+                text: root.hw?.together ? root.tr("All lights") : root.tr(lamp.light?.name ?? "")
             }
 
             Item {
@@ -91,9 +78,9 @@ Page {
                     onLoaded: {
                         const p = item as Item;
                         p.width = Qt.binding(() => pic.width);
-                        p.light = Qt.binding(() => part.light);
-                        p.pick = Qt.binding(() => part.byZone);
-                        p.chosen = Qt.binding(() => part.zone);
+                        p.light = Qt.binding(() => lamp.light);
+                        p.pick = Qt.binding(() => lamp.byZone);
+                        p.chosen = Qt.binding(() => lamp.zone);
                         p.radius = 8;
                         p.off = Qt.binding(() => root.kit.cardColor);
                         p.line = Qt.binding(() => root.kit.inputBorder);
@@ -102,7 +89,7 @@ Page {
 
                     Connections {
                         function onPicked(index: int): void {
-                            part.zone = index;
+                            lamp.zone = index;
                         }
 
                         target: pic.item
@@ -112,50 +99,50 @@ Page {
 
             SwitchRow {
                 page: root
-                enabled: Boolean(part.light?.usable)
+                enabled: Boolean(lamp.light?.usable)
                 icon: "lightbulb"
                 title: root.tr("Light")
-                sub: part.light?.why || (root.hw?.dark ? root.tr("Dark now, by the rules below") : part.light?.tried || part.light?.driver === "generic" ? "" : root.tr("Works through %1. Not tried on a real one yet.").arg(part.light?.through ?? ""))
-                on: part.look.on === true
-                onMoved: on => part.set({ on })
+                sub: lamp.light?.why || (root.hw?.dark ? root.tr("Dark now, by the rules below") : lamp.light?.tried || lamp.light?.driver === "generic" ? "" : root.tr("Works through %1. Not tried on a real one yet.").arg(lamp.light?.through ?? ""))
+                on: lamp.look.on === true
+                onMoved: on => lamp.set({ on })
             }
 
             LevelRow {
                 page: root
-                visible: Boolean(part.light?.hasLevel)
-                enabled: Boolean(part.light?.usable)
+                visible: Boolean(lamp.light?.hasLevel)
+                enabled: Boolean(lamp.light?.usable)
                 icon: "brightness"
                 title: root.tr("Brightness")
-                level: (part.look.level ?? 0) / 100
-                onMoved: level => root.hw.setLevelPart(part.light.id, level)
+                level: (lamp.look.level ?? 0) / 100
+                onMoved: level => root.hw.setLevelPart(lamp.light.id, level)
             }
 
             Expander {
                 page: root
-                visible: (part.light?.effects.length ?? 0) > 0
+                visible: (lamp.light?.effects.length ?? 0) > 0
                 open: true
                 icon: "palette"
                 title: root.tr("Effects")
                 sub: root.tr("Choose a colour theme or effect for your device")
-                value: root.tr(part.effect?.name ?? "")
+                value: root.tr(lamp.effect?.name ?? "")
 
                 InnerCombo {
                     page: root
                     title: root.tr("Ready looks")
                     otherText: root.tr("Choose")
-                    choices: part.light ? root.hw.presetChoices(part.light.id) : []
-                    onPicked: v => root.hw.usePreset(part.light.id, v)
+                    choices: lamp.light ? root.hw.presetChoices(lamp.light.id) : []
+                    onPicked: v => root.hw.usePreset(lamp.light.id, v)
                 }
                 InnerCombo {
                     page: root
                     title: root.tr("Effect")
                     otherText: root.tr("Choose")
-                    choices: part.light ? root.hw.effectChoices(part.light.id) : []
-                    value: part.look.effect
-                    onPicked: v => root.hw.chooseEffect(part.light.id, v)
+                    choices: lamp.light ? root.hw.effectChoices(lamp.light.id) : []
+                    value: lamp.look.effect
+                    onPicked: v => root.hw.chooseEffect(lamp.light.id, v)
                 }
                 Repeater {
-                    model: root.hw?.listSettings(part.effect) ?? []
+                    model: root.hw?.listSettings(lamp.effect) ?? []
 
                     InnerCombo {
                         required property var modelData
@@ -163,41 +150,41 @@ Page {
                         page: root
                         title: modelData.name
                         choices: modelData.choices
-                        value: root.hw.settingOf(part.light.id, modelData)
-                        onPicked: v => root.hw.setSetting(part.light.id, modelData.id, v)
+                        value: root.hw.settingOf(lamp.light.id, modelData)
+                        onPicked: v => root.hw.setSetting(lamp.light.id, modelData.id, v)
                     }
                 }
                 Repeater {
-                    model: root.hw?.rangeSettings(part.effect) ?? []
+                    model: root.hw?.rangeSettings(lamp.effect) ?? []
 
                     InnerSlider {
                         required property var modelData
 
                         page: root
                         title: modelData.name
-                        value: Math.round(root.hw.settingPart(part.light.id, modelData) * 100)
-                        onPicked: v => root.hw.setSettingPart(part.light.id, modelData, v / 100)
+                        value: Math.round(root.hw.settingPart(lamp.light.id, modelData) * 100)
+                        onPicked: v => root.hw.setSettingPart(lamp.light.id, modelData, v / 100)
                     }
                 }
                 InnerCombo {
                     page: root
-                    visible: (part.effect?.colors ?? 0) > 0
+                    visible: (lamp.effect?.colors ?? 0) > 0
                     title: root.tr("Colors from")
-                    choices: part.light ? root.hw.sourceChoices(part.light.id) : []
-                    value: part.light ? root.hw.sourceOf(part.light.id) : null
-                    onPicked: v => root.hw.setSource(part.light.id, v)
+                    choices: lamp.light ? root.hw.sourceChoices(lamp.light.id) : []
+                    value: lamp.light ? root.hw.sourceOf(lamp.light.id) : null
+                    onPicked: v => root.hw.setSource(lamp.light.id, v)
                 }
                 InnerColor {
                     page: root
-                    visible: (part.effect?.colors ?? 0) > 0 && !part.look.accent && !part.look.palette
-                    title: part.zone >= 0 && part.byZone ? root.tr(part.zones[part.zone].name) : root.tr("Main color")
-                    sub: part.byZone ? root.tr("Click a part of the picture to give it its own") : ""
+                    visible: lamp.ownColours
+                    title: lamp.picked ? root.tr(lamp.picked.name) : root.tr("Main color")
+                    sub: lamp.byZone ? root.tr("Click a part of the picture to give it its own") : ""
                     colors: root.hw?.palette ?? []
-                    value: part.zone >= 0 && part.byZone ? part.colorOf(part.zone) : part.look.color ?? ""
-                    onPicked: color => part.setColor(color)
+                    value: lamp.color
+                    onPicked: color => lamp.setColor(color)
                 }
                 Item {
-                    visible: (part.effect?.colors ?? 0) > 0 && !part.look.accent && !part.look.palette
+                    visible: lamp.ownColours
                     width: parent.width
                     height: 156
 
@@ -214,12 +201,12 @@ Page {
                             const f = item as Item;
                             f.radius = 4;
                             f.line = Qt.binding(() => root.kit.inputBorder);
-                            f.value = Qt.binding(() => part.zone >= 0 && part.byZone ? part.colorOf(part.zone) : part.look.color ?? "");
+                            f.value = Qt.binding(() => lamp.color);
                         }
 
                         Connections {
                             function onPicked(color: string): void {
-                                part.setColor(color);
+                                lamp.setColor(color);
                             }
 
                             target: field.item
@@ -228,15 +215,15 @@ Page {
                 }
                 InnerColor {
                     page: root
-                    visible: (part.effect?.colors ?? 0) > 1 && !part.look.palette
+                    visible: (lamp.effect?.colors ?? 0) > 1 && !lamp.look.palette
                     title: root.tr("Secondary color")
                     colors: root.hw?.palette ?? []
-                    value: part.look.color2 ?? ""
-                    onPicked: color => part.set({ color2: color, on: true })
+                    value: lamp.look.color2 ?? ""
+                    onPicked: color => lamp.set({ color2: color, on: true })
                 }
                 InnerRow {
                     page: root
-                    visible: part.byZone && part.look.effect === "static"
+                    visible: lamp.blends
                     title: root.tr("Blend from left to right")
 
                     PushButton {
@@ -245,16 +232,16 @@ Page {
                         anchors.verticalCenter: parent.verticalCenter
                         page: root
                         text: root.tr("Blend")
-                        onClicked: root.hw.setGradient(part.light.id, part.colorOf(0), part.colorOf(part.zones.length - 1))
+                        onClicked: lamp.blend()
                     }
                 }
                 InnerCombo {
                     page: root
-                    visible: Boolean(part.effect?.speed)
+                    visible: Boolean(lamp.effect?.speed)
                     title: root.tr("Effect speed")
                     choices: root.hw?.speeds ?? []
-                    value: part.look.speed
-                    onPicked: v => part.set({ speed: v })
+                    value: lamp.look.speed
+                    onPicked: v => lamp.set({ speed: v })
                 }
             }
         }

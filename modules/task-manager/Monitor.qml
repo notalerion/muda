@@ -4,6 +4,7 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Quickshell.Services.UPower
 import "kit"
 import "kit/Find.js" as Find
 
@@ -237,37 +238,39 @@ Scope {
     }
 
     function smallPercent(value: real): string {
-        return value < 0.05 ? "0%" : `${value.toFixed(1)}%`;
+        return value < 0.05 ? "0%" : `${root.decimal(value, 1)}%`;
     }
 
     function megabytes(bytes: real): string {
-        const mb = bytes / 1048576;
-        const [whole, part] = mb.toFixed(1).split(".");
-        return `${whole.replace(/\B(?=(\d{3})+$)/g, ",")}.${part} MB`;
+        return `${root.decimal(bytes / 1048576, 1)} MB`;
     }
 
     function size(bytes: real): string {
-        for (const [unit, step] of [["TB", 1099511627776], ["GB", 1073741824], ["MB", 1048576]]) {
-            if (bytes >= step)
-                return `${(bytes / step).toFixed(bytes / step >= 100 ? 0 : 1)} ${unit}`;
-        }
-        return `${Math.round(bytes / 1024)} KB`;
+        return Size.words(bytes);
+    }
+
+    function inGb(bytes: real): string {
+        return root.decimal(bytes / 1073741824, 1);
+    }
+
+    function decimal(value: real, digits: int): string {
+        return value.toLocaleString(Qt.locale(), "f", digits);
     }
 
     function perSecond(bytes: real): string {
-        return bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)} MB/s` : `${Math.round(bytes / 1024)} KB/s`;
+        return bytes >= 1048576 ? `${root.decimal(bytes / 1048576, 1)} MB/s` : `${Math.round(bytes / 1024)} KB/s`;
     }
 
     function bits(value: real): string {
         for (const [unit, step] of [["Gbps", 1e9], ["Mbps", 1e6]]) {
             if (value >= step)
-                return `${(value / step).toFixed(1)} ${unit}`;
+                return `${root.decimal(value / step, 1)} ${unit}`;
         }
-        return `${(value / 1000).toFixed(value > 0 && value < 1e5 ? 1 : 0)} Kbps`;
+        return `${root.decimal(value / 1000, value > 0 && value < 1e5 ? 1 : 0)} Kbps`;
     }
 
     function ghz(hertz: real): string {
-        return `${(hertz / 1e9).toFixed(2)} GHz`;
+        return `${root.decimal(hertz / 1e9, 2)} GHz`;
     }
 
     function duration(seconds: int): string {
@@ -275,18 +278,26 @@ Scope {
         return `${Math.floor(seconds / 86400)}:${two(seconds % 86400 / 3600)}:${two(seconds % 3600 / 60)}:${two(seconds % 60)}`;
     }
 
+    readonly property var powerWords: [root.tr("Very low"), root.tr("Low"), root.tr("Moderate"), root.tr("High"), root.tr("Very high")]
+
+    function load(row: var, column: string): real {
+        return column === "power" ? row.cpu + row.gpu : row[column];
+    }
+
     function cell(row: var, column: string): string {
-        const value = row[column];
+        const value = root.load(row, column);
         switch (column) {
+        case "power":
+            return root.powerWords[root.heat(row, column)];
         case "cpu":
         case "gpu":
             return root.smallPercent(value);
         case "mem":
             return root.megabytes(value);
         case "disk":
-            return value < 52429 ? "0 MB/s" : `${(value / 1048576).toFixed(1)} MB/s`;
+            return value < 52429 ? "0 MB/s" : `${root.decimal(value / 1048576, 1)} MB/s`;
         case "net":
-            return value * 8 < 50000 ? "0 Mbps" : `${(value * 8 / 1e6).toFixed(1)} Mbps`;
+            return value * 8 < 50000 ? "0 Mbps" : `${root.decimal(value * 8 / 1e6, 1)} Mbps`;
         }
         return "";
     }
@@ -298,9 +309,10 @@ Scope {
                 gpu: [1, 10, 30, 60],
                 mem: [268435456, 2147483648, 4294967296, 8589934592],
                 disk: [1048576, 10485760, 52428800, 209715200],
-                net: [12500, 1250000, 6250000, 25000000]
+                net: [12500, 1250000, 6250000, 25000000],
+                power: [1, 5, 15, 35]
             })[column];
-        return steps.filter(s => row[column] >= s).length;
+        return steps.filter(s => root.load(row, column) >= s).length;
     }
 
     readonly property var columns: [
@@ -308,8 +320,9 @@ Scope {
         { id: "mem", title: root.tr("Memory"), total: root.machine ? root.percent(100 * root.machine.memory.used / root.machine.memory.total) : "" },
         { id: "disk", title: root.tr("Disk"), total: root.machine ? root.percent(Math.max(0, ...root.machine.disks.map(d => d.active))) : "" },
         { id: "net", title: root.tr("Network"), total: root.machine ? root.percent(Math.max(0, ...root.machine.nets.map(n => n.speed ? 800 * Math.max(n.receive, n.send) / (n.speed * 1e6) : 0))) : "" },
-        { id: "gpu", title: root.tr("GPU"), total: root.machine?.gpus.length ? root.percent(Math.max(...root.machine.gpus.map(g => g.busy))) : "" }
-    ].filter(c => c.id !== "gpu" || c.total !== "")
+        { id: "gpu", title: root.tr("GPU"), total: root.machine?.gpus.length ? root.percent(Math.max(...root.machine.gpus.map(g => g.busy))) : "" },
+        { id: "power", title: root.tr("Power"), total: "" }
+    ].filter(c => c.id === "power" ? UPower.displayDevice.isLaptopBattery : c.id !== "gpu" || c.total !== "")
 
     // --- Names and icons: from the desktop entries, so a style's own names show here too ---
 
@@ -468,7 +481,7 @@ Scope {
         const list = [...new Set([...numbered, ...Find.find(all, root.filter, t => `${t.label} ${t.name}`)])];
         const sign = root.descending ? -1 : 1;
         const byName = (a, b) => a.label.toLowerCase() < b.label.toLowerCase() ? -1 : a.label.toLowerCase() > b.label.toLowerCase() ? 1 : a.pid - b.pid;
-        list.sort((a, b) => sign * (root.sortBy === "name" ? byName(a, b) : a[root.sortBy] - b[root.sortBy]) || byName(a, b));
+        list.sort((a, b) => sign * (root.sortBy === "name" ? byName(a, b) : root.load(a, root.sortBy) - root.load(b, root.sortBy)) || byName(a, b));
 
         const out = [];
         const add = task => {
@@ -600,10 +613,10 @@ Scope {
         const used = 100 * mem.used / mem.total;
         out.push({
             id: "memory", kind: "memory", title: root.tr("Memory"), about: root.size(mem.total), value: used,
-            lines: [`${(mem.used / 1073741824).toFixed(1)}/${root.size(mem.total)} (${root.percent(used)})`],
+            lines: [`${root.inGb(mem.used)}/${root.size(mem.total)} (${root.percent(used)})`],
             graphs: [{ label: root.tr("Memory usage"), top: root.size(mem.total), bottom: minute, max: 100, lines: [{ values: h["memory"] ?? [] }] }],
             parts: [mem.used / mem.total, mem.modified / mem.total, Math.max(0, mem.cached - mem.modified) / mem.total, mem.free / mem.total],
-            big: [[root.tr("In use"), root.size(mem.used)], [root.tr("Available"), root.size(mem.available)], null, [root.tr("Committed"), `${(mem.committed / 1073741824).toFixed(1)}/${root.size(mem.limit)}`], [root.tr("Cached"), root.size(mem.cached)], null, [root.tr("Paged pool"), root.size(mem.slab)], [root.tr("Non-paged pool"), root.size(mem.fixed)]],
+            big: [[root.tr("In use"), root.size(mem.used)], [root.tr("Available"), root.size(mem.available)], null, [root.tr("Committed"), `${root.inGb(mem.committed)}/${root.size(mem.limit)}`], [root.tr("Cached"), root.size(mem.cached)], null, [root.tr("Paged pool"), root.size(mem.slab)], [root.tr("Non-paged pool"), root.size(mem.fixed)]],
             small: mem.swapTotal ? [[root.tr("Swap in use:"), root.size(mem.swapUsed)], [root.tr("Swap size:"), root.size(mem.swapTotal)]] : []
         });
         m.disks.forEach((d, i) => {
@@ -630,7 +643,7 @@ Scope {
         m.gpus.forEach((g, i) => out.push({
             id: `gpu-${i}`, kind: "gpu", title: root.tr("GPU %1").arg(i), about: g.name, value: g.busy, lines: [g.name, g.temp ? `${root.percent(g.busy)}  (${g.temp} °C)` : root.percent(g.busy)],
             graphs: [{ label: root.tr("% Utilization"), top: "100%", bottom: minute, max: 100, lines: [{ values: h[`gpu-${i}`] ?? [] }] }, { label: root.tr("Dedicated GPU memory usage"), top: root.size(g.vramTotal), bottom: minute, max: 100, low: true, lines: [{ values: h[`gpu-${i}-memory`] ?? [] }] }],
-            big: [[root.tr("Utilization"), root.percent(g.busy)], [root.tr("Dedicated GPU memory"), `${(g.vramUsed / 1073741824).toFixed(1)}/${root.size(g.vramTotal)}`], null, [root.tr("GPU memory"), `${((g.vramUsed + g.sharedUsed) / 1073741824).toFixed(1)}/${root.size(g.vramTotal + g.sharedTotal)}`], [root.tr("Shared GPU memory"), `${(g.sharedUsed / 1073741824).toFixed(1)}/${root.size(g.sharedTotal)}`]],
+            big: [[root.tr("Utilization"), root.percent(g.busy)], [root.tr("Dedicated GPU memory"), `${root.inGb(g.vramUsed)}/${root.size(g.vramTotal)}`], null, [root.tr("GPU memory"), `${root.inGb(g.vramUsed + g.sharedUsed)}/${root.size(g.vramTotal + g.sharedTotal)}`], [root.tr("Shared GPU memory"), `${root.inGb(g.sharedUsed)}/${root.size(g.sharedTotal)}`]],
             small: [[root.tr("Driver:"), g.driver], ...(g.temp ? [[root.tr("Temperature:"), `${g.temp} °C`]] : [])]
         }));
         return out;

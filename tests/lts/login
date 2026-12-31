@@ -42,7 +42,7 @@ prepare() { # case: a release that is this tree, except for what the case change
     ln -s releases/tree "$dir/current"
     for name in hypr plugins themes prototype; do ln -s "$root/$name" "$release/$name"; done
     for name in prefix plugins; do ln -s "$root/build/$name" "$release/build/$name"; done
-    cp "$root/bin/muda" "$release/bin/"
+    cp -r "$root"/bin/muda{,.d} "$release/bin/"
     touch "$release/build/ok"
     echo "hyprland $(Hyprland --version-json | sed -n 's/.*"abiHash": *"\([^"]*\)".*/\1/p')" >"$release/build/built-for"
     case $1 in

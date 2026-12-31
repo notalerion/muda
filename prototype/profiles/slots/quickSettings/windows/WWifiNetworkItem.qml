@@ -34,7 +34,6 @@ ExpandableChoiceButton {
     function connectNow(): void {
         if (root.wifiNetwork?.needsKey && !root.asksKey) {
             root.asksKey = true;
-            keyField.forceActiveFocus();
             return;
         }
         if (root.asksKey && keyField.text.length < 8)
@@ -215,6 +214,15 @@ ExpandableChoiceButton {
                 rightPadding: 36
                 echoMode: reveal.down ? TextInput.Normal : TextInput.Password
                 inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText
+                onVisibleChanged: {
+                    if (visible)
+                        forceActiveFocus();
+                }
+                // A list gives the keyboard to its current row at each move of a row: https://github.com/qt/qtdeclarative/blob/6.12/src/quick/items/qquickitemview.cpp#L1854
+                onActiveFocusChanged: {
+                    if (activeFocus)
+                        root.ListView.view.currentIndex = -1;
+                }
                 onAccepted: root.connectNow()
 
                 WPanelIconButton {

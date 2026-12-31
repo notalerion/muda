@@ -75,7 +75,7 @@ StyledWindow {
         if (interactions.utilitiesKeys)
             root.screenState.utilities = false;
         root.screenState.dashboard = false;
-        panels.popouts.hasCurrent = false;
+        panels.popouts.close();
         bar.closeTray();
     }
 
@@ -136,6 +136,8 @@ StyledWindow {
         if ((s.launcher && conf.launcher.enabled) || (s.session && conf.session.enabled) || (s.sidebar && conf.sidebar.enabled) || (interactions.utilitiesKeys && conf.utilities.enabled))
             return true;
         if (!conf.dashboard.showOnHover && s.dashboard && conf.dashboard.enabled)
+            return true;
+        if (panels.popouts.isDetached)
             return true;
         return panels.popouts.currentName.startsWith("traymenu") && (panels.popouts.current as StackView)?.depth > 1;
     }

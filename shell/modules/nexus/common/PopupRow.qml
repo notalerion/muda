@@ -7,31 +7,20 @@ import Caelestia.Scheme
 import qs.components
 import qs.modules.drawers
 import qs.modules.nexus
-import qs.modules.nexus.common
 
-ConnectedRect {
+KitRow {
     id: root
 
     property alias icon: icon.text
     property alias label: label.text
     property alias status: status.text
     property bool keepPopupAsChild
-    property string kitName
-    readonly property bool useKit: kitLoader.used
     readonly property alias popup: popup
     default required property Item content
 
     useKitChrome: SettingsKit.active
-    Layout.fillWidth: true
-    implicitHeight: root.useKit ? kitLoader.implicitHeight : navLayout.implicitHeight + navLayout.anchors.margins * 2
-    z: kitLoader.item?.expanded ? 10 : 0
-
-    KitLoader {
-        id: kitLoader
-
-        row: root
-        name: root.kitName
-    }
+    plainHeight: navLayout.implicitHeight + navLayout.anchors.margins * 2
+    z: root.kitItem?.expanded ? 10 : 0
 
     StateLayer {
         id: stateLayer

@@ -15,7 +15,8 @@ To update, change the commit there and build again. `patches/` is applied on top
 
 ## What runs
 
-A transient user unit, `muda-twindesk.service`; no unit file is written. Pairings and settings are in
+A transient user unit, `muda-twindesk.service`; no unit file is written. `twindesk.py run` waits for the compositor and
+then becomes TwinDesk, so no Python stays beside it (11 MB). When a session is over it gives up after a minute; the next one starts it. Pairings and settings are in
 `~/.local/state/muda/twindesk`. It needs write access to `/dev/uinput` and read access to `/dev/input`; TwinDesk's own
 Fix gives that to a copy of its helper, not to the account, and asks for the password. Settings > Shared desk has a button
 that starts it (`twindesk.py access`). The right counts for that very file, so `build` keeps the helper from before while

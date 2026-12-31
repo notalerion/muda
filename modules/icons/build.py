@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import functools
 import hashlib
 import json
@@ -215,7 +216,8 @@ def write(folder: Path, style: str, icons: Iterable[Icon], *, workers: int | Non
                 path.with_name(f"{icon.name}{'.png' if ending == '.svg' else '.svg'}").unlink(missing_ok=True)
                 put(path, drawn[made] if isinstance(made, Drawing) else made.read_bytes())
         if shutil.which("gtk-update-icon-cache") and (folder / theme / "index.theme").is_file():
-            subprocess.run(["gtk-update-icon-cache", "-f", "-q", "-t", str(folder / theme)], capture_output=True, timeout=10)
+            with contextlib.suppress(OSError, subprocess.SubprocessError):
+                subprocess.run(["gtk-update-icon-cache", "-f", "-q", "-t", str(folder / theme)], capture_output=True, timeout=10)
     return {"drawn": len(needed), "icons": len(icons), "warnings": list(unread.values())}
 
 

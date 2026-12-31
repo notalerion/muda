@@ -87,7 +87,7 @@ def packages(job):
 def drivers(job):
     if not job.get("chwd") or not update.shutil.which("chwd"):
         return
-    tell(step="finish", name="", done=0, total=0)
+    tell(step="drivers", name="", done=0, total=0)
     code, out, err = update.run("chwd", "-a")
     with open(update.LOG, "a") as log:
         log.write(f"{out}\n{err}\n")

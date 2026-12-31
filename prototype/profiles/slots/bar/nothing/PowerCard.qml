@@ -16,7 +16,7 @@ BarCard {
     readonly property bool hasBattery: Boolean(root.power.hasBattery)
     readonly property real charge: Math.max(0, Math.min(1, Number(root.power.batteryPercent ?? 100) / 100))
     readonly property bool charging: Boolean(root.power.charging)
-    readonly property bool low: !root.charging && root.charge < 0.15
+    readonly property bool low: Boolean(root.power.low)
     readonly property var reserve: root.power.reserve ?? null
     readonly property bool backup: Boolean(root.reserve?.on)
     readonly property var modes: [
@@ -28,8 +28,7 @@ BarCard {
     readonly property string batteryText: {
         if (root.charging)
             return root.bar.tr(root.charge < 1 ? "Charging" : "Fully charged");
-        const minutes = Math.round(Number(root.power.secondsLeft ?? 0) / 60);
-        return minutes > 0 ? `${root.bar.tr("On battery")} · ${root.power.shortTime(minutes)}` : root.bar.tr("On battery");
+        return [root.bar.tr("On battery"), root.power.leftText].filter(Boolean).join(" · ");
     }
 
     function setMode(index: int): void {

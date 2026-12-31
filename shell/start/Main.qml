@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell
 import Caelestia.Config
 import Caelestia.Services
+import qs.components.filedialog
 import qs.services
 import qs.utils
 import qs.modules.background
@@ -109,6 +110,7 @@ Scope {
     }
 
     SignInHost {}
+    FilePickHost {}
     FirstStartHost {}
     Extras {}
     NearHost {}

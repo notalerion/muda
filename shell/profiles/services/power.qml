@@ -8,13 +8,17 @@ QtObject {
     id: root
 
     property var fans: null
+    property var clock: null
     onFansChanged: Power.hardware = root.fans
 
     readonly property bool hasBattery: Power.hasBattery
     readonly property int batteryPercent: Power.percent
     readonly property bool charging: !UPower.onBattery
+    readonly property bool low: !root.charging && root.batteryPercent < 15
     // Seconds until empty or full, 0: not known
     readonly property real secondsLeft: Reserve.secondsLeft
+    // The same short, "2:10", or "" when it is not known
+    readonly property string leftText: Power.shortTime(Math.round(root.secondsLeft / 60) || -1)
     // Backup power: on, minutes, shortText, leftText, urgent, ending, part, realPercent, held, enabled, showReal, togglePanel(screen)... (services/Reserve.qml)
     readonly property var reserve: root.hasBattery ? Reserve : null
 
@@ -45,7 +49,7 @@ QtObject {
     readonly property string awakeProgram: Power.awakeProgram
     // Whole minutes left, -1: no end. awakeLeft says it short: "42m", "1:05", ""
     readonly property int awakeMinutes: Power.awakeMinutes
-    readonly property string awakeLeft: root.shortTime(root.awakeMinutes)
+    readonly property string awakeLeft: Power.awakeLeft
     // Settings. floor: ends at this battery level; programs: names that keep it awake while they run
     readonly property bool awakeScreen: Power.awakeScreen
     readonly property bool awakeLid: Power.awakeLid
@@ -56,12 +60,6 @@ QtObject {
 
     readonly property PowerChoices choices: PowerChoices {
         power: root
-    }
-
-    function shortTime(minutes) {
-        if (minutes < 0)
-            return "";
-        return minutes < 60 ? `${minutes}m` : `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, "0")}`;
     }
 
     // key: screen, lid, floor or programs (names with commas)

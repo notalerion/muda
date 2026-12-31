@@ -10,7 +10,7 @@ Item {
     id: root
 
     property var w
-    readonly property string time: Qt.formatTime(now.date, root.w.settings.twelve ? "h:mm ap" : "HH:mm").split(" ")[0].padStart(5, " ")
+    readonly property string time: root.w.clockText(now.date).padStart(5, " ")
     readonly property vector4d digits: {
         const of = i => root.time[i] === " " ? -1 : Number(root.time[i]);
         return Qt.vector4d(of(0), of(1), of(3), of(4));

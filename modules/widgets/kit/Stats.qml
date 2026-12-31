@@ -57,7 +57,7 @@ QtObject {
     }
 
     function speed(bytes: real): string {
-        return bytes >= 1048576 ? (bytes / 1048576).toFixed(1) + " MB/s" : Math.round(bytes / 1024) + " KB/s";
+        return root.system?.speed(bytes) ?? "";
     }
 
     onLiveChanged: root.hold(root.live)

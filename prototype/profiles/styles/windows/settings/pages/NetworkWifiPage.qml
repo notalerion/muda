@@ -2,6 +2,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import qs.pieces
 
 Page {
     id: root
@@ -39,13 +40,16 @@ Page {
         value: root.net?.scanning ? root.tr("Searching...") : ""
 
         Repeater {
-            model: root.net?.networks?.length ?? 0
+            model: KeyedRows {
+                objectProp: "ssid"
+                rows: root.net?.networks ?? []
+            }
 
             NetworkRow {
-                required property int index
+                required property var modelData
 
                 page: root
-                item: root.net.networks[index] ?? null
+                item: modelData
             }
         }
         InnerRow {

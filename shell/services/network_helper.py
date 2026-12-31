@@ -727,6 +727,18 @@ def do_bring(req):
     return {"kind": "", "nets": told}
 
 
+def import_tunnel(path):
+    """`nmcli connection import` saves it with autoconnect on, and NetworkManager brings it up in the same moment"""
+    try:
+        con = NM.conn_wireguard_import(path)
+    except GLib.Error as e:
+        return {"kind": "name" if "interface name" in e.message else "file", "vpn": "wireguard"}
+    settings = con.get_setting_connection()
+    settings.props.autoconnect = False
+    add(NM.Client.new(None), con)
+    return {"kind": "", "name": settings.get_id(), "uuid": settings.get_uuid(), "vpn": "wireguard"}
+
+
 def do_import(req):
     """{ path } of a WireGuard (.conf) or OpenVPN (.ovpn) file. It does not start by itself."""
     path = req["path"]
@@ -738,11 +750,12 @@ def do_import(req):
     kind = "wireguard" if re.search(r"^\s*\[Interface\]", head, re.M | re.I) else "openvpn" if re.search(r"^\s*(remote|client|dev)\b", head, re.M) else ""
     if not kind:
         return {"kind": "file"}
+    if kind == "wireguard":
+        return import_tunnel(path)
     r = subprocess.run(["nmcli", "connection", "import", "type", kind, "file", path], capture_output=True, text=True, env={**os.environ, "LC_ALL": "C.UTF-8"}, timeout=30)
     made = re.search(r"'(.*)' \(([0-9a-f-]{36})\)", r.stdout)
     if r.returncode or not made:
-        return {"kind": "plugin" if re.search(r"plugin|unknown VPN", r.stderr, re.I) else "name" if re.search(r"interface name", r.stderr, re.I) else "file", "vpn": kind}
-    # NetworkManager would start a WireGuard profile at every login
+        return {"kind": "plugin" if re.search(r"plugin|unknown VPN", r.stderr, re.I) else "file", "vpn": kind}
     subprocess.run(["nmcli", "connection", "modify", "uuid", made[2], "connection.autoconnect", "no"], capture_output=True, timeout=10)
     return {"kind": "", "name": made[1], "uuid": made[2], "vpn": kind}
 
@@ -1014,7 +1027,7 @@ def main():
     try:
         if req["do"] == "portal":
             apart()
-        if req["do"] not in ("cat", "import"):
+        if req["do"] != "cat":
             load()
         if req["do"] in ("signin", "rescue", "dial", "portal"):
             stop_on_signal()

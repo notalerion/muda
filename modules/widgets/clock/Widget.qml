@@ -53,7 +53,7 @@ Item {
         anchors.horizontalCenter: parent.horizontalCenter
         y: root.w.small ? 2 : 8
         px: root.w.small ? 44 : 56
-        text: Qt.formatTime(root.now, root.w.settings.seconds ? "HH:mm:ss" : "HH:mm")
+        text: root.w.clockText(root.now) + (root.w.settings.seconds ? Qt.formatTime(root.now, ":ss") : "")
     }
 
     Txt {
@@ -100,8 +100,8 @@ Item {
                 anchors.rightMargin: 12
                 anchors.verticalCenter: parent.verticalCenter
                 visible: Boolean(zone.modelData.zone)
-                px: 20
-                text: visible ? Qt.formatTime(root.there(zone.modelData.offset), "HH:mm") : ""
+                px: root.w.twelve ? 16 : 20
+                text: visible ? Qt.formatTime(root.there(zone.modelData.offset), root.w.twelve ? "h:mm AP" : "HH:mm") : ""
             }
         }
     }

@@ -227,11 +227,7 @@ Scope {
     }
 
     function size(bytes: real): string {
-        for (const [unit, step] of [["GB", 1073741824], ["MB", 1048576]]) {
-            if (bytes >= step)
-                return `${(bytes / step).toFixed(unit === "GB" ? 1 : 0)} ${unit}`;
-        }
-        return bytes > 0 ? `${Math.ceil(bytes / 1024)} KB` : "";
+        return Size.wordsOrNone(bytes);
     }
 
     property real now: Date.now() / 1000

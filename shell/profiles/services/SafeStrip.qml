@@ -16,6 +16,9 @@ PanelWindow {
 
     required property ShellScreen modelData
     required property string level
+    required property var shortcuts
+    readonly property string closeKey: root.shortcuts.list.find(e => e.text === "Close the window" && e.key !== "")?.keys.join(" + ") ?? ""
+    readonly property string about: root.level === "1" ? Tr.tr("Safe mode: the buttons in title bars and your own modules and styles are off") : Tr.tr("Safe mode: the default style, without modules")
     property bool trying: false
 
     screen: root.modelData
@@ -26,6 +29,8 @@ PanelWindow {
     WlrLayershell.namespace: "muda-safe-strip"
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+
+    Component.onCompleted: root.shortcuts.refresh()
 
     anchors {
         top: true
@@ -42,7 +47,7 @@ PanelWindow {
             width: Math.min(implicitWidth, root.width - again.width - 44)
             elide: Text.ElideRight
             wrapMode: Text.NoWrap
-            text: root.level === "1" ? Tr.tr("Safe mode: the buttons in title bars and your own modules and styles are off") : Tr.tr("Safe mode: the default style, without modules")
+            text: [root.about, root.closeKey !== "" ? Tr.tr("%1 closes a window").arg(root.closeKey) : ""].filter(Boolean).join(" · ")
         }
         LookButton {
             id: again

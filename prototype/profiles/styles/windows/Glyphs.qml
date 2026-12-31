@@ -19,7 +19,7 @@ Singleton {
             "mic-off": 0xf781, "mic-on": 0xe720, "more": 0xe712, "music-note-2": 0xe8d6, "next": 0xe893, "pause": 0xe769,
             "pause-filled": 0xf8ae, "play": 0xe768, "play-filled": 0xf5b0, "previous": 0xe892, "project": 0xebc6,
             "settings": 0xe713, "wrench": 0xe90f, "stop": 0xe71a, "stop-filled": 0xee95, "speaker": 0xe995, "speaker-1": 0xe993, "speaker-mute": 0xe74f, "speaker-none": 0xe992,
-            "speaker-settings": 0xf4c3, "subtract": 0xe738, "weather-moon": 0xf08c, "weather-sunny": 0xe706, "wifi-1": 0xe701,
+            "options": 0xf4c3, "subtract": 0xe738, "weather-moon": 0xf08c, "weather-sunny": 0xe706, "wifi-1": 0xe701,
             "zoom-in": 0xe8a3, "globe-prohibited": 0xf384, "lock-closed": 0xe72e, "info": 0xe946, "print": 0xe749,
             "phone": 0xe8ea, "keyboard": 0xe92e, "xbox-controller": 0xe7fc, "cursor": 0xe962, "clipboard": 0xf0e3
         })

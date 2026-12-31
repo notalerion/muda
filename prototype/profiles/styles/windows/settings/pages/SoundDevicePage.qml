@@ -11,17 +11,10 @@ Page {
     readonly property var sound: root.services?.sound ?? null
     readonly property string shown: root.sound?.shown ?? ""
     readonly property var fact: root.sound?.device(root.shown) ?? null
-    readonly property var output: (root.audio?.sinks ?? []).find(d => d.id === root.shown) ?? null
-    readonly property var device: root.output ?? (root.audio?.sources ?? []).find(d => d.id === root.shown) ?? null
-    property var held: null
+    readonly property var device: root.audio?.device(root.shown) ?? null
+    readonly property bool output: root.device?.output ?? false
 
-    onSoundChanged: {
-        if (root.sound && !root.held) {
-            root.held = root.sound;
-            root.held.hold(true);
-        }
-    }
-    Component.onDestruction: root.held?.hold(false)
+    holds: root.sound
 
     Label {
         page: root
@@ -102,7 +95,7 @@ Page {
                 page: root
                 visible: !root.device?.isDefault
                 text: root.tr("Set as default")
-                onClicked: root.output ? root.audio.setSink(root.shown) : root.audio.setSource(root.shown)
+                onClicked: root.device.use()
             }
         }
 
@@ -114,21 +107,21 @@ Page {
             page: root
             icon: "graphic_eq"
             title: root.tr("Format")
-            value: !root.fact ? "" : [root.tr("%1 channels").arg(root.fact.channels), root.fact.bits ? root.tr("%1 bit").arg(root.fact.bits) : "", root.tr("%1 Hz").arg(root.fact.rate)].filter(Boolean).join(", ")
+            value: root.sound?.format(root.fact) ?? ""
         }
         LevelRow {
             page: root
             icon: root.device?.muted ? "volume_off" : "volume_up"
             title: root.tr("Volume")
             level: root.device?.volume ?? 0
-            onMoved: v => root.audio.setDeviceVolume(root.shown, v)
+            onMoved: v => root.device?.setVolume(v)
         }
         SwitchRow {
             page: root
             icon: "volume_off"
             title: root.tr("Mute")
             on: Boolean(root.device?.muted)
-            onMoved: root.audio.toggleDeviceMute(root.shown)
+            onMoved: root.device?.toggleMute()
         }
         Expander {
             page: root
@@ -152,14 +145,14 @@ Page {
         }
         EqualiserCard {
             page: root
-            visible: root.output !== null
+            visible: root.output
             eq: root.services?.equaliser ?? null
             sink: root.shown
         }
         AppRow {
             page: root
             bare: true
-            visible: root.output !== null
+            visible: root.output
             title: root.tr("Test sound")
             sub: root.tr("Plays on the left, then on the right")
 

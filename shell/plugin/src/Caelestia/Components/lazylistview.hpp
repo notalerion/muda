@@ -52,9 +52,6 @@ signals:
 
 protected:
     void relayout() override;
-    [[nodiscard]] int spanCount() const override;
-    [[nodiscard]] qreal spanTop(int span) const override;
-    [[nodiscard]] qreal spanHeight(int span) const override;
     [[nodiscard]] std::pair<int, int> itemsForSpans(int first, int last) const override;
     [[nodiscard]] qreal delegateWidth() const override;
     [[nodiscard]] qreal visibleHeightOf(QQuickItem* item) const override;
@@ -70,10 +67,7 @@ protected:
 private:
     [[nodiscard]] static LazyListViewAttached* listAttachedFor(QQuickItem* item);
     [[nodiscard]] static bool isDelegateReady(QQuickItem* item);
-    [[nodiscard]] qreal visibleHeightAt(int index) const;
-    [[nodiscard]] qreal visualYAt(int index) const;
-    void updateLayoutPositions();
-    void updateContentHeight();
+    [[nodiscard]] sums::Stack visibleStack() const;
     void updateLayoutY(QQuickItem* item, int index);
 
     qreal m_spacing = 0;

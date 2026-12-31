@@ -15,6 +15,21 @@ Item {
 
     property int loadTurn
     property string sharedUrl // of the page that is open; "" when it is not one for all styles
+    property var ownAndParentNames: []
+
+    function namesOf(idx: int): var {
+        const table = SettingsKit.kit?.table;
+        const found = [];
+        for (let page = table?.page(idx); page; page = table.page(page.parent ?? -1))
+            found.push(page.name);
+        return found;
+    }
+
+    function pageAfterStyle(): int {
+        const session = SettingsKit.services?.session;
+        const known = root.ownAndParentNames.map(name => session?.findSettingsPage(name) ?? -1).find(idx => idx >= 0);
+        return known ?? Math.max(0, SettingsKit.homePage);
+    }
 
     function loadPage(idx: int): void {
         const own = SettingsKit.replacement(idx);
@@ -36,6 +51,7 @@ Item {
         currentItem = null;
 
         sharedUrl = SettingsKit.sharedUrl(idx);
+        ownAndParentNames = root.namesOf(idx);
         const comp = sharedUrl ? sharedPageComp : SettingsKit.pageUrl(idx) ? kitPageComp : (PageCompRegistry.pageComps[idx] ?? PageCompRegistry.placeholderComp);
         const incubator = comp.incubateObject(container, {
             nState
@@ -104,7 +120,7 @@ Item {
     Connections {
         function onKitChanged(): void {
             if (root.nState.currentPageIdx >= SettingsKit.firstKitPage && !SettingsKit.pageUrl(root.nState.currentPageIdx))
-                root.nState.currentPageIdx = Math.max(0, SettingsKit.homePage);
+                root.nState.currentPageIdx = root.pageAfterStyle();
             else if (SettingsKit.replacement(root.nState.currentPageIdx) >= 0)
                 root.nState.currentPageIdx = SettingsKit.replacement(root.nState.currentPageIdx);
             else if (root.currentItem && SettingsKit.sharedUrl(root.nState.currentPageIdx) !== root.sharedUrl)

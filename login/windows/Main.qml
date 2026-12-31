@@ -8,24 +8,13 @@ import QtQuick
 Login {
     id: root
 
-    function choose(index: int): void {
-        root.errorText = "";
-        view.asksName = index >= root.accounts.length;
-        if (!view.asksName) {
-            root.userIdx = index;
-            root.currentUser = root.accounts[index].id;
-        }
-        view.forget();
-    }
+    readonly property var powerSigns: ({ sleep: "sleep", off: "power", restart: "arrow-counterclockwise" })
 
     color: "#0B172A"
     uiFont: root.cfgStr("fontFamily", "Selawik")
 
-    Component.onCompleted: {
-        root.chooseFirstUser();
-        view.asksName = root.currentUser === "";
-        view.takeFocus();
-    }
+    Component.onCompleted: root.begin()
+    onAccountChosen: view.forget()
 
     SignIn {
         id: view
@@ -40,17 +29,18 @@ Login {
 
         time: root.timeText
         date: root.dateText
-        name: view.asksName ? root.tr("Someone else") : root.resolvedDisplayName
+        name: root.typingName ? root.tr("Someone else") : root.resolvedDisplayName
         avatar: root.resolvedAvatar !== "" ? Qt.resolvedUrl(root.resolvedAvatar) : ""
-        busy: root.busy || root.loggedIn
+        busy: root.working
         error: root.errorText
         emptyAllowed: true
+        asksName: root.typingName
         capsLight: root.keyboardRef?.capsLock
 
         others: [
             ...(root.accounts.length > 1 || root.hidesAccounts ? root.accounts : []),
             ...(root.hidesAccounts ? [{ id: "", name: root.tr("Someone else") }] : [])
-        ].map(one => Object.assign({ chosen: view.asksName ? one.id === "" : one.id === root.currentUser }, one))
+        ].map(one => Object.assign({ chosen: root.typingName ? one.id === "" : one.id === root.currentUser }, one))
         buttons: [
             { hint: root.tr("Keyboard"), text: () => root.kbShortName, run: root.cycleKeyboardLayout },
             {
@@ -63,14 +53,10 @@ Login {
                 }))
             }
         ]
-        power: [
-            { can: root.sddmRef?.canSuspend, sign: "sleep", text: root.tr("Sleep"), run: () => root.sddmRef.suspend() },
-            { can: root.sddmRef?.canPowerOff, sign: "power", text: root.tr("Shut down"), run: () => root.sddmRef.powerOff() },
-            { can: root.sddmRef?.canReboot, sign: "arrow-counterclockwise", text: root.tr("Restart"), run: () => root.sddmRef.reboot() }
-        ].filter(entry => entry.can)
+        power: root.powers(["sleep", "off", "restart"]).map(one => Object.assign({ sign: root.powerSigns[one.id] }, one))
 
         onEntered: password => {
-            if (view.asksName)
+            if (root.typingName)
                 root.currentUser = view.typedName;
             root.signIn(password);
         }

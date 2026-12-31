@@ -96,6 +96,16 @@ function moved(desktop, room) {
     return Object.assign({}, desktop, { places, home: undefined }, own ? scaled(own, room) : {});
 }
 
+function shown(desktop, screens) {
+    if (!desktop || screens.length === 0 || screens.includes(desktop.screen))
+        return desktop ?? null;
+    return Object.assign({}, desktop, screens.includes(desktop.guest?.screen) ? desktop.guest : { screen: screens[0] });
+}
+
+function guest(at) {
+    return { screen: at.screen, x: at.x, y: at.y, zoom: at.zoom ?? 1, fixed: at.fixed ?? null };
+}
+
 // before: the room it had when the file does not say; planned(room): its place in the layout it came with, null once touched
 function fitted(d, room, before, planned) {
     if (!room)

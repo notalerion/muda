@@ -2,6 +2,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import qs.pieces
 
 // Mobile devices and Nearby sharing of Windows on one page: phones, and who may send to this computer
 Page {
@@ -50,7 +51,10 @@ Page {
         onPressed: root.near.openWall()
     }
     Repeater {
-        model: root.near?.phoneOn ? root.near.others : []
+        model: KeyedRows {
+            objectProp: "id"
+            rows: root.near?.phoneOn ? root.near.others : []
+        }
 
         ButtonRow {
             id: other
@@ -71,7 +75,10 @@ Page {
         }
     }
     Repeater {
-        model: root.near?.phoneOn ? root.near.paired : []
+        model: KeyedRows {
+            objectProp: "id"
+            rows: root.near?.phoneOn ? root.near.paired : []
+        }
 
         Expander {
             id: phone
@@ -100,7 +107,10 @@ Page {
                 }
             }
             Repeater {
-                model: root.near.permissions.filter(p => phone.modelData.allowed[p.key] !== undefined)
+                model: KeyedRows {
+                    objectProp: "key"
+                    rows: root.near.permissions.filter(p => phone.modelData.allowed[p.key] !== undefined)
+                }
 
                 InnerSwitch {
                     id: may
@@ -148,7 +158,7 @@ Page {
         enabled: !root.shut
         icon: "near"
         title: root.tr("Nearby sharing")
-        sub: root.near?.allUntil > 0 ? root.tr("All until %1").arg(new Date(root.near.allUntil).toLocaleTimeString(Qt.locale(), Locale.ShortFormat)) : root.tr("Who may send to me, from phones, Windows, Mac and Linux with the free app LocalSend. You are asked each time")
+        sub: root.near?.allUntil > 0 ? root.tr("All until %1").arg(root.services.clock.time(new Date(root.near.allUntil))) : root.tr("Who may send to me, from phones, Windows, Mac and Linux with the free app LocalSend. You are asked each time")
         choices: root.near?.visibleChoices ?? []
         value: root.near?.visible
         onPicked: v => root.near.setVisible(v)

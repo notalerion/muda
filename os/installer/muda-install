@@ -28,6 +28,7 @@ PLAN.json and FILE of "steps" can be "-": then it is the first line of stdin, an
 stdin of "run", one JSON object: { "password": ..., "disk": the disk's own password, "recovery": the key }
 
 "run" prints one JSON object a line:
+  { "event": "steps", "steps": [{ "id", "text" }] }, first of all
   { "event": "step", "id", "text", "percent" }   { "event": "progress", "percent" }   { "event": "later", "text" }
   { "event": "done", "text" }   { "event": "error", "text", "changed": bool, "changes": one sentence, "log": file }
 Ends with 0 when done, 1 when refused with nothing changed, 2 when it failed after a change.
@@ -75,6 +76,15 @@ PLACES = {"projects": "Projects", "machines": "Machines", "backups": "Backups", 
 BTRFS = "noatime,compress=zstd:1,discard=async"
 LISTS_TIME, FETCH_TIME = 90, 300  # seconds for what comes from the internet; the rest comes after the first start
 SOFT = "nofail,x-systemd.device-timeout=10s"
+# Name, words, percent at its start, and what it does, one after the other. Before "take" nothing is written
+STEPS = (
+    ("verify", "Checking the USB", 0, ("verify", "take")),
+    ("disks", "Preparing the disk", 8, ("prepare",)),
+    ("copy", "Copying the system", 12, ("copy", "enter", "settings")),
+    ("drivers", "Drivers and programs for this PC", 60, ("drivers",)),
+    ("account", "Your account", 85, ("account",)),
+    ("start", "Start menu", 88, ("start", "hand_over", "restore_point", "settle", "firmware", "leave")),
+)
 ENV = {"PATH": "/usr/local/sbin:/usr/local/bin:/usr/bin:/usr/sbin:/bin", "LC_ALL": "C.UTF-8", "HOME": "/root"}
 
 
@@ -636,15 +646,25 @@ class Install:
         self.fetching = ["lists"]  # what was fetched at the last looks
         self.most = 0  # bytes: a file that broke off is thrown away, the number shown never goes back
         self.entries_before = None
-        self.began, self.doing = time.monotonic(), "verify"
+        self.began, self.doing, self.span, self.told = time.monotonic(), "verify", (0, 0), 0
         self.keys, self.on_demand, self.finished = {}, [], []  # key files; units that open a locked disk later; steps done
 
-    def step(self, name, text, percent):
+    def step(self, name, text, percent, end):
         if self.guard:
             self.guard.look()
-        self.doing = name
+        self.doing, self.span, self.told = name, (percent, end), percent
         note(f"== {text}")
         say("step", id=name, text=text, percent=percent)
+
+    def percent(self, part):
+        """Of the whole installation, when this part (0 to 1) of the step is done"""
+        start, end = self.span
+        return start + int((end - start) * min(1, part))
+
+    def along(self, part):
+        if self.percent(part) > self.told:
+            self.told = self.percent(part)
+            say("progress", percent=self.told)
 
     # Disks
 
@@ -666,7 +686,7 @@ class Install:
             self.touched.append(f"New partitions were added in the free space of {disk['name']}. All others are as they were.")
             run("sfdisk", "--append", "--no-reread", "--no-tell-kernel", "--wipe", "never", "--wipe-partitions", "never", path, send="\n".join(script) + "\n")
         else:
-            self.erase(disk, old, f"{title(disk)} was erased.", "\n".join(script) + "\n")
+            self.erase(disk, f"{title(disk)} was erased.", "\n".join(script) + "\n")
         after = json.loads(run("sfdisk", "--json", path))["partitiontable"]
         found = {p.get("uuid", "").upper(): p for p in after["partitions"]}
         new = [found.pop(u, None) for _, u, _, _ in rows]
@@ -689,17 +709,12 @@ class Install:
         self.guard.look()
         return paths
 
-    def erase(self, disk, old, text, script):
-        """A new table instead of the old one. text says what is lost, and counts only when something was written"""
+    def erase(self, disk, text, script):
+        """A new table instead of the old one. text says what is lost: a script that sfdisk refuses is refused before anything is written"""
         self.reread(disk)
-        before = [*self.touched]
+        run("sfdisk", "--no-act", disk["path"], send=script)
         self.touched.append(text)
-        try:
-            run("sfdisk", "--wipe", "always", "--wipe-partitions", "always", disk["path"], send=script)
-        except Refused:
-            if table_bytes(disk["path"], disk["size"], disk["sector"]) == old:
-                self.touched = before
-            raise
+        run("sfdisk", "--wipe", "always", "--wipe-partitions", "always", disk["path"], send=script)
         self.reread(disk)
 
     def reread(self, disk):
@@ -857,22 +872,20 @@ class Install:
         self.images = [self.image, *(self.image.with_name(pathlib.Path(line[-1]).name) for line in lines[1:])]
         if not lines or not all(image.is_file() for image in self.images):
             raise Refused("A part of the system on the USB is missing. Make it again")
-        total, done, last = sum(image.stat().st_size for image in self.images), 0, 0
+        total, done = sum(image.stat().st_size for image in self.images), 0
         for image, line in zip(self.images, lines):
             summed = hashlib.sha512()
             with open(image, "rb") as file:
                 while block := file.read(8 * MIB):
                     summed.update(block)
                     done += len(block)
-                    if done * 8 // total > last:
-                        last = done * 8 // total
-                        say("progress", percent=last)
+                    self.along(done / total)
             if summed.hexdigest() != line[0].lower():
                 raise Refused("The USB is damaged. Make it again")
 
     def copy(self):
         """Each image over the one before it"""
-        total, done, last = sum(image.stat().st_size for image in self.images), 0, 0
+        total, done = sum(image.stat().st_size for image in self.images), 0
         for image in self.images:
             size = image.stat().st_size
             cmd = ["unsquashfs", "-f", "-percentage", "-d", str(ROOT), str(image)]
@@ -882,9 +895,8 @@ class Install:
                 while block := work.stdout.read1(4096):
                     tail = (tail + block.decode(errors="replace"))[-64:]
                     now = re.findall(r"\b(\d{1,3})\b\s", tail)
-                    if now and int(now[-1]) <= 100 and (whole := (done + size * int(now[-1]) // 100) * 100 // total) > last:
-                        last = whole
-                        say("progress", percent=12 + last * 48 // 100)
+                    if now and int(now[-1]) <= 100:
+                        self.along((done + size * int(now[-1]) / 100) / total)
             if work.returncode:
                 raise Refused("The system could not be copied")
             done += size
@@ -994,7 +1006,7 @@ class Install:
         self.fetching.append("" if not name else "lists" if name.endswith(".db") else "driver" if self.graphics else "programs")
         what = next(filter(None, reversed(self.fetching[-4:])), "")  # between two files nothing is fetched for a moment
         self.most = max(self.most, size)
-        say("fetch", what=what, size=self.most, minutes=max(0, math.ceil(left / 60)), percent=min(84, 60 + int(24 * (1 - left / FETCH_TIME))))
+        say("fetch", what=what, size=self.most, minutes=max(0, math.ceil(left / 60)), percent=min(self.span[1] - 1, self.percent(1 - left / FETCH_TIME)))
 
     def drivers(self):
         needs = json.loads(run("python3", "-I", REPO / "modules/devices/devices.py", "needs"))
@@ -1121,7 +1133,7 @@ class Install:
         if not kernels:
             raise Refused("The system on the USB has no kernel")
         self.inside("mkinitcpio", "-P")
-        say("progress", percent=94)
+        self.along(0.5)
         # Our menu instead of the general one; pacman must not bring that back
         conf = ROOT / "etc/pacman.conf"
         others = ("10_linux", "20_linux_xen", "30_os-prober", "30_uefi-firmware")
@@ -1265,26 +1277,16 @@ class Install:
             raise Refused("The partition table could not be put back")
         self.touched = [t for t in self.touched if not t.startswith("New partitions")]
 
-    def all(self):
-        self.step("verify", "Checking the USB", 0)
-        self.verify()
+    def take(self):
+        """From here on nobody else can write, and the disks are still what the plan says"""
         self.guard = Guard(self.job)
-        fresh = check(self.job["plan"], disks())  # once more, now that nobody else can write
+        fresh = check(self.job["plan"], disks())
         if [d["path"] for d in fresh["disks"]] != [d["path"] for d in self.job["disks"]]:
             raise Refused("A disk was added or removed. Choose again")
         self.job = fresh
-        self.step("disks", "Preparing the disk", 8)
-        self.prepare()
-        self.step("copy", "Copying the system", 12)
-        self.copy()
-        self.enter()
-        self.settings()
-        self.step("drivers", "Drivers and programs for this PC", 60)
-        self.drivers()
-        self.step("account", "Your account", 85)
-        self.account()
-        self.step("start", "Start menu", 88)
-        self.start()
+
+    def hand_over(self):
+        """What the new system gets to know about its installation"""
         self.write("var/lib/muda/finish.json", json.dumps(self.later, indent=2) + "\n")
         for table in WORK.glob("table-*"):
             self.write(f"var/lib/muda/disks-before/{table.name}", table.read_bytes(), 0o600)
@@ -1294,11 +1296,18 @@ class Install:
         self.write("var/log/muda-install.log", (WORK / "log").read_bytes(), 0o600)
         self.computer_list()
         self.how_it_went()
-        self.restore_point()
+
+    def settle(self):
         self.guard.look()
         os.sync()
-        self.firmware()
-        self.leave()
+
+    def all(self):
+        ends = [percent for _, _, percent, _ in STEPS[1:]] + [100]
+        works = [[getattr(self, what) for what in work] for _, _, _, work in STEPS]  # a wrong name stops here, before anything is written
+        for (name, text, percent, _), end, work in zip(STEPS, ends, works):
+            self.step(name, text, percent, end)
+            for do in work:
+                do()
 
     def go(self):
         try:
@@ -1433,6 +1442,7 @@ def main(args):
             private()
             print(json.dumps(words(check(read_plan(args[1]), disks())), indent=1, ensure_ascii=False))
         elif len(args) == 4 and args[0] == "run" and args[2] == "--image":
+            say("steps", steps=[{"id": name, "text": text} for name, text, _, _ in STEPS])
             WORK.mkdir(mode=0o700, exist_ok=True)
             with open(WORK / "lock", "w") as lock:
                 try:

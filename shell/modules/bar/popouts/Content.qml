@@ -7,7 +7,6 @@ import Caelestia.Config
 import Caelestia.I18n
 import qs.components
 import qs.services
-import qs.modules.bar.popouts.kblayout
 import qs.modules.nexus
 
 Item {
@@ -17,7 +16,8 @@ Item {
     readonly property Popout currentPopout: content.children.find(c => c.shouldBeActive) ?? null
     readonly property Item current: currentPopout?.item ?? null
 
-    readonly property var trayItemsToIndices: SystemTray.items.values.filter(i => i.status !== Status.Passive && !GlobalConfig.bar.tray.hiddenIcons.includes(i.id)).reduce((acc, item, i) => {
+    readonly property var trayItems: SystemTray.items.values.filter(i => i.status !== Status.Passive && !GlobalConfig.bar.tray.hiddenIcons.includes(i.id))
+    readonly property var trayItemsToIndices: root.trayItems.reduce((acc, item, i) => {
         acc[item.id] = i;
         return acc;
     }, {})
@@ -42,7 +42,7 @@ Item {
             name: "network"
             sourceComponent: Network {
                 popouts: root.popouts
-                view: Nmcli.activeEthernet ? "ethernet" : "wireless"
+                wired: Nmcli.wired
             }
         }
 
@@ -141,7 +141,7 @@ Item {
 
         Repeater {
             model: ScriptModel {
-                values: SystemTray.items.values.filter(i => i.hasMenu && i.status !== Status.Passive && !GlobalConfig.bar.tray.hiddenIcons.includes(i.id))
+                values: root.trayItems.filter(i => i.hasMenu)
             }
 
             Popout {

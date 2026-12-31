@@ -21,8 +21,22 @@ Frame {
     default property alias over: over.data
     readonly property alias question: question
     readonly property string shown: tabs.some(t => t.id === tab) ? tab : tabs[0]?.id ?? ""
-    readonly property var sheet: dark ? ({ page: "#2b2b2b", field: "#1f1f1f", line: "#3d3d3d", button: "#333333", buttonHover: "#3d3d3d", buttonPressed: "#2a2a2a", disabled: "#2a2a2a", edge: "#5a5a5a", edgeOff: "#3a3a3a", mark: "#9a9a9a", group: "#99ebff", chosen: "#3d4f5c", pointed: "#333c42", rest: "#5c5c5c" })
-        : ({ page: "#ffffff", field: "#ffffff", line: "#dcdcdc", button: "#fdfdfd", buttonHover: "#e0eef9", buttonPressed: "#cce4f7", disabled: "#f5f5f5", edge: "#d0d0d0", edgeOff: "#e5e5e5", mark: "#868686", group: "#003399", chosen: "#cce8ff", pointed: "#e5f3ff", rest: "#e6e6e6" })
+    readonly property var sheet: root.look.shades({
+            page: ["card", "#2b2b2b", "#ffffff"],
+            field: ["content", "#1f1f1f", "#ffffff"],
+            line: ["stroke", "#3d3d3d", "#dcdcdc"],
+            button: ["control", "#333333", "#fdfdfd"],
+            buttonHover: ["cardHover", "#3d3d3d", "#e0eef9"],
+            buttonPressed: ["cardHover", "#2a2a2a", "#cce4f7"],
+            disabled: ["control", "#2a2a2a", "#f5f5f5"],
+            edge: ["stroke", "#5a5a5a", "#d0d0d0"],
+            edgeOff: ["cardLine", "#3a3a3a", "#e5e5e5"],
+            mark: ["dim", "#9a9a9a", "#868686"],
+            group: ["accent", "#99ebff", "#003399"],
+            chosen: ["cardHover", "#3d4f5c", "#cce8ff"],
+            pointed: ["cardHover", "#333c42", "#e5f3ff"],
+            rest: ["stroke", "#5c5c5c", "#e6e6e6"]
+        })
 
     signal write
 
@@ -59,7 +73,7 @@ Frame {
             text: root.name
         }
     ]
-    base: dark ? "#202020" : "#f0f0f0"
+    base: look.shade("base", "#202020", "#f0f0f0")
     captions: ["close"]
     minimumSize: Qt.size(implicitWidth, implicitHeight)
     maximumSize: minimumSize

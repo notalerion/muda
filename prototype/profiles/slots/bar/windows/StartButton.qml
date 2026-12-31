@@ -3,6 +3,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import qs.pieces
 import "../../../styles/windows"
 
 AppButton {
@@ -13,7 +14,7 @@ AppButton {
     readonly property string picture: root.options?.get("startPicture") ?? "windows"
     readonly property string file: root.picture === "file" ? root.options.get("startFile") : ""
     // An own file that cannot be read gives the usual picture
-    readonly property bool own: root.picture === "apps" || (root.picture === "dots" ? dots.status === Loader.Ready : root.file !== "" && ownPicture.status === Image.Ready)
+    readonly property bool own: ["apps", "dots"].includes(root.picture) || (root.file !== "" && ownPicture.status === Image.Ready)
 
     iconName: root.own ? "" : "start-here"
     // Blue as shipped, else in the shades of the accent
@@ -48,15 +49,13 @@ AppButton {
             icon: visible ? "apps" : ""
             color: root.fg
         }
-        // The mark of the nothing style, when that style is there
         Loader {
-            id: dots
-
             anchors.centerIn: parent
             scale: root.iconSize / 20
             active: root.picture === "dots"
-            source: Qt.resolvedUrl("../../../styles/nothing/DotMark.qml")
-            onLoaded: item.dotColor = Qt.binding(() => root.fg)
+            sourceComponent: DotMark {
+                dotColor: root.fg
+            }
         }
     }
     springBack: true
@@ -100,13 +99,7 @@ AppButton {
         { type: "separator" },
         {
             text: root.services.i18n.tr("Shut down or sign out"),
-            children: [
-                { text: root.services.i18n.tr("Sign out"), action: () => root.services.session.logout() },
-                ...(root.services.session.canSuspend ? [{ text: root.services.i18n.tr("Sleep"), action: () => root.services.session.suspend() }] : []),
-                ...(root.services.session.canHibernate ? [{ text: root.services.i18n.tr("Hibernate"), action: () => root.services.session.hibernate() }] : []),
-                { text: root.services.i18n.tr("Shut down"), action: () => root.services.session.poweroff() },
-                { text: root.services.i18n.tr("Restart"), action: () => root.services.session.reboot() }
-            ]
+            children: root.services.session.offers(["logout", "suspend", "hibernate", "poweroff", "reboot"]).map(o => ({ text: o.text, action: o.run }))
         },
         { text: root.services.i18n.tr("Desktop"), action: () => root.services.wm.showDesktop() }
     ]

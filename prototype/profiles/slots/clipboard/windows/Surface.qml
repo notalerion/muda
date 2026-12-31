@@ -10,5 +10,6 @@ WPanel {
 
     view: ClipboardContent {
         services: root.services
+        open: root.open
     }
 }

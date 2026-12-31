@@ -32,6 +32,7 @@ RowLayout {
                 isToggle: true
                 checked: root.annotation.document.tool === modelData.tool
                 icon: modelData.icon
+                hint: `${modelData.name} (${modelData.keys.split("").join(", ")})`
                 onClicked: {
                     root.annotation.document.tool = modelData.tool;
                     checkedChanged();
@@ -48,12 +49,14 @@ RowLayout {
         ToolbarButton {
             disabled: !root.annotation.document.canUndo
             icon: "undo"
+            hint: `${Tr.tr("Undo")} (Ctrl+Z)`
             onClicked: root.annotation.document.undo()
         }
 
         ToolbarButton {
             disabled: !root.annotation.document.canRedo
             icon: "redo"
+            hint: `${Tr.tr("Redo")} (Ctrl+Y, Ctrl+Shift+Z)`
             onClicked: root.annotation.document.redo()
         }
     }

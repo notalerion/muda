@@ -26,7 +26,7 @@ if [[ $(git -C "$src" rev-parse --verify -q HEAD 2>/dev/null) != "$rev" ]]; then
 fi
 git -C "$src" checkout -q --force --detach "$rev"
 git -C "$src" apply "$here/patches/muda.patch"
-cp "$here/fluent.cpp" "$src/hyprbars/fluent.cpp"
+cp "$here"/*.{cpp,hpp} "$src/hyprbars/"
 
 # Always rebuild from scratch so stale objects from older Hyprland headers
 # never get linked into the plugin.

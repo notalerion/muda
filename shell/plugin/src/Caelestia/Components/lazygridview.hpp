@@ -5,56 +5,36 @@
 #include <qquickitem.h>
 #include <qvector.h>
 
+#include <array>
 #include <cstdint>
 
 #include "lazyviewbase.hpp"
 
 namespace caelestia::shell::components {
 
-class LazyGridViewAttached : public LazyViewAttached {
-    Q_OBJECT
-
-    Q_PROPERTY(qreal rowHeight READ rowHeight NOTIFY rowHeightChanged)
-
-public:
-    explicit LazyGridViewAttached(QObject* parent = nullptr);
-
-    [[nodiscard]] qreal rowHeight() const;
-    void setRowHeight(qreal height);
-
-signals:
-    void rowHeightChanged();
-
-private:
-    qreal m_rowHeight = 0;
-};
-
 // Grid that springs delegate geometry itself; drive step() from a FrameAnimation gated on animating
 class LazyGridView : public LazyViewBase {
     Q_OBJECT
     QML_ELEMENT
-    QML_ATTACHED(LazyGridViewAttached)
+    QML_ATTACHED(LazyViewAttached)
 
     // Layout
     Q_PROPERTY(int columns READ columns WRITE setColumns NOTIFY columnsChanged)
     Q_PROPERTY(qreal cellWidth READ cellWidth WRITE setCellWidth NOTIFY cellWidthChanged)
     Q_PROPERTY(qreal rowSpacing READ rowSpacing WRITE setRowSpacing NOTIFY rowSpacingChanged)
     Q_PROPERTY(qreal columnSpacing READ columnSpacing WRITE setColumnSpacing NOTIFY columnSpacingChanged)
-    Q_PROPERTY(bool fillWidth READ fillWidth WRITE setFillWidth NOTIFY fillWidthChanged)
 
     // Resolved layout (read-only)
     Q_PROPERTY(int resolvedColumns READ resolvedColumns NOTIFY resolvedColumnsChanged)
     Q_PROPERTY(qreal resolvedCellWidth READ resolvedCellWidth NOTIFY resolvedCellWidthChanged)
 
     // Move transition
-    Q_PROPERTY(qreal stiffness READ stiffness WRITE setStiffness NOTIFY stiffnessChanged)
-    Q_PROPERTY(qreal damping READ damping WRITE setDamping NOTIFY dampingChanged)
     Q_PROPERTY(bool animating READ animating NOTIFY animatingChanged)
 
 public:
     explicit LazyGridView(QQuickItem* parent = nullptr);
 
-    static LazyGridViewAttached* qmlAttachedProperties(QObject* object);
+    static LazyViewAttached* qmlAttachedProperties(QObject* object);
 
     [[nodiscard]] int columns() const;
     void setColumns(int columns);
@@ -68,17 +48,8 @@ public:
     [[nodiscard]] qreal columnSpacing() const;
     void setColumnSpacing(qreal spacing);
 
-    [[nodiscard]] bool fillWidth() const;
-    void setFillWidth(bool fill);
-
     [[nodiscard]] int resolvedColumns() const;
     [[nodiscard]] qreal resolvedCellWidth() const;
-
-    [[nodiscard]] qreal stiffness() const;
-    void setStiffness(qreal stiffness);
-
-    [[nodiscard]] qreal damping() const;
-    void setDamping(qreal damping);
 
     [[nodiscard]] bool animating() const;
 
@@ -90,18 +61,12 @@ signals:
     void cellWidthChanged();
     void rowSpacingChanged();
     void columnSpacingChanged();
-    void fillWidthChanged();
     void resolvedColumnsChanged();
     void resolvedCellWidthChanged();
-    void stiffnessChanged();
-    void dampingChanged();
     void animatingChanged();
 
 protected:
     void relayout() override;
-    [[nodiscard]] int spanCount() const override;
-    [[nodiscard]] qreal spanTop(int span) const override;
-    [[nodiscard]] qreal spanHeight(int span) const override;
     [[nodiscard]] std::pair<int, int> itemsForSpans(int first, int last) const override;
     [[nodiscard]] qreal delegateWidth() const override;
     [[nodiscard]] qreal visibleHeightOf(QQuickItem* item) const override;
@@ -127,31 +92,34 @@ private:
         GeomCount,
     };
 
-    // Per-delegate spring state; positions are in view coordinates
-    struct SpringState {
-        qreal val[GeomCount] = { 0, 0, 0, 0 };
-        qreal vel[GeomCount] = { 0, 0, 0, 0 };
-        qreal target[GeomCount] = { 0, 0, 0, 0 };
-        bool animating = false;
-        bool placed = false;
-        bool animateIn = false;
+    using Geometry = std::array<qreal, GeomCount>;
+
+    enum class Phase : std::uint8_t {
+        New,
+        FromOldSlot,
+        Rest,
+        Moving,
     };
 
-    [[nodiscard]] static LazyGridViewAttached* gridAttachedFor(QQuickItem* item);
-    static void applyGeometry(QQuickItem* item, const qreal (&geom)[GeomCount]);
+    struct SpringState {
+        std::array<sums::Motion, GeomCount> now;
+        Geometry target{};
+        Phase phase = Phase::New;
+    };
+
+    [[nodiscard]] static Geometry geometryOf(const SpringState& spring);
+    static void setStill(SpringState& spring, const Geometry& geom);
+    static void applyGeometry(QQuickItem* item, const Geometry& geom);
 
     // Geometry
     [[nodiscard]] int rowOf(int index) const;
     [[nodiscard]] qreal rowHeightOf(int index) const;
-    [[nodiscard]] qreal itemX(int index) const;
-    [[nodiscard]] qreal columnStride() const;
     void updateResolvedColumns();
-    void publishRowHeights();
-    void targetGeometry(int index, QQuickItem* item, qreal (&out)[GeomCount]) const;
+    [[nodiscard]] Geometry targetGeometry(int index, QQuickItem* item) const;
+    [[nodiscard]] Geometry oldSlot(int index, const Geometry& target) const;
 
     // Transitions
     void setAnimating(bool animating);
-    void snapAllSprings();
     [[nodiscard]] qreal contentHeightTarget() const;
     void updateContentHeightSpring();
 
@@ -159,20 +127,14 @@ private:
     qreal m_cellWidth = 0;
     qreal m_rowSpacing = 0;
     qreal m_columnSpacing = 0;
-    bool m_fillWidth = false;
 
     int m_resolvedColumns = 1;
     qreal m_resolvedCellWidth = 0;
 
-    qreal m_stiffness = 380;
-    qreal m_damping = 0.8; // damping ratio (androidx SpringSimulation)
     bool m_animating = false;
 
     qreal m_contentHeightVel = 0;
     bool m_contentHeightPlaced = false;
-
-    QVector<qreal> m_rowTops;
-    QVector<qreal> m_rowHeights;
 
     // Pre-resize layout, so reflow-created items spring in from their old slot
     bool m_resizeAnim = false;

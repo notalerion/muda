@@ -20,8 +20,8 @@ use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::error::Error;
 use std::fs;
-use std::io::{self, Read, Seek, SeekFrom, Write};
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+use std::io::{self, Read, Seek, SeekFrom};
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 use std::time::Duration;
@@ -43,10 +43,9 @@ type Files = HashMap<String, String>;
 
 fn data_dirs() -> Vec<PathBuf> {
     let home = util::data_home();
-    let system = util::var("XDG_DATA_DIRS").unwrap_or_else(|| "/usr/local/share:/usr/share".into());
     let mut out: Vec<PathBuf> = vec![];
     let extra = [home.join("flatpak/exports/share"), "/var/lib/flatpak/exports/share".into(), "/var/lib/snapd/desktop".into()];
-    for path in std::iter::once(home).chain(extra).chain(system.split(':').filter(|d| !d.is_empty()).map(PathBuf::from)) {
+    for path in std::iter::once(home).chain(extra).chain(util::shared_data()) {
         if !out.contains(&path) && path.is_dir() {
             out.push(path);
         }
@@ -749,12 +748,8 @@ fn write(args: &[String]) -> Result<&'static str, Box<dyn Error>> {
     if fs::read(&out).is_ok_and(|old| old == text) {
         return Ok("same");
     }
-    let folder = out.parent().unwrap_or(Path::new("."));
-    fs::create_dir_all(folder)?;
-    let temp = folder.join(format!(".icons.{}", std::process::id()));
-    let mut file = fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&temp)?;
-    file.write_all(&text)?;
-    fs::rename(temp, out)?;
+    fs::create_dir_all(out.parent().unwrap_or(Path::new(".")))?;
+    util::replace(&out, &text, 0o600)?;
     Ok("changed")
 }
 

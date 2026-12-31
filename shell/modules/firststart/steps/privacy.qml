@@ -11,7 +11,6 @@ Column {
 
     required property FirstStart start
     readonly property var privacy: page.start.all.privacy
-    readonly property string now: !page.privacy.recent.on ? "strict" : page.privacy.recent.days > 0 && page.privacy.recent.days <= 30 ? "balanced" : "open"
 
     spacing: 8
     Component.onCompleted: {
@@ -22,14 +21,6 @@ Column {
 
     function leave(): void {
         page.start.all.diagnostics.heardAlone();
-    }
-
-    function set(level: string): void {
-        page.privacy.setRecent(level !== "strict");
-        if (level !== "strict")
-            page.privacy.setRecentDays(level === "balanced" ? 30 : -1);
-        for (const kind of ["camera", "microphone"])
-            page.privacy.setOff(kind, level === "strict");
     }
 
     Repeater {
@@ -46,8 +37,8 @@ Column {
             implicitHeight: 76
             title: modelData.title
             sub: modelData.sub
-            chosen: page.now === modelData.id
-            onClicked: page.set(modelData.id)
+            chosen: page.privacy.level === modelData.id
+            onClicked: page.privacy.setLevel(modelData.id)
         }
     }
 

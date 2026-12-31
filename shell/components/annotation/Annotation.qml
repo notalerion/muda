@@ -4,6 +4,7 @@ import QtQuick
 import QtQuick.Shapes
 import Caelestia.Components
 import Caelestia.Config
+import Caelestia.I18n
 import Caelestia.Scheme
 import qs.components
 import qs.components.controls
@@ -44,105 +45,42 @@ Item {
 
     readonly property alias editingText: textEditor.editing
     readonly property var tools: [
-        {
-            icon: "drag_pan",
-            tool: AnnotationDocument.Select,
-            keys: [Qt.Key_V, Qt.Key_S]
-        },
-        {
-            icon: "edit",
-            tool: AnnotationDocument.Pencil,
-            keys: [Qt.Key_1, Qt.Key_P, Qt.Key_D]
-        },
-        {
-            icon: "ink_highlighter",
-            tool: AnnotationDocument.Highlighter,
-            keys: [Qt.Key_2, Qt.Key_H]
-        },
-        {
-            icon: "diagonal_line",
-            tool: AnnotationDocument.Line,
-            keys: [Qt.Key_3, Qt.Key_L]
-        },
-        {
-            icon: "line_end_arrow",
-            tool: AnnotationDocument.Arrow,
-            keys: [Qt.Key_4, Qt.Key_A]
-        },
-        {
-            icon: "rectangle",
-            tool: AnnotationDocument.Rect,
-            keys: [Qt.Key_5, Qt.Key_R]
-        },
-        {
-            icon: "circle",
-            tool: AnnotationDocument.Ellipse,
-            keys: [Qt.Key_6, Qt.Key_E, Qt.Key_C, Qt.Key_O]
-        },
-        {
-            icon: "insert_text",
-            tool: AnnotationDocument.Text,
-            keys: [Qt.Key_7, Qt.Key_T]
-        },
-        {
-            icon: "counter_1",
-            tool: AnnotationDocument.Counter,
-            keys: [Qt.Key_8, Qt.Key_N]
-        },
-        {
-            icon: "blur_on",
-            tool: AnnotationDocument.Blur,
-            keys: [Qt.Key_9, Qt.Key_B]
-        },
-        {
-            icon: "grain",
-            tool: AnnotationDocument.Pixelate,
-            keys: [Qt.Key_0, Qt.Key_X]
-        }
+        { icon: "drag_pan", tool: AnnotationDocument.Select, name: Tr.tr("Select"), keys: "VS" },
+        { icon: "edit", tool: AnnotationDocument.Pencil, name: Tr.tr("Pencil"), keys: "1PD" },
+        { icon: "ink_highlighter", tool: AnnotationDocument.Highlighter, name: Tr.tr("Highlighter"), keys: "2H" },
+        { icon: "diagonal_line", tool: AnnotationDocument.Line, name: Tr.tr("Line"), keys: "3L" },
+        { icon: "line_end_arrow", tool: AnnotationDocument.Arrow, name: Tr.tr("Arrow"), keys: "4A" },
+        { icon: "rectangle", tool: AnnotationDocument.Rect, name: Tr.tr("Rectangle"), keys: "5R" },
+        { icon: "circle", tool: AnnotationDocument.Ellipse, name: Tr.tr("Ellipse"), keys: "6ECO" },
+        { icon: "insert_text", tool: AnnotationDocument.Text, name: Tr.tr("Text"), keys: "7T" },
+        { icon: "counter_1", tool: AnnotationDocument.Counter, name: Tr.tr("Numbers"), keys: "8N" },
+        { icon: "blur_on", tool: AnnotationDocument.Blur, name: Tr.tr("Blur"), keys: "9B" },
+        { icon: "grain", tool: AnnotationDocument.Pixelate, name: Tr.tr("Pixelate"), keys: "0X" }
     ]
+    readonly property var withControl: ({
+            "Shift+Z": () => root.document.redo(),
+            Z: () => root.document.undo(),
+            Y: () => root.document.redo(),
+            C: () => root.document.copy(),
+            V: () => root.document.paste(),
+            D: () => root.document.duplicate()
+        })
 
     function handleKey(event: KeyEvent): bool {
         if (!active)
             return false;
 
-        if (event.key === Qt.Key_Escape) {
-            if (document.selected < 0)
-                return false;
-
+        if (event.key === Qt.Key_Escape && document.selected >= 0) {
             document.deselect();
             return true;
         }
 
+        const letter = event.key < 128 ? String.fromCharCode(event.key) : "";
         if (event.modifiers & Qt.ControlModifier) {
-            if (event.key === Qt.Key_Z) {
-                if (event.modifiers & Qt.ShiftModifier)
-                    document.redo();
-                else
-                    document.undo();
-                return true;
-            }
-
-            if (event.key === Qt.Key_Y) {
-                document.redo();
-                return true;
-            }
-
-            if (event.key === Qt.Key_C) {
-                document.copy();
-                return true;
-            }
-
-            if (event.key === Qt.Key_V) {
-                document.paste();
-                return true;
-            }
-
-            if (event.key === Qt.Key_D) {
-                document.duplicate();
-                return true;
-            }
-
-            return false;
+            const run = (event.modifiers & Qt.ShiftModifier ? withControl[`Shift+${letter}`] : null) ?? withControl[letter];
+            if (run)
+                run();
+            return Boolean(run);
         }
 
         if (event.key === Qt.Key_Delete || event.key === Qt.Key_Backspace) {
@@ -150,12 +88,10 @@ Item {
             return true;
         }
 
-        const entry = tools.find(t => t.keys.includes(event.key));
-        if (!entry)
-            return false;
-
-        document.tool = entry.tool;
-        return true;
+        const entry = letter !== "" ? tools.find(t => t.keys.includes(letter)) : null;
+        if (entry)
+            document.tool = entry.tool;
+        return Boolean(entry);
     }
 
     function composite(): var {

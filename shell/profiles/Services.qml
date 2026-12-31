@@ -3,11 +3,9 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Caelestia.I18n
-import Caelestia.Models
 import Caelestia.Scheme
 import Caelestia.Services
 import qs.services as Live
-import qs.components.filedialog
 import qs.utils
 import qs.modules.nexus.pages.styles
 import "services"
@@ -94,6 +92,7 @@ Scope {
     readonly property alias search: searchService
     readonly property alias pages: pagesService
     readonly property alias firstStart: firstStartService
+    readonly property alias moveIn: moveInService
     readonly property alias whatsNew: whatsNewService
     readonly property alias openAgain: openAgainService
     readonly property alias touch: touchService
@@ -118,9 +117,6 @@ Scope {
         id: terminalService
 
         modules: root.modules
-        style: root.active ? profileService.name : "default"
-        mode: root.programMode
-        tokens: root.tokens
     }
 
     AccentService {
@@ -134,6 +130,7 @@ Scope {
         id: clockService
 
         active: root.active || widgetsService.wanted
+        twelve: root.active ? taskbarService.get("hours12") : Units.twelveHourClock
     }
 
     WmService {
@@ -162,8 +159,6 @@ Scope {
 
     AudioService {
         id: audioService
-
-        active: root.active || widgetsService.wanted
     }
 
     BrightnessService {
@@ -231,6 +226,7 @@ Scope {
     PowerService {
         id: powerService
 
+        clock: clockService
         fans: hardwareService
     }
 
@@ -285,6 +281,7 @@ Scope {
     TaskbarService {
         id: taskbarService
 
+        clock: clockService
         usual: root.tokens?.taskbar ?? ({})
 
         displays: displaysService
@@ -307,7 +304,6 @@ Scope {
     WallpaperService {
         id: wallpaperService
 
-        chooser: () => wallpaperPicker.open()
         widgets: widgetsService
         active: root.active
         activeProfile: root.active ? profileService.name : ""
@@ -472,9 +468,17 @@ Scope {
         themes: () => styles.profiles
     }
 
+    MoveInService {
+        id: moveInService
+
+        services: root
+        openPage: () => sessionService.openSettings("move-in")
+    }
+
     UpdatesService {
         id: updatesService
 
+        clock: clockService
         waits: Live.Reserve.on
         opener: () => sessionService.openSettings("updates")
     }
@@ -490,6 +494,7 @@ Scope {
     CareService {
         id: careService
 
+        clock: clockService
         storage: storageService
     }
 
@@ -497,6 +502,7 @@ Scope {
     DiagnosticsService {
         id: diagnosticsService
 
+        clock: clockService
         style: root.active ? profileService.name : "default"
         collects: true
         firstStart: firstStartService
@@ -529,24 +535,8 @@ Scope {
     AccountsService {
         id: accountsService
 
-        chooser: () => facePicker.open()
+        clock: clockService
         onPictureChanged: Live.UserPicture.refresh()
-    }
-
-    FileDialog {
-        id: wallpaperPicker
-
-        title: Tr.tr("Choose a picture or a video")
-        filters: FileSystemModel.Images | FileSystemModel.Videos
-        onAccepted: path => wallpaperService.setWallpaper(path, wallpaperService.browsedFor)
-    }
-
-    FileDialog {
-        id: facePicker
-
-        title: Tr.tr("Choose a picture")
-        filters: FileSystemModel.Images
-        onAccepted: path => accountsService.chosen(path)
     }
 
     MenuGrabService {
@@ -622,6 +612,7 @@ Scope {
 
         SafeStrip {
             level: Quickshell.env("MUDA_SAFE")
+            shortcuts: shortcutsService
         }
     }
 }

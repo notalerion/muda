@@ -376,7 +376,7 @@ return {
 
             -- With hyprbars loaded (default disabled -> enabled in windows, 3 buttons registered once)
             env.loaded_plugins = { { name = "hyprbars" } }
-            env.hl.config({ plugin = { hyprbars = { enabled = false } } })
+            env.hl.config({ plugin = { hyprbars = { enabled = false, button_width = 46 } } })
             t.eq(profiles.apply("windows"), true)
             t.eq(env.hl.get_config("plugin.hyprbars.enabled"), true)
             t.eq(env.hl.get_config("plugin.hyprbars.bar_height"), 30)

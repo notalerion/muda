@@ -227,10 +227,7 @@ Item {
                 const pos = mapToItem(ws, event.x, event.y);
                 const win = ws.windowAt(pos.x, pos.y);
                 if (win) {
-                    if (Hypr.isMinimized(win))
-                        Hypr.restoreWindow(win.address);
-                    else
-                        Hypr.focusWindow(win.address);
+                    Hypr.openWindow(win);
                     return;
                 }
 

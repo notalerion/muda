@@ -12,6 +12,11 @@ Item {
     required property var modelData
     required property ScreenState screenState
 
+    function launch(): void {
+        Wallpapers.setWallpaper(root.modelData.path);
+        root.screenState.launcher = false;
+    }
+
     scale: 0.5
     opacity: 0
     z: PathView.z ?? 0 // qmllint disable missing-property
@@ -28,10 +33,7 @@ Item {
         id: stateLayer
 
         radius: Tokens.rounding.large
-        onClicked: {
-            Wallpapers.setWallpaper(root.modelData.path);
-            root.screenState.launcher = false;
-        }
+        onClicked: root.launch()
     }
 
     Elevation {

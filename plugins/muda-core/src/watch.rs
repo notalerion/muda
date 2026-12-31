@@ -72,12 +72,9 @@ fn largest() -> (String, u64) {
 
 /// Room for this user on the disk of a folder, in MB, and what counts as little: 2 GB, or a twentieth of a small one
 fn room(folder: &Path) -> Option<(u64, u64)> {
-    let path = CString::new(folder.as_os_str().as_bytes()).ok()?;
-    let mut s: libc::statvfs = unsafe { std::mem::zeroed() };
-    (unsafe { libc::statvfs(path.as_ptr(), &mut s) } == 0).then(|| {
-        let mb = |blocks: u64| blocks * s.f_frsize / (1 << 20);
-        (mb(s.f_bavail), 2048.min(mb(s.f_blocks) / 20))
-    })
+    let disk = util::disk(folder)?;
+    let mb = |blocks: u64| blocks * disk.f_frsize / (1 << 20);
+    Some((mb(disk.f_bavail), 2048.min(mb(disk.f_blocks) / 20)))
 }
 
 pub fn main() -> ExitCode {

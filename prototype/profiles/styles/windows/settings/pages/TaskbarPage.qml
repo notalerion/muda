@@ -393,7 +393,7 @@ Page {
             visible: root.several
             title: root.tr("Main display")
             choices: Quickshell.screens.map(s => ({
-                        text: s.model ? `${s.model} (${s.name})` : s.name,
+                        text: root.options.screenText(s),
                         value: s.name
                     }))
             value: root.options?.mainScreen ?? ""
@@ -406,20 +406,17 @@ Page {
                 id: screenRow
 
                 required property var modelData
-                readonly property var away: root.options?.get("hiddenScreens") ?? []
-                readonly property bool on: !screenRow.away.includes(screenRow.modelData.name)
 
                 page: root
-                title: root.tr("Taskbar on %1").arg(screenRow.modelData.model ? `${screenRow.modelData.model} (${screenRow.modelData.name})` : screenRow.modelData.name)
-                // One stays
-                enabled: !screenRow.on || Quickshell.screens.filter(s => !screenRow.away.includes(s.name)).length > 1
+                title: root.tr("Taskbar on %1").arg(root.options.screenText(screenRow.modelData))
+                enabled: !root.options.isOnlyOn(screenRow.modelData.name)
 
                 RowSwitch {
                     page: root
                     anchors.rightMargin: 16
                     opacity: enabled ? 1 : 0.4
-                    on: screenRow.on
-                    onMoved: on => root.options.set("hiddenScreens", on ? screenRow.away.filter(n => n !== screenRow.modelData.name) : [...screenRow.away, screenRow.modelData.name])
+                    on: root.options.showsOn(screenRow.modelData.name)
+                    onMoved: on => root.options.setShownOn(screenRow.modelData.name, on)
                 }
             }
         }

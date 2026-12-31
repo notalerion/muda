@@ -2,41 +2,14 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
-import Caelestia
 import Caelestia.Config
-import Caelestia.I18n
-import Caelestia.Models
 import qs.components
-import qs.components.filedialog
-import qs.profiles.services
 import qs.services
-import qs.utils
 
 Item {
     id: root
 
     required property ScreenState screenState
-    readonly property FileDialog facePicker: FileDialog {
-        title: Tr.tr("Select a profile picture")
-        filters: FileSystemModel.Images | FileSystemModel.Videos
-        onAccepted: path => {
-            if (CUtils.copyFile(Qt.resolvedUrl(path), Qt.resolvedUrl(`${Paths.home}/.face`))) {
-                UserPicture.choose(path);
-                // TRANSLATORS: %1 = a file path
-                notices.tell(Tr.tr("Profile picture changed"), Tr.tr("Profile picture changed to %1").arg(Paths.shortenHome(path)), "user-identity", { options: ["-u", "low", "-h", `STRING:image-path:${path}`] });
-            } else {
-                // TRANSLATORS: %1 = a file path
-                notices.tell(Tr.tr("Unable to change profile picture"), Tr.tr("Failed to change profile picture to %1").arg(Paths.shortenHome(path)), "dialog-error", { options: ["-u", "critical"] });
-            }
-        }
-    }
-
-    Notices {
-        id: notices
-
-        app: "Muda"
-    }
-
     readonly property real nonAnimHeight: (content.item as Content)?.nonAnimHeight ?? 0
     readonly property bool shouldBeActive: screenState.dashboard && Config.dashboard.enabled
     property real offsetScale: shouldBeActive ? 0 : 1
@@ -61,7 +34,6 @@ Item {
 
         sourceComponent: Content {
             screenState: root.screenState
-            facePicker: root.facePicker
         }
     }
 }

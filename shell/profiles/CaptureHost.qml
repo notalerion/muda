@@ -3,16 +3,19 @@
 // it has one, else with Caelestia's own. Keys: Hyprland's event "muda-shell>>capture>>MODE", with the
 // modes of services.capture.asked, "record-sound" and "record-region".
 // The recorder panel (slot "recorder": 3-2-1, the strip while it records, Windows+G) comes from the
-// style too; a style without one, and Caelestia itself, get the one of the nothing style in their colours.
+// style too; a style without one, and Caelestia itself, get the one of Caelestia (modules/recorder).
 pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
+import Caelestia
 import Caelestia.Config
 import Caelestia.I18n
 import Caelestia.Scheme
 import qs.modules.overlays
+import qs.modules.recorder
 import qs.services
+import qs.utils
 import "services"
 
 Scope {
@@ -116,6 +119,12 @@ Scope {
         }
     }
 
+    Component {
+        id: recorder
+
+        RecorderPanel {}
+    }
+
     QtObject {
         id: own
 
@@ -125,14 +134,9 @@ Scope {
 
         function make(): void {
             const screen = Screens.screens.find(s => s.name === (own.screenName || root.capture.recordScreen)) ?? Screens.screens[0];
-            const dir = Quickshell.env("MUDA_PROFILES_ROOT") || Quickshell.shellPath("../prototype/profiles");
-            const part = Qt.createComponent(`file://${dir}/slots/recorder/nothing/Surface.qml`);
-            own.panel = part.createObject(root, { screen: screen, committed: true, bus: ownBus, services: root.services, tokens: root.colours });
-            if (!own.panel)
-                console.warn(`Recorder panel: ${part.errorString()}`);
-            else if (own.wanted)
+            own.panel = recorder.createObject(root, { screen: screen, committed: true, bus: ownBus, services: root.services, tokens: root.colours });
+            if (own.wanted)
                 ownBus.open("recorder", screen.name);
-            part.destroy();
         }
 
         function drop(): void {
@@ -213,25 +217,31 @@ Scope {
 
         canReadText: root.capture.canReadText
         onTextWanted: path => root.capture.copyTextOf(path)
+        onSaved: path => root.capture.keepPicture(path)
+        onCopied: path => CUtils.deleteFile(Paths.address(path))
+        onFailed: root.capture.sayNotTaken()
+        onUnsupported: root.capture.sayNotTaken()
     }
 
     RegionSelectOverlay {
         id: area
 
-        // The overlay fades out first, or it would be in the video
-        onSelected: region => {
-            wait.region = region;
-            wait.start();
-        }
+        property var chosen: null
+
+        onSelected: region => area.chosen = region
+        onGone: unmapped.start()
     }
 
     Timer {
-        id: wait
+        id: unmapped
 
-        property rect region
-
-        interval: 600
-        onTriggered: root.capture.recordArea(region.x, region.y, region.width, region.height, false)
+        interval: 50
+        onTriggered: {
+            const region = area.chosen;
+            area.chosen = null;
+            if (region)
+                root.capture.recordArea(region.x, region.y, region.width, region.height, false);
+        }
     }
 
     Notices {

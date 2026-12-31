@@ -3,7 +3,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
-import Quickshell
+import qs.pieces
 import "../../../styles/windows"
 
 MouseArea {
@@ -82,8 +82,8 @@ MouseArea {
             interactive: false
             spacing: 4
 
-            model: ScriptModel {
-                values: root.expanded ? root.notifications.slice() : root.notifications.slice(0, 1)
+            model: KeyedRows {
+                rows: root.expanded ? root.notifications.slice() : root.notifications.slice(0, 1)
                 objectProp: "id"
             }
 

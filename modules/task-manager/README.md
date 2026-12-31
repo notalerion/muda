@@ -7,6 +7,7 @@ Opened by Ctrl+Shift+Esc, right click on Start, the Ctrl+Alt+Del screen and sear
 - Title bar 48 px with search in the middle; rail 48 px, 240 px when open, rows of 40 px; command bar 48 px.
 - Processes: column heads 52 px, rows 28 px, group heads 40 px; name 235, status 120, each number 73.5 px. Every number cell is tinted, stronger with more load. Apps first, then background processes; an app opens to show its windows and processes.
 - Performance: list of 205 px with small graphs, large graph of 60 seconds with ten rows, numbers below it.
+- Power usage: a word, very low to very high, no number. Ours is reckoned from processor and graphics time and is there only with a battery.
 - End task stops an app at once. It asks for a system process.
 - Sizes measured on captures of [Thurrott](https://www.thurrott.com/books/windows-11-field-guide/312232/task-manager-24h2) and [How-To Geek](https://www.howtogeek.com/834462/whats-new-in-the-task-manager-in-windows-11s-2022-update/).
 

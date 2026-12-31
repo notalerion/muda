@@ -5,6 +5,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Caelestia.Config
+import Caelestia.I18n
 import Caelestia.Multimedia
 import Caelestia.Scheme
 import qs.components.widgets
@@ -21,24 +22,9 @@ QtObject {
     property string mode: "dark"
 
     readonly property string current: root.active ? Wallpapers.current : ""
-    readonly property string currentCommitted: root.active ? Wallpapers.currentCommitted : ""
-    readonly property bool committed: root.active ? Wallpapers.committed : true
-    readonly property var screenWallpapers: (root.active && ("screenWallpapers" in Wallpapers))
-        ? Wallpapers.screenWallpapers
-        : ({})
-
-    readonly property var entries: {
-        if (!root.active)
-            return [];
-        const raw = Wallpapers.model.entries;
-        const out = [];
-        for (let i = 0; i < raw.length; i++) {
-            const item = root.serializeEntry(raw[i]);
-            if (item)
-                out.push(item);
-        }
-        return [...out, ...root.brought];
-    }
+    readonly property var own: Array.from(Wallpapers.model.entries, e => ({ id: e.path, path: e.path, relativePath: e.relativePath, name: e.name, baseName: e.baseName, category: Wallpapers.categoryFor(e), isImage: e.isImage }))
+    readonly property var entries: [...root.own, ...root.brought]
+    readonly property var groups: [...new Set(root.entries.map(e => e.category).filter(c => c !== ""))]
 
     // The wallpapers that come with Muda (modules/wallpapers): in a folder of the system where the image brought them, else
     // offered under the path "muda:PREVIEW" with a small picture. Putting one on fetches it into the folder of the user
@@ -50,14 +36,14 @@ QtObject {
         return root.wallpapersOf(offeredList).map(w => {
             const there = inSystem.has(w.files[0].sum);
             const path = there ? `${root.systemFolder}/${w.group}/${w.files[0].file}` : root.offer + w.preview;
-            return { id: path, path, relativePath: `${w.group}/${w.name}`, name: w.name, baseName: w.name, category: w.group, orientation: "landscape",
+            return { id: path, path, relativePath: `${w.group}/${w.name}`, name: w.name, baseName: w.name, category: w.group,
                 isImage: !root.isFilm(w.files[0].file), offered: !there, preview: w.preview, size: w.files.reduce((sum, f) => sum + f.size, 0),
                 own: [`${w.group}/${w.files[0].file}`, w.from] };
         });
     }
     // Without those the user has already in the own folder
     readonly property var brought: {
-        const own = new Set(Array.from(Wallpapers.model.entries, e => e.relativePath));
+        const own = new Set(root.own.map(e => e.relativePath));
         return root.collection.filter(c => !c.offered || !c.own.some(p => own.has(p)));
     }
     readonly property var offered: root.brought.filter(e => e.offered)
@@ -115,37 +101,34 @@ QtObject {
         }
     }
 
-    property var toFetch: [] // [{ path, screen, wear }]
+    property var toFetch: [] // [{ path, to, put }], put(file) when it is to be worn, at once in `to`
     property var fetching: null
 
-    function fetch(path: string, screenName: string, wear: bool): void {
+    function fetch(path: string, to: string, put: var): void {
+        const later = f => put && f.to === to && f.path !== path ? Object.assign({}, f, { put: null }) : f;
         root.trouble = false;
         previewer.asked = false;
-        root.toFetch = [...root.toFetch.map(f => Object.assign({}, f, { wear: f.wear && !(wear && f.screen === screenName) })).filter(f => f.path !== path), { path, screen: screenName, wear }];
         root.coming = [...root.coming.filter(p => p !== path), path];
-        if (root.fetching && root.fetching.screen === screenName && wear)
-            root.fetching = Object.assign({}, root.fetching, { wear: root.fetching.path === path });
-        root.fetchNext();
-    }
-
-    // For the look without a profile: puts one of `brought` on, everywhere
-    function wearBrought(path: string): void {
-        if (path.startsWith(root.offer))
-            root.fetch(path, "", true);
+        root.toFetch = root.toFetch.filter(f => f.path !== path).map(later);
+        if (root.fetching?.path === path)
+            root.fetching = { path, to, put };
         else
-            Wallpapers.setWallpaper(path);
+            root.toFetch = [...root.toFetch, { path, to, put }];
+        if (root.fetching)
+            root.fetching = later(root.fetching);
+        root.fetchNext();
     }
 
     function fetchAll(): void {
         for (const e of root.offered)
             if (!root.coming.includes(e.path))
-                root.fetch(e.path, "", false);
+                root.fetch(e.path, "", null);
     }
 
     function fetchNext(): void {
         if (root.fetching || root.toFetch.length === 0)
             return;
-        const next = root.toFetch.find(f => f.wear) ?? root.toFetch[0];
+        const next = root.toFetch.find(f => f.put) ?? root.toFetch[0];
         root.toFetch = root.toFetch.filter(f => f !== next);
         root.fetching = next;
         getter.call(["one", root.folder, next.path.slice(root.offer.length)], root.fetched);
@@ -158,8 +141,7 @@ QtObject {
         if (got.path) {
             if (got.folder)
                 root.lookAgain();
-            if (wanted.wear)
-                Wallpapers.setWallpaperForScreen(wanted.screen, got.path);
+            wanted.put?.(got.path);
         } else {
             root.trouble = true;
             root.toFetch = [];
@@ -223,10 +205,8 @@ QtObject {
     }
 
     function syncBackendProfile(): void {
-        if (typeof Wallpapers.setStyleDefaults === "function")
-            Wallpapers.setStyleDefaults(root.shippedFolder, root.mode);
-        if ("activeProfile" in Wallpapers)
-            Wallpapers.activeProfile = root.active ? root.activeProfile : "";
+        Wallpapers.setStyleDefaults(root.shippedFolder, root.mode);
+        Wallpapers.activeProfile = root.active ? root.activeProfile : "";
     }
 
     // The usual folder is made when it is missing, else pictures put there later are not noticed. A folder of
@@ -246,63 +226,20 @@ QtObject {
     onActiveProfileChanged: root.syncBackendProfile()
     onModeChanged: root.syncBackendProfile()
 
-    function serializeEntry(e: var): var {
-        if (!e)
-            return null;
-        const p = String(e.path ?? "");
-        if (p === "")
-            return null;
-        const orient = (typeof Wallpapers.mediaOrientation === "function")
-            ? String(Wallpapers.mediaOrientation(p))
-            : "landscape";
-        const cat = (typeof Wallpapers.categoryFor === "function")
-            ? String(Wallpapers.categoryFor(e) ?? "")
-            : "";
-        return {
-            id: p,
-            path: p,
-            relativePath: String(e.relativePath ?? ""),
-            name: String(e.name ?? ""),
-            baseName: String(e.baseName ?? ""),
-            category: cat,
-            orientation: orient,
-            isImage: e.isImage !== undefined ? Boolean(e.isImage) : true
-        };
-    }
-
     function forScreen(screenName: string): string {
-        if (!root.active)
-            return "";
-        const key = String(screenName ?? "");
-        const followed = [Wallpapers.current, Wallpapers.screenWallpapers];
-        if (key !== "" && typeof Wallpapers.wallpaperForScreen === "function")
-            return String(Wallpapers.wallpaperForScreen(key));
-        return followed[0];
+        Wallpapers.current;
+        Wallpapers.screenWallpapers;
+        return root.active ? Wallpapers.wallpaperForScreen(screenName) : "";
     }
 
     function hasScreenOverride(screenName: string): bool {
-        if (!root.active)
-            return false;
-        const key = String(screenName ?? "");
-        if (key !== "" && typeof Wallpapers.hasScreenWallpaper === "function")
-            return Boolean(Wallpapers.hasScreenWallpaper(key));
-        return false;
+        Wallpapers.screenWallpapers;
+        return root.active && Wallpapers.hasScreenWallpaper(screenName);
     }
 
-    function search(query: string): var {
-        if (!root.active)
-            return [];
-        const q = String(query ?? "").trim();
-        if (q === "")
-            return root.entries;
-        const hits = Find.likest(Wallpapers.model.entries, q, w => w.relativePath);
-        const out = [];
-        for (let i = 0; i < hits.length; i++) {
-            const item = root.serializeEntry(hits[i]);
-            if (item)
-                out.push(item);
-        }
-        return [...out, ...root.searchBrought(q)];
+    // "portrait", "landscape" or "square"
+    function shapeOf(path: string): string {
+        return Wallpapers.mediaOrientation(path);
     }
 
     readonly property Component choice: Component {
@@ -310,25 +247,19 @@ QtObject {
             wallpaper: root
         }
     }
-    readonly property var groups: [...new Set(root.entries.map(e => e.category).filter(c => c !== ""))]
 
-    function find(query: string, group: string, shape: string): var {
-        return root.search(query).filter(e => (group === "" || e.category === group) && (shape === "" || e.orientation === shape));
+    function search(query: string): var {
+        const q = query.trim();
+        return q === "" ? root.entries : [...Find.likest(root.own, q, w => w.relativePath), ...Find.find(root.brought, q, w => w.relativePath)];
     }
 
-    function wearEverywhere(path: string): void {
-        for (const s of Quickshell.screens.filter(s => root.hasScreenOverride(s.name)))
-            root.clearScreen(s.name, false);
-        root.setWallpaper(path, "", true);
+    function find(query: string, group: string, shape: string): var {
+        return root.search(query).filter(e => (group === "" || e.category === group) && (shape === "" || root.shapeOf(e.path) === shape));
     }
 
     function adjust(): void {
         if (root.widgets?.engine)
             root.widgets.engine.adjusting = true;
-    }
-
-    function searchBrought(query: string): var {
-        return Find.find(root.brought, query, c => c.relativePath);
     }
 
     // The wallpaper of a screen (screenName) as it is seen there, and which part of it that is
@@ -354,7 +285,7 @@ QtObject {
             return p;
         const made = root.stills[p];
         if (made === undefined)
-            Qt.callLater(root.wantStill, p);
+            root.wantStill(p);
         return made ?? "";
     }
 
@@ -362,7 +293,7 @@ QtObject {
         if (root.stills[path] !== undefined || root.wantedStills.includes(path))
             return;
         root.wantedStills.push(path);
-        root.makeStills();
+        Qt.callLater(root.makeStills);
     }
 
     function makeStills(): void {
@@ -407,147 +338,45 @@ QtObject {
 
     signal pickerAsked
 
-    property var chooser: null // opens the picker of pictures
-    property string browsedFor: ""
-
     // Any picture of the user's, for a screen or "" for all
     function browse(screenName: string): void {
-        root.browsedFor = String(screenName ?? "");
-        root.chooser?.();
+        const to = String(screenName ?? "");
+        Shell.FilePick.picture(Tr.tr("Choose a picture or a video"), true, path => to !== "" ? root.setWallpaper(path, to) : root.wearEverywhere(path));
     }
 
-    function setWallpaper(path: string, screenName: string, doCommit: var): void {
-        if (!root.active)
-            return;
-        const p = String(path ?? "");
-        const scr = String(screenName ?? "");
-        const commitNow = doCommit !== false;
-        if (p.startsWith(root.offer)) {
-            if (commitNow)
-                root.fetch(p, scr, true);
+    // The picture of one screen, or of all that have none of their own.
+    // why: var, what a caller leaves out would come as the text "undefined"
+    function setWallpaper(path: string, screenName: var, doCommit: var): void {
+        const to = screenName ?? "";
+        if (!path.startsWith(root.offer))
+            Wallpapers.setWallpaperForScreen(to, path, doCommit !== false);
+        else if (doCommit !== false)
+            root.fetch(path, to, file => root.setWallpaper(file, to, true));
+    }
+
+    // The same on every screen that is there
+    function wearEverywhere(path: string, doCommit: var): void {
+        if (path.startsWith(root.offer)) {
+            if (doCommit !== false)
+                root.fetch(path, "", file => root.wearEverywhere(file, true));
             return;
         }
-        if (scr !== "" && typeof Wallpapers.setWallpaperForScreen === "function")
-            Wallpapers.setWallpaperForScreen(scr, p, commitNow);
-        else
-            Wallpapers.setWallpaper(p, commitNow);
+        for (const s of Quickshell.screens)
+            Wallpapers.clearScreenWallpaper(s.name, false);
+        Wallpapers.setWallpaper(path, doCommit !== false);
     }
 
     function clearScreen(screenName: string, doCommit: var): void {
-        if (!root.active)
-            return;
-        const scr = String(screenName ?? "");
-        if (scr !== "" && typeof Wallpapers.clearScreenWallpaper === "function")
-            Wallpapers.clearScreenWallpaper(scr, doCommit !== false);
-    }
-
-    function setRandom(screenName: string, preferPortrait: bool, doCommit: var): void {
-        const all = root.entries.filter(e => !e.offered);
-        const upright = preferPortrait ? all.filter(e => e.orientation === "portrait") : [];
-        const pool = upright.length > 0 ? upright : all;
-        if (pool.length > 0)
-            root.setWallpaper(pool[Math.floor(Math.random() * pool.length)].path, screenName, doCommit);
+        Wallpapers.clearScreenWallpaper(screenName, doCommit !== false);
     }
 
     function commit(): void {
-        if (!root.active)
-            return;
         Wallpapers.commit();
         Colours.commit();
     }
 
     function reset(): void {
-        if (!root.active)
-            return;
         Wallpapers.reset();
         Colours.reset();
-    }
-
-    // ---- Cached Windows 11 Mica backdrop textures (tools/mica-bake) ----
-    property var micaTextures: ({})
-    property string _micaPendingKey: ""
-    property var _micaFailed: ({}) // not asked for again until the wallpaper changes
-    readonly property string _micaBaker: Quickshell.shellPath("../tools/mica-bake")
-
-    function micaFor(screenName: string, mode: string, kind: string): string {
-        const m = mode === "light" ? "light" : "dark";
-        const k = kind === "alt" ? "alt" : "base";
-        const scr = String(screenName ?? "");
-        const key = scr !== "" ? `${scr}|${m}|${k}` : `${m}|${k}`;
-        if (root.micaTextures && root.micaTextures[key])
-            return String(root.micaTextures[key]);
-        if (root.micaTextures && root.micaTextures[`${m}|${k}`])
-            return String(root.micaTextures[`${m}|${k}`]);
-        const wp = root.stillOf(root.forScreen(scr));
-        if (root.active && wp !== "")
-            root.requestMica(scr, m, k, 1920, 1080);
-        return "";
-    }
-
-    function requestMica(screenName: string, mode: string, kind: string, width: int, height: int): void {
-        if (!root.active || micaProc.running)
-            return;
-        const scr = String(screenName ?? "");
-        const wp = root.stillOf(root.forScreen(scr));
-        if (wp === "")
-            return;
-        const m = mode === "light" ? "light" : "dark";
-        const k = kind === "alt" ? "alt" : "base";
-        const key = scr !== "" ? `${scr}|${m}|${k}` : `${m}|${k}`;
-        if (root.micaTextures && root.micaTextures[key])
-            return;
-        if (root._micaFailed[key])
-            return;
-        root._micaPendingKey = key;
-        micaProc.command = [
-            "python3",
-            root._micaBaker,
-            "--wallpaper", wp,
-            "--width", String(Math.max(320, width)),
-            "--height", String(Math.max(240, height)),
-            "--mode", m,
-            "--kind", k
-        ];
-        micaProc.running = true;
-    }
-
-    onCurrentChanged: root.dropMica()
-    onScreenWallpapersChanged: root.dropMica()
-
-    // One that is being made now shows the wallpaper before
-    function dropMica(): void {
-        root._micaPendingKey = "";
-        root._micaFailed = ({});
-        root.micaTextures = ({});
-    }
-
-    readonly property Process _micaProc: Process {
-        id: micaProc
-
-        property bool made: false
-
-        stdout: SplitParser {
-            onRead: line => {
-                const p = String(line).trim();
-                if (p !== "" && root._micaPendingKey !== "") {
-                    const next = Object.assign({}, root.micaTextures || {});
-                    next[root._micaPendingKey] = "file://" + p;
-                    root.micaTextures = next;
-                    micaProc.made = true;
-                }
-            }
-        }
-        onExited: {
-            // Only one at a time: whoever was turned away (another screen, a new wallpaper) asks again.
-            // Not after a failure, that would never end
-            const again = micaProc.made || root._micaPendingKey === "";
-            // `running` is part of the bindings that ask: the end of this one asks at once again
-            if (!again)
-                root._micaFailed[root._micaPendingKey] = true;
-            micaProc.made = false;
-            root._micaPendingKey = "";
-            if (again)
-                Qt.callLater(() => root.micaTextures = Object.assign({}, root.micaTextures));
-        }
     }
 }

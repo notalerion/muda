@@ -15,29 +15,21 @@ PageBase {
     property string problem
     // Until somebody writes another one, the user name follows the full name
     property bool ownName: false
-    readonly property bool ready: root.allowed(user.text) && word.text !== "" && again.text !== "" && !root.accounts?.busy
-
-    function allowed(name: string): bool {
-        return /^[a-z_][a-z0-9_-]*$/.test(name);
-    }
+    readonly property bool ready: Boolean(root.accounts?.nameAllowed(user.text)) && word.text !== "" && again.text !== "" && !root.accounts?.busy
 
     function send(): void {
         if (!root.ready)
             return;
-        if (word.text !== again.text) {
-            root.problem = Tr.tr("The passwords are not the same");
-            again.takeKeys();
-            return;
-        }
         root.problem = "";
-        root.accounts.add(user.text, full.text.trim(), word.text, admin.checked, said => {
+        root.accounts.add({ name: user.text, fullName: full.text, password: word.text, again: again.text, admin: admin.checked }, said => {
             if (said.ok)
-                root.nState.closeSubPage();
-            else
-                root.problem = Tr.tr(said.error);
+                return root.nState.closeSubPage();
+            root.problem = Tr.tr(said.error);
+            if (said.again)
+                return again.takeKeys();
+            word.clear();
+            again.clear();
         });
-        word.clear();
-        again.clear();
     }
 
     title: Tr.tr("Add an account")
@@ -59,7 +51,7 @@ PageBase {
                 label: Tr.tr("Full name")
                 onValueEdited: value => {
                     if (!root.ownName)
-                        user.write(value.trim().split(/\s+/)[0].normalize("NFD").toLowerCase().replace(/[^a-z0-9_-]/g, "").replace(/^[^a-z_]+/, "").slice(0, 31));
+                        user.write(root.accounts?.nameFrom(value) ?? "");
                 }
                 onAccepted: user.takeKeys()
             }
@@ -71,7 +63,7 @@ PageBase {
                 label: Tr.tr("User name")
                 subtext: Tr.tr("Small letters and numbers. It cannot be changed later")
                 errorText: Tr.tr("Only small letters, numbers, - and _, and a letter first")
-                validate: name => name === "" || root.allowed(name)
+                validate: name => name === "" || Boolean(root.accounts?.nameAllowed(name))
                 onValueEdited: value => root.ownName = value !== ""
                 onAccepted: word.takeKeys()
             }

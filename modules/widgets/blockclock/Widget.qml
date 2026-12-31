@@ -33,7 +33,7 @@ Item {
         w: root.w
         n: 4
         tone: tint.color
-        text: Qt.formatTime(now.date, root.w.settings.twelve ? "h:mm" : "HH:mm")
+        text: root.w.clockText(now.date)
     }
     Pix {
         x: Math.round((root.width - width) / 2)

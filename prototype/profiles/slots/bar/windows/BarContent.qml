@@ -70,12 +70,9 @@ Item {
         const what = root.options.get("wheel");
         const wm = root.services.wm;
         if (what === "volume") {
-            root.services.audio.setVolume(Math.max(0, Math.min(1, Number(root.services.audio.volume ?? 0) + (up ? 0.02 : -0.02))));
+            root.services.audio.setVolume(root.services.audio.volume + (up ? 0.02 : -0.02));
         } else if (what === "desktops") {
-            const ids = wm.desktopsFor?.(root.screenName).map(d => d.id) ?? wm.workspaces;
-            const next = ids[ids.indexOf(wm.activeWorkspaceFor(root.screenName)) + (up ? -1 : 1)];
-            if (next !== undefined)
-                wm.focusWorkspace(next, root.screenName);
+            wm.stepDesktop(root.screenName, up ? -1 : 1, false);
         } else if (what === "windows") {
             const wins = root.options.windowsOn(root.screenName).sort((a, b) => String(a.address) < String(b.address) ? -1 : 1);
             const at = wins.findIndex(w => w.activated);
@@ -141,6 +138,20 @@ Item {
         root.keyRow = null;
     }
 
+    // A menu grabs at once, the bar gives its keyboard back with its next frame and would end that grab (as in shell/modules/drawers/ContentWindow.qml)
+    property var afterKeysLeft: null
+
+    Connections {
+        target: root.Window.window
+        enabled: root.afterKeysLeft !== null
+
+        function onFrameSwapped(): void {
+            const next = root.afterKeysLeft;
+            root.afterKeysLeft = null;
+            next();
+        }
+    }
+
     // The compositor gives the keys to the bar when the menu is not on the screen in time
     focus: true
     Keys.forwardTo: OpenPopup.current?.body ? [OpenPopup.current.body] : []
@@ -161,7 +172,7 @@ Item {
             const row = root.keyRow;
             const at = row.at;
             root.leaveKeys();
-            Qt.callLater(() => row.press(at));
+            root.afterKeysLeft = () => row.press(at);
         }
     }
 

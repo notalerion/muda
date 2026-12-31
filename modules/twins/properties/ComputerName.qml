@@ -111,6 +111,6 @@ Column {
         pad: 5
         radius: 3
         color: root.ui.sheet.field
-        border.color: wrong ? "#c42b1c" : root.ui.sheet.edge
+        border.color: wrong ? root.ui.look.shade("bad", "#c42b1c", "#c42b1c") : root.ui.sheet.edge
     }
 }

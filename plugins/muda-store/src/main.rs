@@ -6,20 +6,22 @@ mod catalog;
 mod jobs;
 mod local;
 mod mine;
+mod source;
 mod util;
 mod world;
 
 use catalog::{Catalog, Entry, card, categories};
 use jobs::Work;
-use local::{Local, Remote};
+use local::{Installed, Local, Remote};
 use serde::Deserialize;
 use serde_json::{Value, json};
+use source::Source;
 use std::{
     io::{BufRead, Write},
     process::Stdio,
     sync::Mutex,
 };
-use util::{Fault, ask, fault, sentence};
+use util::{Fault, ask, fault};
 
 static OUT: Mutex<()> = Mutex::new(());
 static LIST: Mutex<Vec<mine::Program>> = Mutex::new(Vec::new());
@@ -112,26 +114,26 @@ fn row(id: &str, from: usize, count: usize) -> Result<Value, Fault> {
 
 fn library() -> Value {
     let (cat, l) = world::newest();
-    let mut all: Vec<(Entry, &'static str)> = Vec::new();
+    let mut all: Vec<Entry> = Vec::new();
     let mut seen = std::collections::HashSet::new();
     for (name, p) in &l.pkgs {
         let Some(&i) = cat.by_pkg.get(name) else { continue };
         // Also what came along with something else, when it is a program with a window
         if (p.asked || !l.kept.contains(name)) && seen.insert(i) {
-            all.push((cat.entries[i].clone(), "system"));
+            all.push(cat.entries[i].clone());
         }
     }
     for e in cat.entries.iter().enumerate().filter(|(i, e)| l.flats.contains_key(&e.flat) && !seen.contains(i)).map(|x| x.1) {
-        all.push((e.clone(), "flathub"));
+        all.push(e.clone());
     }
     let listed: std::collections::HashSet<&str> = cat.entries.iter().filter(|e| !e.flat.is_empty()).map(|e| e.flat.as_str()).collect();
     for id in l.flats.keys().filter(|id| !listed.contains(id.as_str())) {
-        all.push((Entry { key: id.clone(), name: id.rsplit('.').next().unwrap_or(id).into(), flat: id.clone(), icon: id.clone(), app: true, ..Entry::default() }, "flathub"));
+        all.push(Entry { key: id.clone(), name: id.rsplit('.').next().unwrap_or(id).into(), flat: id.clone(), icon: id.clone(), app: true, ..Entry::default() });
     }
-    all.extend(l.foreign.keys().filter_map(|k| Some((world::entry(&cat, &l, k)?, "aur"))));
-    all.extend(l.more.iter().filter(|e| e.app).map(|e| (e.clone(), "")));
-    all.sort_by_key(|(e, _)| util::fold(&e.name));
-    let rows: Vec<Value> = all.iter().filter_map(|(e, _)| {
+    all.extend(l.foreign.keys().filter_map(|k| world::entry(&cat, &l, k)));
+    all.extend(l.more.iter().filter(|e| e.app).cloned());
+    all.sort_by_key(|e| util::fold(&e.name));
+    let rows: Vec<Value> = all.iter().filter_map(|e| {
         let (source, name, one) = l.of(e)?;
         let mut c = cards(&l, [e]).remove(0);
         let more = json!({"version": app::short(&one.version), "newVersion": app::short(l.newer.get(&name).map_or("", |v| v)), "size": one.size, "at": one.at, "open": e.app,
@@ -145,115 +147,52 @@ fn library() -> Value {
 }
 
 /// The entry, where it would come from, and its name there.
-fn target(cat: &Catalog, l: &Local, r: &Value) -> Result<(Entry, String, String), Fault> {
+fn target(cat: &Catalog, l: &Local, r: &Value) -> Result<(Entry, Source, String), Fault> {
     let key = r["key"].as_str().unwrap_or("");
     let Some(e) = world::entry(cat, l, key) else { return fault("gone", key) };
-    let source = r["source"].as_str().filter(|s| !s.is_empty()).unwrap_or(l.best(&e)).to_string();
-    let id = match source.as_str() {
-        "system" => e.pkgs.iter().find(|p| cat.pkgs.is_empty() || cat.package(p).is_some()).cloned().unwrap_or_default(),
-        "flathub" => e.flat.clone(),
-        "aur" => e.aur.clone(),
-        _ => String::new(),
-    };
+    let source = r["source"].as_str().filter(|s| !s.is_empty()).map_or_else(|| l.best(&e), |s| Source::from(s.to_string()));
+    let id = source.id(cat, &e);
     if id.is_empty() { fault("gone", key) } else { Ok((e, source, id)) }
+}
+
+/// What is installed: the entry, where it came from, its name there, and the record.
+fn installed(cat: &Catalog, l: &Local, key: &str) -> Result<(Entry, Source, String, Installed), Fault> {
+    let found = world::entry(cat, l, key).and_then(|e| l.of(&e).map(|(source, name, one)| (e, source, name, one)));
+    found.map_or_else(|| fault("gone", key), Ok)
 }
 
 fn plan(r: &Value) -> Result<Value, Fault> {
     let (cat, l) = world::newest();
-    let said = |adds: Vec<Value>, removes: Vec<String>, download: u64, size: i64, ask: bool, f: Option<Fault>| {
-        let refuse = f.as_ref().map(util::told).unwrap_or_default();
-        let word = f.map(|f| f.word).unwrap_or_default();
-        json!({"adds": adds, "removes": removes, "download": download, "size": size, "ask": ask, "refuse": refuse, "error": word})
-    };
     if r["verb"] == "remove" {
-        let Some(e) = world::entry(&cat, &l, r["key"].as_str().unwrap_or("")) else { return fault("gone", "") };
-        let Some((source, name, one)) = l.of(&e) else { return fault("gone", "") };
-        if source == "flathub" {
-            return Ok(said(vec![], vec![], 0, -(one.size as i64), true, None));
-        }
-        if l.stays(source, &name, &one) {
-            return Ok(said(vec![], vec![], 0, 0, false, Some(Fault { word: "protected".into(), detail: String::new() })));
-        }
-        let (_, out, err) = ask(&local::helper().to_string_lossy(), &["look", &name], 30);
-        let look: Value = serde_json::from_str(out.trim()).unwrap_or_default();
-        if look["ok"] != true {
-            let word = look["error"].as_str().unwrap_or("other").to_string();
-            let detail = look["detail"].as_str().unwrap_or(&err).to_string();
-            return Ok(said(vec![], vec![], 0, 0, false, Some(Fault { word, detail })));
-        }
-        let all: Vec<String> = look["removes"].as_array().into_iter().flatten().filter_map(|n| Some(n.as_str()?.to_string())).collect();
-        let size: u64 = all.iter().filter_map(|n| l.pkgs.get(n)).map(|p| p.size).sum();
-        return Ok(said(vec![], all.into_iter().filter(|n| *n != name).collect(), 0, -(size as i64), true, None));
+        let (_, source, name, one) = installed(&cat, &l, r["key"].as_str().unwrap_or(""))?;
+        return Ok(json!(source.plan_remove(&l, &name, &one)));
     }
     let (e, source, id) = target(&cat, &l, r)?;
-    if l.stale && source != "flathub" {
-        return Ok(said(vec![], vec![], 0, 0, false, Some(Fault { word: "stale".into(), detail: String::new() })));
-    }
-    match source.as_str() {
-        "system" => {
-            let (good, out, err) = ask("pacman", &["-Sp", "--noconfirm", "--print-format", "%n", "--", &id], 30);
-            if !good {
-                let word = util::pacman(&err);
-                return Ok(said(vec![], vec![], 0, 0, false, Some(Fault { word: word.into(), detail: err })));
-            }
-            let all: Vec<_> = out.lines().filter_map(|n| cat.package(n.trim())).collect();
-            let adds = all.iter().filter(|p| p.name != id).map(|p| json!({"name": p.name, "size": p.size})).collect();
-            Ok(said(adds, vec![], all.iter().map(|p| p.download).sum(), all.iter().map(|p| p.size as i64).sum(), false, None))
-        }
-        "flathub" => {
-            let more = app::slow(&l, &e);
-            Ok(said(vec![], vec![], more.get("download").and_then(Value::as_u64).unwrap_or(0), more.get("size").and_then(Value::as_i64).unwrap_or(0), false, None))
-        }
-        _ => {
-            let p = aur::plan(&cat, &id)?;
-            let own = p.built.iter().filter(|i| i.name != id).map(|i| json!({"name": i.name, "size": 0}));
-            let needed: Vec<_> = p.needed.iter().filter_map(|n| cat.package(n)).collect();
-            let adds = own.chain(needed.iter().map(|p| json!({"name": p.name, "size": p.size}))).collect();
-            Ok(said(adds, vec![], needed.iter().map(|p| p.download).sum(), needed.iter().map(|p| p.size as i64).sum(), true, None))
-        }
-    }
+    Ok(json!(source.plan_install(&cat, &l, &e, &id)?))
 }
 
 fn change(verb: &str, r: &Value) -> Result<Value, Fault> {
-    let (cat, l) = world::newest();
-    let seen = r["seen"].as_str().unwrap_or("").to_string();
     if verb == "updateAll" {
         return Ok(json!({"job": jobs::add(None, verb, Work::All)?}));
     }
-    if verb == "install" {
+    let (cat, l) = world::newest();
+    let seen = r["seen"].as_str().unwrap_or("");
+    let (e, work) = if verb == "install" {
         let (e, source, id) = target(&cat, &l, r)?;
-        let work = match source.as_str() {
-            // Said before the password is asked for nothing
-            "system" | "aur" if l.stale => return fault("stale", ""),
-            "system" => Work::System(id),
-            "flathub" if l.remote == Remote::None => return fault("missing", "flathub"),
-            "flathub" => Work::Flat(id),
-            _ if seen.is_empty() => return fault("unseen", ""),
-            _ => Work::Aur(id, seen),
-        };
-        return Ok(json!({"job": jobs::add(Some(&e), verb, work)?}));
-    }
-    let key = r["key"].as_str().unwrap_or("");
-    let Some((e, (source, name, one))) = world::entry(&cat, &l, key).and_then(|e| Some((e.clone(), l.of(&e)?))) else { return fault("gone", key) };
-    let work = match (verb, source) {
-        ("remove", "flathub") => Work::RemoveFlat(name, r["data"] == true, one.mine),
-        ("remove", _) if l.stays(source, &name, &one) => return fault("protected", name),
-        ("remove", _) => Work::RemoveSystem(name),
-        ("update", "flathub") => Work::UpdateFlat(name, one.mine),
-        ("update", "aur") if l.stale => return fault("stale", ""),
-        ("update", "aur") if seen.is_empty() => return fault("unseen", ""),
-        ("update", "aur") => Work::Aur(name, seen),
-        // One package alone is half an update
-        _ => return fault("request", "updateAll"),
+        (e, source.install(&l, id, seen)?)
+    } else {
+        let (e, source, name, one) = installed(&cat, &l, r["key"].as_str().unwrap_or(""))?;
+        let work = if verb == "remove" { source.remove(&l, name, &one, r["data"] == true) } else { source.update(&l, name, &one, seen) };
+        (e, work?)
     };
     Ok(json!({"job": jobs::add(Some(&e), verb, work)?}))
 }
 
 fn open(key: &str) -> Result<Value, Fault> {
     let (cat, l) = world::newest();
-    let Some((e, (source, name, one))) = world::entry(&cat, &l, key).and_then(|e| Some((e.clone(), l.of(&e)?))) else { return fault("gone", key) };
+    let (e, source, name, one) = installed(&cat, &l, key)?;
     let mut args: Vec<String> = Vec::new();
-    if source == "flathub" {
+    if source == Source::Flathub {
         args.extend(["flatpak".into(), "run".into(), name]);
     } else {
         let own = [util::data().join("applications"), "/usr/local/share/applications".into(), "/usr/share/applications".into()];
@@ -327,10 +266,10 @@ fn answer(r: &Value) -> Result<Value, Fault> {
             let Some(e) = world::entry(&cat, &l, &key) else { return fault("gone", key) };
             let source = l.state(&e).1;
             let said = app::page(&cat, &l, &e, world::info(&e.aur).as_ref());
-            if source == "flathub" || source == "aur" && said["aur"].is_null() {
+            if source == Source::Flathub || source == Source::Aur && said["aur"].is_null() {
                 std::thread::spawn(move || {
                     let mut more = serde_json::Map::new();
-                    if source == "flathub" {
+                    if source == Source::Flathub {
                         more = app::slow(&l, &e);
                     } else if let Some(i) = aur::info(std::slice::from_ref(&e.aur)).ok().and_then(|mut i| i.pop()) {
                         more.insert("aur".into(), i.page());

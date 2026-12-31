@@ -1,5 +1,4 @@
 import QtQuick
-import Quickshell.Services.UPower
 import Caelestia.Config
 import Caelestia.Scheme
 import qs.components
@@ -22,16 +21,16 @@ Item {
         fontStyle: Tokens.font.icon.medium
         animate: true
         text: {
-            if (!UPower.displayDevice.isLaptopBattery) {
-                if (Power.hasProfiles && PowerProfiles.profile === PowerProfile.PowerSaver)
+            if (!Power.hasBattery) {
+                if (Power.mode === "power-saver")
                     return "energy_savings_leaf";
-                if (Power.hasProfiles && PowerProfiles.profile === PowerProfile.Performance)
+                if (Power.mode === "performance")
                     return "rocket_launch";
                 return "balance";
             }
-            return Icons.getBatteryIcon(Reserve.percent / 100, [UPowerDeviceState.Charging, UPowerDeviceState.FullyCharged, UPowerDeviceState.PendingCharge].includes(UPower.displayDevice.state));
+            return Icons.getBatteryIcon(Reserve.percent / 100, Power.charging);
         }
-        color: !UPower.onBattery || Reserve.percent > 20 ? root.colour : Colours.palette.error
+        color: !Power.onBattery || Reserve.percent > 20 ? root.colour : Colours.palette.error
         fill: 1
     }
 

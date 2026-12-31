@@ -65,7 +65,7 @@ Scope {
                 continue;
             if (!a.days?.length || a.snooze)
                 root.setAlarm(a.id, { on: Boolean(a.days?.length), snooze: 0 });
-            root.ring(a.label || root.engine.tr("Alarm"), new Date(at).toLocaleTimeString(Qt.locale(root.engine.services?.i18n?.locale || "en_US"), Locale.ShortFormat), late(at), () => root.setAlarm(a.id, { snooze: Date.now() + 540000 }));
+            root.ring(a.label || root.engine.tr("Alarm"), root.engine.services?.clock?.time(new Date(at)) ?? "", late(at), () => root.setAlarm(a.id, { snooze: Date.now() + 540000 }));
         }
         for (const t of root.timers) {
             if (!t.end || t.end > now)

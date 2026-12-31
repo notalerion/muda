@@ -1,0 +1,46 @@
+{
+  "dolphin": {
+    "name": "Files",
+    "columns": [
+      "text",
+      "size",
+      "modificationtime"
+    ],
+    "columnWidths": [],
+    "rowIcon": {},
+    "dolphinrc": {},
+    "markKeepsText": false,
+    "properties": false,
+    "likeExplorer": false,
+    "blackFolders": false
+  },
+  "explorer": {
+    "explorer": false,
+    "disk": "system",
+    "used": "text",
+    "full": "#c42b1c",
+    "menu": {
+      "pictures": false,
+      "font": 13,
+      "margin": 4,
+      "radius": 8,
+      "plateRadius": 4,
+      "buttonRadius": 4,
+      "row": 32,
+      "dark": {
+        "pane": "#242424",
+        "border": "#3a3a3a",
+        "line": "#333333",
+        "plate": "#363636",
+        "hint": "#9a9a9a"
+      },
+      "light": {
+        "pane": "#ffffff",
+        "border": "#d4d4d4",
+        "line": "#e4e4e4",
+        "plate": "#ebebeb",
+        "hint": "#666666"
+      }
+    }
+  }
+}

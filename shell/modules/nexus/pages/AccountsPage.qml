@@ -6,6 +6,7 @@ import QtQuick.Layouts
 import Caelestia.Config
 import Caelestia.I18n
 import qs.services
+import qs.utils
 import qs.modules.nexus
 import qs.modules.nexus.common
 
@@ -15,20 +16,7 @@ PageBase {
 
     readonly property var accounts: SettingsKit.services?.accounts ?? null
     readonly property var me: root.accounts?.me ?? null
-    readonly property bool can: root.accounts?.state === "on" && !root.accounts.busy
-    readonly property var fingerNames: ({
-            "right-index-finger": Tr.tr("Right index finger"),
-            "right-middle-finger": Tr.tr("Right middle finger"),
-            "right-thumb": Tr.tr("Right thumb"),
-            "left-index-finger": Tr.tr("Left index finger"),
-            "left-middle-finger": Tr.tr("Left middle finger"),
-            "left-thumb": Tr.tr("Left thumb"),
-            "right-ring-finger": Tr.tr("Right ring finger"),
-            "right-little-finger": Tr.tr("Right little finger"),
-            "left-ring-finger": Tr.tr("Left ring finger"),
-            "left-little-finger": Tr.tr("Left little finger")
-        })
-    readonly property string freeFinger: Object.keys(root.fingerNames).find(f => !(root.accounts?.fingers ?? []).includes(f)) ?? ""
+    readonly property bool can: Boolean(root.accounts?.can)
 
     title: Tr.tr("Accounts")
     Component.onCompleted: root.accounts?.refresh()
@@ -41,7 +29,7 @@ PageBase {
 
         Connections {
             function onChosen(path: string): void {
-                root.nState.newPicture = `file://${path.split("/").map(encodeURIComponent).join("/")}`;
+                root.nState.newPicture = Paths.address(path);
                 root.nState.openSubPage("accounts/PicturePage.qml");
             }
 
@@ -58,7 +46,7 @@ PageBase {
 
         NoteText {
             bad: true
-            text: root.accounts?.state === "missing" ? Tr.tr("Accounts can be changed here only with the package accountsservice, which is not there or does not run.") : Tr.tr(root.accounts?.error ?? "")
+            text: root.accounts?.trouble ?? ""
         }
 
         Group {
@@ -80,10 +68,7 @@ PageBase {
                 subtext: Tr.tr("Shown on the lock and sign-in screens")
                 maximumLength: 100
                 value: root.me?.fullName ?? ""
-                onEditingFinished: value => {
-                    if (value.trim() !== "" && value.trim() !== root.me?.fullName)
-                        root.accounts.setName(value.trim());
-                }
+                onEditingFinished: value => root.accounts.setName(value)
             }
 
             TextFieldRow {
@@ -141,7 +126,7 @@ PageBase {
                     required property string modelData
 
                     icon: "fingerprint"
-                    action: root.fingerNames[finger.modelData] ?? finger.modelData
+                    action: root.accounts.fingerNames[finger.modelData] ?? finger.modelData
                     question: Tr.tr("Press again to remove it")
                     disabled: !root.can
                     onConfirmed: root.accounts.removeFinger(finger.modelData)
@@ -149,12 +134,12 @@ PageBase {
             }
 
             RowButton {
-                visible: root.freeFinger !== ""
+                visible: Boolean(root.accounts?.freeFinger)
                 icon: "add"
-                text: Tr.tr("Add: %1").arg(root.fingerNames[root.freeFinger] ?? "")
+                text: Tr.tr("Add: %1").arg(root.accounts?.fingerNames[root.accounts.freeFinger] ?? "")
                 subtext: root.accounts?.learning ? Tr.tr("Touch the reader again and again: %1").arg(root.accounts.touches) : ""
                 disabled: !root.can
-                onClicked: root.accounts.addFinger(root.freeFinger)
+                onClicked: root.accounts.addFinger(root.accounts.freeFinger)
             }
         }
 
@@ -170,8 +155,8 @@ PageBase {
                     required property var modelData
 
                     icon: "person"
-                    text: person.modelData.fullName || person.modelData.name
-                    subtext: [person.modelData.name, person.modelData.admin ? Tr.tr("Administrator") : Tr.tr("Local account"), person.modelData.here ? Tr.tr("Signed in") : ""].filter(Boolean).join(" • ")
+                    text: root.accounts.called(person.modelData)
+                    subtext: root.accounts.about(person.modelData).join(" • ")
                     onClicked: {
                         root.nState.selectedUser = person.modelData.uid;
                         root.nState.openSubPage("accounts/UserPage.qml");

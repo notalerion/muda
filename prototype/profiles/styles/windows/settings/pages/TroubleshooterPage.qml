@@ -8,7 +8,7 @@ Page {
     id: root
 
     readonly property var care: root.services?.care ?? null
-    readonly property bool busy: ["looking", "repairing"].includes(root.care?.phase)
+    readonly property bool busy: Boolean(root.care?.busy)
 
     Component.onDestruction: root.care?.leave()
 
@@ -32,7 +32,7 @@ Page {
         PushButton {
             page: root
             primary: true
-            visible: !root.busy && (root.care?.repairable.length ?? 0) > 0 && !root.care.again
+            visible: Boolean(root.care?.mendable)
             text: root.tr("Repair")
             onClicked: root.care.repair(null)
         }

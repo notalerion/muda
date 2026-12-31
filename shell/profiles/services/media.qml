@@ -8,6 +8,17 @@ QtObject {
 
     property bool active: false
 
+    // Somebody went to another place in the song
+    signal moved()
+
+    readonly property Connections heard: Connections {
+        target: root.active ? Players.active : null
+
+        function onPositionChanged(): void {
+            root.moved();
+        }
+    }
+
     readonly property bool playing: root.active ? Boolean(Players.active?.isPlaying) : false
     readonly property string title: root.active ? (Players.active?.trackTitle ?? "") : ""
     readonly property bool there: root.playing || root.title !== ""

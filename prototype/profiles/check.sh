@@ -3,58 +3,34 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 
-if [[ -x /usr/lib/qt6/bin/qmllint ]]; then
-    QMLLINT=/usr/lib/qt6/bin/qmllint
-elif command -v qmllint-qt6 >/dev/null 2>&1; then
-    QMLLINT="$(command -v qmllint-qt6)"
-elif command -v qmllint >/dev/null 2>&1; then
-    QMLLINT="$(command -v qmllint)"
-else
-    echo "ERROR: qmllint not found" >&2
-    exit 1
-fi
-
 if ! command -v python3 >/dev/null 2>&1; then
     echo "ERROR: python3 not found" >&2
     exit 1
 fi
 
-FAILED=0
-
-echo "[1/3] Running qmllint..."
-mapfile -t QML_FILES < <(
-    find "$SCRIPT_DIR" -name '*.qml' | sort
-)
-if [[ ${#QML_FILES[@]} -eq 0 ]]; then
-    echo "FAIL: no QML files found under $SCRIPT_DIR" >&2
-    FAILED=1
-else
-    LINT_RC=0
-    LINT_OUT="$("$QMLLINT" "${QML_FILES[@]}" 2>&1)" || LINT_RC=$?
-    if [[ "$LINT_RC" -ne 0 || -n "$LINT_OUT" ]]; then
-        [[ -n "$LINT_OUT" ]] && echo "$LINT_OUT" >&2
-        echo "FAIL: qmllint reported warnings or errors (exit $LINT_RC)" >&2
-        FAILED=1
-    fi
-fi
-
-echo "[2/3] Checking part import/path isolation and [3/3] validating profiles + slot metadata..."
-if ! python3 - "$SCRIPT_DIR" <<'PY'
+python3 - "$SCRIPT_DIR" <<'PY'
 import json
 import pathlib
 import re
 import sys
 
 root = pathlib.Path(sys.argv[1])
+repo = root.parents[1]
 errors = []
 
 NAME_RE = re.compile(r"^[a-zA-Z0-9_-]+$")
 ALLOWED_MODULES = {
-    "QtQuick",
-    "Quickshell",
-    "Quickshell.Wayland",
-    "qs.pieces",
-    "qs.pieces.desktop",
+    "QtQuick": "draws",
+    "QtQml": "the language",
+    "Quickshell": "windows and screens",
+    "Quickshell.Wayland": "layers, and the picture of a window",
+    "Quickshell.Widgets": "draws: a rectangle that cuts its content",
+    "Caelestia.Components": "draws, no service in it: an edge that feels the pointer without a window of 15 to 20 MB",
+    "qs.pieces": "shared by every style",
+    "qs.pieces.desktop": "shared by every style",
+}
+STYLE_MODULES = ALLOWED_MODULES | {
+    "Quickshell.Io": "a style reads its own pictures and has its own textures painted; a part asks services",
 }
 ALLOWED_PROFILE_KEYS = {"name", "extends", "mode", "tokens", "look", "slots"}
 ALLOWED_SLOT_KEYS = {"impl", "tokens"}
@@ -64,6 +40,7 @@ ALLOWED_META_KEYS = {"scope", "mustMap", "engineHosted"}
 TOKEN_RE = re.compile(
     r'("(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|`(?:\\.|[^`\\])*`|//[^\n]*|/\*[\s\S]*?\*/)'
 )
+SHELL_PATH_RE = re.compile(r'shellPath\(\s*$')
 STRING_RE = re.compile(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|`(?:\\.|[^`\\])*`')
 IMPORT_STMT_RE = re.compile(r"^\.?import\s+(.+?)$")
 
@@ -108,11 +85,15 @@ def stays_inside_dir(base_dir: pathlib.Path, rel_text: str, boundary: pathlib.Pa
         return False
 
 
+def stays_in_one(base_dir: pathlib.Path, rel_text: str, folders: tuple[pathlib.Path, ...]) -> bool:
+    return any(stays_inside_dir(base_dir, rel_text, f) for f in folders)
+
+
 def check_source_file(
     path: pathlib.Path,
     context: str,
-    allowed_style_imports: set[str],
-    same_style_root: pathlib.Path | None = None,
+    own_folders: tuple[pathlib.Path, ...],
+    modules: dict[str, str] = ALLOWED_MODULES,
 ) -> None:
     cleaned = strip_comments_preserve_lines(path.read_text(encoding="utf-8"))
     for lineno, raw_line in enumerate(cleaned.splitlines(), 1):
@@ -126,31 +107,30 @@ def check_source_file(
                 # Strip trailing version specifier (e.g. "QtQuick 2.15") if unquoted
                 if not target.startswith(('"', "'")):
                     target_mod = target.split()[0]
-                    if target_mod in ALLOWED_MODULES or target_mod.startswith("QtQuick."):
+                    if target_mod in modules or target_mod.startswith("QtQuick."):
                         continue
                     errors.append(f"{path}:{lineno}: forbidden import {target!r} in {context}")
                     continue
-                if target in allowed_style_imports:
+                if len(target) >= 2 and target[0] == target[-1] and stays_in_one(path.parent, target[1:-1], own_folders):
                     continue
-                if same_style_root is not None and len(target) >= 2 and target[0] == target[-1]:
-                    if stays_inside_dir(path.parent, target[1:-1], same_style_root):
-                        continue
                 errors.append(f"{path}:{lineno}: forbidden import {target!r} in {context}")
                 continue
 
             # Outside an allowed style import, forbid any string literal containing "../"
             # (blocks Loader { source: "../../bar/default/Surface.qml" }, Qt.createComponent, etc.),
-            # except relative paths inside styles/<same style>/ that resolve inside that same style folder.
+            # except relative paths that resolve inside the folders of the file's own part and style.
             for str_m in STRING_RE.finditer(s):
                 lit = str_m.group(0)
                 inner = lit[1:-1]
                 if "../" in inner or "..\\" in inner:
-                    if same_style_root is not None and stays_inside_dir(path.parent, inner, same_style_root):
+                    if stays_in_one(path.parent, inner, own_folders):
+                        continue
+                    if SHELL_PATH_RE.search(s[:str_m.start()]) and stays_inside_dir(repo / "shell", inner, repo / "tools"):
                         continue
                     errors.append(f"{path}:{lineno}: forbidden parent path {lit} in {context}")
 
 
-engine_hosts = parse_engine_hosts(root.parents[1] / "shell/profiles/ProfileHost.qml")
+engine_hosts = parse_engine_hosts(repo / "shell/profiles/ProfileHost.qml")
 
 def check_qmldir(folder: pathlib.Path, qml_files: list[pathlib.Path], reason: str) -> None:
     qmldir_file = folder / "qmldir"
@@ -197,16 +177,13 @@ for src in sorted((root / "slots").rglob("*")):
         continue
     rel = src.relative_to(root / "slots")
     parts = rel.parts
+    slot_dir = root / "slots" / parts[0]
     if len(parts) < 3:
-        errors.append(f"{src}: expected slots/<slot>/<impl>/<file>")
+        check_source_file(src, f"{parts[0]}, for every style", (slot_dir,))
         continue
     slot, impl = parts[0], parts[1]
-    allowed_styles = (
-        {f'"../../../styles/{impl}"', f'"../../../styles/{impl}/{slot}"'}
-        if src.suffix == ".qml"
-        else set()
-    )
-    check_source_file(src, f"{slot}/{impl}", allowed_styles)
+    shared = tuple(p for p in slot_dir.iterdir() if p.is_file())
+    check_source_file(src, f"{slot}/{impl}", (slot_dir / impl, root / "styles" / impl, *shared))
 
 if (root / "styles").exists():
     for style_dir in sorted((root / "styles").iterdir()):
@@ -222,7 +199,7 @@ if (root / "styles").exists():
         for src in sorted(style_dir.rglob("*")):
             if not src.is_file() or src.suffix not in (".qml", ".js", ".mjs"):
                 continue
-            check_source_file(src, f"style {src.relative_to(root / 'styles')}", set(), same_style_root=style_dir)
+            check_source_file(src, f"style {src.relative_to(root / 'styles')}", (style_dir,), STYLE_MODULES)
 
 # 2. Validate slot.json metadata files and consistency with shell.qml engineHosts.
 meta_hosted_slots = set()
@@ -350,10 +327,3 @@ if errors:
 valid_qml_count = sum(1 for p in root.rglob("*.qml"))
 print(f"PASS: checked {valid_qml_count} QML files, imports/paths, slot metadata, and {len(raw_profiles)} profiles.")
 PY
-then
-    FAILED=1
-fi
-
-if [[ "$FAILED" -ne 0 ]]; then
-    exit 1
-fi

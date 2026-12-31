@@ -25,10 +25,6 @@ Page {
 
     Component.onCompleted: root.sys?.readApps?.()
 
-    function size(bytes: real): string {
-        return !(bytes > 0) ? "" : bytes >= 1e9 ? root.tr("%1 GB").arg((bytes / 1e9).toFixed(2)) : bytes >= 1e6 ? root.tr("%1 MB").arg((bytes / 1e6).toFixed(1)) : root.tr("%1 KB").arg(Math.ceil(bytes / 1e3));
-    }
-
     SearchBox {
         id: search
 
@@ -90,7 +86,7 @@ Page {
             picture: row.modelData.picture
             title: row.modelData.name
             sub: [row.fact?.version, row.fact?.date ? root.sys.dayText(row.fact.date, false) : ""].filter(Boolean).join("  |  ")
-            value: root.size(row.fact?.size ?? 0)
+            value: Size.wordsOrNone(row.fact?.size ?? 0)
 
             MenuButton {
                 page: root

@@ -65,7 +65,7 @@ LazyLoader {
 
                 LookText {
                     width: parent.width
-                    text: Tr.tr("Help to repair Muda")
+                    text: root.diag?.agreed(Tr.tr("Help to repair Muda")) ?? ""
                     font.family: Look.titleFont
                     font.pixelSize: Look.nothing ? 26 : 20
                     font.weight: Look.nothing ? Font.Black : Font.DemiBold
@@ -80,7 +80,7 @@ LazyLoader {
                 LookText {
                     width: parent.width
                     soft: true
-                    text: `${root.diag?.aloneText ?? ""} ${Tr.tr("What was sent is in Settings, Privacy, Diagnostics.")}`
+                    text: `${root.diag?.aloneText ?? ""} ${root.diag?.agreed(Tr.tr("What was sent is in Settings, Privacy, Diagnostics.")) ?? ""}`
                 }
                 LookText {
                     width: parent.width

@@ -10,8 +10,6 @@ import qs.services
 Scope {
     id: root
 
-    // Shows a dialog to choose a file: picker(title, patterns, path => ...); null when there is none
-
     // [{ family, faces, own, file }]
     property var list: []
     property bool ready: false
@@ -51,7 +49,7 @@ Scope {
     }
 
     function choose(): void {
-        NetworkSignIn.pick(Tr.tr("Select a font"), ["*.ttf", "*.otf", "*.ttc", "*.otc"], path => root.install([path]));
+        FilePick.ask(Tr.tr("Select a font"), ["*.ttf", "*.otf", "*.ttc", "*.otc"], path => root.install([path]));
     }
 
     function remove(family: string, done: var): void {

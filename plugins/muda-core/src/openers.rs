@@ -6,13 +6,12 @@
 use crate::{desktop, util};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::ExitCode;
 
 fn programs() -> BTreeMap<String, (String, Vec<String>)> {
-    let shared = util::var("XDG_DATA_DIRS").unwrap_or_else(|| "/usr/local/share:/usr/share".into());
     let mut out = BTreeMap::new();
-    for folder in std::iter::once(util::data_home()).chain(shared.split(':').map(PathBuf::from)) {
+    for folder in std::iter::once(util::data_home()).chain(util::shared_data()) {
         let folder = folder.join("applications");
         for file in desktop::files(&folder) {
             let Some(entry) = std::fs::read(&file).ok().and_then(|b| desktop::entry(&util::text(b), &['=', ':'], &['#', ';'])) else { continue };
@@ -31,9 +30,7 @@ fn programs() -> BTreeMap<String, (String, Vec<String>)> {
 
 fn keep(file: &Path, ids: &BTreeSet<&String>) -> std::io::Result<()> {
     std::fs::create_dir_all(file.parent().unwrap_or(Path::new("/")))?;
-    let fresh = file.with_file_name("openers.json.new");
-    std::fs::write(&fresh, json!(ids).to_string())?;
-    std::fs::rename(fresh, file)
+    util::replace(file, json!(ids).to_string().as_bytes(), 0o666)
 }
 
 pub fn main() -> ExitCode {
@@ -53,10 +50,8 @@ pub fn main() -> ExitCode {
         // Programs that went away stay known: an update takes them away for a moment
         let all: BTreeSet<&String> = now.keys().chain(known.iter().flatten()).collect();
         if let Err(e) = keep(&file, &all) {
-            println!("{}", json!({ "ok": false, "error": e.to_string() }));
-            return ExitCode::FAILURE;
+            return util::answer(Err(e));
         }
     }
-    println!("{}", json!({ "ok": true, "new": new }));
-    ExitCode::SUCCESS
+    util::answer(Ok::<_, String>(json!({ "ok": true, "new": new })))
 }

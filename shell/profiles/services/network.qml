@@ -23,12 +23,14 @@ Scope {
     readonly property string internet: Nmcli.connectivity
     readonly property bool online: root.connected && (root.internet === "full" || root.internet === "unknown")
     readonly property string ssid: Nmcli.active?.ssid ?? ""
+    // What a bar calls it, "" without a connection
+    readonly property string name: !root.connected ? "" : root.link === "ethernet" ? Tr.tr("Ethernet") : root.ssid || Tr.tr("Wi-Fi")
     readonly property int strength: Nmcli.active?.strength ?? 0
     readonly property bool scanning: Nmcli.scanning
 
     readonly property bool running: Nmcli.serviceRunning
     readonly property bool wifiAvailable: root.cards.some(c => c.kind === "wifi")
-    readonly property bool wifiEnabled: Nmcli.wifiEnabled && Nmcli.wifiHardwareEnabled
+    readonly property bool wifiEnabled: root.wifiProblem === ""
     // Why there is no list: service, adapter, switch, airplane, off or "" (there is one)
     readonly property string wifiProblem: {
         if (!root.running)

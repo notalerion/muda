@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
 import Quickshell
+import "../kit" as Kit
 
 Column {
     id: root
@@ -53,7 +54,7 @@ Column {
     function amount(): string {
         if (shown.type === "folder")
             return shown.items < 0 ? "" : shown.items === 1 ? tr("1 item") : tr("%1 items").arg(shown.items);
-        return shown.size >= 0 ? Qt.locale().formattedDataSize(shown.size) : "";
+        return shown.size >= 0 ? Kit.Size.words(shown.size) : "";
     }
 
     function when(): string {

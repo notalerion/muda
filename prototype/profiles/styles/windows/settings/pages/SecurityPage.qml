@@ -10,7 +10,6 @@ Page {
     readonly property var security: root.services?.security ?? null
     readonly property bool installed: Boolean(root.security?.installed)
     readonly property bool still: Boolean(root.security?.busy)
-    readonly property bool checked: Boolean(root.security?.checks)
     property string gone: ""
 
     Component.onCompleted: {
@@ -276,18 +275,17 @@ Page {
         page: root
         icon: "monitor"
         title: root.tr("Device security")
-        sub: !root.checked ? root.tr("One moment...") : root.security.checks.some(c => c.good === false) ? root.tr("Something needs your attention") : root.tr("No action needed")
+        sub: root.security?.outcome ?? ""
 
         Repeater {
             model: root.security?.checks ?? []
 
             InnerRow {
                 required property var modelData
-                readonly property var words: root.security.checkText(modelData)
 
                 page: root
-                title: words.title
-                sub: words.sub
+                title: modelData.title
+                sub: modelData.sub
 
                 Label {
                     page: root

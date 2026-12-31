@@ -61,7 +61,7 @@ void LazyListView::setSpacing(qreal spacing) {
         return;
     m_spacing = spacing;
     emit spacingChanged();
-    polish();
+    requestLayout();
 }
 
 // --- Sizing ---
@@ -81,30 +81,14 @@ qreal LazyListView::visibleHeightOf(QQuickItem* item) const {
     return delegateHeight(item);
 }
 
-// Height as currently rendered, so scrolling follows in-flight animations
-qreal LazyListView::visibleHeightAt(int index) const {
-    const auto it = m_delegates.find(index);
-    if (it != m_delegates.end() && it->item)
-        return visibleHeightOf(it->item);
-    return layoutHeightAt(index);
-}
-
-// Visual position; collapsed rows add no spacing
-qreal LazyListView::visualYAt(int index) const {
-    qreal y = 0;
-    bool hasItem = false;
-    for (int i = 0; i < index; ++i) {
-        const qreal h = visibleHeightAt(i);
-        if (h <= 0)
-            continue;
-        if (hasItem)
-            y += m_spacing;
-        hasItem = true;
-        y += h;
+sums::Stack LazyListView::visibleStack() const {
+    QVector<qreal> heights;
+    heights.reserve(m_layout.size());
+    for (int i = 0; i < static_cast<int>(m_layout.size()); ++i) {
+        auto* const item = itemAtIndex(i);
+        heights.append(item ? visibleHeightOf(item) : layoutHeightAt(i));
     }
-    if (hasItem && visibleHeightAt(index) > 0)
-        y += m_spacing;
-    return y;
+    return sums::stacked(heights, m_spacing);
 }
 
 bool LazyListView::isDelegateReady(QQuickItem* item) {
@@ -117,50 +101,16 @@ bool LazyListView::isDelegateReady(QQuickItem* item) {
 // --- Layout ---
 
 void LazyListView::relayout() {
-    updateLayoutPositions();
-    updateContentHeight();
-}
+    QVector<qreal> heights;
+    heights.reserve(m_layout.size());
+    for (int i = 0; i < static_cast<int>(m_layout.size()); ++i)
+        heights.append(layoutHeightAt(i));
+    setSpans(std::move(heights), m_spacing);
 
-// Final positions; collapsed rows add no spacing
-void LazyListView::updateLayoutPositions() {
-    qreal y = 0;
-    bool hasItem = false;
-    for (int i = 0; i < static_cast<int>(m_layout.size()); ++i) {
-        auto& record = m_layout[i];
-        record.top = y;
+    for (int i = 0; i < static_cast<int>(m_layout.size()); ++i)
+        m_layout[i].top = m_spans.tops[i];
 
-        const qreal h = layoutHeightAt(i);
-        if (h <= 0)
-            continue;
-
-        if (hasItem) {
-            y += m_spacing;
-            record.top = y;
-        }
-        hasItem = true;
-        y += h;
-    }
-
-    setLayoutHeight(y);
-}
-
-// Content height tracks actual visible heights so scrolling follows animations
-void LazyListView::updateContentHeight() {
-    const int last = static_cast<int>(m_layout.size()) - 1;
-    const qreal visY = last < 0 ? 0 : visualYAt(last) + visibleHeightAt(last);
-    setContentHeight(std::max(visY, dyingExtent()));
-}
-
-int LazyListView::spanCount() const {
-    return static_cast<int>(m_layout.size());
-}
-
-qreal LazyListView::spanTop(int span) const {
-    return m_layout[span].top;
-}
-
-qreal LazyListView::spanHeight(int span) const {
-    return layoutHeightAt(span);
+    setContentHeight(std::max(visibleStack().extent, dyingExtent()));
 }
 
 std::pair<int, int> LazyListView::itemsForSpans(int first, int last) const {
@@ -179,7 +129,7 @@ void LazyListView::viewWidthChanged(qreal newWidth, qreal oldWidth) {
 // --- Delegates ---
 
 void LazyListView::placeCreatedDelegate(DelegateEntry& entry) {
-    entry.item->setY(m_layout[entry.modelIndex].top - m_contentY);
+    entry.item->setY(m_layout[entry.modelIndex].top);
     updateLayoutY(entry.item, entry.modelIndex);
 }
 
@@ -192,7 +142,7 @@ void LazyListView::positionDelegate(DelegateEntry& entry) {
         return;
 
     // setProperty so Behaviors fire; setY bypasses them
-    entry.item->setProperty("y", m_layout[idx].top - m_contentY);
+    entry.item->setProperty("y", m_layout[idx].top);
     updateLayoutY(entry.item, idx);
 }
 
@@ -200,7 +150,7 @@ void LazyListView::positionDelegate(DelegateEntry& entry) {
 void LazyListView::updateLayoutY(QQuickItem* item, int index) {
     auto* attached = listAttachedFor(item);
     if (attached)
-        attached->setLayoutY(m_layout[index].top - m_contentY);
+        attached->setLayoutY(m_layout[index].top);
 }
 
 // Height tracking is deferred until the delegate signals ready
@@ -213,7 +163,7 @@ void LazyListView::delegateCreated(DelegateEntry& entry) {
 
     auto* item = entry.item;
     connect(attached, &LazyListViewAttached::visibleHeightChanged, this, [this] {
-        polish();
+        requestLayout();
     });
     connect(attached, &LazyViewAttached::readyChanged, this, [this, item] {
         onDelegateHeightChanged(item);
@@ -231,7 +181,7 @@ void LazyListView::onDelegateHeightChanged(QQuickItem* item) {
 void LazyListView::revealDelegate(DelegateEntry& entry, bool delayed) {
     const int idx = entry.modelIndex;
     if (delayed && idx >= 0 && idx < static_cast<int>(m_layout.size()))
-        entry.item->setY(visualYAt(idx) - m_contentY);
+        entry.item->setY(visibleStack().tops[idx]);
 
     LazyViewBase::revealDelegate(entry, delayed);
 }

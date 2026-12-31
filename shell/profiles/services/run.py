@@ -2,11 +2,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The Run box (Super+R): opens what the user typed, as the user.
 
-  run.py history        JSON: { ok, history: [...], browse: true when a file chooser is there }
+  run.py history        JSON: { ok, history: [...] }
   run.py open TEXT      an address, a file or folder, or a command: { ok, command: [...] } for the shell to
                         start; ok false when there is no such thing
   run.py remember TEXT  put it on top of the history
-  run.py browse         let the user choose a file: { ok, path }
 
 """
 
@@ -16,7 +15,6 @@ import pathlib
 import re
 import shlex
 import shutil
-import subprocess
 import sys
 
 sys.path.insert(0, os.environ.get("MUDA_MODULES_ROOT") or str(pathlib.Path(__file__).resolve().parents[3] / "modules"))
@@ -59,12 +57,6 @@ def command(text):
     return ["sh", "-c", text]
 
 
-def chooser():
-    if shutil.which("kdialog"):
-        return ["kdialog", "--getopenfilename", str(pathlib.Path.home())]
-    return ["zenity", "--file-selection"] if shutil.which("zenity") else None
-
-
 def main(action, text=""):
     text = text.strip()
     if action == "open":
@@ -74,10 +66,7 @@ def main(action, text=""):
         return {"ok": bool(found), "command": found}
     if action == "remember" and text:
         remember(text)
-    if action == "browse":
-        done = subprocess.run(chooser(), capture_output=True, text=True)
-        return {"ok": done.returncode == 0, "path": done.stdout.rstrip("\n")}
-    return {"ok": True, "history": history(), "browse": chooser() is not None}
+    return {"ok": True, "history": history()}
 
 
 if __name__ == "__main__":

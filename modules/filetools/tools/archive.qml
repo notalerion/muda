@@ -36,7 +36,7 @@ Tool {
     }
 
     function sizeText(bytes: real): string {
-        return Qt.locale().formattedDataSize(bytes, 1);
+        return Size.words(bytes);
     }
 
     function read(): void {

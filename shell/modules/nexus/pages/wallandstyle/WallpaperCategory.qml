@@ -2,11 +2,10 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
-import Quickshell
 import Caelestia.Components
 import Caelestia.Config
-import Caelestia.Models
 import Caelestia.Scheme
+import qs.pieces
 import qs.modules.look
 import qs.modules.nexus
 import qs.modules.nexus.common
@@ -36,17 +35,16 @@ PageBase {
         useCustomViewport: true
         viewport: Qt.rect(0, Math.max(0, root.flickable.contentY), width, Math.max(200, root.flickable.height))
 
-        model: ScriptModel {
-            values: Wallpapers.model.entries.filter(w => {
-                return Wallpapers.categoryFor(w) === root.nState.selectedWallpaperCategory;
-            }).sort((a, b) => a.name.localeCompare(b.name))
+        model: KeyedRows {
+            objectProp: "id"
+            rows: (SettingsKit.services?.wallpaper?.own ?? []).filter(w => w.category === root.nState.selectedWallpaperCategory).sort((a, b) => a.name.localeCompare(b.name))
         }
 
         delegate: WallItem {
-            required property FileSystemEntry modelData
+            required property var modelData
 
             radius: SettingsKit.active ? Look.radius : Tokens.rounding.largeIncreased
-            source: String(modelData?.path ?? "")
+            source: modelData?.path ?? ""
             text: modelData?.name ?? ""
             onClicked: {
                 Wallpapers.setWallpaper(modelData.path);

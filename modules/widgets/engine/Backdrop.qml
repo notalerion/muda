@@ -136,52 +136,36 @@ Variants {
             Keys.onEnterPressed: root.save()
         }
 
-        Rectangle {
+        Strip {
+            look: win.look
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.top: parent.top
             anchors.topMargin: 16
-            width: row.implicitWidth + 16
-            height: 44
-            radius: win.look.windows ? 8 : 22
-            color: win.look.over
-            border.width: 1
-            border.color: win.look.line
 
-            MouseArea {
-                anchors.fill: parent
+            Txt {
+                height: 28
+                leftPadding: 8
+                rightPadding: 12
+                verticalAlignment: Text.AlignVCenter
+                text: root.engine.tr("Drag to move, scroll to zoom")
             }
 
-            Row {
-                id: row
+            Btn {
+                text: root.engine.tr("Reset")
+                flat: true
+                onClicked: win.reset()
+            }
 
-                anchors.centerIn: parent
-                spacing: 4
+            Btn {
+                text: root.engine.tr("Cancel")
+                flat: true
+                onClicked: root.engine.adjusting = false
+            }
 
-                Txt {
-                    height: 28
-                    leftPadding: 8
-                    rightPadding: 12
-                    verticalAlignment: Text.AlignVCenter
-                    text: root.engine.tr("Drag to move, scroll to zoom")
-                }
-
-                Btn {
-                    text: root.engine.tr("Reset")
-                    flat: true
-                    onClicked: win.reset()
-                }
-
-                Btn {
-                    text: root.engine.tr("Cancel")
-                    flat: true
-                    onClicked: root.engine.adjusting = false
-                }
-
-                Btn {
-                    text: root.engine.tr("Done")
-                    main: true
-                    onClicked: root.save()
-                }
+            Btn {
+                text: root.engine.tr("Done")
+                main: true
+                onClicked: root.save()
             }
         }
     }

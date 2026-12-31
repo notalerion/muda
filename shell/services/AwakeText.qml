@@ -12,7 +12,7 @@ import qs.utils
 Singleton {
     readonly property string status: {
         if (Power.awakeUntil > 0)
-            return Tr.tr("Until %1, %2 left").arg(Tr.formatDateTime(new Date(Power.awakeUntil), Units.twelveHourClock ? "hh:mm a" : "hh:mm")).arg(left);
+            return Tr.tr("Until %1, %2 left").arg(Tr.formatDateTime(new Date(Power.awakeUntil), Units.twelveHourClock ? "hh:mm a" : "hh:mm")).arg(Power.awakeLeft);
         if (Power.byHand)
             return Tr.tr("Until you turn it off");
         if (Power.awakeProgram !== "")
@@ -21,11 +21,6 @@ Singleton {
             return Tr.tr("Not at this battery level");
         // What happens without it: with no time set anywhere, turning it on would change nothing
         return Power.times.some(t => Power.plan[t] > 0) ? Tr.tr("Off: rests when unused") : Tr.tr("Already always on");
-    }
-    // "42m", "1:05", "" without an end
-    readonly property string left: {
-        const m = Power.awakeMinutes;
-        return m < 0 ? "" : m < 60 ? `${m}m` : `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}`;
     }
     readonly property var times: [
         {

@@ -75,12 +75,9 @@ PageBase {
                     page: root
                     icon: "language"
                     label: Tr.tr("Layout of this keyboard")
-                    choices: [{ text: Tr.tr("As the system"), value: "" }, ...(root.layouts?.all ?? []).map(l => ({ text: l.name, value: `${l.layout}:${l.variant}` }))]
-                    value: {
-                        const own = root.dk?.ownLayouts[root.board];
-                        return own ? `${own.layout}:${own.variant}` : "";
-                    }
-                    onPicked: value => root.dk.setLayout(root.board, ...(value ? value.split(":") : ["", ""]))
+                    choices: [{ text: Tr.tr("As the system"), value: "" }, ...(root.dk?.layoutChoices ?? [])]
+                    value: root.dk?.layoutOf(root.board) ?? ""
+                    onPicked: value => root.dk.setLayout(root.board, value)
                 }
             }
 
@@ -135,7 +132,7 @@ PageBase {
                         disabled: modelData.by === "kernel"
                         icon: modelData.chosen ? "edit" : modelData.by === "kernel" ? "lock" : "keyboard"
                         text: modelData.name
-                        subtext: [root.dk.describe(modelData.job), root.dk.note(modelData)].filter(Boolean).join("\n")
+                        subtext: root.dk.facts(modelData).join("\n")
                         onClicked: root.dk.edit(modelData.board, modelData.code)
                     }
                 }
@@ -170,7 +167,7 @@ PageBase {
             ChoiceRow {
                 label: Tr.tr("This key should")
                 fallbackText: Tr.tr("Choose")
-                choices: (root.dk?.kinds ?? []).map(k => ({ text: k.name, value: k.id }))
+                choices: root.dk?.kindChoices ?? []
                 value: root.dk?.kind
                 onPicked: value => root.dk.setKind(value)
             }
@@ -185,7 +182,7 @@ PageBase {
                     required property int index
 
                     label: `${step.index + 1}. ${root.dk.describe(step.modelData)}`
-                    actions: [{ text: Tr.tr("Remove"), run: () => root.dk.setSteps(root.dk.steps.filter((s, i) => i !== step.index)) }]
+                    actions: [{ text: Tr.tr("Remove"), run: () => root.dk.dropStep(step.index) }]
                 }
             }
 
@@ -193,9 +190,9 @@ PageBase {
                 visible: root.several
                 label: Tr.tr("Then")
                 fallbackText: Tr.tr("Add")
-                choices: [...(root.dk?.kinds ?? []).filter(k => k.id !== "macro" && k.id !== "nothing").map(k => ({ text: k.name, value: k.id })), { text: Tr.tr("Wait a moment"), value: "wait" }]
+                choices: root.dk?.stepChoices ?? []
                 value: root.dk?.stepKind
-                onPicked: value => value === "wait" ? root.dk.choose({ do: "wait", ms: 300 }) : root.dk.stepKind = value
+                onPicked: value => root.dk.chooseStep(value)
             }
 
             Repeater {
@@ -205,9 +202,9 @@ PageBase {
                     page: root
                     label: Tr.tr("What")
                     fallbackText: Tr.tr("Choose")
-                    choices: (root.dk?.actions ?? []).map(a => ({ text: `${a.group}: ${a.name}`, value: a.id }))
+                    choices: root.dk?.actionChoices ?? []
                     value: root.several ? "" : root.key?.job?.id ?? ""
-                    onPicked: value => root.dk.choose({ do: "action", id: value })
+                    onPicked: value => root.dk.chooseAction(value)
                 }
             }
 
@@ -218,9 +215,9 @@ PageBase {
                     page: root
                     label: Tr.tr("Program")
                     fallbackText: Tr.tr("Choose")
-                    choices: (root.dk?.programs ?? []).map(p => ({ text: p.name, value: p.id }))
+                    choices: root.dk?.programChoices ?? []
                     value: root.several ? "" : root.key?.job?.app ?? ""
-                    onPicked: value => root.dk.choose({ do: "program", app: value, name: root.dk.programs.find(p => p.id === value)?.name ?? "" })
+                    onPicked: value => root.dk.chooseProgram(value)
                 }
             }
 
@@ -248,10 +245,7 @@ PageBase {
                 icon: "undo"
                 text: Tr.tr("As it was")
                 subtext: Tr.tr("Forget your choice for this key")
-                onClicked: {
-                    root.dk.reset(root.key.board, root.key.code);
-                    root.dk.close();
-                }
+                onClicked: root.dk.undoEdited()
             }
 
             RowButton {

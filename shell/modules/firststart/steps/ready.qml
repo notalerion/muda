@@ -31,7 +31,7 @@ Column {
         }
     }
     LookText {
-        visible: page.start.programsText !== ""
+        visible: page.start.service.programsText !== ""
         width: parent.width
         topPadding: 8
         soft: true
@@ -39,6 +39,6 @@ Column {
         maximumLineCount: 3
         elide: Text.ElideRight
         color: page.start.service.error ? Look.bad : Look.subfg
-        text: Tr.tr("Programs: %1").arg(page.start.programsText)
+        text: Tr.tr("Programs: %1").arg(page.start.service.programsText)
     }
 }

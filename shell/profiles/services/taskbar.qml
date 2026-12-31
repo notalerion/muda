@@ -135,6 +135,7 @@ QtObject {
         })
 
     // From Services.qml
+    property var clock: null
     property var wm: null
     property var wallpaper: null
     property var apps: null
@@ -219,6 +220,23 @@ QtObject {
         root.restore(next);
     }
 
+    function showsOn(screenName: string): bool {
+        return !root.get("hiddenScreens").includes(screenName);
+    }
+
+    function setShownOn(screenName: string, on: bool): void {
+        const others = root.get("hiddenScreens").filter(n => n !== screenName);
+        root.set("hiddenScreens", on ? others : [...others, screenName]);
+    }
+
+    function isOnlyOn(screenName: string): bool {
+        return root.showsOn(screenName) && !Quickshell.screens.some(s => s.name !== screenName && root.showsOn(s.name));
+    }
+
+    function screenText(screen: var): string {
+        return screen.model ? `${screen.model} (${screen.name})` : screen.name;
+    }
+
     function touched(group: string): bool {
         return root.groups[group].some(k => k in root.stored);
     }
@@ -240,6 +258,18 @@ QtObject {
     function windowsOn(screenName: string): var {
         const desk = root.wm?.activeWorkspaceFor?.(screenName);
         return (root.wm?.toplevels ?? []).filter(t => t && !t.isMinimized && t.monitor === screenName && (desk === undefined || t.workspaceId === desk));
+    }
+
+    // "Program · title" of the window in use on this screen, else of one that is seen there
+    function titleOn(screenName: string): string {
+        const open = (root.wm?.toplevels ?? []).filter(w => !w.isMinimized);
+        const desk = root.wm?.activeWorkspaceFor(screenName);
+        const shown = open.find(w => w.activated && (!w.monitor || w.monitor === screenName)) ?? open.find(w => w.workspaceId === desk);
+        if (!shown)
+            return "";
+        const title = shown.title.trim();
+        const program = shown.appId ? root.programOf(shown.appId, true).name : "";
+        return program && title && title.toLowerCase() !== program.toLowerCase() ? `${program} · ${title}` : title || program;
     }
 
     // A minimised window has left its desktop: it stays in the bar, the way back to it
@@ -499,8 +529,7 @@ QtObject {
     // --- Clock -----------------------------------------------------------------------------------
 
     function timeText(date: date, seconds: bool): string {
-        const s = seconds ? ":ss" : "";
-        return Qt.formatTime(date, root.get("hours12") ? `h:mm${s} AP` : `HH:mm${s}`);
+        return (seconds ? root.clock?.timeWithSeconds(date) : root.clock?.time(date)) ?? "";
     }
 
     function dateText(date: date, locale: var): string {

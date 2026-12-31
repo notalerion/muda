@@ -16,7 +16,7 @@ launch() {
     done
     export QT_QUICK_CONTROLS_STYLE=Basic
     export QML_IMPORT_PATH=$kit/../../../build/prefix/lib/qt6/qml${QML_IMPORT_PATH:+:$QML_IMPORT_PATH}
-    exec setsid -f qs "$@" >/dev/null 2>&1
+    exec setsid -f qs --no-detailed-logs "$@" >/dev/null 2>&1
 }
 
 one_window() {

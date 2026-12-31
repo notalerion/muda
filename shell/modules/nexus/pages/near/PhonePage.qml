@@ -7,6 +7,7 @@ import Caelestia.Config
 import Caelestia.I18n
 import qs.modules.nexus
 import qs.modules.nexus.common
+import qs.pieces
 
 // One phone: a switch for each thing it may do
 PageBase {
@@ -56,7 +57,10 @@ PageBase {
         }
 
         Repeater {
-            model: root.rows
+            model: KeyedRows {
+                objectProp: "key"
+                rows: root.rows
+            }
 
             ToggleRow {
                 required property var modelData

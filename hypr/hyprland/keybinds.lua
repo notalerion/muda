@@ -65,22 +65,19 @@ local ABOUT = {
     kbProject = "System|Choose the screens", kbWallpaper = "System|Choose the wallpaper", kbShortcuts = "System|All shortcuts",
     kbMagnifyMore = "Accessibility|Magnifier: larger", kbMagnifyLess = "Accessibility|Magnifier: smaller", kbMagnifyOff = "Accessibility|Magnifier: off",
 }
-local function about(keybinds)
-    for name, text in pairs(ABOUT) do
-        if keybinds ~= nil and vars[name] == keybinds then
-            return text
-        end
-    end
+local about = {}
+for name, text in pairs(ABOUT) do
+    if vars[name] ~= nil then about[vars[name]] = text end
 end
 
 local function create_bind(keybinds, action, flags, text)
-    text = text or about(keybinds)
+    text = text or keybinds and about[keybinds]
     local get_flags = type(flags) == "function" and flags or function()
         return flags
     end
 
     for _, key in ipairs(flatten_keybinds(keybinds)) do
-        own_binds[#own_binds + 1] = { key = key, bind = keymap.bind(key, action, get_flags(key), text or about(key)) }
+        own_binds[#own_binds + 1] = { key = key, bind = keymap.bind(key, action, get_flags(key), text or about[key]) }
     end
 end
 

@@ -1,4 +1,5 @@
 import QtQuick
+import qs.pieces
 
 QtObject {
     property bool selecting
@@ -10,7 +11,7 @@ QtObject {
     property point start
     property point end
 
-    readonly property rect rect: Qt.rect(Math.min(start.x, end.x), Math.min(start.y, end.y), Math.abs(start.x - end.x), Math.abs(start.y - end.y))
+    readonly property rect rect: Snip.between(start, end)
 
     signal cancelled
 

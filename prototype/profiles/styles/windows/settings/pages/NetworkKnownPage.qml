@@ -2,6 +2,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import qs.pieces
 
 Page {
     id: root
@@ -90,7 +91,10 @@ Page {
     }
 
     Repeater {
-        model: root.net?.known ?? []
+        model: KeyedRows {
+            objectProp: "uuid"
+            rows: root.net?.known ?? []
+        }
 
         Column {
             id: saved

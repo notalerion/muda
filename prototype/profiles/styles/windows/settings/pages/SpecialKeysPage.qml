@@ -79,21 +79,15 @@ Page {
         icon: "globe"
         title: root.tr("Layout of this keyboard")
         choices: {
-            const own = root.dk?.ownLayouts[root.board];
-            const used = root.layouts?.list ?? [];
-            const text = l => root.layouts.all.find(a => a.layout === l.layout && a.variant === l.variant)?.name ?? l.layout;
-            const some = [...used, ...(own && !used.some(l => l.layout === own.layout && l.variant === own.variant) ? [own] : [])];
-            return [{ text: root.tr("As the system"), value: "" }, ...some.map(l => ({ text: text(l), value: `${l.layout}:${l.variant}` })), { text: root.tr("Another one"), value: "more" }];
+            const near = [...(root.layouts?.list ?? []).map(l => root.dk.layoutCode(l)), root.dk?.layoutOf(root.board)];
+            return [{ text: root.tr("As the system"), value: "" }, ...(root.dk?.layoutChoices ?? []).filter(l => near.includes(l.value)), { text: root.tr("Another one"), value: "more" }];
         }
-        value: {
-            const own = root.dk?.ownLayouts[root.board];
-            return own ? `${own.layout}:${own.variant}` : "";
-        }
+        value: root.dk?.layoutOf(root.board) ?? ""
         onPicked: value => {
             if (value === "more")
-                chooser.ask(root.tr("Layout of this keyboard"), root.layouts.all.map(l => ({ text: l.name, value: `${l.layout}:${l.variant}` })), v => root.dk.setLayout(root.board, ...v.split(":")));
+                chooser.ask(root.tr("Layout of this keyboard"), root.dk.layoutChoices, v => root.dk.setLayout(root.board, v));
             else
-                root.dk.setLayout(root.board, ...(value ? value.split(":") : ["", ""]));
+                root.dk.setLayout(root.board, value);
         }
     }
     SwitchRow {
@@ -238,7 +232,7 @@ Page {
             page: root
             textFormat: Text.PlainText
             elide: Text.ElideRight
-            text: [root.dk?.describe(root.key?.job) ?? "", root.key ? root.dk.note(root.key) : ""].filter(Boolean).join(". ")
+            text: root.dk?.facts(root.key).join(". ") ?? ""
         }
         PushButton {
             x: parent.width - width
@@ -261,7 +255,7 @@ Page {
         visible: root.key !== null
         title: root.tr("This key should")
         otherText: root.tr("Choose")
-        choices: (root.dk?.kinds ?? []).map(k => ({ text: k.name, value: k.id }))
+        choices: root.dk?.kindChoices ?? []
         value: root.dk?.kind ?? ""
         onPicked: value => root.dk.setKind(value)
     }
@@ -275,7 +269,7 @@ Page {
             page: root
             title: `${index + 1}. ${root.dk.describe(modelData)}`
             button: root.tr("Remove")
-            onPressed: root.dk.setSteps(root.dk.steps.filter((s, i) => i !== index))
+            onPressed: root.dk.dropStep(index)
         }
     }
     ComboRow {
@@ -283,9 +277,9 @@ Page {
         visible: root.key !== null && (root.dk?.several ?? false)
         title: root.tr("Then")
         otherText: root.tr("Add")
-        choices: [...(root.dk?.kinds ?? []).filter(k => k.id !== "macro" && k.id !== "nothing").map(k => ({ text: k.name, value: k.id })), { text: root.tr("Wait a moment"), value: "wait" }]
+        choices: root.dk?.stepChoices ?? []
         value: root.dk?.stepKind ?? ""
-        onPicked: value => value === "wait" ? root.dk.choose({ do: "wait", ms: 300 }) : root.dk.stepKind = value
+        onPicked: value => root.dk.chooseStep(value)
     }
     ButtonRow {
         page: root
@@ -295,9 +289,9 @@ Page {
         button: root.tr("Choose")
         onPressed: {
             if (root.dk.asked === "program")
-                chooser.ask(root.tr("Program"), root.dk.programs.map(p => ({ text: p.name, value: p.id })), v => root.dk.choose({ do: "program", app: v, name: root.dk.programs.find(p => p.id === v)?.name ?? "" }));
+                chooser.ask(root.tr("Program"), root.dk.programChoices, v => root.dk.chooseProgram(v));
             else
-                chooser.ask(root.tr("What"), root.dk.actions.map(a => ({ text: `${a.group}: ${a.name}`, value: a.id })), v => root.dk.choose({ do: "action", id: v }));
+                chooser.ask(root.tr("What"), root.dk.actionChoices, v => root.dk.chooseAction(v));
         }
     }
     ButtonRow {
@@ -341,10 +335,7 @@ Page {
             page: root
             visible: root.key?.chosen ?? false
             text: root.tr("As it was")
-            onClicked: {
-                root.dk.reset(root.key.board, root.key.code);
-                root.dk.close();
-            }
+            onClicked: root.dk.undoEdited()
         }
         PushButton {
             page: root

@@ -206,6 +206,6 @@ Item {
         w: root.w
         shadow: false
         tone: "#000000"
-        text: Qt.formatTime(now.date, "HH:mm")
+        text: root.w.clockText(now.date)
     }
 }

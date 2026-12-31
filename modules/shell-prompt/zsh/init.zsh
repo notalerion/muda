@@ -162,6 +162,16 @@ if (( $+commands[bat] )); then
     alias batp='bat --paging=auto'
 fi
 
+# REPLY is the worn style, or the one it extends, whichever has its file in folder $1 with the ending $2; else "default"
+_muda_style_with() {
+    local worn="${MUDA_PROFILE:-}" extends="" ap="$_MUDA_CFG_DIR/active-profile"
+    [[ -n "$worn" || ! -r "$ap" ]] || { IFS= read -r worn; IFS= read -r extends } < "$ap" 2>/dev/null
+    for REPLY in "$worn" "$extends"; do
+        [[ -n "$REPLY" && -z "${REPLY//[A-Za-z0-9_-]/}" && -r "$1/$REPLY.$2" ]] && return 0
+    done
+    REPLY="default"
+}
+
 # Profile-aware fastfetch wrapper (original remains available as `command fastfetch`).
 # When the generated fetch config is already cached and fresh, invoke `fastfetch` directly (1 fork instead of 7).
 typeset -g _MUDA_FETCH_RUN=""
@@ -173,11 +183,9 @@ fi
 if [[ -n "$_MUDA_FETCH_RUN" ]]; then
     fastfetch() {
         if [[ -r "$_MUDA_FETCH_RUN" ]]; then
-            local fdir="${_MUDA_FETCH_RUN:h}" prof="${MUDA_PROFILE:-}"
-            if [[ -z "$prof" && -r "$_MUDA_CFG_DIR/active-profile" ]]; then
-                IFS= read -r prof < "$_MUDA_CFG_DIR/active-profile" 2>/dev/null || prof=""
-            fi
-            [[ -n "$prof" && -z "${prof//[a-z0-9_-]/}" && -f "$fdir/configs/$prof.json" ]] || prof="default"
+            local REPLY fdir="${_MUDA_FETCH_RUN:h}"
+            _muda_style_with "$fdir/configs" json
+            local prof="$REPLY"
             local base="$fdir/configs/$prof.json" sfile="$_MUDA_CFG_DIR/fetch/settings.json"
             local ccfg="$_MUDA_CACHE_DIR/fetch/$prof.json" smark="$_MUDA_CACHE_DIR/fetch/.$prof.has-settings"
             if [[ -r "$ccfg" && ! "$base" -nt "$ccfg" && ! "$_MUDA_FETCH_RUN" -nt "$ccfg" ]]; then
@@ -308,13 +316,6 @@ _muda_p10k() {
     return 0
 }
 
-_muda_detect_profile() {
-    local p="${MUDA_PROFILE:-}" ap="$_MUDA_CFG_DIR/active-profile"
-    [[ -n "$p" || ! -r "$ap" ]] || IFS= read -r p < "$ap" 2>/dev/null
-    # A style is known by its file in prompts/
-    if [[ -n "$p" && -z "${p//[a-z0-9_-]/}" && -r "$_MUDA_ZSH_DIR/prompts/$p.zsh" ]]; then REPLY="$p"; else REPLY="default"; fi
-}
-
 _muda_preexec() {
     _MUDA_CMD_START="${EPOCHREALTIME:-}"
 }
@@ -344,7 +345,7 @@ _muda_precmd() {
     fi
 
     local REPLY
-    _muda_detect_profile
+    _muda_style_with "$_MUDA_ZSH_DIR/prompts" zsh
     if [[ "$REPLY" != "$_MUDA_LOADED_PROMPT" ]]; then
         local pfile="$_MUDA_ZSH_DIR/prompts/${REPLY}.zsh"
         [[ -r "$pfile" ]] || pfile="$_MUDA_ZSH_DIR/prompts/default.zsh"
@@ -384,7 +385,7 @@ if [[ -n "${MUDA_FETCH_SHOWN:-}" && -o zle && -d "${XDG_RUNTIME_DIR:-}" ]] && ((
     typeset -g _MUDA_UNUSED="$XDG_RUNTIME_DIR/muda-unused-shells/$$"
     _muda_restyle() {
         local REPLY
-        _muda_detect_profile
+        _muda_style_with "$_MUDA_ZSH_DIR/prompts" zsh
         [[ -e "$_MUDA_UNUSED" && "$REPLY" != "$_MUDA_LOADED_PROMPT" ]] || return 0
         # The window may change its size meanwhile, and zsh draws the prompt again: not one that is half taken down
         (( $+functions[_muda_prompt_leave] )) && _muda_prompt_leave

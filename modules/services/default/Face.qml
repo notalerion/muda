@@ -248,6 +248,13 @@ FocusScope {
         }
     }
 
+    component Leave: Press {
+        look: face.look
+        icon: "close"
+        says: face.model.tr("Close")
+        onClicked: Qt.quit()
+    }
+
     // --- Right ---
 
     Rectangle {
@@ -284,7 +291,7 @@ FocusScope {
                     Search {
                         id: topSearch
 
-                        width: parent.width - 2 * 48 - 16
+                        width: parent.width - 3 * 48 - 24
                         look: face.look
                         hint: face.model.tr("Search")
                         text: face.model.query
@@ -311,15 +318,28 @@ FocusScope {
                         chosen: face.model.portsShown
                         onClicked: face.visit("ports")
                     }
+
+                    Leave {
+                        implicitHeight: 48
+                    }
                 }
 
-                Words {
+                Row {
                     visible: face.wide
                     width: parent.width
-                    look: face.look
-                    font.pixelSize: 28
-                    text: face.model.portsShown ? face.model.tr("Open ports") : face.model.kind ? face.model.kindNames[face.model.kind] : face.model.tr("Services")
-                    Accessible.role: Accessible.Heading
+
+                    Words {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: parent.width - leave.width
+                        look: face.look
+                        font.pixelSize: 28
+                        text: face.model.portsShown ? face.model.tr("Open ports") : face.model.kind ? face.model.kindNames[face.model.kind] : face.model.tr("Services")
+                        Accessible.role: Accessible.Heading
+                    }
+
+                    Leave {
+                        id: leave
+                    }
                 }
 
                 Row {

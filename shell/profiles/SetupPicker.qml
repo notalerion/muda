@@ -313,11 +313,11 @@ Column {
                     model: root.setups?.parts ?? []
 
                     delegate: Chip {
-                        required property string modelData
+                        required property var modelData
 
-                        text: root.setups.partNames[modelData]
-                        on: root.worn?.parts.includes(modelData) ?? false
-                        onPicked: root.setups.setPart(root.setups.current, modelData, !on)
+                        text: modelData.name
+                        on: root.worn?.parts.includes(modelData.key) ?? false
+                        onPicked: root.setups.setPart(root.setups.current, modelData.key, !on)
                     }
                 }
             }

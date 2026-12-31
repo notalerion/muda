@@ -1607,7 +1607,7 @@ class TestModuleLifecycleWithStandInSystemctl(TempEnvTestCase):
         entry_missing = self._module_entry(run_checks=False)
         self.assertEqual(entry_missing["state"], "off")
         self.assertIn("wl-paste", entry_missing["missingNeeds"])
-        res_need = modules_engine.cmd_enable("shared-input", False, "windows", "dark", {})
+        res_need = modules_engine.cmd_enable("shared-input", False, modules_engine.Worn("windows", "dark", {}))
         self.assertFalse(res_need["ok"])
         self.assertIn("wl-paste", res_need["error"])
 
@@ -1617,7 +1617,7 @@ class TestModuleLifecycleWithStandInSystemctl(TempEnvTestCase):
         os.chmod(wl_bin, 0o755)
 
         # 2. Enable with no confirmed peer fails with clear reason and leaves units off.
-        res_nopeer = modules_engine.cmd_enable("shared-input", False, "windows", "dark", {})
+        res_nopeer = modules_engine.cmd_enable("shared-input", False, modules_engine.Worn("windows", "dark", {}))
         self.assertFalse(res_nopeer["ok"])
         self.assertIn("no confirmed peer", res_nopeer["error"])
         self.assertFalse(self._read_sc()["active"].get("muda-lan-mouse.service", False))
@@ -1633,7 +1633,7 @@ class TestModuleLifecycleWithStandInSystemctl(TempEnvTestCase):
             "confirmed": True,
         }
         units.do_set({"enabled": False, "role": "both", "peers": [peer]}, restart=False)
-        res_en = modules_engine.cmd_enable("shared-input", False, "windows", "dark", {})
+        res_en = modules_engine.cmd_enable("shared-input", False, modules_engine.Worn("windows", "dark", {}))
         self.assertTrue(res_en["ok"], res_en)
         self.assertTrue(units.units_installed())
         self.assertTrue(self._read_sc()["active"].get("muda-lan-mouse.service"))
@@ -1647,11 +1647,11 @@ class TestModuleLifecycleWithStandInSystemctl(TempEnvTestCase):
         # 4. Changing role ("both" -> "receive"), port, and clipboard via modules_engine updates
         # shared-input.toml AND lan-mouse/config.toml, preserves peers, and restarts running muda-lan-mouse!
         restarts_before = self._read_sc().get("restarts", 0)
-        res_role = modules_engine.cmd_set_setting("shared-input", "role", "receive", "windows", "dark", {}, "")
+        res_role = modules_engine.cmd_set_setting("shared-input", "role", "receive", modules_engine.Worn("windows", "dark", {}), "")
         self.assertTrue(res_role["ok"], res_role)
-        res_port = modules_engine.cmd_set_setting("shared-input", "port", 4255, "windows", "dark", {}, "")
+        res_port = modules_engine.cmd_set_setting("shared-input", "port", 4255, modules_engine.Worn("windows", "dark", {}), "")
         self.assertTrue(res_port["ok"], res_port)
-        res_clip = modules_engine.cmd_set_setting("shared-input", "clipboard", False, "windows", "dark", {}, "")
+        res_clip = modules_engine.cmd_set_setting("shared-input", "clipboard", False, modules_engine.Worn("windows", "dark", {}), "")
         self.assertTrue(res_clip["ok"], res_clip)
 
         self.assertGreater(self._read_sc().get("restarts", 0), restarts_before)
@@ -1679,14 +1679,14 @@ class TestModuleLifecycleWithStandInSystemctl(TempEnvTestCase):
         sc["active"]["muda-shared-input.service"] = True
         sc["stuck_active"] = True
         self._write_sc(sc)
-        res_stuck = modules_engine.cmd_disable("shared-input", "windows", "dark", {})
+        res_stuck = modules_engine.cmd_disable("shared-input", modules_engine.Worn("windows", "dark", {}))
         self.assertFalse(res_stuck["ok"], "disable must fail when a unit stays active")
         self.assertIn("still active", res_stuck["error"])
 
         # 6. Normal disable stops both units, removes our unit files, sets enabled = false, preserves peers, and check passes.
         sc["stuck_active"] = False
         self._write_sc(sc)
-        res_dis = modules_engine.cmd_disable("shared-input", "windows", "dark", {})
+        res_dis = modules_engine.cmd_disable("shared-input", modules_engine.Worn("windows", "dark", {}))
         self.assertTrue(res_dis["ok"], res_dis)
         sc_after = self._read_sc()
         self.assertFalse(sc_after["active"].get("muda-lan-mouse.service", False))

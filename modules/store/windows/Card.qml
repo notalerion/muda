@@ -43,7 +43,7 @@ Rectangle {
         width: 68
         height: 68
         radius: 6
-        color: root.ui.dark ? "#0dffffff" : "#ffffff"
+        color: root.ui.look.shade("tile", "#0dffffff", "#ffffff")
         border.color: root.ui.cardStroke
 
         AppIcon {

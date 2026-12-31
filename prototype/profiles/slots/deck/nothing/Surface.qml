@@ -4,7 +4,6 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
-import Quickshell.Hyprland
 import Caelestia.Components
 import qs.pieces
 import "../../../styles/nothing"
@@ -17,15 +16,11 @@ GlyphPanel {
 
     readonly property var known: ["clock", "weather", "perf", "net", "media"]
     readonly property var parts: (root.services?.taskbar?.get("deck") ?? root.known).filter(id => root.known.includes(id))
-    readonly property bool fullscreen: Hyprland.monitorFor(root.screen)?.activeWorkspace?.hasFullscreen ?? false
+    readonly property bool fullscreen: root.services?.wm?.fullscreenOn(root.screenName) ?? false
     readonly property bool wantsPointer: root.committed && !root.open && !root.fullscreen && root.parts.length > 0
         && root.services?.taskbar?.get("deckHover") === true
 
-    readonly property int barWidth: {
-        const options = root.services?.taskbar;
-        const thickness = { small: 52, large: 76 }[options?.get("height")] ?? 64;
-        return ["left", "right"].includes(Theme.barAt) ? thickness + (options?.get("margin") ?? 14) : 0;
-    }
+    readonly property int barWidth: Theme.barAt !== "top" && Theme.barOn(root.screenName) ? Theme.barThickness(undefined) + Theme.barMargin : 0
 
     readonly property DeckView deck: root.picture as DeckView
     readonly property bool atLeft: root.deck?.beside === true && Theme.barAt === "left"

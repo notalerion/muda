@@ -147,8 +147,8 @@ Item {
             leftPadding: 8
             topPadding: 8
             color: root.ui.text
-            selectionColor: "#0078d4"
-            selectedTextColor: "#ffffff"
+            selectionColor: root.ui.look.ownGround ? root.ui.look.accentColor : "#0078d4"
+            selectedTextColor: root.ui.look.ownGround ? root.ui.look.accentInk : "#ffffff"
             font.family: root.ui.options.font || root.ui.mono
             font.pixelSize: Math.max(4, Math.round(root.ui.options.size * 4 / 3 * root.zoom))
             tabStopDistance: metrics.advanceWidth * 8
@@ -179,18 +179,7 @@ Item {
     Menu {
         id: context
 
-        readonly property bool some: area.selectedText.length > 0
-
         ui: root.ui
-        entries: [
-            { text: root.ui.tr("Undo"), key: "Ctrl+Z", off: !area.canUndo, act: () => area.undo() },
-            null,
-            { text: root.ui.tr("Cut"), key: "Ctrl+X", off: !some, act: () => area.cut() },
-            { text: root.ui.tr("Copy"), key: "Ctrl+C", off: !some, act: () => area.copy() },
-            { text: root.ui.tr("Paste"), key: "Ctrl+V", off: !area.canPaste, act: () => area.paste() },
-            { text: root.ui.tr("Delete"), key: "Del", off: !some, act: () => area.remove(area.selectionStart, area.selectionEnd) },
-            null,
-            { text: root.ui.tr("Select all"), key: "Ctrl+A", act: () => area.selectAll() }
-        ]
+        entries: [...root.ui.textActs, null, root.ui.allOfIt]
     }
 }

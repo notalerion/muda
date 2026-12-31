@@ -6,6 +6,7 @@ import QtQuick.Layouts
 import Caelestia.Config
 import Caelestia.I18n
 import Caelestia.Scheme
+import qs.pieces
 import qs.components
 import qs.modules.nexus
 import qs.modules.nexus.common
@@ -48,13 +49,16 @@ PageBase {
                 visible: (root.hw?.fans.modes.length ?? 0) > 0
                 label: Tr.tr("Mode")
                 subtext: root.hw?.fans.own ? Tr.tr("Fans and power together") : Tr.tr("The power mode of the system; the fans follow it")
-                choices: (root.hw?.fans.modes ?? []).map(m => ({ text: root.hw.modeNames[m], value: m }))
+                choices: root.hw?.fanChoices ?? []
                 value: root.mode
                 onPicked: value => root.hw.setFanMode(value)
             }
 
             Repeater {
-                model: [...(root.hw?.fans.temps ?? []).map(t => ({ icon: "device_thermostat", name: Tr.tr(t.name), value: `${t.degrees} °C` })), ...(root.hw?.fans.fans ?? []).map(f => ({ icon: "mode_fan", name: root.hw.fanName(f.name), value: Tr.tr("%1 rpm").arg(f.rpm) }))]
+                model: KeyedRows {
+                    objectProp: "name"
+                    rows: [...(root.hw?.fans.temps ?? []).map(t => ({ icon: "device_thermostat", name: Tr.tr(t.name), value: `${t.degrees} °C` })), ...(root.hw?.fans.fans ?? []).map(f => ({ icon: "mode_fan", name: root.hw.fanName(f.name), value: Tr.tr("%1 rpm").arg(f.rpm) }))]
+                }
 
                 InfoRow {
                     required property var modelData

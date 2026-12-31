@@ -6,6 +6,8 @@ import QtQuick
 import Quickshell
 import "../kit"
 import "engine.js" as Engine
+import "kinds.js" as Kinds
+import "units.js" as Units
 
 FocusScope {
     id: root
@@ -17,28 +19,17 @@ FocusScope {
     property var chosen: [0, 1]
     property var rates: null            // Rates.qml, for the currencies
     readonly property bool money: kind === "currency"
-    readonly property var units: money ? rates?.units ?? [] : Engine.UNITS[kind] ?? []
+    readonly property var units: money ? rates?.units ?? [] : Units.UNITS[kind] ?? []
+    readonly property var keys: Kinds.converterKeys(kind === "temperature")
     readonly property string point: Qt.locale().decimalPoint
-    readonly property string other: units.length ? Engine.convertText(kind, chosen[active], chosen[1 - active], typed, money ? units : null) : "0"
+    readonly property string other: units.length ? Units.convertText(kind, chosen[active], chosen[1 - active], typed, money ? units : null) : "0"
 
     function pretty(text: string): string {
-        const m = text.match(/^(-?)(\d+)(.*)$/);
-        return m ? m[1] + m[2].replace(/\B(?=(\d{3})+$)/g, Qt.locale().groupSeparator) + m[3].replace(".", root.point) : text;
+        return Engine.grouped(text, root.point, Qt.locale().groupSeparator);
     }
 
     function press(key: string): void {
-        let t = root.typed;
-        if (key === "CE")
-            t = "0";
-        else if (key === "back")
-            t = t.length > 1 && t !== "-0" ? t.slice(0, -1) : "0";
-        else if (key === "±")
-            t = t[0] === "-" ? t.slice(1) : t === "0" ? t : "-" + t;
-        else if (key === ".")
-            t = t.includes(".") ? t : t + ".";
-        else if (t.replace(/[-.]/g, "").length < 15)
-            t = t === "0" ? key : t + key;
-        root.typed = t === "-" ? "0" : t;
+        root.typed = Units.typed(root.typed, key);
     }
 
     // The rates may come after the page is shown
@@ -50,15 +41,15 @@ FocusScope {
 
     onUnitsChanged: start()
     onKindChanged: {
-        const first = { "volume-unit": [4, 0], "length": [6, 3], "weight": [7, 10], "temperature": [0, 1], "energy": [4, 2], "area": [6, 2], "speed": [2, 4], "time": [4, 3], "power": [1, 2], "data": [12, 13], "pressure": [0, 1], "angle": [0, 1] };
-        root.chosen = first[kind] ?? [0, 1];
+        root.chosen = Units.FIRST_PAIR[kind] ?? [0, 1];
         root.start();
         root.typed = "0";
         root.active = 0;
     }
 
     Keys.onPressed: event => {
-        const key = event.key === Qt.Key_Backspace ? "back" : event.key === Qt.Key_Escape || event.key === Qt.Key_Delete ? "CE" : /^[0-9]$/.test(event.text) ? event.text : /^[.,]$/.test(event.text) ? "." : event.text === "-" && root.kind === "temperature" ? "±" : "";
+        const typed = event.text === "-" ? "±" : Kinds.keyFor("", event.key, event.text);
+        const key = typed === "clear" ? "CE" : root.keys.includes(typed) ? typed : "";
         if (key)
             root.press(key);
         event.accepted = key !== "";
@@ -130,7 +121,7 @@ FocusScope {
             if (!r)
                 return "";
             const u = root.units, a = root.chosen[root.active], b = root.chosen[1 - root.active];
-            const pair = u.length ? `1 ${u[a][2]} = ${root.pretty(Engine.convertText("currency", a, b, "1", u).replace(/\.00$/, ""))} ${u[b][2]}` : "";
+            const pair = u.length ? `1 ${u[a][2]} = ${root.pretty(Units.convertText("currency", a, b, "1", u).replace(/\.00$/, ""))} ${u[b][2]}` : "";
             const day = r.day ? root.ui.tr("Rates of %1, European Central Bank").arg(new Date(`${r.day}T12:00`).toLocaleDateString(Qt.locale(), Locale.ShortFormat)) : "";
             return [pair, r.busy && !r.day ? root.ui.tr("Fetching the rates…") : r.failed && !r.day ? root.ui.tr("The rates could not be fetched.") : day].filter(t => t).join("\n");
         }
@@ -150,36 +141,17 @@ FocusScope {
         }
     }
 
-    Grid {
-        id: grid
-
-        readonly property var keys: ["", "CE", "back", "7", "8", "9", "4", "5", "6", "1", "2", "3", root.kind === "temperature" ? "±" : "", "0", "."]
-
+    KeyGrid {
         x: 4
         y: root.money ? 244 : 192
         width: parent.width - 8
         height: parent.height - y - 4
         columns: 3
-        spacing: 2
-
-        Repeater {
-            model: grid.keys
-
-            Key {
-                required property string modelData
-
-                ui: root.ui
-                width: (grid.width - 4) / 3
-                height: (grid.height - 8) / 5
-                opacity: modelData ? 1 : 0
-                enabled: modelData !== ""
-                number: /^[0-9.±]$/.test(modelData)
-                size: number ? 18 : 14
-                icon: modelData === "back" ? "backspace" : ""
-                text: modelData === "." ? root.point : modelData === "±" ? "+/−" : modelData
-                onClicked: root.press(modelData)
-            }
-        }
+        ui: root.ui
+        digits: 18
+        point: root.point
+        keys: root.keys
+        onPressed: key => root.press(key)
     }
 
     MouseArea {

@@ -6,6 +6,7 @@ import QtQuick
 import QtQuick.Layouts
 import Caelestia.Config
 import Caelestia.I18n
+import qs.pieces
 import qs.utils
 import qs.modules.nexus
 import qs.modules.nexus.common
@@ -107,11 +108,14 @@ PageBase {
             }
 
             Repeater {
-                model: root.own.length
+                model: KeyedRows {
+                    objectProp: "id"
+                    rows: root.own
+                }
 
                 InfoRow {
-                    required property int index
-                    readonly property var device: root.own[index] ?? ({})
+                    required property var modelData
+                    readonly property var device: modelData
 
                     icon: Icons.getBluetoothIcon(device.icon ?? "")
                     label: device.name || Tr.tr("Unknown device")
@@ -142,11 +146,14 @@ PageBase {
             }
 
             Repeater {
-                model: root.around.length
+                model: KeyedRows {
+                    objectProp: "id"
+                    rows: root.around
+                }
 
                 InfoRow {
-                    required property int index
-                    readonly property var device: root.around[index] ?? ({})
+                    required property var modelData
+                    readonly property var device: modelData
 
                     icon: Icons.getBluetoothIcon(device.icon ?? "")
                     label: device.name ?? ""

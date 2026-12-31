@@ -212,7 +212,7 @@ Item {
             }
 
             StyledText {
-                text: Tr.tr("No lyrics found")
+                text: Lyrics.state === Lyrics.Failed ? Tr.tr("Could not ask for lyrics") : Tr.tr("No lyrics found")
                 color: Colours.palette.onSurfaceVariant
                 font: Tokens.font.title.medium
             }

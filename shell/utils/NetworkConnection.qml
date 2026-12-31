@@ -4,13 +4,12 @@ import QtQuick
 import qs.services
 
 QtObject {
-    function handleConnect(network, onPasswordNeeded): void {
+    function handleConnect(ssid: string, onPasswordNeeded: var): void {
         // School or company: user name and password in a window of its own
-        if (network.security.includes("802.1X") && !Nmcli.savedProfile(network.ssid)) {
-            NetworkSignIn.show(network.ssid, "", false);
+        if (Nmcli.networks.find(n => n.ssid === ssid)?.security.includes("802.1X") && !Nmcli.savedProfile(ssid)) {
+            NetworkSignIn.show(ssid, "", false);
             return;
         }
-        const ssid = network.ssid;
         Nmcli.joinWifi(ssid, "", result => {
             if (result.needsPassword)
                 onPasswordNeeded?.();

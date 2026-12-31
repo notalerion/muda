@@ -32,13 +32,15 @@ Rectangle {
             return root.ui.accentColor;
         if (root.flat)
             return p && enabled ? root.ui.pressed : h && enabled ? root.ui.hover : "transparent";
-        if (root.ui.dark)
-            return p ? (root.number ? "#323232" : "#282828") : h ? (root.number ? "#323232" : "#3b3b3b") : root.number ? "#3b3b3b" : "#323232";
-        return p ? "#f5f5f5" : h ? (root.number ? "#f9f9f9" : "#f3f3f3") : root.number ? "#ffffff" : "#f9f9f9";
+        const [night, day] = p ? [root.number ? "#323232" : "#282828", "#f5f5f5"]
+            : h ? (root.number ? ["#323232", "#f9f9f9"] : ["#3b3b3b", "#f3f3f3"])
+            : root.number ? ["#3b3b3b", "#ffffff"] : ["#323232", "#f9f9f9"];
+        return root.ui.look.shade("control", night, day);
     }
-    opacity: root.blue ? (mouse.pressed || lit ? 0.8 : mouse.containsMouse ? 0.9 : 1) : 1
+    readonly property real pressure: root.blue ? (mouse.pressed || lit ? 0.8 : mouse.containsMouse ? 0.9 : 1) : 1
+    opacity: root.pressure
     border.width: flat || blue ? 0 : 1
-    border.color: ui.dark ? "#0fffffff" : "#e8e8e8"
+    border.color: ui.look.shade("stroke", "#0fffffff", "#e8e8e8")
 
     Rectangle {     // the lower edge is darker
         visible: !root.flat && !root.blue && !root.ui.dark
@@ -46,7 +48,7 @@ Rectangle {
         x: 2
         width: parent.width - 4
         height: 1
-        color: "#d2d2d2"
+        color: root.ui.look.shade("stroke", "#d2d2d2", "#d2d2d2")
     }
 
     Row {

@@ -14,25 +14,15 @@ WKeyPanel {
 
     slot: "shortcuts"
     side: "middle"
-    onOpenChanged: {
-        if (root.open)
-            root.source.refresh();
-        else if (root.source.waiting !== "")
-            root.source.wait("");
-    }
 
     card: Rectangle {
         id: panel
 
-        readonly property var found: {
-            const found = Find.find(root.source.list, search.text, e => `${root.tr(e.text)} ${e.keys.join(" ")}`);
-            const out = [];
-            for (const group of root.source.groups) {
-                const own = found.filter(e => e.group === group);
-                if (own.length > 0)
-                    out.push({ title: group }, ...own);
-            }
-            return out;
+        readonly property ShortcutChoice choice: ShortcutChoice {
+            source: root.source
+            open: root.open
+            tr: root.tr
+            typed: search.text
         }
 
         implicitWidth: Math.min(720, root.width - 32)
@@ -42,18 +32,13 @@ WKeyPanel {
         color: Looks.colors.bgPanelBody
         Component.onCompleted: search.forceActiveFocus()
 
-        Keys.onPressed: event => {
-            if (root.source.waiting !== "") {
-                root.source.pressed(event);
-                event.accepted = true;
-            }
-        }
+        Keys.onPressed: event => panel.choice.press(event)
 
         // While waiting, the search box must not take the key
         Item {
             id: catcher
 
-            focus: root.source.waiting !== ""
+            focus: panel.choice.waiting
             onFocusChanged: {
                 if (!catcher.focus)
                     search.forceActiveFocus();
@@ -112,41 +97,36 @@ WKeyPanel {
             clip: true
             spacing: 3
             boundsBehavior: Flickable.StopAtBounds
-            model: panel.found
+            model: panel.choice.model
 
             delegate: Rectangle {
                 id: row
 
                 required property var modelData
-                required property int index
-                // A second key for the same thing: its name stands once
-                readonly property bool more: !row.heading && panel.found[row.index - 1]?.text === row.modelData.text
-                readonly property bool heading: row.modelData.title !== undefined
-                readonly property bool waiting: !row.heading && root.source.waiting === row.modelData.id
 
                 width: ListView.view.width
-                height: row.heading ? 44 : row.modelData.twin ? 66 : 48
+                height: row.modelData.heading ? 44 : row.modelData.note !== "" ? 66 : 48
                 radius: Looks.radius.medium
-                color: row.heading ? "transparent" : area.pressed ? Looks.colors.bg2Active : area.containsMouse || row.waiting ? Looks.colors.bg2Hover : Looks.colors.bg2
-                border.width: row.heading ? 0 : 1
+                color: row.modelData.heading ? "transparent" : area.pressed ? Looks.colors.bg2Active : area.containsMouse || row.modelData.asks !== "" ? Looks.colors.bg2Hover : Looks.colors.bg2
+                border.width: row.modelData.heading ? 0 : 1
                 border.color: Looks.colors.bg2Border
 
                 WText {
-                    x: row.heading ? 2 : 16
-                    y: row.heading ? 18 : 24 - height / 2
+                    x: row.modelData.heading ? 2 : 16
+                    y: row.modelData.heading ? 18 : 24 - height / 2
                     width: parent.width - keys.width - 80
                     elide: Text.ElideRight
-                    text: row.more ? root.tr("or") : root.tr(row.heading ? row.modelData.title : row.modelData.text)
-                    color: row.more ? Looks.colors.subfg : Looks.colors.fg
+                    text: row.modelData.text
+                    color: row.modelData.more ? Looks.colors.subfg : Looks.colors.fg
                     font.pixelSize: 14
-                    font.weight: row.heading ? Looks.font.weight.strong : Looks.font.weight.regular
+                    font.weight: row.modelData.heading ? Looks.font.weight.strong : Looks.font.weight.regular
                 }
 
                 WText {
                     x: 16
                     y: 40
-                    visible: !row.heading && Boolean(row.modelData.twin)
-                    text: root.tr("Also on this key: %1").replace("%1", row.modelData.twin === "?" ? root.tr("another program") : root.tr(row.modelData.twin ?? ""))
+                    visible: row.modelData.note !== ""
+                    text: row.modelData.note
                     color: Looks.dark ? "#ff99a4" : "#c42b1c"
                 }
 
@@ -154,11 +134,11 @@ WKeyPanel {
                     id: area
 
                     anchors.fill: parent
-                    enabled: !row.heading
+                    enabled: !row.modelData.heading
                     hoverEnabled: true
                     onClicked: {
-                        root.source.wait(row.waiting ? "" : row.modelData.id);
-                        if (root.source.waiting !== "")
+                        panel.choice.choose(row.modelData.id);
+                        if (panel.choice.waiting)
                             catcher.forceActiveFocus();
                     }
                 }
@@ -169,7 +149,7 @@ WKeyPanel {
                     y: 8
                     implicitWidth: 32
                     implicitHeight: 32
-                    visible: !row.heading && Boolean(row.modelData.changed)
+                    visible: row.modelData.changed
                     iconName: "arrow-counterclockwise"
                     iconSize: 16
                     onClicked: root.source.reset(row.modelData.id)
@@ -188,15 +168,15 @@ WKeyPanel {
                     spacing: 4
 
                     WText {
-                        visible: row.waiting
+                        visible: row.modelData.asks !== ""
                         height: 28
                         verticalAlignment: Text.AlignVCenter
-                        text: root.tr("Press the new keys")
+                        text: row.modelData.asks
                         color: Looks.colors.accentText
                     }
 
                     Repeater {
-                        model: row.heading || row.waiting ? [] : row.modelData.keys.length > 0 ? row.modelData.keys : ["–"]
+                        model: row.modelData.keys
 
                         Rectangle {
                             id: cap

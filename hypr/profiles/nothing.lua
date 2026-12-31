@@ -42,7 +42,13 @@ return {
             shadow_inactive = "rgba(0000000d)",
         },
         bar = {
-            dots             = true,
+            dot_glyphs       = true,
+            button_width     = 24,
+            button_margin    = 8,
+            button_plate     = 18,
+            icon_size        = 0,
+            content_padding  = 14,
+            title_drop       = 1,
             buttons_on_hover = true,
             bar_height       = TITLEBAR_HEIGHT,
             bar_text_size    = 14, -- the dots of Ndot fall on whole pixels

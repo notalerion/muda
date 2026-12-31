@@ -41,21 +41,20 @@ Column {
     Column {
         id: list
 
-        // As the steps of muda-install are called
-        readonly property var ids: ["verify", "disks", "copy", "drivers", "account", "start"]
+        readonly property int now: app.jobs.findIndex(s => s.id === app.doing)
 
         topPadding: 26
         spacing: 13
 
         Repeater {
-            model: ["Checking the USB", "Preparing the disk", "Copying the system", "Drivers and programs for this PC", "Your account", "Start menu"]
+            model: app.jobs
 
             Row {
                 id: line
 
                 required property int index
-                required property string modelData
-                readonly property int ahead: index - list.ids.indexOf(app.doing)
+                required property var modelData
+                readonly property int ahead: index - list.now
 
                 spacing: 12
 
@@ -80,7 +79,7 @@ Column {
                     }
                 }
                 Words {
-                    text: T.tr(line.modelData)
+                    text: T.tr(line.modelData.text)
                     color: line.ahead > 0 ? "#6e6e73" : line.ahead === 0 ? "#ffffff" : "#b9b9bc"
                     font.pixelSize: 16
                 }

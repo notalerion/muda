@@ -15,6 +15,7 @@ Stage {
     signal closed
 
     readonly property var service: root.services.wallpaper
+    readonly property var choice: root.service.choice.createObject(root)
     readonly property var options: root.services.taskbar
     readonly property string screenName: root.screen?.name ?? ""
     readonly property bool upright: root.height > root.width
@@ -22,19 +23,12 @@ Stage {
 
     readonly property var looks: ["dots", "vivid", "mono", "color"]
     readonly property var shapes: ["", "landscape", "portrait"]
+    readonly property bool several: Quickshell.screens.length > 1
     readonly property string own: ""
-    readonly property string live: {
-        const path = root.service.forScreen(root.screenName);
-        return root.service.isShipped(path) ? root.own : path;
-    }
-    readonly property var folders: ["", ...root.service.groups]
-
-    property string query: ""
-    property string folder: ""
-    property string shape: ""
-    readonly property var files: root.service.find(root.query, root.folder, root.shape).map(e => e.path)
-    readonly property bool searching: root.query !== "" || root.folder !== "" || root.shape !== ""
-    readonly property var list: [...(root.searching ? [] : [root.own]), ...(root.searching || root.live === root.own || root.files.includes(root.live) ? [] : [root.live]), ...root.files]
+    readonly property string live: root.service.isShipped(root.choice.live) ? root.own : root.choice.live
+    readonly property var folders: ["", ...root.choice.groups]
+    readonly property var files: root.choice.found.map(e => e.path)
+    readonly property var list: [...(root.choice.narrowed ? [] : [root.own]), ...(root.choice.narrowed || root.live === root.own || root.files.includes(root.live) ? [] : [root.live]), ...root.files]
 
     property string pick: root.own
     readonly property int sel: Math.max(0, root.list.indexOf(root.pick))
@@ -42,7 +36,6 @@ Stage {
     property string look: "dots"
     property int pitch: 10
     property int bright: 85
-    property bool onlyHere: false
     readonly property bool dimmable: root.look !== "color"
 
     function tr(text: string): string {
@@ -72,7 +65,7 @@ Stage {
         root.options.set("wallPitch", root.pitch);
         root.options.set("wallBright", root.bright);
         const path = root.pick === root.own ? root.service.shipped : root.pick;
-        if (root.onlyHere)
+        if (root.choice.onlyHere)
             root.service.setWallpaper(path, root.screenName, true);
         else
             root.service.wearEverywhere(path);
@@ -115,7 +108,8 @@ Stage {
         root.look = root.options.get("wallLook");
         root.pitch = root.options.get("wallPitch");
         root.bright = root.options.get("wallBright");
-        root.onlyHere = Quickshell.screens.length > 1 && root.service.hasScreenOverride(root.screenName);
+        root.choice.begin(root.screenName);
+        root.choice.onlyHere = root.several && root.choice.hasOwn;
         root.pick = root.live;
         root.view = root.live;
         settle.stop();
@@ -142,8 +136,8 @@ Stage {
             root.pitch = Math.max(4, Math.min(32, root.pitch + (up ? 1 : -1)));
         else if (event.key === Qt.Key_R)
             root.go(Math.floor(Math.random() * root.list.length) - root.sel);
-        else if (event.key === Qt.Key_S && Quickshell.screens.length > 1)
-            root.onlyHere = !root.onlyHere;
+        else if (event.key === Qt.Key_S && root.several)
+            root.choice.onlyHere = !root.choice.onlyHere;
         else if (event.key === Qt.Key_Slash || event.key === Qt.Key_F && event.modifiers & Qt.ControlModifier)
             search.input.forceActiveFocus();
         else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
@@ -252,7 +246,7 @@ Stage {
             width: 440
             input.focus: false
             hint: root.tr("search")
-            onTextChanged: root.query = text
+            onTextChanged: root.choice.query = text
             Keys.onPressed: event => {
                 event.accepted = true;
                 if (event.key === Qt.Key_Escape)
@@ -274,11 +268,11 @@ Stage {
 
         Pick {
             x: (controls.width - width) * controls.side
-            visible: Quickshell.screens.length > 1
+            visible: root.several
             label: root.tr("for")
             opts: [root.tr("all"), root.screenName]
-            cur: root.onlyHere ? 1 : 0
-            onPicked: index => root.onlyHere = index === 1
+            cur: root.choice.onlyHere ? 1 : 0
+            onPicked: index => root.choice.onlyHere = index === 1
         }
         Pick {
             x: (controls.width - width) * controls.side
@@ -319,14 +313,14 @@ Stage {
             }
             Chip {
                 visible: root.folders.length > 1
-                text: root.folder || root.tr("all folders")
-                on: root.folder !== ""
-                onTapped: root.folder = root.next(root.folders, root.folder, 1)
+                text: root.choice.group || root.tr("all folders")
+                on: root.choice.group !== ""
+                onTapped: root.choice.group = root.next(root.folders, root.choice.group, 1)
             }
             Chip {
-                text: root.tr(root.shape || "any ratio")
-                on: root.shape !== ""
-                onTapped: root.shape = root.next(root.shapes, root.shape, 1)
+                text: root.tr(root.choice.shape || "any ratio")
+                on: root.choice.shape !== ""
+                onTapped: root.choice.shape = root.next(root.shapes, root.choice.shape, 1)
             }
             Chip {
                 visible: root.service.offered.length > 0
@@ -422,7 +416,7 @@ Stage {
         Lb { text: root.tr("↑↓ dot size") }
         Lb { text: root.tr("shift ↑↓ light") }
         Lb { text: root.tr("/ search") }
-        Lb { visible: Quickshell.screens.length > 1; text: root.tr("s screen") }
+        Lb { visible: root.several; text: root.tr("s screen") }
         Lb { text: root.tr("↵ set"); Tap { ring: false; activeFocusOnTab: false; onTapped: root.apply() } }
         Lb { text: root.tr("esc back"); Tap { ring: false; activeFocusOnTab: false; onTapped: root.closed() } }
     }

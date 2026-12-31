@@ -85,6 +85,15 @@ Scope {
         snipProc.createObject(root, { command: ["python3", root._snip, "copy", file] });
     }
 
+    // One that was taken elsewhere: into the folder of screenshots and the clipboard like ours, `file` itself goes
+    function keepPicture(file: string): void {
+        snipProc.createObject(root, { command: ["python3", root._snip, "keep", file] });
+    }
+
+    function sayNotTaken(): void {
+        notices.tell("The screenshot could not be taken", "", "camera-photo", { app: "Snipping Tool" });
+    }
+
     // points: the outline of a freeform snip inside the area, [[x, y], ...]
     function screenshotArea(x, y, w, h, edit, points) {
         const geom = formatGeometry(x, y, w, h);
@@ -232,7 +241,7 @@ Scope {
     readonly property bool recording: root.ownRecording || root.obs.recording
     readonly property bool paused: root.ownRecording ? Recorder.paused : root.obs.paused
     readonly property int recordSeconds: root.ownRecording ? Recorder.elapsed : root.obs.recording ? root.obsSeconds : 0
-    readonly property string recordTime: root.clock(root.recordSeconds)
+    readonly property string recordTime: Days.clock(root.recordSeconds)
     // What is recorded, from the countdown to the end: { target, area, screen }, null when nothing is
     property var job: null
     // Qt.rect of the whole desktop, or null for a whole screen
@@ -265,11 +274,6 @@ Scope {
                 console.warn(`[capture] record.json: ${e}`);
             }
         }
-    }
-
-    function clock(seconds: int): string {
-        const rest = `${Math.floor(seconds / 60) % 60}:${String(seconds % 60).padStart(2, "0")}`;
-        return seconds < 3600 ? rest : `${Math.floor(seconds / 3600)}:${rest.padStart(5, "0")}`;
     }
 
     function countTime(): void {
@@ -466,7 +470,7 @@ Scope {
         if (root.obs.recording)
             out.push({ name: "OBS", time: root.ownRecording ? "" : root.recordTime, stop: () => root.obs.order("stop", "") });
         if (root.obs.streaming)
-            out.push({ name: "OBS (live)", time: root.clock(root.streamSeconds), stop: () => root.obs.order("stream", "") });
+            out.push({ name: "OBS (live)", time: Days.clock(root.streamSeconds), stop: () => root.obs.order("stream", "") });
         if (root.replaying)
             out.push({ name: root.useObs ? "OBS (replay)" : "Last 30 seconds", time: "", stop: () => root.toggleReplay() });
         const seen = [];

@@ -4,10 +4,10 @@ import QtQuick
 import Quickshell
 import Caelestia.Config
 import Caelestia.Scheme
+import qs.pieces
 import qs.components.controls
 import qs.modules.launcher.items
 import qs.modules.nexus
-import qs.pieces
 
 PathView {
     id: root
@@ -17,6 +17,7 @@ PathView {
     required property var panels
     required property var content
 
+    readonly property bool showsTyped: true
     property string searched: ""
     property string chosen: ""
 
@@ -49,22 +50,23 @@ PathView {
         return visible;
     }
 
-    model: ScriptModel {
+    model: KeyedRows {
         id: scriptModel
 
         readonly property string search: root.search.text.split(" ").slice(1).join(" ")
 
-        values: [...Find.likest(Wallpapers.model.entries, search, w => w.relativePath), ...(SettingsKit.services?.wallpaper?.searchBrought(search) ?? []).filter(w => !w.offered)]
-        onValuesChanged: {
+        objectProp: "id"
+        rows: (SettingsKit.services?.wallpaper?.search(search) ?? []).filter(w => !w.offered)
+        onPlacedChanged: {
             // A file that comes or goes leaves the choice where it is
             const kept = search === root.searched ? root.chosen : "";
             root.searched = search;
-            const index = values.findIndex(w => w.path === (kept || Wallpapers.currentCommitted));
+            const index = placed.findIndex(w => w.path === (kept || Wallpapers.currentCommitted));
             root.currentIndex = search && !kept ? 0 : index;
         }
     }
 
-    Component.onCompleted: currentIndex = scriptModel.values.findIndex(w => w.path === Wallpapers.currentCommitted)
+    Component.onCompleted: currentIndex = scriptModel.placed.findIndex(w => w.path === Wallpapers.currentCommitted)
     Component.onDestruction: {
         Wallpapers.reset();
         Colours.reset();
@@ -77,7 +79,7 @@ PathView {
     }
 
     function keep(): void {
-        root.chosen = scriptModel.values[root.currentIndex]?.path ?? "";
+        root.chosen = scriptModel.placed[root.currentIndex]?.path ?? "";
     }
 
     // Short, so that a click right after the wheel meets a list at rest

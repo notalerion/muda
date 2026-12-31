@@ -6,13 +6,12 @@ import Caelestia.Config
 import Caelestia.Scheme
 import qs.components
 import qs.components.controls
-import qs.modules.nexus
 import qs.modules.nexus.common
 
-ConnectedRect {
+KitRow {
     id: root
 
-    property alias label: label.text
+    property alias label: words.text
     property string subtext
     property string value
     property alias placeholderText: input.placeholderText
@@ -24,8 +23,7 @@ ConnectedRect {
     property bool secret
     readonly property alias field: input
 
-    readonly property bool useKit: kitLoader.used
-    readonly property string text: root.useKit ? String(kitLoader.item?.currentText ?? "") : input.text
+    readonly property string text: root.useKit ? String(root.kitItem?.currentText ?? "") : input.text
 
     signal valueEdited(value: string)
     signal editingFinished(value: string)
@@ -33,38 +31,28 @@ ConnectedRect {
 
     function clear(): void {
         input.clear();
-        if (kitLoader.item && typeof kitLoader.item.clear === "function")
-            kitLoader.item.clear();
+        if (root.kitItem && typeof root.kitItem.clear === "function")
+            root.kitItem.clear();
     }
 
     function write(words: string): void {
-        (kitLoader.item?.input ?? input).text = words;
+        (root.kitItem?.input ?? input).text = words;
     }
 
     function takeKeys(): void {
-        (kitLoader.item?.input ?? input).forceActiveFocus();
+        (root.kitItem?.input ?? input).forceActiveFocus();
     }
 
     Component.onDestruction: {
-        const cur = root.useKit && kitLoader.item && kitLoader.item.currentText !== undefined
-            ? String(kitLoader.item.currentText)
+        const cur = root.useKit && root.kitItem && root.kitItem.currentText !== undefined
+            ? String(root.kitItem.currentText)
             : input.text;
         if (!root.secret && value !== cur)
             editingFinished(cur);
     }
 
-    useKitChrome: root.useKit
-    Layout.fillWidth: true
-    implicitHeight: root.useKit
-        ? kitLoader.implicitHeight
-        : (rowLayout.implicitHeight + Tokens.padding.medium + Math.max(0, Tokens.padding.large - input.verticalPadding) * 2)
-
-    KitLoader {
-        id: kitLoader
-
-        row: root
-        name: "TextFieldRow"
-    }
+    kitName: "TextFieldRow"
+    plainHeight: (rowLayout.implicitHeight + Tokens.padding.medium + Math.max(0, Tokens.padding.large - input.verticalPadding) * 2)
 
     RowLayout {
         id: rowLayout
@@ -77,27 +65,14 @@ ConnectedRect {
         anchors.rightMargin: Tokens.padding.largeIncreased
         spacing: Tokens.spacing.medium
 
-        ColumnLayout {
-            Layout.fillWidth: true
-            spacing: 0
+        RowWords {
+            id: words
 
-            StyledText {
-                id: label
+            readonly property bool wrong: input.isError && root.errorText !== ""
 
-                Layout.fillWidth: true
-                font: Tokens.font.body.small
-                elide: Text.ElideRight
-            }
-
-            StyledText {
-                Layout.fillWidth: true
-                visible: root.subtext
-                text: input.isError && root.errorText ? root.errorText : root.subtext
-                color: input.isError && root.errorText ? Colours.palette.error : Colours.palette.onSurfaceVariant
-                font: Tokens.font.label.small
-                elide: Text.ElideRight
-                animate: root.errorText
-            }
+            subtext: root.subtext && words.wrong ? root.errorText : root.subtext
+            subLabel.color: words.wrong ? Colours.palette.error : Colours.palette.onSurfaceVariant
+            subLabel.animate: root.errorText !== ""
         }
 
         StyledTextField {

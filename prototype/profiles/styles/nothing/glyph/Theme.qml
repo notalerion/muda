@@ -57,7 +57,7 @@ Singleton {
     readonly property list<string> looks: ["dots", "mono", "color", "vivid"]
     readonly property QtObject state: QtObject {
         readonly property bool light: root.light
-        readonly property bool clock24: root.services?.taskbar?.get("hours12") !== true
+        readonly property bool clock24: root.services?.clock?.twelve !== true
         readonly property bool dnd: root.services?.notifications?.dnd === true
         readonly property int corners: 100
         readonly property string barAt: root.barAt
@@ -66,6 +66,16 @@ Singleton {
         readonly property int wallBright: root.services?.taskbar?.get("wallBright") ?? 100
     }
     readonly property string barAt: root.services?.taskbar?.get("barAt") ?? "left"
+    readonly property bool barDocked: root.services?.taskbar?.get("shape") === "full"
+    readonly property int barMargin: root.barDocked ? 0 : root.services?.taskbar?.get("margin") ?? 14
+
+    // usual: what the profile file says for the size in the middle
+    function barThickness(usual: var): int {
+        return ({ small: 52, large: 76 })[root.services?.taskbar?.get("height")] ?? Number(usual ?? 64);
+    }
+    function barOn(screenName: string): bool {
+        return root.services?.taskbar?.showsOn(screenName) ?? true;
+    }
 
     function fade(c: color, a: real): color {
         return Qt.rgba(c.r, c.g, c.b, a);
@@ -90,8 +100,7 @@ Singleton {
         return root.lum(c) > 0.18 ? "#000000" : "#ffffff";
     }
     function hh(d: date): string {
-        const h = d.getHours();
-        return root.state.clock24 ? String(h).padStart(2, "0") : String(h % 12 || 12);
+        return root.services?.clock?.hour(d) ?? "";
     }
     function url(p: string): string {
         return p.startsWith("/") ? "file://" + p.split("/").map(encodeURIComponent).join("/") : p;

@@ -8,7 +8,7 @@ import qs.components
 import qs.components.controls
 
 // A row of round choices, all of them in sight. choices: [{ text, value }]
-ConnectedRect {
+KitRow {
     id: root
 
     property string label
@@ -18,25 +18,16 @@ ConnectedRect {
 
     readonly property var menuItems: root.choices
     readonly property var active: root.choices.find(c => c.value === root.value) ?? null
-    readonly property bool useKit: kitLoader.used
 
     signal picked(value: var)
     signal selected(item: var)
 
     onSelected: item => root.picked(item.value)
-    useKitChrome: root.useKit
-    z: kitLoader.item?.expanded ? 10 : 0
+    z: root.kitItem?.expanded ? 10 : 0
 
-    Layout.fillWidth: true
-    implicitHeight: root.useKit ? kitLoader.implicitHeight : body.implicitHeight + Tokens.padding.medium * 2
+    kitName: "SelectRow"
+    plainHeight: body.implicitHeight + Tokens.padding.medium * 2
     opacity: root.enabled || root.useKit ? 1 : 0.5
-
-    KitLoader {
-        id: kitLoader
-
-        row: root
-        name: "SelectRow"
-    }
 
     ColumnLayout {
         id: body

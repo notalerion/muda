@@ -55,6 +55,16 @@ class Worn(NamedTuple):
     profile: str = ""
     mode: str = "dark"
     tokens: dict[str, Any] | None = None
+    extends: str = ""
+
+    @property
+    def styles(self) -> list[str]:
+        """The worn style, then the one it extends. "default" is Caelestia without a style, so it is none of them"""
+        return [name for name in dict.fromkeys((self.profile, self.extends)) if name not in ("", "default")]
+
+    @property
+    def fallback(self) -> str:
+        return next((name for name in self.styles if name != self.profile), "")
 
 
 def folder_of(variable: str, usual: Callable[[], Path]) -> Path:
@@ -438,6 +448,8 @@ def run_hook(module: Module, name: str, state: State, worn: Worn, agreed: list[s
         "module": module["name"],
         "provides": module["provides"],
         "profile": worn.profile,
+        "styles": worn.styles,
+        "fallback": worn.fallback,
         "mode": worn.mode or "dark",
         "tokens": dict_of(worn.tokens),
         "settings": resolve_settings(module, state, worn.profile)[2],
@@ -498,18 +510,15 @@ def standing(module: Module, record: Record | None, missing: list[str]) -> Answe
 def build_module_list(
     state: State,
     state_warnings: list[str],
-    profile: str = "",
-    mode: str = "dark",
-    tokens: dict[str, Any] | None = None,
+    worn: Worn = Worn(),
     run_checks: bool = False,
 ) -> tuple[list[dict[str, Any]], list[str]]:
     active, _ = discover_all()
-    worn = Worn(profile, mode, tokens)
 
     def entry(name: str, module: Module) -> dict[str, Any]:
         record = state["enabled"].get(name)
         missing = [] if module["broken"] else check_needs(module)
-        values, overrides, _ = resolve_settings(module, state, profile)
+        values, overrides, _ = resolve_settings(module, state, worn.profile)
         stands = standing(module, record, missing)
         if run_checks and stands.get("enabled") and (wrong := run_hook(module, "check", state, worn, record["consentedPaths"])):
             stands |= {"state": "broken", "reason": wrong}
@@ -572,9 +581,7 @@ def in_the_way(module: Module, state: State, by_source: dict[str, dict[str, Modu
     return "", None
 
 
-def cmd_enable(name: str, consent: bool, profile: str, mode: str, tokens: dict[str, Any]) -> Answer:
-    worn = Worn(profile, mode, tokens)
-
+def cmd_enable(name: str, consent: bool, worn: Worn) -> Answer:
     def make(state: State) -> Answer:
         active, by_source = discover_all()
         module = whole_module(active, name)
@@ -614,7 +621,7 @@ def cmd_enable(name: str, consent: bool, profile: str, mode: str, tokens: dict[s
     return change(make)
 
 
-def cmd_disable(name: str, profile: str, mode: str, tokens: dict[str, Any]) -> Answer:
+def cmd_disable(name: str, worn: Worn) -> Answer:
     def make(state: State) -> Answer:
         record = state["enabled"].get(name)
         if not record:
@@ -622,7 +629,7 @@ def cmd_disable(name: str, profile: str, mode: str, tokens: dict[str, Any]) -> A
         applied = discover_all()[1].get(name, {}).get(record["source"])
         if applied and applied["broken"]:
             raise Refused(f"cannot disable '{name}': manifest is broken ({applied['error']})")
-        if applied and (wrong := run_hook(applied, "undo", state, Worn(profile, mode, tokens), record["consentedPaths"])):
+        if applied and (wrong := run_hook(applied, "undo", state, worn, record["consentedPaths"])):
             raise Refused(f"failed to undo '{name}': {wrong}")
         del state["enabled"][name]
         state["disabled"][name] = True
@@ -632,7 +639,7 @@ def cmd_disable(name: str, profile: str, mode: str, tokens: dict[str, Any]) -> A
     return change(make)
 
 
-def cmd_set_setting(name: str, key: str, value: Any, profile: str, mode: str, tokens: dict[str, Any], profile_override: str) -> Answer:
+def cmd_set_setting(name: str, key: str, value: Any, worn: Worn, profile_override: str) -> Answer:
     def make(state: State) -> Answer:
         module = whole_module(discover_all()[0], name)
         setting = next((s for s in module["settings"] if s["key"] == key), None)
@@ -651,7 +658,7 @@ def cmd_set_setting(name: str, key: str, value: Any, profile: str, mode: str, to
         if record and record["source"] == module["source"] and not check_needs(module):
             if files := not_agreed(module, record):
                 raise Refused("consent required for new userFiles before applying setting", needsConsent=True, module=name, userFiles=files)
-            if wrong := run_hook(module, "apply", state, Worn(profile, mode, tokens), record["consentedPaths"]):
+            if wrong := run_hook(module, "apply", state, worn, record["consentedPaths"]):
                 raise Refused(wrong)
         return {"module": name, "key": key, "value": clean}
 
@@ -680,14 +687,12 @@ def held_back(module: Module | None, record: Record) -> Answer | None:
     return None if "enabled" in stands else {"ok": True, "skipped": stands["reason"]}
 
 
-def cmd_reapply(profile: str, mode: str, tokens: dict[str, Any], is_startup: bool = False) -> Answer:
-    worn = Worn(profile, mode, tokens)
-
+def cmd_reapply(worn: Worn, is_startup: bool = False) -> Answer:
     def make(state: State) -> Answer:
         active, _ = discover_all()
         enabled = state["enabled"]
-        if profile:
-            write_whole(user_config_dir() / "active-profile", f"{profile}\n")
+        if worn.profile:
+            write_whole(user_config_dir() / "active-profile", "".join(f"{name}\n" for name in (worn.profile, worn.fallback) if name))
 
         results = {name: {"module": name} | (held_back(active.get(name), enabled[name]) or {}) for name in sorted(enabled)}
 
@@ -724,9 +729,13 @@ def json_or(raw: str, usual: Any) -> Any:
         return usual
 
 
+def worn_from(args: argparse.Namespace) -> Worn:
+    return Worn(args.profile, args.mode, args.tokens_json, args.fallback)
+
+
 def print_modules(args: argparse.Namespace) -> None:
     doctor = args.cmd == "doctor"
-    modules, notices = build_module_list(*load_state(), args.profile, args.mode, args.tokens_json, run_checks=doctor or args.check)
+    modules, notices = build_module_list(*load_state(), worn_from(args), run_checks=doctor or args.check)
     if args.as_json:
         print(json.dumps({"modules": modules, "notices": notices}))
         return
@@ -743,6 +752,7 @@ def print_modules(args: argparse.Namespace) -> None:
 def main(argv: list[str]) -> int:
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--profile", default="")
+    common.add_argument("--fallback", default="", help="The style that the profile extends")
     common.add_argument("--mode", default="dark")
     common.add_argument("--tokens-json", default={}, type=lambda raw: dict_of(json_or(raw, {})))
     common.add_argument("--json", action="store_true", dest="as_json")
@@ -761,15 +771,15 @@ def main(argv: list[str]) -> int:
     if args.cmd in ("list", "doctor"):
         print_modules(args)
         return 0
-    worn = (args.profile, args.mode, args.tokens_json)
+    worn = worn_from(args)
     if args.cmd == "enable":
-        answer = cmd_enable(args.name, args.consent, *worn)
+        answer = cmd_enable(args.name, args.consent, worn)
     elif args.cmd == "disable":
-        answer = cmd_disable(args.name, *worn)
+        answer = cmd_disable(args.name, worn)
     elif args.cmd == "set-setting":
-        answer = cmd_set_setting(args.name, args.key, args.value, *worn, args.profile_override)
+        answer = cmd_set_setting(args.name, args.key, args.value, worn, args.profile_override)
     else:
-        answer = cmd_reapply(*worn, is_startup=args.cmd == "startup")
+        answer = cmd_reapply(worn, is_startup=args.cmd == "startup")
     print(json.dumps(answer))
     return 0 if answer["ok"] else 1
 

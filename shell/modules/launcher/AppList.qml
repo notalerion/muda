@@ -24,6 +24,7 @@ StyledListView {
 
     readonly property string requestedState: stateForText(search.text)
     readonly property string displayState: stateForText(displayText)
+    readonly property bool showsTyped: requestedState === displayState
 
     function syncDisplayText(): void {
         if (screenState.launcher && requestedState === displayState)
@@ -85,10 +86,12 @@ StyledListView {
     }))
     property var shownSum: []
 
-    // The answer to a sum, the programs with these words in their name, pages of Settings, other programs, files
+    // The answer to a sum, the programs with these words in their name, then in what they are, pages of Settings, other programs, files
     function everything(words: string, apps: var): var {
         const named = Find.find(apps, words, a => a.name);
-        return [...root.sum, ...named, ...root.pages, ...apps.filter(a => !named.includes(a)), ...root.files];
+        const others = apps.filter(a => !named.includes(a));
+        const kinds = Find.find(others, words, a => `${a.genericName ?? ""} ${a.id}`);
+        return [...root.sum, ...named, ...kinds, ...root.pages, ...others.filter(a => !kinds.includes(a)), ...root.files];
     }
 
     readonly property var finder: SettingsKit.services?.search?.available ? SettingsKit.services.search : null
@@ -367,6 +370,10 @@ StyledListView {
 
             required property var modelData
             required property int index
+
+            function launch(): void {
+                entry.item?.launch();
+            }
 
             anchors.left: parent?.left
             anchors.right: parent?.right

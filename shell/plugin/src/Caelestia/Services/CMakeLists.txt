@@ -28,7 +28,10 @@ qml_module(caelestia-services
         diskinfo.cpp
         storage.cpp
         lyriccandidate.cpp
+        lyriclines.cpp
         lyrics.cpp
+        lyricsnet.cpp
+        lyricsstore.cpp
         sessionmanager.cpp
         powermanager.cpp
         buswatch.cpp

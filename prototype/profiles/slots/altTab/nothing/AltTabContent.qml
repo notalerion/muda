@@ -5,7 +5,6 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
-import Quickshell
 import qs.pieces
 import "../../../styles/nothing"
 import "../../../styles/nothing/glyph"
@@ -183,9 +182,9 @@ SwitcherContent {
                         spacing: contentRoot.tileSpacing
 
                         Repeater {
-                            model: ScriptModel {
+                            model: KeyedRows {
                                 objectProp: "address"
-                                values: rowWrap.rowEntries
+                                rows: rowWrap.rowEntries
                             }
 
                             delegate: AltTabCard {

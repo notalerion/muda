@@ -15,7 +15,6 @@ PanelView {
     required property var services
     property bool open: false
 
-    property int shift: 0
     property int minutes: 25
 
     readonly property real t: way.progress
@@ -25,10 +24,6 @@ PanelView {
     readonly property real rest: root.focusing ? Math.max(0, root.service.focusUntil - second.date.getTime()) : root.minutes * 60000
 
     readonly property var speech: Qt.locale(String(root.services.i18n?.locale || "en_US"))
-    readonly property int firstDay: root.speech.firstDayOfWeek % 7
-    readonly property date today: root.services.clock?.date ?? new Date()
-    readonly property date month: new Date(root.today.getFullYear(), root.today.getMonth() + root.shift, 1)
-    readonly property int lead: (root.month.getDay() - root.firstDay + 7) % 7
 
     function tr(text: string): string {
         return root.services.i18n?.tr(text) ?? text;
@@ -52,8 +47,15 @@ PanelView {
 
     motion: way
     firstFocus: stage
-    onOpening: root.shift = 0
+    onOpening: month.shift = 0
     onVisibleChanged: body.contentY = 0
+
+    Month {
+        id: month
+
+        now: root.services.clock?.date ?? new Date()
+        locale: root.speech
+    }
 
     PanelMotion {
         id: way
@@ -92,11 +94,11 @@ PanelView {
             if (key === Qt.Key_Escape)
                 root.close();
             else if (key === Qt.Key_Left || key === Qt.Key_PageUp)
-                root.shift--;
+                month.shift--;
             else if (key === Qt.Key_Right || key === Qt.Key_PageDown)
-                root.shift++;
+                month.shift++;
             else if (key === Qt.Key_Home)
-                root.shift = 0;
+                month.shift = 0;
             else if (key === Qt.Key_Space)
                 root.toggleFocus();
             else
@@ -171,7 +173,7 @@ PanelView {
 
                                 Num {
                                     anchors.verticalCenter: parent.verticalCenter
-                                    text: root.speech.standaloneMonthName(root.month.getMonth(), Locale.ShortFormat).replace(".", "")
+                                    text: root.speech.standaloneMonthName(month.month, Locale.ShortFormat).replace(".", "")
                                     font { pixelSize: 44; capitalization: Font.Capitalize }
                                 }
 
@@ -179,15 +181,15 @@ PanelView {
                                     anchors { verticalCenter: parent.verticalCenter; verticalCenterOffset: 7 }
                                     spacing: 2
 
-                                    Lb { text: root.month.getFullYear() }
-                                    Lb { text: String(root.month.getMonth() + 1).padStart(2, "0"); px: 10 }
+                                    Lb { text: month.year }
+                                    Lb { text: String(month.month + 1).padStart(2, "0"); px: 10 }
                                 }
                             }
 
                             Tap {
-                                enabled: root.shift !== 0
+                                enabled: month.shift !== 0
                                 radius: 12
-                                onTapped: root.shift = 0
+                                onTapped: month.shift = 0
                             }
                         }
 
@@ -195,8 +197,8 @@ PanelView {
                             anchors { right: parent.right; verticalCenter: parent.verticalCenter }
                             spacing: 10
 
-                            Round { icon: "\u{F0141}"; onTapped: root.shift-- }
-                            Round { icon: "\u{F0142}"; onTapped: root.shift++ }
+                            Round { icon: "\u{F0141}"; onTapped: month.shift-- }
+                            Round { icon: "\u{F0142}"; onTapped: month.shift++ }
                         }
                     }
 
@@ -214,7 +216,7 @@ PanelView {
                                 height: 28
                                 horizontalAlignment: Text.AlignHCenter
                                 textFormat: Text.PlainText
-                                text: root.speech.standaloneDayName((root.firstDay + index) % 7, Locale.NarrowFormat).toUpperCase()
+                                text: root.speech.standaloneDayName((month.first + index) % 7, Locale.NarrowFormat).toUpperCase()
                                 font { family: Theme.mono; pixelSize: 11 }
                                 color: Theme.grey
                             }
@@ -227,16 +229,14 @@ PanelView {
                                 id: day
 
                                 required property int index
-                                readonly property date d: new Date(root.month.getFullYear(), root.month.getMonth(), day.index - root.lead + 1)
-                                readonly property bool own: day.d.getMonth() === root.month.getMonth()
-                                readonly property bool now: day.d.toDateString() === root.today.toDateString()
+                                readonly property var at: month.days[day.index]
 
                                 width: col.width / 7
                                 height: stage.low ? 30 : 46
 
                                 Rectangle {
                                     anchors.centerIn: parent
-                                    visible: day.now
+                                    visible: day.at.now
                                     width: Math.min(38, parent.height)
                                     height: width
                                     radius: width / 2
@@ -245,9 +245,9 @@ PanelView {
 
                                 Text {
                                     anchors.centerIn: parent
-                                    text: day.d.getDate()
+                                    text: day.at.day
                                     font { family: Theme.mono; pixelSize: 14 }
-                                    color: day.now ? Theme.ink : !day.own ? Theme.mute : day.d.getDay() % 6 === 0 ? Theme.grey : Theme.fg
+                                    color: day.at.now ? Theme.ink : !day.at.own ? Theme.mute : day.at.weekday % 6 === 0 ? Theme.grey : Theme.fg
                                 }
                             }
                         }
@@ -400,9 +400,9 @@ PanelView {
                         spacing: 10
 
                         Repeater {
-                            model: ScriptModel {
+                            model: KeyedRows {
                                 objectProp: "id"
-                                values: root.notes.slice(0, 50)
+                                rows: root.notes.slice(0, 50)
                             }
 
                             NoteCard {

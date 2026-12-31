@@ -2,7 +2,6 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import Quickshell
 import qs.pieces as Pieces
 import "../../../styles/windows"
 
@@ -131,12 +130,12 @@ Pieces.SwitcherContent {
                             spacing: contentRoot.tileSpacing
 
                             Repeater {
-                                model: ScriptModel {
+                                model: Pieces.KeyedRows {
                                     objectProp: "address"
-                                    values: rowItem.rowEntries
+                                    rows: rowItem.rowEntries
                                 }
 
-                                delegate: AltTabCard {
+                                delegate: WindowCard {
                                     id: tileCard
 
                                     required property var modelData

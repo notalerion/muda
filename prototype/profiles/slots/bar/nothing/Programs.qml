@@ -7,7 +7,6 @@ import QtQuick
 import Quickshell
 import "../../../styles/nothing"
 import "../../../styles/nothing/glyph"
-import "../../taskView/nothing"
 import qs.pieces
 
 Pile {
@@ -19,13 +18,9 @@ Pile {
     readonly property var programs: root.bar.shown && root.options.get("programs") ? root.options.programsOn(root.bar.screenNameKey) : []
     readonly property int fit: Math.max(0, Math.floor((root.room + root.spacing) / (26 + root.spacing)))
     readonly property bool crowded: root.programs.length > root.fit
-    readonly property var shownKeys: root.programs.slice(0, root.crowded ? Math.max(0, root.fit - 1) : root.fit).map(p => p.key)
+    readonly property var shown: root.programs.slice(0, root.crowded ? Math.max(0, root.fit - 1) : root.fit)
     property string pointed: ""
     property Item drag: null
-
-    function programOf(key: string): var {
-        return root.programs.find(p => p.key === key) ?? null;
-    }
 
     function dragOver(area: Item): void {
         if (area.containsDrag)
@@ -39,21 +34,23 @@ Pile {
     ButtonPlaces {
         wm: root.bar.services.wm
         screenName: root.bar.screenNameKey
-        movedBy: [root.programs, root.shownKeys, root.x, root.y]
-        buttons: () => root.shownKeys.map((key, i) => ({ item: signs.itemAt(i), windows: root.programOf(key)?.windows ?? [] }))
+        movedBy: [root.shown, root.x, root.y]
+        buttons: () => root.shown.map((program, i) => ({ item: signs.itemAt(i), windows: program.windows }))
     }
 
     Repeater {
         id: signs
 
-        model: ScriptModel { values: root.shownKeys }
+        model: KeyedRows {
+            objectProp: "key"
+            rows: root.shown
+        }
 
         Item {
             id: sign
 
-            required property string modelData
-            readonly property var program: root.programOf(sign.modelData)
-            readonly property var windows: sign.program?.windows ?? []
+            required property var modelData
+            readonly property var windows: sign.modelData.windows
 
             width: 26
             height: 26
@@ -62,9 +59,9 @@ Pile {
                 anchors.centerIn: parent
                 width: 22
                 height: 22
-                names: [sign.program?.appId ?? ""]
-                role: String(root.bar.services.apps.identity(sign.program?.appId ?? "")?.role ?? "")
-                opacity: sign.windows.every(w => w.isMinimized) ? 0.4 : 1
+                names: [sign.modelData.appId]
+                role: String(root.bar.services.apps.identity(sign.modelData.appId)?.role ?? "")
+                opacity: sign.modelData.minimized === sign.windows.length ? 0.4 : 1
             }
             Grid {
                 x: root.vert ? -11 : (parent.width - width) / 2
@@ -75,7 +72,7 @@ Pile {
                 Repeater {
                     model: Math.min(3, sign.windows.length)
 
-                    Rectangle { width: 4; height: 4; radius: 2; color: sign.program?.active ? root.bar.colours.fg : root.bar.colours.mute }
+                    Rectangle { width: 4; height: 4; radius: 2; color: sign.modelData.active ? root.bar.colours.fg : root.bar.colours.mute }
                 }
             }
             HoverHandler {
@@ -83,9 +80,9 @@ Pile {
                 cursorShape: Qt.PointingHandCursor
                 onHoveredChanged: {
                     if (hovered) {
-                        root.pointed = sign.modelData;
-                        card.aim(sign, sign.modelData);
-                    } else if (root.pointed === sign.modelData)
+                        root.pointed = sign.modelData.key;
+                        card.aim(sign, sign.modelData.key);
+                    } else if (root.pointed === sign.modelData.key)
                         root.pointed = "";
                 }
             }
@@ -100,7 +97,7 @@ Pile {
                         root.options.bringWindow(sign.windows[0]);
                         return;
                     }
-                    card.aim(sign, sign.modelData);
+                    card.aim(sign, sign.modelData.key);
                     card.show();
                 }
             }
@@ -108,7 +105,7 @@ Pile {
                 margin: 6
                 onTapped: {
                     card.close();
-                    root.options.openProgram(sign.program);
+                    root.options.openProgram(sign.modelData);
                 }
             }
         }
@@ -125,7 +122,7 @@ Pile {
         id: card
 
         property string key: ""
-        readonly property var program: root.programOf(card.key)
+        readonly property var program: root.programs.find(p => p.key === card.key) ?? null
         property var windows: []
 
         function aim(sign: Item, key: string): void {
@@ -165,7 +162,7 @@ Pile {
                 Repeater {
                     model: ScriptModel { values: card.windows.map(w => w.address) }
 
-                    TaskViewWindow {
+                    GlyphWindowCard {
                         id: tile
 
                         required property string modelData

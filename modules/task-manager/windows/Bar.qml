@@ -16,7 +16,7 @@ ScrollBar {
             width: root.hovered || root.pressed ? 6 : 2
             height: parent.height
             radius: 3
-            color: root.ui?.dark ? "#9b9b9b" : "#8a8a8a"
+            color: root.ui?.shades.scroll ?? "#8a8a8a"
         }
     }
 }

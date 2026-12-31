@@ -3,7 +3,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
-import Quickshell
+import qs.pieces
 import "../../../styles/windows"
 
 ControlPage {
@@ -55,8 +55,8 @@ ControlPage {
         clip: true
         spacing: 4
         delegate: root.row
-        model: ScriptModel {
-            values: root.rows
+        model: KeyedRows {
+            rows: root.rows
             objectProp: root.rowKey
         }
 

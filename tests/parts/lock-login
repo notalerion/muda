@@ -197,9 +197,9 @@ ShellRoot {
                     target: app
                     function onShowPasswordChanged(): void {
                         if (app.showPassword)
-                            lockSurface.content.typeIn("");
+                            lockSurface.view.typeIn("");
                         else
-                            lockSurface.content.leave();
+                            lockSurface.view.leave();
                     }
                 }
             }

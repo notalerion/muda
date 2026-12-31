@@ -54,24 +54,14 @@ Login {
 
     function turnAccount(by: int): void {
         const places = root.accounts.length + 1;
-        const now = view.asksName ? root.accounts.length : Math.max(0, root.accounts.findIndex(one => one.id === root.currentUser));
-        const next = (now + by + places) % places;
-        root.errorText = "";
-        view.asksName = next === root.accounts.length;
-        if (!view.asksName) {
-            root.userIdx = next;
-            root.currentUser = root.accounts[next].id;
-        }
-        view.forget();
+        const now = root.typingName ? root.accounts.length : Math.max(0, root.accounts.findIndex(one => one.id === root.currentUser));
+        root.choose((now + by + places) % places);
     }
 
     color: greys.bg
 
-    Component.onCompleted: {
-        root.chooseFirstUser();
-        view.asksName = root.currentUser === "";
-        view.takeFocus();
-    }
+    Component.onCompleted: root.begin()
+    onAccountChosen: view.forget()
     onLoginRefused: view.forget()
 
     FontLoader {
@@ -129,27 +119,24 @@ Login {
         prompt: root.say("enter to sign in")
         emptyAllowed: true
         choosesName: true
+        asksName: root.typingName
 
         time: root.timeText
         sixtieth: root.showSeconds ? root.now.getSeconds() : root.now.getMinutes()
         date: root.activeLocale.toString(root.now, "ddd · d MMM")
         name: root.currentUser
-        busy: root.busy || root.loggedIn
+        busy: root.working
         error: root.errorText
         keyboard: root.kbShortName
-        keyboardTurns: (root.keyboardRef?.layouts?.length ?? 0) > 1
+        keyboardTurns: root.severalKeyboards
         facts: [root.sddmRef?.hostName ?? "", `${root.tr("Sign in")} · ${root.say(root.busy ? "checking..." : "ready")}`].filter(fact => fact !== "")
         dial: Array.from({ length: root.sessions.count }, (_, i) => root.sessionNameAt(i))
         dialIndex: root.sessionIdx
         lamps: [["caps", root.keyboardRef?.capsLock === true], ["num", root.keyboardRef?.numLock === true]]
-        power: [
-            { can: root.sddmRef?.canSuspend, text: root.tr("Sleep"), run: () => root.sddmRef.suspend() },
-            { can: root.sddmRef?.canReboot, text: root.tr("Restart"), run: () => root.sddmRef.reboot() },
-            { can: root.sddmRef?.canPowerOff, text: root.tr("Shut down"), run: () => root.sddmRef.powerOff() }
-        ].filter(entry => entry.can)
+        power: root.powers(["sleep", "restart", "off"])
 
         onEntered: password => {
-            if (view.asksName)
+            if (root.typingName)
                 root.currentUser = view.typedName;
             root.signIn(password);
         }

@@ -2,6 +2,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import qs.pieces
 
 Page {
     id: root
@@ -137,7 +138,10 @@ Page {
     }
 
     Repeater {
-        model: root.net?.vpns ?? []
+        model: KeyedRows {
+            objectProp: "name"
+            rows: root.net?.vpns ?? []
+        }
 
         LinkRow {
             id: entry

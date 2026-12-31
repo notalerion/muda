@@ -25,8 +25,7 @@ Item {
 
     // "9°C" to "9°": there is little room
     function degrees(text: var): string {
-        const n = parseInt(text);
-        return isNaN(n) ? "–" : `${n}°`;
+        return root.weather?.degrees(String(text ?? "")) || "–";
     }
 
     function warm(text: var): real {

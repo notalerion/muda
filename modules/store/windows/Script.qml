@@ -91,7 +91,7 @@ Ask {
         width: parent.width
         height: Math.max(80, Math.min(300, root.height - 380, lines.contentHeight + 16))
         radius: 4
-        color: root.ui.dark ? "#1a1a1a" : "#ffffff"
+        color: root.ui.look.shade("sheet", "#1a1a1a", "#ffffff")
         border.color: root.ui.controlStroke
 
         ListView {

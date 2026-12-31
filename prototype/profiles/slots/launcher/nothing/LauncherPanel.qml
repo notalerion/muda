@@ -17,6 +17,7 @@ PanelView {
 
     property string mode: "apps"
     property int sel: 0
+    property string selKey: ""
     property Item hotCell: null
     property var peek: null
     property bool menuOpen: false
@@ -56,9 +57,10 @@ PanelView {
         return pinned.concat(used).slice(0, root.cols);
     }
 
-    readonly property var tray: !root.visible || root.mode !== "tray" ? [] : Array.from(root.services.tray?.items ?? []).map(i => {
+    readonly property var tray: !root.visible || root.mode !== "tray" ? [] : Array.from(root.services.tray?.items ?? []).map((i, at, all) => {
         const name = i.tooltipTitle || i.title || i.id;
         return {
+            key: `${i.id} ${all.slice(0, at).filter(o => o.id === i.id).length}`,
             name: name,
             lower: Find.plain(name),
             extra: Find.plain(i.id),
@@ -84,7 +86,7 @@ PanelView {
             name: hex.toUpperCase(), lower: hex, extra: "accent colour", keep: true, fill: hex, now: !accent.automatic && now === hex,
             run: () => accent.pick(hex)
         });
-        const all = [...new Set([...colours, ...Array.from(accent?.recent ?? [])])];
+        const all = [...new Set([...colours, ...Array.from(accent?.recent ?? [])].map(c => String(c).toLowerCase()))];
         return [
             { head: root.tr("appearance"), items: [modeOf(root.tr("Dark"), false, "#0e0e0e", "#f2f2f2"), modeOf(root.tr("Light"), true, "#f1f1f1", "#101010")] },
             { head: root.tr("accent"), items: !accent ? [] : [{
@@ -108,6 +110,7 @@ PanelView {
             blocks = [{ head: root.tr("tray"), items: root.filter(root.tray, q), count: true }];
         } else if (root.mode === "apps" && q) {
             const files = Array.from(root.finds ? root.finder.names : []).slice(0, root.cols).map(f => ({
+                key: f.path,
                 name: f.name,
                 picture: root.services.apps.iconForAny(root.finder.icons(f)),
                 run: () => root.finder.open(f)
@@ -117,6 +120,7 @@ PanelView {
             const pages = {
                 head: root.tr("settings"),
                 items: Array.from(root.services.pages?.search(root.query) ?? []).slice(0, root.cols).map(p => ({
+                    key: p.page,
                     name: p.name,
                     role: "settings",
                     run: () => root.services.session.openSettings(p.page)
@@ -125,12 +129,12 @@ PanelView {
             const answer = root.finder?.answer ?? "";
             const sum = {
                 head: `↵ ${root.tr("copy")}${root.rates}`,
-                items: answer === "" ? [] : [{ name: answer, sum: true, keep: true, run: () => {
+                items: answer === "" ? [] : [{ key: "sum", name: answer, sum: true, keep: true, run: () => {
                     root.finder.copyAnswer();
                     root.closeRequested();
                 } }]
             };
-            blocks = [sum, ...(found.some(a => a.lower.includes(q)) ? [programs, pages] : [pages, programs]), { head: root.tr("files"), items: files }];
+            blocks = [sum, ...(Find.find(found, q, a => a.name).length > 0 ? [programs, pages] : [pages, programs]), { head: root.tr("files"), items: files }];
         } else if (root.mode === "apps") {
             blocks = [{ head: root.tr("recent"), items: root.first }, { head: root.tr("all apps"), items: root.apps, count: true, all: true }];
         }
@@ -139,16 +143,16 @@ PanelView {
         let allTop = -1, height = 0;
         for (const block of blocks.filter(b => b.items.length > 0)) {
             const pad = rows.length ? 26 : block.all ? 16 : 6;
-            rows.push({ head: block.head + (block.count ? ` · ${block.items.length}` : ""), all: Boolean(block.all), pad: pad });
+            rows.push({ key: `${block.head}:head`, head: block.head + (block.count ? ` · ${block.items.length}` : ""), all: Boolean(block.all), pad: pad });
             height += pad + 44;
             if (block.all)
                 allTop = height;
             for (let i = 0; i < block.items.length; i += root.cols) {
                 const row = rowAt.length;
-                const cells = block.items.slice(i, i + root.cols).map((item, col) => Object.assign({}, item, { row: row, col: col, k: flat.length + col }));
+                const cells = block.items.slice(i, i + root.cols).map((item, col) => Object.assign({}, item, { key: `${block.head}/${item.key ?? item.id ?? item.name}`, row: row, col: col, k: flat.length + col }));
                 flat.push(...cells);
                 rowAt.push(rows.length);
-                rows.push({ cells: cells });
+                rows.push({ key: `${block.head}:${i}`, cells: cells });
                 height += 140;
             }
         }
@@ -212,18 +216,40 @@ PanelView {
         root.mode = root.modes[(root.modes.indexOf(root.mode) + by + root.modes.length) % root.modes.length];
     }
 
+    function choose(k: int): void {
+        root.sel = k;
+        root.selKey = root.flat[k]?.key ?? "";
+    }
+
+    function chooseBest(): void {
+        root.sel = 0;
+        root.selKey = "";
+    }
+
+    function chooseAgain(): void {
+        if (root.selKey === "")
+            return;
+        const at = root.flat.findIndex(c => c.key === root.selKey);
+        at < 0 ? root.chooseBest() : root.choose(at);
+    }
+
+    function showChosen(): void {
+        if (root.cur)
+            list.positionViewAtIndex(root.sel < root.cols ? 0 : root.plan.rowAt[root.cur.row], ListView.Contain);
+    }
+
     function move(dr: int, dc: int): void {
         if (root.mode === "files")
             return hits.item?.move(dr);
         if (!root.cur)
             return;
         if (dc) {
-            root.sel = (root.sel + dc + root.flat.length) % root.flat.length;
+            root.choose((root.sel + dc + root.flat.length) % root.flat.length);
             return;
         }
         const cells = root.plan.rows[root.plan.rowAt[root.cur.row + dr]]?.cells;
         if (cells)
-            root.sel = cells[Math.min(root.cur.col, cells.length - 1)].k;
+            root.choose(cells[Math.min(root.cur.col, cells.length - 1)].k);
     }
 
     function launch(): void {
@@ -251,7 +277,7 @@ PanelView {
         if (!row)
             return;
         const at = row.mapToItem(stage, (item.col + 0.5) * list.width / root.cols, 0);
-        root.sel = item.k;
+        root.choose(item.k);
         root.peek = {
             x: at.x,
             top: at.y,
@@ -280,7 +306,7 @@ PanelView {
         const app = root.all.find(a => root.letter(a) >= letter);
         if (!app)
             return;
-        root.sel = app.k;
+        root.choose(app.k);
         list.positionViewAtIndex(root.plan.rowAt[app.row], ListView.Beginning);
     }
 
@@ -292,7 +318,7 @@ PanelView {
     function start(): void {
         search.text = "";
         root.mode = "apps";
-        root.sel = 0;
+        root.chooseBest();
         list.contentY = 0;
     }
 
@@ -301,23 +327,21 @@ PanelView {
     onOpening: root.start()
     onOpenChanged: root.menuOpen = false
     onQueryChanged: {
-        root.sel = 0;
+        root.chooseBest();
+        list.contentY = 0;
         root.finder?.ask?.(root.query);
         root.wonder();
     }
     onFindingChanged: root.finding ? root.finder.begin() : root.finder?.end()
     Component.onDestruction: if (root.finding) root.finder?.end()
     onModeChanged: {
-        root.sel = 0;
+        root.chooseBest();
         list.contentY = 0;
         root.menuOpen = false;
         root.wonder();
     }
-    onFlatChanged: root.sel = Math.max(0, Math.min(root.sel, root.flat.length - 1))
-    onSelChanged: {
-        if (root.cur)
-            list.positionViewAtIndex(root.sel < root.cols ? 0 : root.plan.rowAt[root.cur.row], ListView.Contain);
-    }
+    onFlatChanged: root.chooseAgain()
+    onSelChanged: Qt.callLater(root.showChosen)
 
     PanelMotion {
         id: way
@@ -455,7 +479,10 @@ PanelView {
                 clip: true
                 cacheBuffer: 280
                 boundsBehavior: Flickable.StopAtBounds
-                model: root.plan.rows
+                model: KeyedRows {
+                    objectProp: "key"
+                    rows: root.plan.rows
+                }
 
                 delegate: Item {
                     id: line
@@ -487,7 +514,10 @@ PanelView {
 
                     Row {
                         Repeater {
-                            model: line.modelData.cells ?? []
+                            model: KeyedRows {
+                                objectProp: "key"
+                                rows: line.modelData.cells ?? []
+                            }
 
                             Cell {}
                         }
@@ -645,7 +675,7 @@ PanelView {
             onClicked: event => {
                 if (event.button === Qt.RightButton && !cell.modelData.tray)
                     return root.openMenu(cell.modelData);
-                root.sel = cell.modelData.k;
+                root.choose(cell.modelData.k);
                 root.launch();
             }
             onContainsMouseChanged: {
@@ -657,7 +687,7 @@ PanelView {
                     return;
                 }
                 root.hotCell = cell;
-                root.sel = cell.modelData.k;
+                root.choose(cell.modelData.k);
                 if (cell.modelData.tray.hasMenu)
                     root.openMenu(cell.modelData);
                 else

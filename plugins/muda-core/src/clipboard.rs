@@ -79,12 +79,8 @@ fn describe(data: &[u8]) -> About {
     About { sha, mime: mime.into(), text, size: size(data), bytes: data.len(), time: None }
 }
 
-/// Whole or not at all
 fn write(path: &Path, data: &[u8]) -> std::io::Result<()> {
-    let mut new = path.as_os_str().to_owned();
-    new.push(".new");
-    fs::write(&new, data)?;
-    fs::rename(&new, path)
+    util::replace(path, data, 0o600)
 }
 
 fn folder(path: &Path) -> std::io::Result<()> {
@@ -347,14 +343,5 @@ fn act(action: &str, key: &str) -> Answer<Value> {
 
 pub fn main(args: &[String]) -> ExitCode {
     unsafe { libc::umask(0o077) };
-    match act(args.first().map_or("", String::as_str), args.get(1).map_or("::", String::as_str)) {
-        Ok(said) => {
-            println!("{said}");
-            ExitCode::SUCCESS
-        }
-        Err(error) => {
-            println!("{}", json!({ "ok": false, "error": error.to_string() }));
-            ExitCode::FAILURE
-        }
-    }
+    util::answer(act(args.first().map_or("", String::as_str), args.get(1).map_or("::", String::as_str)))
 }

@@ -14,8 +14,14 @@ Item {
 
     required property FirstStart start
     readonly property var people: page.start.all.accounts
-    readonly property bool can: page.people.state === "on" && !page.people.busy
+    readonly property bool can: page.people.can
+    readonly property string shownName: page.people.called(page.people.me)
     property string picture: ""
+
+    function leave(): void {
+        if (name.text.trim() !== page.shownName)
+            page.people.setName(name.text);
+    }
 
     Connections {
         target: page.people
@@ -100,12 +106,8 @@ Item {
 
                 width: parent.width
                 enabled: page.can
-                text: page.people.me?.fullName || page.people.me?.name || ""
-                onAccepted: page.people.setName(text.trim())
-                input.onEditingFinished: {
-                    if (text.trim() !== "" && text.trim() !== (page.people.me?.fullName || page.people.me?.name))
-                        page.people.setName(text.trim());
-                }
+                text: page.shownName
+                input.onEditingFinished: page.leave()
             }
             Row {
                 spacing: 8
@@ -125,11 +127,9 @@ Item {
                 LookButton {
                     visible: page.picture !== ""
                     primary: true
+                    enabled: Boolean(crop.item?.ready)
                     text: Tr.tr("Use this picture")
-                    onClicked: crop.item.save(file => {
-                        page.people.setPicture(file);
-                        page.picture = "";
-                    })
+                    onClicked: page.people.savePicture(crop.item, () => page.picture = "")
                 }
                 LookButton {
                     visible: page.picture !== ""

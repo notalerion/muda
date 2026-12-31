@@ -47,9 +47,24 @@ CONFIG = RUN / "config" if RUN else folder_of("XDG_CONFIG_HOME", ".config")
 STATE = RUN / "state" if RUN else folder_of("XDG_STATE_HOME", ".local/state")
 
 
+USER = Path(os.environ.get("MUDA_USER_DIR") or CONFIG / "muda")
+SHIPPED = Path(os.environ.get("MUDA_PROFILES_ROOT") or HERE.parents[1] / "prototype" / "profiles")
+
+
 def style():
-    user = Path(os.environ.get("MUDA_USER_DIR") or CONFIG / "muda")
-    return read(user / "profile") or os.environ.get("MUDA_PROFILE") or "default"
+    return read(USER / "profile") or os.environ.get("MUDA_PROFILE") or "default"
+
+
+def profile_file(name):
+    return next((f for f in (root / "profiles" / f"{name}.json" for root in (USER, SHIPPED)) if f.is_file()), None)
+
+
+def extended_by(profile):
+    try:
+        said = json.loads(read(profile, "{}")).get("extends") if profile else ""
+    except (ValueError, AttributeError):
+        said = ""
+    return said if isinstance(said, str) else ""
 
 
 def mode():
@@ -62,17 +77,17 @@ def mode():
 
 def refresh(now):
     """A copy that runs without the module engine makes the look here, when it is missing or old."""
-    if not RUN or now not in ("windows", "nothing"):
+    if not RUN or now == "default":
         return
-    note = STATE / "muda" / "files-state.json"
+    note, profile = STATE / "muda" / "files-state.json", profile_file(now)
     try:
         have = json.loads(note.read_text())
-        newest = max(f.stat().st_mtime for f in [*HERE.rglob("*"), HERE.parent / "hooks.py", HERE.parent / "ini.py", PLUGIN] if f.is_file() and "__pycache__" not in f.parts)
+        newest = max(f.stat().st_mtime for f in [*HERE.rglob("*"), HERE.parent / "hooks.py", HERE.parent / "ini.py", PLUGIN, *filter(None, [profile])] if f.is_file() and "__pycache__" not in f.parts)
         if (have.get("active"), have.get("mode")) == (now, mode()) and note.stat().st_mtime > newest and (CONFIG / "muda/files/launch").is_file():
             return
     except (OSError, ValueError):
         pass
-    subprocess.run([sys.executable, "-B", str(HERE / "apply.py"), "apply", now, "--mode", mode(),
+    subprocess.run([sys.executable, "-B", str(HERE / "apply.py"), "apply", now, "--mode", mode(), f"--fallback={extended_by(profile)}",
                     "--config-dir", str(CONFIG), "--data-dir", str(RUN / "data"), "--state-dir", str(STATE)], stdout=subprocess.DEVNULL)
 
 
@@ -197,7 +212,9 @@ def main():
         target = PC if page else str(Path.home())
     elif target == "trash":
         target = "trash:/"
-    start([*command, "--new-window", *(["--select"] if select else []), *([target] if target else [PC.replace("locations", "files")] if ours and now == "windows" else [])], env)
+    elif not target and ours and (launch.parent / "current/like-explorer").is_file():
+        target = PC.replace("locations", "files")
+    start([*command, "--new-window", *(["--select"] if select else []), *([target] if target else [])], env)
     return 0
 
 

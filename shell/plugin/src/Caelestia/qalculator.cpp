@@ -81,13 +81,15 @@ Qalculator::Answer Qalculator::evaluate(const QString& expr) {
     Q_UNUSED(s_loaded)
     const auto rates = QDateTime::fromSecsSinceEpoch(CALCULATOR->getExchangeRatesTime());
 
-    const EvaluationOptions eo;
+    EvaluationOptions eo;
+    const auto wanted = CALCULATOR->unlocalizeExpression(expr.toStdString(), eo.parse_options);
+    if (CALCULATOR->hasToExpression(wanted, true, eo))
+        eo.mixed_units_conversion = MIXED_UNITS_CONVERSION_NONE;
     PrintOptions po;
     po.interval_display = INTERVAL_DISPLAY_SIGNIFICANT_DIGITS;
 
     std::string parsed;
-    const std::string result = CALCULATOR->calculateAndPrint(
-        CALCULATOR->unlocalizeExpression(expr.toStdString(), eo.parse_options), 100, eo, po, &parsed);
+    const std::string result = CALCULATOR->calculateAndPrint(wanted, 100, eo, po, &parsed);
 
     QStringList messages;
     bool hasError = false;

@@ -220,6 +220,15 @@ def not_in_qt(path, text, added):
     return [(n, line.strip()) for n, line in enumerate(text.split("\n"), 1) if n in added and NOT_IN_QT.search(line)]
 
 
+def not_loading(top, paths):
+    """what tools/qml-check says of these files"""
+    paths = [p for p in paths if p.endswith(".qml")]
+    try:
+        return subprocess.run([f"{ROOT}/tools/qml-check", top, *paths], capture_output=True, text=True, timeout=3).stdout.splitlines() if paths else []
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+
+
 def since_trunk(top, paths):
     """(file, its text, numbers of its new lines, all removed lines)"""
     def git(*args, at=top):
@@ -369,6 +378,10 @@ def main():
         if time.time() - began > 20:
             notes.append(f"You stood {time.time() - began:.0f} s in front of that command. What takes longer than a few seconds goes "
                          "with run_in_background: true, and you do the next point meanwhile.")
+    broken = [l for l in not_loading(top, written) if re.sub(r":\d+: ", " ", l) not in mine.setdefault("not_loading", [])]
+    if broken:
+        mine["not_loading"] += [re.sub(r":\d+: ", " ", l) for l in broken]
+        notes.append("This does not load, and tools/tree give will not take it:\n" + "\n".join(broken[:6]))
     for p, text, added, removed in since_trunk(top, written):
         missing = [(at, line) for at, line in not_in_qt(p, text, added) if f"{p} {line}" not in mine.setdefault("not_in_qt", [])]
         if missing:

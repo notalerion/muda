@@ -37,6 +37,106 @@ function clean(v) {
     return v.abs().lt(FULL) ? new Dec(0) : v.toSignificantDigits(Dec.precision);
 }
 
+const ONE = new Dec(1);
+const UNIT = { "deg": "₀", "rad": "ᵣ", "grad": "₉" };
+
+const near = v => v.toSignificantDigits(45);
+const nonzero = v => v.isZero() ? fail("Cannot divide by zero") : v;
+const above = v => v.lte(0) ? fail("Invalid input") : v;
+const ratio = (a, b) => b.isZero() ? fail("Invalid input") : near(a.div(b));
+
+function turned(f) {
+    return (v, calc) => {
+        if (v.abs().gt(LARGEST_ANGLE))
+            fail("Invalid input");
+        const r = near(f(calc.toRadians(v)));
+        return r.abs().lt(FULL.times(1000)) ? new Dec(0) : r;
+    };
+}
+const sin = turned(x => x.sin());
+const cos = turned(x => x.cos());
+const back = f => (v, calc) => near(calc.fromRadians(f(v)));
+
+function factorial(v) {
+    if (!v.isInteger() || v.isNeg())
+        fail("Invalid input");
+    if (v.gt(3248))
+        fail("Overflow");
+    let r = ONE;
+    for (let i = 2; i <= v.toNumber(); i++)
+        r = r.times(i);
+    return r;
+}
+
+function sixtieths(by, minute, second) {
+    return v => {
+        const w = v.abs(), m = w.minus(w.floor()).times(by), s = m.minus(m.floor()).times(by);
+        return w.floor().plus(m.floor().div(minute)).plus(s.div(second)).times(v.isNeg() ? -1 : 1);
+    };
+}
+
+const UNARY = {
+    "negate": ["negate", v => v.neg()],
+    "sqr": ["sqr", v => v.times(v)],
+    "cube": ["cube", v => v.pow(3)],
+    "sqrt": ["√", v => v.isNeg() && !v.isZero() ? fail("Invalid input") : v.sqrt()],
+    "cbrt": ["cuberoot", v => v.cbrt()],
+    "inverse": ["1/", v => ONE.div(nonzero(v))],
+    "abs": ["abs", v => v.abs()],
+    "fact": ["fact", factorial],
+    "10^": ["10 ^", v => new Dec(10).pow(v)],
+    "2^": ["2 ^", v => new Dec(2).pow(v)],
+    "e^": ["e ^", v => v.exp()],
+    "log": ["log", v => near(above(v).log(10))],
+    "ln": ["ln", v => above(v).ln()],
+    "floor": ["floor", v => v.floor()],
+    "ceil": ["ceil", v => v.ceil()],
+    "dms": ["dms", sixtieths(60, 100, 10000)],
+    "deg": ["degrees", sixtieths(100, 60, 3600)],
+    "sin": ["sin₀", sin],
+    "cos": ["cos₀", cos],
+    "tan": ["tan₀", (v, calc) => ratio(sin(v, calc), cos(v, calc))],
+    "sec": ["sec₀", (v, calc) => ratio(ONE, cos(v, calc))],
+    "csc": ["csc₀", (v, calc) => ratio(ONE, sin(v, calc))],
+    "cot": ["cot₀", (v, calc) => ratio(cos(v, calc), sin(v, calc))],
+    "asin": ["sin₀⁻¹", back(v => v.asin())],
+    "acos": ["cos₀⁻¹", back(v => v.acos())],
+    "atan": ["tan₀⁻¹", back(v => v.atan())],
+    "asec": ["sec₀⁻¹", back(v => ONE.div(nonzero(v)).acos())],
+    "acsc": ["csc₀⁻¹", back(v => ONE.div(nonzero(v)).asin())],
+    "acot": ["cot₀⁻¹", (v, calc) => v.isZero() ? calc.fromRadians(Dec.acos(0)) : back(x => ONE.div(x).atan())(v, calc)],
+    "sinh": ["sinh", sinh],
+    "cosh": ["cosh", cosh],
+    "tanh": ["tanh", tanh],
+    "asinh": ["sinh⁻¹", asinh],
+    "acosh": ["cosh⁻¹", acosh],
+    "atanh": ["tanh⁻¹", v => v.atanh()],
+    "not": ["NOT", (v, calc) => calc.wrap(v.neg().minus(1))]
+};
+
+const BITS = { "and": (x, y) => x & y, "or": (x, y) => x | y, "xor": (x, y) => x ^ y };
+
+const ACTS = {
+    ".": c => c.point(), "=": c => c.equals(), "%": c => c.percent(), "CE": c => c.clearEntry(), "clear": c => c.reset(), "back": c => c.back(),
+    "±": c => c.negate(), "(": c => c.open(), ")": c => c.close(), "e+": c => c.exponent(), "angle": c => c.turnAngle(), "bits": c => c.setBits(c.bits === 8 ? 64 : c.bits / 2)
+};
+const FAMILIES = { "fn": (c, name) => c.unary(name), "mem": (c, name) => c.remember(name), "const": (c, name) => c.constant(name), "base": (c, name) => c.setBase(Number(name)) };
+const AFTER_ERROR = ["clear", "CE", "back", "=", ".", "angle", "bits"];
+const NEEDS_MEMORY = ["mem:clear", "mem:recall", "list"];
+
+// Groups of three, and the signs of the language
+function grouped(text, point, group) {
+    const m = text.match(/^(-?)(\d+)(\.?\d*)(e.*)?$/);
+    return m ? m[1] + m[2].replace(/\B(?=(\d{3})+$)/g, group) + m[3].replace(".", point) + (m[4] || "") : text;
+}
+
+function groupedInBase(text, base, group) {
+    if (base === 10)
+        return text.replace(/\B(?=(\d{3})+$)/g, group);
+    const padded = base === 2 && text !== "0" ? text.padStart(Math.ceil(text.length / 4) * 4, "0") : text;
+    return padded.replace(base === 8 ? /\B(?=(.{3})+$)/g : /\B(?=(.{4})+$)/g, " ");
+}
+
 function Calculator() {
     this.mode = "standard";
     this.angle = "deg";
@@ -67,6 +167,33 @@ Calculator.prototype = {
         this.reset();
     },
 
+    press: function (key) {
+        if (/^[0-9A-F]$/.test(key)) {
+            if (parseInt(key, 16) < this.base)
+                this.digit(key);
+            return;
+        }
+        const [family, name] = key.split(":");
+        const act = name ? FAMILIES[family] : ACTS[key];
+        if (act)
+            act(this, name);
+        else
+            this.binary(key);
+    },
+
+    can: function (key) {
+        if (/^[0-9A-F]$/.test(key))
+            return parseInt(key, 16) < this.base;
+        if (NEEDS_MEMORY.includes(key))
+            return this.memory.length > 0;
+        return key === "." && this.mode === "programmer" ? false : !this.error || AFTER_ERROR.includes(key);
+    },
+
+    turnAngle: function () {
+        const all = Object.keys(UNIT);
+        this.angle = all[(all.indexOf(this.angle) + 1) % all.length];
+    },
+
     get digits() {
         return this.mode === "standard" ? 16 : 32;
     },
@@ -83,17 +210,8 @@ Calculator.prototype = {
         return r.toFixed(r.decimalPlaces() > this.digits ? this.digits : r.decimalPlaces());
     },
 
-    // Groups of three, and the signs of the language
     pretty: function (text, point, group) {
-        if (this.mode === "programmer") {
-            if (this.base === 10)
-                return text.replace(/\B(?=(\d{3})+$)/g, group);
-            const n = this.base === 8 ? 3 : 4;
-            const padded = this.base === 2 && text !== "0" ? text.padStart(Math.ceil(text.length / 4) * 4, "0") : text;
-            return padded.replace(new RegExp("\\B(?=(.{" + n + "})+$)", "g"), " ");
-        }
-        const m = text.match(/^(-?)(\d+)(\.?\d*)(e.*)?$/);
-        return m ? m[1] + m[2].replace(/\B(?=(\d{3})+$)/g, group) + m[3].replace(".", point) + (m[4] || "") : text;
+        return this.mode === "programmer" ? groupedInBase(text, this.base, group) : grouped(text, point, group);
     },
 
     screen: function (point, group) {
@@ -387,85 +505,10 @@ Calculator.prototype = {
                 this.left = [];
             }
             const a = this.operand();
-            const v = a.v, one = new Dec(1), unit = this.angle === "deg" ? "₀" : this.angle === "rad" ? "ᵣ" : "₉";
+            const [label, of] = UNARY[name];
+            const v = of(a.v, this);
             // Brackets of the label itself are enough: sin₀((1+2)) reads badly
-            const t = "( " + a.t.replace(/^\( (.*) \)$/, "$1") + " )";
-            const turn = f => {
-                if (v.abs().gt(LARGEST_ANGLE))
-                    fail("Invalid input");
-                const r = f(this.toRadians(v)).toSignificantDigits(45);
-                return r.abs().lt(FULL.times(1000)) ? new Dec(0) : r;
-            };
-            const near = x => x.toSignificantDigits(45);
-            const over = f => {
-                const d = turn(f);
-                if (d.isZero())
-                    fail("Invalid input");
-                return near(one.div(d));
-            };
-            const inv = (f, x) => near(this.fromRadians(f(x)));
-            const nonzero = x => x.isZero() ? fail("Cannot divide by zero") : x;
-            const tan = () => {
-                const c = turn(x => x.cos());
-                if (c.isZero())
-                    fail("Invalid input");
-                return near(turn(x => x.sin()).div(c));
-            };
-            const table = {
-                "negate": () => [v.neg(), "negate" + t],
-                "sqr": () => [v.times(v), "sqr" + t],
-                "cube": () => [v.pow(3), "cube" + t],
-                "sqrt": () => [v.isNeg() && !v.isZero() ? fail("Invalid input") : v.sqrt(), "√" + t],
-                "cbrt": () => [v.cbrt(), "cuberoot" + t],
-                "inverse": () => [one.div(nonzero(v)), "1/" + t],
-                "abs": () => [v.abs(), "abs" + t],
-                "fact": () => {
-                    if (!v.isInteger() || v.isNeg())
-                        fail("Invalid input");
-                    if (v.gt(3248))
-                        fail("Overflow");
-                    let r = one;
-                    for (let i = 2; i <= v.toNumber(); i++)
-                        r = r.times(i);
-                    return [r, "fact" + t];
-                },
-                "10^": () => [new Dec(10).pow(v), "10 ^" + t],
-                "2^": () => [new Dec(2).pow(v), "2 ^" + t],
-                "e^": () => [v.exp(), "e ^" + t],
-                "log": () => [v.lte(0) ? fail("Invalid input") : near(v.log(10)), "log" + t],
-                "ln": () => [v.lte(0) ? fail("Invalid input") : v.ln(), "ln" + t],
-                "floor": () => [v.floor(), "floor" + t],
-                "ceil": () => [v.ceil(), "ceil" + t],
-                "dms": () => {
-                    const m = v.abs().minus(v.abs().floor()).times(60), s = m.minus(m.floor()).times(60);
-                    return [v.abs().floor().plus(m.floor().div(100)).plus(s.div(10000)).times(v.isNeg() ? -1 : 1), "dms" + t];
-                },
-                "deg": () => {
-                    const w = v.abs(), m = w.minus(w.floor()).times(100), s = m.minus(m.floor()).times(100);
-                    return [w.floor().plus(m.floor().div(60)).plus(s.div(3600)).times(v.isNeg() ? -1 : 1), "degrees" + t];
-                },
-                "sin": () => [turn(x => x.sin()), "sin" + unit + t],
-                "cos": () => [turn(x => x.cos()), "cos" + unit + t],
-                "tan": () => [tan(), "tan" + unit + t],
-                "sec": () => [over(x => x.cos()), "sec" + unit + t],
-                "csc": () => [over(x => x.sin()), "csc" + unit + t],
-                "cot": () => [turn(x => x.sin()).isZero() ? fail("Invalid input") : near(turn(x => x.cos()).div(turn(x => x.sin()))), "cot" + unit + t],
-                "asin": () => [inv(x => x.asin(), v), "sin" + unit + "⁻¹" + t],
-                "acos": () => [inv(x => x.acos(), v), "cos" + unit + "⁻¹" + t],
-                "atan": () => [inv(x => x.atan(), v), "tan" + unit + "⁻¹" + t],
-                "asec": () => [inv(x => x.acos(), one.div(nonzero(v))), "sec" + unit + "⁻¹" + t],
-                "acsc": () => [inv(x => x.asin(), one.div(nonzero(v))), "csc" + unit + "⁻¹" + t],
-                "acot": () => [v.isZero() ? this.fromRadians(Dec.acos(0)) : inv(x => x.atan(), one.div(v)), "cot" + unit + "⁻¹" + t],
-                "sinh": () => [sinh(v), "sinh" + t],
-                "cosh": () => [cosh(v), "cosh" + t],
-                "tanh": () => [tanh(v), "tanh" + t],
-                "asinh": () => [asinh(v), "sinh⁻¹" + t],
-                "acosh": () => [acosh(v), "cosh⁻¹" + t],
-                "atanh": () => [v.atanh(), "tanh⁻¹" + t],
-                "not": () => [this.wrap(v.neg().minus(1)), "NOT" + t]
-            };
-            const r = table[name]();
-            this.put(this.mode === "programmer" ? this.wrap(r[0]) : r[0], r[1]);
+            this.put(this.mode === "programmer" ? this.wrap(v) : v, `${label.replace("₀", UNIT[this.angle])}( ${a.t.replace(/^\( (.*) \)$/, "$1")} )`);
         });
     },
 
@@ -476,24 +519,24 @@ Calculator.prototype = {
 
     // --- Memory ---
     remember: function (how, index) {
-        if (this.error)
-            return;
-        const i = index || 0;
-        if (how === "clear")
-            this.memory = index === undefined ? [] : this.memory.filter((m, n) => n !== index);
-        else if (how === "store")
-            this.memory = [this.current()].concat(this.memory);
-        else if (how === "recall") {
-            if (this.memory.length) {
-                this.startNumber();
-                this.put(this.memory[i]);
+        this.guard(function () {
+            const i = index || 0;
+            if (how === "clear")
+                this.memory = index === undefined ? [] : this.memory.filter((m, n) => n !== index);
+            else if (how === "store")
+                this.memory = [this.current()].concat(this.memory);
+            else if (how === "recall") {
+                if (this.memory.length) {
+                    this.startNumber();
+                    this.put(this.memory[i]);
+                }
+            } else {
+                const v = this.current();
+                const list = this.memory.length ? this.memory.slice() : [new Dec(0)];
+                list[i] = clean(how === "add" ? list[i].plus(v) : list[i].minus(v));
+                this.memory = list;
             }
-        } else {
-            const v = this.current();
-            const list = this.memory.length ? this.memory.slice() : [new Dec(0)];
-            list[i] = how === "add" ? list[i].plus(v) : list[i].minus(v);
-            this.memory = list;
-        }
+        });
     },
 
     recallHistory: function (i) {
@@ -588,11 +631,11 @@ Calculator.prototype = {
             const k = new Dec(2).pow(b);
             return this.wrap(op === "lsh" ? a.times(k) : a.div(k).floor());
         }
-        if (op === "and" || op === "or" || op === "xor") {
+        if (op in BITS) {
             const x = this.binaryText(a), y = this.binaryText(b);
             let r = "";
             for (let i = 0; i < x.length; i++)
-                r += op === "and" ? +(x[i] === "1" && y[i] === "1") : op === "or" ? +(x[i] === "1" || y[i] === "1") : +(x[i] !== y[i]);
+                r += BITS[op](Number(x[i]), Number(y[i]));
             return this.wrap(this.fromBase(r, 2));
         }
         return this.wrap(op === "+" ? a.plus(b) : op === "−" ? a.minus(b) : a.times(b));
@@ -611,42 +654,6 @@ Calculator.prototype = {
 
     values: function () {
         const v = this.error ? new Dec(0) : this.typing ? this.wrap(this.fromBase(this.entry, this.base)) : this.value;
-        return [16, 10, 8, 2].map(b => ({ base: b, text: this.pretty.call({ mode: "programmer", base: b }, this.inBase(v, b), ".", ",") }));
+        return [16, 10, 8, 2].map(b => ({ base: b, text: groupedInBase(this.inBase(v, b), b, ",") }));
     }
 };
-
-// --- Converters: [name, how many of the first unit]. Temperature has its own rule ---
-const UNITS = {
-    "volume-unit": [["Milliliters", "0.001"], ["Cubic centimeters", "0.001"], ["Liters", "1"], ["Cubic meters", "1000"], ["Teaspoons (US)", "0.00492892159375"], ["Tablespoons (US)", "0.01478676478125"], ["Fluid ounces (US)", "0.0295735295625"], ["Cups (US)", "0.2365882365"], ["Pints (US)", "0.473176473"], ["Quarts (US)", "0.946352946"], ["Gallons (US)", "3.785411784"], ["Cubic inches", "0.016387064"], ["Cubic feet", "28.316846592"], ["Cubic yards", "764.554857984"], ["Fluid ounces (UK)", "0.0284130625"], ["Pints (UK)", "0.56826125"], ["Quarts (UK)", "1.1365225"], ["Gallons (UK)", "4.54609"]],
-    "length": [["Nanometers", "1e-9"], ["Microns", "1e-6"], ["Millimeters", "0.001"], ["Centimeters", "0.01"], ["Meters", "1"], ["Kilometers", "1000"], ["Inches", "0.0254"], ["Feet", "0.3048"], ["Yards", "0.9144"], ["Miles", "1609.344"], ["Nautical miles", "1852"]],
-    "weight": [["Carats", "0.0002"], ["Milligrams", "1e-6"], ["Centigrams", "1e-5"], ["Decigrams", "0.0001"], ["Grams", "0.001"], ["Dekagrams", "0.01"], ["Hectograms", "0.1"], ["Kilograms", "1"], ["Metric tonnes", "1000"], ["Ounces", "0.028349523125"], ["Pounds", "0.45359237"], ["Stone", "6.35029318"], ["Short tons (US)", "907.18474"], ["Long tons (UK)", "1016.0469088"]],
-    "temperature": [["Celsius", ""], ["Fahrenheit", ""], ["Kelvin", ""]],
-    "energy": [["Electron volts", "1.602176634e-19"], ["Joules", "1"], ["Kilojoules", "1000"], ["Thermal calories", "4.184"], ["Food calories", "4184"], ["Foot-pounds", "1.3558179483314004"], ["British thermal units", "1055.05585262"], ["Kilowatt-hours", "3600000"]],
-    "area": [["Square millimeters", "1e-6"], ["Square centimeters", "0.0001"], ["Square meters", "1"], ["Hectares", "10000"], ["Square kilometers", "1000000"], ["Square inches", "0.00064516"], ["Square feet", "0.09290304"], ["Square yards", "0.83612736"], ["Acres", "4046.8564224"], ["Square miles", "2589988.110336"]],
-    "speed": [["Centimeters per second", "0.01"], ["Meters per second", "1"], ["Kilometers per hour", "0.27777777777777777777777777777777777778"], ["Feet per second", "0.3048"], ["Miles per hour", "0.44704"], ["Knots", "0.51444444444444444444444444444444444444"], ["Mach", "340.3"]],
-    "time": [["Microseconds", "1e-6"], ["Milliseconds", "0.001"], ["Seconds", "1"], ["Minutes", "60"], ["Hours", "3600"], ["Days", "86400"], ["Weeks", "604800"], ["Years", "31557600"]],
-    "power": [["Watts", "1"], ["Kilowatts", "1000"], ["Horsepower (US)", "745.69987158227022"], ["Foot-pounds/minute", "0.0225969658055233"], ["BTUs/minute", "17.584264210333333"]],
-    "data": [["Bits", "0.125"], ["Bytes", "1"], ["Kilobits", "125"], ["Kibibits", "128"], ["Kilobytes", "1000"], ["Kibibytes", "1024"], ["Megabits", "125000"], ["Mebibits", "131072"], ["Megabytes", "1e6"], ["Mebibytes", "1048576"], ["Gigabits", "1.25e8"], ["Gibibits", "134217728"], ["Gigabytes", "1e9"], ["Gibibytes", "1073741824"], ["Terabytes", "1e12"], ["Tebibytes", "1099511627776"], ["Petabytes", "1e15"], ["Pebibytes", "1125899906842624"]],
-    "pressure": [["Atmospheres", "101325"], ["Bars", "100000"], ["Kilopascals", "1000"], ["Millimeters of mercury", "133.322387415"], ["Pascals", "1"], ["Pounds per square inch", "6894.757293168361"]],
-    "angle": [["Degrees", "1"], ["Radians", "57.295779513082320876798154814105170332"], ["Gradians", "0.9"]]
-};
-
-function convert(kind, from, to, text, units) {
-    const v = new Dec(text.replace(/[.]$/, "") || "0");
-    if (kind === "temperature") {
-        const c = from === 0 ? v : from === 1 ? v.minus(32).times(5).div(9) : v.minus("273.15");
-        return to === 0 ? c : to === 1 ? c.times(9).div(5).plus(32) : c.plus("273.15");
-    }
-    // Rates say how many for one euro, the other units how many of the first
-    if (units)
-        return v.times(units[to][1]).div(units[from][1]);
-    return v.times(UNITS[kind][from][1]).div(UNITS[kind][to][1]);
-}
-
-function convertText(kind, from, to, text, units) {
-    const r = convert(kind, from, to, text, units);
-    if (units)      // money: cents, and more places only for less than one
-        return r.isZero() ? "0" : r.abs().gte(1) ? r.toFixed(2) : r.toSignificantDigits(4).toFixed();
-    const v = r.toSignificantDigits(from === to ? 15 : 7);
-    return v.abs().gte("1e15") || !v.isZero() && v.abs().lt("1e-9") ? v.toExponential() : v.toFixed();
-}

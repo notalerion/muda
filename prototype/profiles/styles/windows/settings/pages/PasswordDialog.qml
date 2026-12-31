@@ -31,13 +31,13 @@ Dialog {
             root.close();
             return;
         }
-        if (next.text !== again.text) {
-            root.problem = root.page.tr("The new passwords are not the same");
-            again.input.forceActiveFocus();
-            return;
-        }
         root.problem = "";
-        root.accounts.changePassword(old.text, next.text, disk.visible && disk.on, said => {
+        root.accounts.changePassword({ old: old.text, new: next.text, again: again.text, disk: disk.on }, said => {
+            if (said.again) {
+                root.problem = root.page.tr(said.error);
+                again.input.forceActiveFocus();
+                return;
+            }
             root.forget();
             root.done = said.ok;
             root.diskProblem = said.disk ? root.page.tr(said.disk) : "";

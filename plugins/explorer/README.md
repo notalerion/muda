@@ -1,6 +1,8 @@
 # Explorer look for Dolphin (windows style)
-A Qt style on top of Breeze, loaded only by the `launch` and `open` of `modules/files`. Three keys: `muda-explorer` (windows, all below),
-`muda-files` (nothing: This PC, names, menu and toolbars) and `muda-plain` (default: only This PC and names, in the user's own Dolphin). Dolphin itself is not patched; classes are found by name, and a part that is not found is left as Dolphin has it. Without this file the module falls back to Breeze and `dolphin.qss`.
+A Qt style on top of Breeze, loaded only by the `launch` and `open` of `modules/files`. Two keys: `muda-explorer` has the look of the file in `MUDA_FILES_LOOK`
+(`modules/files/styles/STYLE/explorer.json`: `explorer` for all of Explorer, colours and sizes of menus, the bar of a disk, the name of the root disk); `muda-plain`, and a look that cannot be read, is
+only This PC and names in the user's own Dolphin. One file for each part: `tree`, `home`, `pc`, `titlerow`, `search`, `address`, `pane`, `menu`, `preview`; `window` puts them together, `style` is what Qt loads,
+`look` and `words` are the values and names, `dolphin.hpp` every private name of Dolphin (docs/LTS.md: what is missing without it). Dolphin itself is not patched; classes are found by name, and a part that is not found is left as Dolphin has it. Without this file the module falls back to Breeze and `dolphin.qss`.
 
 - Title row, measured on Explorer at 100 %: 40 px, tabs of 240 x 32 that stand on the row below (a second bar that mirrors Dolphin's, which is hidden), "+" opens Home, a free part to move the window, the three buttons of 46 x 30. The window says over Wayland that it draws its own frame, so hyprbars leaves it alone, and all of it works without any plugin of Hyprland
 - Search box in the address row; Enter hands the words to Dolphin's own search

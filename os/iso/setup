@@ -92,7 +92,7 @@ chmod 755 live/files/muda-live/{etc/skel/Desktop,usr/local/bin}/*
 mapfile -t tools < <(grep -v '^#' live/packages.txt)
 mapfile -t gone < <(pacman -Rs --print --print-format %n "${tools[@]}")
 ((${#gone[@]} >= ${#tools[@]}))
-pacman -Qlq "${gone[@]}" | grep -v '/$' | tar -cf - -T - | tar -xf - -C live/files/muda-live
+pacman -Qlq "${gone[@]}" | grep -vE '/$|^/usr/(include|share/doc)/' | tar -cf - -T - | tar -xf - -C live/files/muda-live
 cp live/hook /usr/lib/initcpio/hooks/muda_live
 cp live/install /usr/lib/initcpio/install/muda_live
 # The picture of the start; the installed system gets it from muda-install. Before a graphics driver is there it takes the screen of the firmware

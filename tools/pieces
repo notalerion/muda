@@ -66,6 +66,8 @@ LOOKS = {
         ("a row with a field", W + SET + "TextFieldRow", N + SET + "TextFieldRow", NX + "TextFieldRow"),
         ("a row with a button", W + SET + "RowButton", N + SET + "RowButton", NX + "RowButton"),
         ("a row that only tells", W + SET + "InfoRow", N + SET + "InfoRow", NX + "InfoRow"),
+        ("what every row of default is made of: the frame with the row of the style in it", "", "", NX + "KitRow"),
+        ("what every row of default is made of: name and small line", "", "", NX + "RowWords"),
     ],
 }
 # without a look of their own, or for a window outside the shell
@@ -94,6 +96,9 @@ TOOLS = [
     ("start a program of the user", "shell/utils/AppRun.qml", "environment of the session, not ours"),
     ("make the content of a window larger with Ctrl and +, -, 0", "shell/pieces/Zoomed.qml", "around the content, `least:` is the smallest size of the window; Frame of our programs has it already"),
     ("filter a list by what is typed, accents and typing errors forgiven", "shell/pieces/Find.js", "`Find.find(list, typed, textOf)`; the most alike first, as in every Start: `Find.likest`"),
+    ("bytes in words, the same everywhere", "shell/pieces/Size.js", "`Size.words(bytes)`, `Size.wordsOrNone(bytes)`: steps of 1024, three digits; in a program of ours from `kit`"),
+    ("the days of a month, the first day of the week, today also after midnight", "shell/pieces/Month.qml", "`Month { now; locale; shift }`: `days` (42), `first`, `year`, `month`; single weeks: `Days.js`"),
+    ("how far the song is, also after a jump in it", "shell/pieces/Played.qml", "`Played { media; live }`: `at` (seconds), `part` (0 to 1), `length`, `known`, `clock(seconds)`"),
     ("read much, fast (icons, processes, folders)", "plugins/muda-core", "one Rust program that is already running"),
     ("find files by name and content", "plugins/muda-find", "runs only while one searches"),
 ]

@@ -8,7 +8,6 @@ import Caelestia.Multimedia
 import Caelestia.Scheme
 import qs.components
 import qs.components.effects
-import qs.components.filedialog
 import qs.services
 import qs.utils
 
@@ -16,7 +15,6 @@ Item {
     id: root
 
     required property ScreenState screenState
-    required property FileDialog facePicker
 
     property color pfpFallbackColour: Colours.layer(Colours.palette.surfaceContainerHighest, 2)
 
@@ -60,7 +58,7 @@ Item {
                 cursorShape: Qt.PointingHandCursor
                 onClicked: {
                     root.screenState.dashboard = false;
-                    root.facePicker.open();
+                    UserPicture.pick();
                 }
             }
         }

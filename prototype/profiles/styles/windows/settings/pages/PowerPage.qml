@@ -188,59 +188,17 @@ Page {
         Repeater {
             model: root.sources
 
-            Column {
-                id: times
-
-                required property string modelData
-
-                width: parent.width
-                z: kids.some(k => k.z > 0) ? 10 : 0
-                readonly property var kids: [dim, off, lock, sleep, hibernate]
-
-                InnerRow {
-                    page: root
-                    visible: root.battery
-                    heading: true
-                    title: times.modelData === "ac" ? root.tr("Plugged in") : root.tr("On battery")
-                }
-                TimeRow {
-                    id: dim
-
-                    source: times.modelData
-                    key: "dim"
-                    line: !root.battery
-                    title: root.tr("Dim my screen after")
-                }
-                TimeRow {
-                    id: off
-
-                    source: times.modelData
-                    key: "screenOff"
-                    title: root.tr("Turn my screen off after")
-                }
-                TimeRow {
-                    id: lock
-
-                    source: times.modelData
-                    key: "lock"
-                    title: root.tr("Lock my device after")
-                }
-                TimeRow {
-                    id: sleep
-
-                    visible: root.canSleep
-                    source: times.modelData
-                    key: "sleep"
-                    title: root.tr("Make my device sleep after")
-                }
-                TimeRow {
-                    id: hibernate
-
-                    visible: root.canHibernate
-                    source: times.modelData
-                    key: "hibernate"
-                    title: root.tr("Make my device hibernate after")
-                }
+            PlanRows {
+                keys: root.words?.steps ?? []
+                titles: ({
+                        dim: root.tr("Dim my screen after"),
+                        screenOff: root.tr("Turn my screen off after"),
+                        lock: root.tr("Lock my device after"),
+                        sleep: root.tr("Make my device sleep after"),
+                        hibernate: root.tr("Make my device hibernate after")
+                    })
+                choices: root.words?.times ?? []
+                say: seconds => root.words?.span(seconds) ?? ""
             }
         }
     }
@@ -276,45 +234,15 @@ Page {
         Repeater {
             model: root.sources
 
-            Column {
-                id: controls
-
-                required property string modelData
-
-                width: parent.width
-                z: kids.some(k => k.z > 0) ? 10 : 0
-                readonly property var kids: [press, sleepPress, lid]
-
-                InnerRow {
-                    page: root
-                    visible: root.battery
-                    heading: true
-                    title: controls.modelData === "ac" ? root.tr("Plugged in") : root.tr("On battery")
-                }
-                ActionRow {
-                    id: press
-
-                    source: controls.modelData
-                    key: "powerButton"
-                    line: !root.battery
-                    title: root.tr("Pressing the power button will make my PC")
-                }
-                ActionRow {
-                    id: sleepPress
-
-                    source: controls.modelData
-                    key: "sleepButton"
-                    title: root.tr("Pressing the sleep button will make my PC")
-                }
-                ActionRow {
-                    id: lid
-
-                    visible: Boolean(root.power?.hasLid)
-                    source: controls.modelData
-                    key: "lidClosed"
-                    title: root.tr("Closing the lid will make my PC")
-                    sub: root.tr("Does nothing while another screen is connected")
-                }
+            PlanRows {
+                keys: root.words?.buttons ?? []
+                titles: ({
+                        powerButton: root.tr("Pressing the power button will make my PC"),
+                        sleepButton: root.tr("Pressing the sleep button will make my PC"),
+                        lidClosed: root.tr("Closing the lid will make my PC")
+                    })
+                choices: root.words?.actions ?? []
+                say: action => root.words?.actionText(action) ?? ""
             }
         }
     }
@@ -429,26 +357,41 @@ Page {
         }
     }
 
-    component TimeRow: InnerCombo {
-        required property string source
-        required property string key
-        readonly property int seconds: root.power?.plans?.[source]?.[key] ?? 0
+    component PlanRows: Column {
+        id: plan
 
-        page: root
-        value: seconds
-        otherText: root.words?.span(seconds) ?? ""
-        choices: root.words?.times ?? []
-        onPicked: v => root.power.setPlan(source, key, v)
-    }
+        required property string modelData
+        property var keys: []
+        property var titles: ({})
+        property var choices: []
+        property var say: null
 
-    component ActionRow: InnerCombo {
-        required property string source
-        required property string key
+        width: parent.width
+        z: children.some(k => k.z > 0) ? 10 : 0
 
-        page: root
-        value: root.power?.plans?.[source]?.[key] ?? "nothing"
-        otherText: value === "sleep" ? root.tr("Sleep") : root.tr("Hibernate")
-        choices: root.words?.actions ?? []
-        onPicked: v => root.power.setPlan(source, key, v)
+        InnerRow {
+            page: root
+            visible: root.battery
+            heading: true
+            title: plan.modelData === "ac" ? root.tr("Plugged in") : root.tr("On battery")
+        }
+
+        Repeater {
+            model: Object.keys(plan.titles).filter(key => plan.keys.some(k => k.key === key))
+
+            InnerCombo {
+                required property string modelData
+                required property int index
+
+                page: root
+                line: index > 0 || !root.battery
+                title: plan.titles[modelData]
+                sub: plan.keys.find(k => k.key === modelData)?.sub ?? ""
+                value: root.power?.plans?.[plan.modelData]?.[modelData]
+                otherText: plan.say(value)
+                choices: plan.choices
+                onPicked: v => root.power.setPlan(plan.modelData, modelData, v)
+            }
+        }
     }
 }

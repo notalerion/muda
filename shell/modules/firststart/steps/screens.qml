@@ -5,6 +5,7 @@ import QtQuick
 import Caelestia.I18n
 import qs.modules.firststart
 import qs.modules.look
+import qs.pieces
 
 Flickable {
     id: page
@@ -99,27 +100,14 @@ Flickable {
             topPadding: 8
             text: Tr.tr("Desktops with several screens")
         }
-        Loader {
+        ScreenWays {
             id: ways
 
-            readonly property var kit: Look.kit ?? ({ fg: Look.fg, subfg: Look.subfg, accent: Look.accent, cardRadius: Look.small, cardHover: Look.cardHover, cardBorderColor: Look.fieldLine, fontFamily: Look.font, tr: text => Tr.tr(text) })
-
             visible: page.displays.list.length > 1
-            active: visible
             width: parent.width
-            Component.onCompleted: setSource(`file://${page.start.styles.resolveShippedRoot()}/styles/windows/settings/pages/DesktopWays.qml`, { kit: ways.kit })
-            onLoaded: item.picked.connect(value => page.start.all.multitasking.set("desktops", value))
-
-            Binding {
-                target: ways.item
-                property: "kit"
-                value: ways.kit
-            }
-            Binding {
-                target: ways.item
-                property: "value"
-                value: page.start.all.multitasking.get("desktops")
-            }
+            kit: ({ fg: Look.fg, subfg: Look.subfg, accent: Look.accent, cardRadius: Look.small, cardHover: Look.cardHover, cardBorderColor: Look.fieldLine, fontFamily: Look.font, tr: text => Tr.tr(text) })
+            value: page.start.all.multitasking.get("desktops")
+            onPicked: value => page.start.all.multitasking.set("desktops", value)
         }
     }
 }

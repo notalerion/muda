@@ -18,16 +18,10 @@ WPanelPageColumn {
 
     signal leave
 
-    function deed(text: string, sign: string, run: var): var {
-        return { text: text, sign: sign, leaves: true, run: run };
-    }
+    readonly property var signs: ({ lock: "lock-closed", suspend: "weather-moon", logout: "arrow-exit", poweroff: "power", reboot: "arrow-counterclockwise" })
 
-    function lockDeed(): var {
-        return root.deed(root.services.i18n.tr("Lock"), "lock-closed", () => root.services.session.lock());
-    }
-
-    function leaveDeed(): var {
-        return root.deed(root.services.i18n.tr("Sign out"), "arrow-exit", () => root.services.session.logout());
+    function deeds(ids: var): var {
+        return root.services.session.offers(ids).map(o => ({ text: o.text, sign: root.signs[o.id], leaves: true, run: o.run }));
     }
 
     function resetForClose(): void {
@@ -188,9 +182,8 @@ WPanelPageColumn {
 
                 up: true
                 rows: () => [
-                    root.deed(root.services.i18n.tr("Settings"), "settings", () => root.services.session.execApp("settings")),
-                    root.lockDeed(),
-                    root.leaveDeed()
+                    { text: root.services.i18n.tr("Settings"), sign: "settings", leaves: true, run: () => root.services.session.execApp("settings") },
+                    ...root.deeds(["lock", "logout"])
                 ]
                 onLeave: root.leave()
             }
@@ -227,13 +220,7 @@ WPanelPageColumn {
 
                 up: true
                 fromRight: true
-                rows: () => [
-                    root.lockDeed(),
-                    ...(root.services.session.canSuspend ? [root.deed(root.services.i18n.tr("Sleep"), "weather-moon", () => root.services.session.suspend())] : []),
-                    root.leaveDeed(),
-                    root.deed(root.services.i18n.tr("Shut down"), "power", () => root.services.session.poweroff()),
-                    root.deed(root.services.i18n.tr("Restart"), "arrow-counterclockwise", () => root.services.session.reboot())
-                ]
+                rows: () => root.deeds(["lock", "suspend", "logout", "poweroff", "reboot"])
                 onLeave: root.leave()
             }
         }

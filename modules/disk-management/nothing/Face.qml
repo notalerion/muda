@@ -4,7 +4,6 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls.Basic
-import Quickshell
 import "parts" as Parts
 
 FocusScope {
@@ -37,14 +36,6 @@ FocusScope {
 
     function shadeOf(p: var, index: int): color {
         return p.free ? root.line : root.shades[index % root.shades.length];
-    }
-
-    function wordOf(d: var, index: int): string {
-        return d.kind === "cd" ? root.model.tr("CD-ROM %1").arg(index) : root.model.tr("Disk %1").arg(index);
-    }
-
-    function share(p: var): real {
-        return p.avail < 0 || !p.size ? -1 : 1 - p.avail / p.size;
     }
 
     function move(by: int): void {
@@ -84,13 +75,13 @@ FocusScope {
         searches: false
         entries: root.model.disks.length ? root.model.disks.map((d, i) => ({
                     id: d.device,
-                    word: root.wordOf(d, i)
+                    word: root.model.diskName(d, i)
                 })) : [{
                 id: "",
                 word: root.model.tr("Disks")
             }]
         current: root.disk?.device ?? ""
-        headline: root.disk ? [root.disk.name || root.disk.device, root.model.size(root.disk.size), root.disk.bus].filter(Boolean).join(" · ") : root.model.name
+        headline: root.disk ? [root.disk.name || root.disk.device, root.model.size(root.disk.size), root.disk.bus].filter(Boolean).join(" · ") : root.model.title
         onPicked: id => root.chosen = id
         onEntered: {
             list.forceActiveFocus();
@@ -103,7 +94,7 @@ FocusScope {
             ui: root
             visible: root.model.tools.length > 0
             text: root.model.tr("Open the partition program")
-            onClicked: Quickshell.execDetached([root.model.tools[0]])
+            onClicked: root.model.openTool()
         }
 
         Row {
@@ -165,7 +156,7 @@ FocusScope {
                 required property int index
                 readonly property bool free: modelData.free === true
                 readonly property bool open: !free && root.model.picked === modelData.device
-                readonly property real used: root.share(modelData)
+                readonly property real spare: root.model.left(modelData)
 
                 width: list.width - 14
                 height: open ? 84 + keys.height + 16 : 76
@@ -205,7 +196,7 @@ FocusScope {
                     ui: root
                     size: 17
                     color: row.free ? root.dim : root.text
-                    text: row.free ? root.model.tr("Unallocated") : root.model.called(row.modelData)
+                    text: root.model.called(row.modelData)
                 }
 
                 Parts.Words {
@@ -235,7 +226,7 @@ FocusScope {
                     }
 
                     Row {
-                        visible: row.used >= 0
+                        visible: row.spare >= 0
                         spacing: 4
 
                         Repeater {
@@ -247,7 +238,7 @@ FocusScope {
                                 width: 6
                                 height: 6
                                 radius: 3
-                                color: index < Math.round(row.used * 20) ? row.used >= 0.9 ? root.red : root.text : root.quiet
+                                color: index < Math.round((1 - row.spare) * 20) ? 1 - row.spare >= 0.9 ? root.red : root.text : root.quiet
                             }
                         }
                     }
@@ -292,7 +283,7 @@ FocusScope {
             ui: root
             size: 15
             color: root.dim
-            text: !root.model.loaded ? root.model.tr("Reading the disks...") : root.model.failed !== "" ? root.model.tr("The disks cannot be read. This needs the service UDisks2 (package udisks2).") + "\n" + root.model.failed : root.model.disks.length ? root.model.tr("Nothing is on this disk") : root.model.tr("No disks found")
+            text: root.model.emptyText || root.model.tr("Nothing is on this disk")
         }
     }
 }

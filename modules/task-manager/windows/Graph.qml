@@ -15,7 +15,7 @@ Rectangle {
     readonly property var colors: ui?.kinds[kind] ?? ["#ffffff", "#808080"]
     readonly property int rows: graph?.low ? 4 : 10
 
-    color: ui?.dark ? (grid ? "#191919" : "#292929") : "#ffffff"
+    color: (grid ? ui?.shades.graph : ui?.shades.smallGraph) ?? "#ffffff"
     clip: true
 
     function points(values: var): var {
@@ -33,7 +33,7 @@ Rectangle {
             y: Math.round((index + 1) * root.height / root.rows)
             width: root.width
             height: 1
-            color: root.ui.dark ? "#2a2a2a" : "#f0f0f0"
+            color: root.ui.shades.grid
         }
     }
 
@@ -47,7 +47,7 @@ Rectangle {
             x: Math.round((index * 4 - (root.ui.monitor.ticks % 4)) * root.width / 60)
             width: 1
             height: root.height
-            color: root.ui.dark ? "#2a2a2a" : "#f0f0f0"
+            color: root.ui.shades.grid
         }
     }
 
@@ -91,6 +91,6 @@ Rectangle {
     Rectangle {
         anchors.fill: parent
         color: "transparent"
-        border.color: root.ui?.dark ? (root.grid ? "#4a4a4a" : "#303030") : "#8a8a8a"
+        border.color: (root.grid ? root.ui?.shades.graphEdge : root.ui?.shades.smallGraphEdge) ?? "#8a8a8a"
     }
 }

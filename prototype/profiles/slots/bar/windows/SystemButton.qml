@@ -9,21 +9,15 @@ import "../menu.js" as Menu
 BarButton {
     id: root
 
-    readonly property bool isEthernet: root.services.network.type === "ethernet"
-    readonly property string networkLabel: !root.services.network.connected
-        ? root.services.i18n.tr("Network")
-        : root.isEthernet
-        ? root.services.i18n.tr("Ethernet")
-        : (root.services.network.ssid !== "" ? root.services.network.ssid : root.services.i18n.tr("Wi-Fi"))
     readonly property string volumeLabel: root.services.audio.muted
         ? root.services.i18n.tr("Muted")
         : `${Math.round(Number(root.services.audio.volume ?? 0) * 100)}%`
 
     readonly property string batteryLeft: {
-        const minutes = Math.round(Number(root.services.power.secondsLeft ?? 0) / 60);
+        const left = root.services.power.leftText;
         if (root.services.power.charging)
             return ` (${root.services.i18n.tr("Charging")})`;
-        return minutes > 0 ? ` · ${root.services.i18n.tr("%1 left").arg(root.services.power.shortTime(minutes))}` : "";
+        return left !== "" ? ` · ${root.services.i18n.tr("%1 left").arg(left)}` : "";
     }
 
     // Backup power: { on, shortText, leftText, urgent, ending, togglePanel }, null without a battery
@@ -37,7 +31,7 @@ BarButton {
     tip: {
         const tr = root.services.i18n.tr;
         if (internetHoverArea.containsMouse)
-            return `${root.networkLabel}\n${root.services.network.internetText}`;
+            return `${root.services.network.name || tr("Network")}\n${root.services.network.internetText}`;
         if (volumeHoverArea.containsMouse)
             return `${tr("Speakers")}: ${root.volumeLabel}`;
         if (!batteryHoverArea.containsMouse || root.reserve?.panel)

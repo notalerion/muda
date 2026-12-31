@@ -61,23 +61,10 @@ Item {
     Component {
         id: penControls
 
-        RowLayout {
-            spacing: Tokens.spacing.large
-
-            Swatches {
-                custom: root.customColour
-                selectedColour: root.document.color
-                onSelected: c => root.document.color = c
-            }
-
-            IconLabel {
-                text: "line_weight"
-            }
-
-            SliderControl {
+        Options {
+            Colour {}
+            Weight {
                 Layout.rightMargin: Tokens.padding.extraSmall
-                value: root.document.strokeWidth
-                onInteraction: v => root.document.strokeWidth = v
             }
         }
     }
@@ -85,173 +72,45 @@ Item {
     Component {
         id: rectControls
 
-        RowLayout {
-            spacing: Tokens.spacing.large
-
-            Swatches {
-                custom: root.customColour
-                selectedColour: root.document.color
-                onSelected: c => root.document.color = c
-            }
-
-            IconLabel {
-                text: "line_weight"
-            }
-
-            SliderControl {
-                value: root.document.strokeWidth
-                onInteraction: v => root.document.strokeWidth = v
-            }
-
-            ToggleButton {
-                checked: root.document.fill
-                onClicked: root.document.fill = !root.document.fill
-            }
-
-            IconLabel {
-                text: "rounded_corner"
-            }
-
-            SliderControl {
-                Layout.rightMargin: Tokens.padding.extraSmall
-                from: 0
-                to: 20
-                stepSize: 0
-                value: root.document.radius
-                onInteraction: v => root.document.radius = v
-            }
+        Options {
+            Colour {}
+            Weight {}
+            Fill {}
+            Corners {}
         }
     }
 
     Component {
         id: ellipseControls
 
-        RowLayout {
-            spacing: Tokens.spacing.large
-
-            Swatches {
-                custom: root.customColour
-                selectedColour: root.document.color
-                onSelected: c => root.document.color = c
-            }
-
-            IconLabel {
-                text: "line_weight"
-            }
-
-            SliderControl {
-                value: root.document.strokeWidth
-                onInteraction: v => root.document.strokeWidth = v
-            }
-
-            ToggleButton {
-                checked: root.document.fill
-                onClicked: root.document.fill = !root.document.fill
-            }
+        Options {
+            Colour {}
+            Weight {}
+            Fill {}
         }
     }
 
     Component {
         id: textControls
 
-        RowLayout {
-            spacing: Tokens.spacing.large
-
-            IconLabel {
-                Layout.leftMargin: Tokens.padding.extraSmall
-                text: "format_color_text"
-            }
-
-            Swatches {
-                custom: root.customColour
-                selectedColour: root.document.color
-                onSelected: c => root.document.color = c
-            }
-
-            IconLabel {
-                text: "format_color_fill"
-            }
-
-            Swatches {
-                background: true
-                custom: root.customBackgroundColour
-                colours: [Colours.palette.surface, Colours.palette.surfaceContainerHighest, Colours.palette.primaryContainer, Colours.palette.errorContainer]
-                selectedColour: root.document.backgroundColor
-                onSelected: c => root.document.backgroundColor = c
-            }
-
-            IconLabel {
-                text: "format_size"
-            }
-
-            SliderControl {
-                from: 8
-                to: 96
-                stepSize: 0
-                value: root.document.font.pointSize
-                onInteraction: v => root.document.font.pointSize = v
-            }
-
+        Options {
+            LettersAndGround {}
+            LetterSize {}
             ToggleButton {
                 checked: root.document.textBackground
                 onClicked: root.document.textBackground = !root.document.textBackground
             }
-
-            IconLabel {
-                text: "rounded_corner"
-            }
-
-            SliderControl {
-                Layout.rightMargin: Tokens.padding.extraSmall
-                from: 0
-                to: 20
-                stepSize: 0
-                value: root.document.radius
-                onInteraction: v => root.document.radius = v
-            }
+            Corners {}
         }
     }
 
     Component {
         id: counterControls
 
-        RowLayout {
-            spacing: Tokens.spacing.large
-
-            IconLabel {
-                Layout.leftMargin: Tokens.padding.extraSmall
-                text: "format_color_text"
-            }
-
-            Swatches {
-                custom: root.customColour
-                selectedColour: root.document.color
-                onSelected: c => root.document.color = c
-            }
-
-            IconLabel {
-                text: "format_color_fill"
-            }
-
-            Swatches {
-                background: true
-                custom: root.customBackgroundColour
-                colours: [Colours.palette.surface, Colours.palette.surfaceContainerHighest, Colours.palette.primaryContainer, Colours.palette.errorContainer]
-                selectedColour: root.document.backgroundColor
-                onSelected: c => root.document.backgroundColor = c
-            }
-
-            IconLabel {
-                text: "format_size"
-            }
-
-            SliderControl {
+        Options {
+            LettersAndGround {}
+            LetterSize {
                 Layout.rightMargin: Tokens.padding.extraSmall
-                from: 8
-                to: 96
-                stepSize: 0
-                value: root.document.font.pointSize
-                onInteraction: v => root.document.font.pointSize = v
             }
         }
     }
@@ -259,22 +118,100 @@ Item {
     Component {
         id: effectControls
 
-        RowLayout {
-            spacing: Tokens.spacing.large
-
-            IconLabel {
+        Options {
+            Labelled {
                 Layout.leftMargin: Tokens.padding.extraSmall
-                text: "wand_shine"
-            }
-
-            SliderControl {
                 Layout.rightMargin: Tokens.padding.extraSmall
-                from: 0
+                icon: "wand_shine"
                 to: 1
-                stepSize: 0
                 value: root.document.effectStrength
                 onInteraction: v => root.document.effectStrength = v
             }
+        }
+    }
+
+    component Options: RowLayout {
+        spacing: Tokens.spacing.large
+    }
+
+    component Labelled: Options {
+        id: labelled
+
+        required property string icon
+        required property real value
+        property real from: 0
+        property real to: 10
+        property real stepSize: 0
+
+        signal interaction(v: real)
+
+        IconLabel {
+            text: labelled.icon
+        }
+
+        SliderControl {
+            from: labelled.from
+            to: labelled.to
+            stepSize: labelled.stepSize
+            value: labelled.value
+            onInteraction: v => labelled.interaction(v)
+        }
+    }
+
+    component Colour: Swatches {
+        custom: root.customColour
+        selectedColour: root.document.color
+        onSelected: c => root.document.color = c
+    }
+
+    component Weight: Labelled {
+        icon: "line_weight"
+        from: 1
+        stepSize: 1
+        value: root.document.strokeWidth
+        onInteraction: v => root.document.strokeWidth = v
+    }
+
+    component Fill: ToggleButton {
+        checked: root.document.fill
+        onClicked: root.document.fill = !root.document.fill
+    }
+
+    component Corners: Labelled {
+        Layout.rightMargin: Tokens.padding.extraSmall
+        icon: "rounded_corner"
+        to: 20
+        value: root.document.radius
+        onInteraction: v => root.document.radius = v
+    }
+
+    component LetterSize: Labelled {
+        icon: "format_size"
+        from: 8
+        to: 96
+        value: root.document.font.pointSize
+        onInteraction: v => root.document.font.pointSize = v
+    }
+
+    component LettersAndGround: Options {
+        Layout.leftMargin: Tokens.padding.extraSmall
+
+        IconLabel {
+            text: "format_color_text"
+        }
+
+        Colour {}
+
+        IconLabel {
+            text: "format_color_fill"
+        }
+
+        Swatches {
+            background: true
+            custom: root.customBackgroundColour
+            colours: [Colours.palette.surface, Colours.palette.surfaceContainerHighest, Colours.palette.primaryContainer, Colours.palette.errorContainer]
+            selectedColour: root.document.backgroundColor
+            onSelected: c => root.document.backgroundColor = c
         }
     }
 

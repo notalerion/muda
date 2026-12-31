@@ -45,8 +45,12 @@ Scope {
             });
     }
 
+    function has(layout: string, variant: string): bool {
+        return root.chosen.some(c => c.layout === layout && c.variant === variant);
+    }
+
     function add(layout: string, variant: string): void {
-        if (!root.full && !root.chosen.some(c => c.layout === layout && c.variant === variant))
+        if (!root.full && !root.has(layout, variant))
             root.save([...root.chosen, { layout: layout, variant: variant }]);
     }
 

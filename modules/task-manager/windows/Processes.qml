@@ -156,7 +156,7 @@ Item {
             Rectangle {
                 anchors.fill: parent
                 visible: !row.title && (rowMouse.containsMouse || row.current)
-                color: row.current ? (root.ui.dark ? "#2f3b46" : "#dfe8f5") : root.ui.hover
+                color: row.current ? root.ui.shades.chosen : root.ui.hover
             }
 
             Words {
@@ -277,7 +277,7 @@ Item {
                             anchors.right: parent.right
                             width: 1
                             height: parent.height
-                            color: row.numbers && !root.ui.dark ? "#dfe3ea" : root.ui.line
+                            color: row.numbers && !root.ui.dark ? root.ui.shades.cellLine : root.ui.line
                         }
 
                         Words {

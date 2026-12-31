@@ -19,12 +19,17 @@ FocusScope {
     readonly property color pressed: look.pressed
     readonly property color menu: look.menu
     readonly property color stroke: look.stroke
-    readonly property color strokeStrong: dark ? "#9a9a9a" : "#868686"
+    readonly property color strokeStrong: look.shade("dim", "#9a9a9a", "#868686")
     readonly property color bad: look.bad
-    readonly property color badBack: dark ? "#442726" : "#fde7e9"
+    readonly property color badBack: look.ownGround ? Qt.tint(look.card, Qt.alpha(look.bad, 0.08)) : dark ? "#442726" : "#fde7e9"
     readonly property color warn: dark ? "#fce100" : "#9d5d00"
-    readonly property color warnBack: dark ? "#433519" : "#fff4ce"
+    readonly property color warnBack: look.ownGround ? Qt.tint(look.card, Qt.alpha(warn, 0.08)) : dark ? "#433519" : "#fff4ce"
     readonly property color good: look.good
+    readonly property var heat: (dark ? [0.16, 0.34, 0.5, 0.66, 0.82] : [0.09, 0.22, 0.36, 0.5, 0.66]).map(part => {
+        const hot = look.shade("accent", "#0078d4", "#4a5fc0"), ground = look.sheet;
+        const between = channel => ground[channel] + (hot[channel] - ground[channel]) * part;
+        return look.underText(Qt.rgba(between("r"), between("g"), between("b"), 1), ground);
+    })
     readonly property string font: look.font
     readonly property string iconFont: segoe.status === FontLoader.Ready ? segoe.name : ""
 

@@ -36,7 +36,7 @@ Dot.Plate {
         anchors { fill: parent; margins: 12 }
         f: root.shown.part
         animate: root.battery
-        on: root.battery && !root.power.charging && root.shown.part < 0.15 ? Dot.Face.red : Dot.Face.fg
+        on: root.battery && root.power.low ? Dot.Face.red : Dot.Face.fg
     }
     Column {
         anchors.centerIn: parent

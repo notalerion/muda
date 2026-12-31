@@ -1,0 +1,35 @@
+{
+  "name": "File Explorer",
+  "columns": [
+    "text",
+    "modificationtime",
+    "type",
+    "size"
+  ],
+  "columnWidths": [
+    300,
+    150,
+    170,
+    100
+  ],
+  "rowIcon": {
+    "Muda-Windows-Private": 20,
+    "": 16
+  },
+  "dolphinrc": {
+    "ContentDisplay": {
+      "DirectorySizeMode": "None",
+      "UseShortRelativeDates": "false"
+    },
+    "DetailsMode": {
+      "LeftPadding": "8"
+    },
+    "MainWindow][Toolbar commandBar": {
+      "IconSize": "16",
+      "ToolButtonStyle": "TextBesideIcon"
+    }
+  },
+  "markKeepsText": true,
+  "properties": true,
+  "likeExplorer": true
+}

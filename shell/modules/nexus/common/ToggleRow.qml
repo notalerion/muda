@@ -100,38 +100,17 @@ StyledSwitch {
         anchors.leftMargin: root.horizontalPadding
         anchors.rightMargin: Tokens.spacing.medium
 
-        implicitWidth: column.implicitWidth
-        implicitHeight: column.implicitHeight
+        implicitWidth: words.implicitWidth
+        implicitHeight: words.implicitHeight
 
-        Column {
-            id: column
+        RowWords {
+            id: words
 
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
-            spacing: 0
-
-            StyledText {
-                id: label
-
-                anchors.left: parent.left
-                anchors.right: parent.right
-
-                text: root.text
-                font: root.font
-                elide: Text.ElideRight
-            }
-
-            StyledText {
-                anchors.left: parent.left
-                anchors.right: parent.right
-
-                visible: root.subtext
-                text: root.subtext
-                color: Colours.palette.onSurfaceVariant
-                font: Tokens.font.label.small
-                elide: Text.ElideRight
-            }
+            text: root.text
+            subtext: root.subtext
         }
     }
 }

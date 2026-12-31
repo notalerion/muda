@@ -191,10 +191,7 @@ ClipRect {
                 const pos = mapToItem(wsItem, event.x, event.y);
                 const win = wsItem.windowAt(pos.x, pos.y);
                 if (win) {
-                    if (Hypr.isMinimized(win))
-                        Hypr.restoreWindow(win.address);
-                    else
-                        Hypr.focusWindow(win.address);
+                    Hypr.openWindow(win);
                     return;
                 }
 

@@ -7,11 +7,7 @@ Page {
     id: root
 
     readonly property var accounts: root.services?.accounts ?? null
-    readonly property bool can: root.accounts?.state === "on" && !root.accounts.busy
-
-    function called(user: var): string {
-        return user?.fullName || user?.name || "";
-    }
+    readonly property bool can: Boolean(root.accounts?.can)
 
     Component.onCompleted: root.accounts?.refresh()
     Component.onDestruction: {
@@ -52,11 +48,10 @@ Page {
             id: person
 
             required property var modelData
-            readonly property string place: person.modelData.picture
 
             page: root
-            title: root.called(person.modelData)
-            sub: [person.modelData.name, person.modelData.admin ? root.tr("Administrator") : root.tr("Local account"), person.modelData.here ? root.tr("Signed in") : ""].filter(Boolean).join(" · ")
+            title: root.accounts.called(person.modelData)
+            sub: root.accounts.about(person.modelData).join(" · ")
 
             Face {
                 parent: person
@@ -64,7 +59,7 @@ Page {
                 y: 20
                 width: 28
                 height: 28
-                picture: person.place ? `file://${person.place.split("/").map(encodeURIComponent).join("/")}` : ""
+                picture: root.accounts.pictureOf(person.modelData)
             }
             InnerRow {
                 page: root
@@ -167,7 +162,7 @@ Page {
         Label {
             page: root
             width: parent.width
-            text: root.called(kind.user)
+            text: root.accounts?.called(kind.user) ?? ""
             bottomPadding: 8
         }
         ComboRow {
@@ -202,7 +197,7 @@ Page {
             width: parent.width
             wrapMode: Text.WordWrap
             bottomPadding: 8
-            text: root.tr("%1 will no longer be able to sign in to this device.").arg(root.called(gone.user))
+            text: root.tr("%1 will no longer be able to sign in to this device.").arg(root.accounts?.called(gone.user) ?? "")
         }
         CheckRow {
             page: root
@@ -237,17 +232,13 @@ Page {
         function send(): void {
             if (!fresh.ready)
                 return;
-            if (word.text !== again.text) {
-                fresh.problem = root.tr("The passwords are not the same");
-                again.input.forceActiveFocus();
-                return;
-            }
             fresh.problem = "";
-            root.accounts.add(user.text.trim(), full.text.trim(), word.text, fresh.admin, said => {
+            root.accounts.add({ name: user.text.trim(), fullName: full.text, password: word.text, again: again.text, admin: fresh.admin }, said => {
                 if (said.ok)
-                    fresh.close();
-                else
-                    fresh.problem = root.tr(said.error);
+                    return fresh.close();
+                fresh.problem = root.tr(said.error);
+                if (said.again)
+                    again.input.forceActiveFocus();
             });
         }
 
@@ -277,7 +268,7 @@ Page {
                 // Until somebody writes another one
                 onTextChanged: {
                     if (!user.input.activeFocus)
-                        user.text = full.text.trim().split(/\s+/)[0].normalize("NFD").toLowerCase().replace(/[^a-z0-9_-]/g, "").replace(/^[^a-z_]+/, "").slice(0, 31);
+                        user.text = root.accounts?.nameFrom(full.text) ?? "";
                 }
             }
             Field {
@@ -286,7 +277,7 @@ Page {
                 page: root
                 width: parent.width
                 label: root.tr("User name")
-                wrong: text !== "" && !/^[a-z_][a-z0-9_-]*$/.test(text)
+                wrong: text !== "" && !root.accounts?.nameAllowed(text)
                 onAccepted: word.input.forceActiveFocus()
             }
             Field {

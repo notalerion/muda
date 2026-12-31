@@ -26,6 +26,7 @@ QtObject {
     readonly property bool large: root.size === "large"
     readonly property var settings: Object.assign({}, root.engine.defaults(root.id), root.trial ? root.trialSettings : root.item?.settings)
     readonly property var services: root.engine.services
+    readonly property bool twelve: root.settings.twelve === true || root.services?.clock?.twelve === true
     readonly property var look: root.engine.look
     readonly property var locale: root.engine.locale
     // Shared by all widgets of this kind
@@ -71,7 +72,11 @@ QtObject {
     }
 
     function timeText(ms: real): string {
-        return new Date(ms).toLocaleTimeString(root.locale, Locale.ShortFormat);
+        return root.services?.clock?.time(new Date(ms)) ?? "";
+    }
+
+    function clockText(date: date): string {
+        return Qt.formatTime(date, root.twelve ? "h:mm AP" : "HH:mm").split(" ")[0];
     }
 
     function age(ms: real): string {

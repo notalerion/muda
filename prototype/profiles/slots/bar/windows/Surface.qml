@@ -32,7 +32,7 @@ PanelWindow {
     readonly property bool dark: root.options?.darkOn(root.screenName, root.look, Looks.dark) ?? Looks.dark
     readonly property bool mainBar: (root.options?.mainScreen ?? root.screenName) === root.screenName
     // Off on this screen: the window stays, one clear line without content
-    readonly property bool shown: !(root.options?.get("hiddenScreens") ?? []).includes(root.screenName)
+    readonly property bool shown: (root.options?.showsOn(root.screenName) ?? true)
         && (root.mainBar || root.options?.get("allScreens") !== false)
     readonly property bool autoHide: Boolean(root.options?.get("autoHide"))
         || (Boolean(root.options?.get("autoHideMaximised")) && root.options.maximisedOn(root.screenName))

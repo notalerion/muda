@@ -50,7 +50,7 @@ Item {
     }
 
     Line {
-        name: root.audio?.sinks?.find(s => s.active || s.isDefault)?.name || root.w.tr("All sounds")
+        name: root.audio?.sinks?.find(s => s.isDefault)?.name || root.w.tr("All sounds")
         value: root.audio?.volume ?? 0
         muted: root.audio?.muted ?? false
         onTurned: value => root.audio.setVolume(value)
@@ -69,8 +69,8 @@ Item {
             name: stream?.name ?? ""
             value: stream?.volume ?? 0
             muted: stream?.muted ?? false
-            onTurned: value => root.audio.setStreamVolume(stream.id, value)
-            onHushed: root.audio.toggleStreamMute(stream.id)
+            onTurned: value => stream.setVolume(value)
+            onHushed: stream.toggleMute()
         }
 
         Txt {

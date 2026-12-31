@@ -8,6 +8,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Caelestia.I18n
+import qs.pieces
 import qs.services
 import qs.utils
 
@@ -58,13 +59,7 @@ Scope {
     }
 
     function size(bytes: real): string {
-        const units = ["B", "KB", "MB", "GB", "TB"];
-        let n = 0;
-        while (bytes >= 1000 && n < 4) {
-            bytes /= 1000;
-            n += 1;
-        }
-        return `${n > 0 && bytes < 10 ? bytes.toFixed(1) : Math.round(bytes)} ${units[n]}`;
+        return Size.words(bytes);
     }
 
     // "Send to…" in the right-click menu of the file manager: there until the user takes it out
@@ -118,7 +113,7 @@ Scope {
     }
 
     function pickFiles(): void {
-        NetworkSignIn.pick(Tr.tr("A file to send"), [], f => root.add([f]));
+        FilePick.ask(Tr.tr("A file to send"), [], f => root.add([f]));
     }
 
     function close(): void {
@@ -239,7 +234,7 @@ Scope {
     }
 
     function pickShare(id: string): void {
-        NetworkSignIn.pick(Tr.tr("A file for the phone"), [], f => root.share(id, [String(f)]));
+        FilePick.ask(Tr.tr("A file for the phone"), [], f => root.share(id, [String(f)]));
     }
 
     function dismiss(id: string, note: string): void {

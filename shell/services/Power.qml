@@ -20,6 +20,7 @@ Singleton {
 
     readonly property bool hasBattery: UPower.displayDevice.isLaptopBattery
     readonly property bool onBattery: hasBattery && UPower.onBattery
+    readonly property bool charging: [UPowerDeviceState.Charging, UPowerDeviceState.FullyCharged, UPowerDeviceState.PendingCharge].includes(UPower.displayDevice.state)
     // As everybody shows it, without the backup power; realPercent is what the battery has (Reserve.qml)
     readonly property int percent: Reserve.percent
     readonly property int realPercent: Reserve.realPercent
@@ -149,6 +150,13 @@ Singleton {
     readonly property real awakeUntil: byHand ? RuntimeState.inhibitIdleUntil : 0
     // Whole minutes left, -1 without an end. Changes once a minute
     property int awakeMinutes: -1
+    readonly property string awakeLeft: shortTime(awakeMinutes)
+
+    function shortTime(minutes: int): string {
+        if (minutes < 0)
+            return "";
+        return minutes < 60 ? `${minutes}m` : `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, "0")}`;
+    }
 
     // The program of the list that runs; one the user has overruled counts again after it has ended
     readonly property string awakeProgram: runningProgram !== passedOver && !tooLow ? runningProgram : ""
@@ -253,6 +261,12 @@ Singleton {
         }
 
         target: SessionManager
+    }
+
+    Binding {
+        target: PowerManager
+        property: "locked"
+        value: SessionManager.locked
     }
 
     // At once when the list changes, after its command has followed

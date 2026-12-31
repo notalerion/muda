@@ -7,6 +7,21 @@ import qs.services
 // Single shared owner of the lock/unlock global shortcuts and "lock" IPC target.
 // Both Caelestia's Lock.qml (no profile) and LockHost.qml (active profile) listen to SessionManager.
 Scope {
+    id: root
+
+    readonly property int unlockAsks: 20
+
+    function giveKeysWhenUnlocked(asksLeft: int): void {
+        if (SessionManager.locked || asksLeft === 0)
+            return;
+        Hypr.extras.batchRequest(["j/locked"], now => {
+            if (now.locked)
+                root.giveKeysWhenUnlocked(asksLeft - 1);
+            else
+                Hypr.extras.message('eval require("hyprland.handover").after_unlock()');
+        });
+    }
+
     // qmllint disable unresolved-type
     CustomShortcut {
         // qmllint enable unresolved-type
@@ -27,11 +42,7 @@ Scope {
         target: SessionManager
 
         function onLockedChanged(): void {
-            if (!SessionManager.locked)
-                Hypr.extras.batchRequest(["j/locked"], now => {
-                    if (!now.locked)
-                        Hypr.extras.message('eval require("hyprland.handover").after_unlock()');
-                });
+            root.giveKeysWhenUnlocked(root.unlockAsks);
         }
     }
 

@@ -56,7 +56,7 @@ Page {
         enabled: !root.making
         icon: "globe"
         title: root.tr("Windows display language")
-        sub: root.tr("The desktop changes at once, programs after signing in again")
+        sub: root.lang?.chosenText ?? ""
         choices: root.lang?.readyLanguages ?? []
         value: root.lang?.locale.LANG ?? ""
         otherText: root.lang?.languageName(root.lang.locale.LANG ?? "C") ?? ""
@@ -79,7 +79,7 @@ Page {
         enabled: !root.making
         icon: "add"
         title: root.tr("Add a language")
-        sub: root.making ? root.tr("Setting up the language. This can take a minute...") : root.tr("It is set up for programs and becomes the display language")
+        sub: root.making ? root.tr("Setting up the language. This can take a minute...") : root.lang?.addedText ?? ""
         verb: true
         otherText: root.tr("Add a language")
         choices: root.lang?.moreLanguages ?? []

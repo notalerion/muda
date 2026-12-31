@@ -4,6 +4,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
+import qs.pieces
 import Quickshell.Wayland
 import "../../../styles/windows"
 
@@ -121,8 +122,8 @@ WPanel {
             }
             populate: popupList.add
 
-            model: ScriptModel {
-                values: root.popups
+            model: KeyedRows {
+                rows: root.popups
                 objectProp: "id"
             }
 

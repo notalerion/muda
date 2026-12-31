@@ -62,25 +62,8 @@ Item {
         placeholderText: Tr.tr("Type \"%1\" for commands").arg(GlobalConfig.launcher.actionPrefix)
 
         onAccepted: {
-            const currentItem = list.currentList?.currentItem;
-            if (currentItem) {
-                if (list.showWallpapers) {
-                    Wallpapers.setWallpaper(currentItem.modelData.path);
-                    root.screenState.launcher = false;
-                } else if (text.startsWith(GlobalConfig.launcher.actionPrefix)) {
-                    if (typeof currentItem.onClicked === "function")
-                        currentItem.onClicked();
-                    else
-                        currentItem.modelData.onClicked(list.currentList);
-                } else if (currentItem.modelData?.path !== undefined) {
-                    currentItem.item?.launch();
-                } else if (typeof currentItem.modelData?.onClicked === "function") {
-                    currentItem.modelData.onClicked(list.currentList);
-                } else {
-                    Apps.launch(currentItem.modelData);
-                    root.screenState.launcher = false;
-                }
-            }
+            if (list.currentList?.showsTyped)
+                list.currentList.currentItem?.launch();
         }
 
         Keys.onUpPressed: list.currentList?.decrementCurrentIndex()

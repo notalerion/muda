@@ -15,7 +15,6 @@ Login {
 
     readonly property real unit: Math.min(root.width / 1400, root.height / 1080)
     readonly property color dim: "#b9b9bc"
-    property bool typingName: false
     property bool choosingSession: false
 
     function px(size: real): real {
@@ -27,37 +26,17 @@ Login {
         password.forceActiveFocus();
     }
 
-    function choose(index: int, name: string): void {
-        if (name !== root.currentUser)
-            password.text = root.errorText = "";
-        root.typingName = false;
-        root.userIdx = index;
-        root.currentUser = name;
-        root.toPassword();
-    }
-
-    function stepUser(step: int): void {
-        const next = root.userIdx + step;
-        if (root.typingName || next < 0 || next >= root.users.count)
-            return;
-        root.choose(next, root.userNameAt(next));
-    }
-
     onLoginRefused: {
         password.text = "";
         root.toPassword();
     }
-
-    Component.onCompleted: {
-        root.chooseFirstUser();
-        for (let i = 0; i < root.users.count; i++) {
-            if (root.userNameAt(i) === root.currentUser)
-                root.userIdx = i;
-        }
-        // No list of accounts: the name is typed
-        root.typingName = root.users.count === 0;
+    onAccountChosen: {
+        root.choosingSession = false;
+        password.text = "";
         (root.typingName && root.currentUser === "" ? name : password).forceActiveFocus();
     }
+
+    Component.onCompleted: root.begin()
 
     component Words: Text {
         color: root.dim
@@ -170,7 +149,7 @@ Login {
         }
         Image {
             anchors.fill: parent
-            source: face.other.toString() !== "" ? face.other : face.account !== "" ? `file:///var/lib/AccountsService/icons/${encodeURIComponent(face.account)}` : ""
+            source: face.other.toString() !== "" ? face.other : root.pictureOf(face.account)
             sourceSize: Qt.size(256, 256)
             visible: status === Image.Ready
             fillMode: Image.PreserveAspectCrop
@@ -268,7 +247,7 @@ Login {
                 activeFocusOnTab: false
                 chosen: person.name === root.currentUser
                 Accessible.name: person.realName || person.name
-                onUsed: root.choose(person.index, person.name)
+                onUsed: root.choose(person.index)
 
                 Face {
                     x: root.px(10)
@@ -345,7 +324,7 @@ Login {
                 font.pixelSize: root.px(17)
                 font.letterSpacing: root.px(3)
                 activeFocusOnTab: true
-                readOnly: root.busy || root.loggedIn
+                readOnly: root.working
                 maximumLength: 500
                 Accessible.name: root.tr("Password")
                 onTextEdited: root.errorText = ""
@@ -366,24 +345,21 @@ Login {
         Words {
             id: layout
 
-            readonly property var one: root.keyboardRef?.layouts?.[root.keyboardRef.currentLayout] ?? null
-            readonly property bool several: (root.keyboardRef?.layouts?.length ?? 0) > 1
-
             y: root.px(538)
             width: Math.min(implicitWidth, parent.width)
-            visible: layout.one !== null
-            text: `${root.tr("Keyboard")}: ${layout.one?.longName || root.kbShortName}`
+            visible: root.keyboardLayout !== null
+            text: `${root.tr("Keyboard")}: ${root.kbLongName}`
             font.pixelSize: root.px(15)
             font.underline: layout.activeFocus
-            activeFocusOnTab: layout.several
+            activeFocusOnTab: root.severalKeyboards
             Keys.onReturnPressed: root.cycleKeyboardLayout()
             Keys.onSpacePressed: root.cycleKeyboardLayout()
-            Accessible.role: layout.several ? Accessible.Button : Accessible.StaticText
+            Accessible.role: root.severalKeyboards ? Accessible.Button : Accessible.StaticText
             Accessible.name: layout.text
 
             MouseArea {
                 anchors.fill: parent
-                enabled: layout.several
+                enabled: root.severalKeyboards
                 onClicked: root.cycleKeyboardLayout()
             }
         }
@@ -392,7 +368,7 @@ Login {
             width: parent.width
             wrapMode: Text.Wrap
             maximumLineCount: 2
-            text: root.errorText || (root.busy || root.loggedIn ? root.tr("Signing in...") : "")
+            text: root.errorText || (root.working ? root.tr("Signing in...") : "")
             color: "#ffffff"
             Accessible.role: Accessible.AlertMessage
             Accessible.name: text
@@ -412,18 +388,10 @@ Login {
 
             Line {
                 // Accounts that the list does not have
-                visible: root.users.count > 0 && root.userModelRef?.containsAllUsers === false
+                visible: root.hidesAccounts
                 icon: "muda.png"
                 label: root.tr("Someone else")
-                onUsed: {
-                    root.typingName = !root.typingName;
-                    if (root.typingName) {
-                        root.currentUser = password.text = root.errorText = "";
-                        name.forceActiveFocus();
-                    } else {
-                        root.choose(root.userIdx, root.userNameAt(root.userIdx));
-                    }
-                }
+                onUsed: root.askName()
             }
             Line {
                 visible: root.sessions.count > 0
@@ -436,17 +404,18 @@ Login {
                     sessions.forceActiveFocus();
                 }
             }
-            Line {
-                visible: Boolean(root.sddmRef?.canReboot)
-                icon: "restart.png"
-                label: root.tr("Restart")
-                onUsed: root.sddmRef.reboot()
-            }
-            Line {
-                visible: Boolean(root.sddmRef?.canPowerOff)
-                icon: "shutdown.png"
-                label: root.tr("Shut down")
-                onUsed: root.sddmRef.powerOff()
+            Repeater {
+                model: root.powers(["restart", "off"])
+
+                Line {
+                    id: power
+
+                    required property var modelData
+
+                    icon: power.modelData.id === "off" ? "shutdown.png" : "restart.png"
+                    label: power.modelData.text
+                    onUsed: power.modelData.run()
+                }
             }
         }
 

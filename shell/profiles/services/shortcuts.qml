@@ -23,6 +23,10 @@ Scope {
     }
     // The one that waits for its new key
     property string waiting: ""
+    // The key it was given, when that has another job already: not kept until it is pressed once more
+    property string wanted: ""
+    readonly property string wantedBy: root.wanted === "" ? "" : root.othersOn(root.wanted, root.list.find(e => e.id === root.waiting))
+    property var users: ({})
 
     readonly property var groups: ["System", "Windows", "Desktops", "Taskbar", "Programs", "Text", "Media", "Accessibility"]
 
@@ -36,6 +40,7 @@ Scope {
     }
 
     function wait(id: string): void {
+        root.wanted = "";
         root.waiting = id;
         root.hypr(`capture(${id !== ""})`);
         if (id !== "")
@@ -66,7 +71,7 @@ Scope {
 
     // A key pressed while waiting, from Keys.onPressed. True once it was enough for a shortcut
     function pressed(event: var): bool {
-        const key = root.waiting === "" ? "" : root.combine(event);
+        const key = root.waiting === "" || event.isAutoRepeat ? "" : root.combine(event);
         if (key === "")
             return false;
         const id = root.waiting;
@@ -77,9 +82,20 @@ Scope {
         // A letter alone would be gone from every text
         if (!/(CTRL|SUPER|ALT) \+ /.test(key) && !/(^| )(F\d+|Print|Pause)$/.test(key))
             return false;
-        root.wait("");
-        root.set(id, key);
+        const again = root.sort(key) === root.sort(root.wanted);
+        const taken = root.othersOn(key, root.list.find(e => e.id === id)) !== "";
+        root.wait(taken && !again ? id : "");
+        if (taken && !again)
+            root.wanted = key;
+        else
+            root.set(id, key);
         return true;
+    }
+
+    // What else is on a key, "?" for what has no name, "" for nothing
+    function othersOn(key: string, entry: var): string {
+        const others = key === "" ? [] : (root.users[root.sort(key)] ?? []).filter(o => o.id !== entry?.id && o.text !== entry?.text);
+        return others.length === 0 ? "" : others.map(o => o.text).filter(Boolean).join(", ") || "?";
     }
 
     function set(id: string, key: string): void {
@@ -140,6 +156,7 @@ Scope {
         const out = [];
         const modNames = [[64, "SUPER"], [4, "CTRL"], [8, "ALT"], [1, "SHIFT"]];
         const keyOf = b => [...modNames.filter(m => b.modmask & m[0]).map(m => m[1]), b.key || `code:${b.keycode}`].join(" + ");
+        const named = b => b.has_description && String(b.description).split("|").length === 3;
         const add = (about, key) => {
             const [group, text, id] = about.split("|");
             if (id && !seen[id]) {
@@ -148,7 +165,7 @@ Scope {
             }
         };
         for (const b of binds) {
-            if (b.has_description && !b.submap && String(b.description).split("|").length === 3)
+            if (!b.submap && named(b))
                 add(b.description, keyOf(b));
         }
         // Without a key they are no binds any more
@@ -158,20 +175,21 @@ Scope {
                 add(`${before.group}|${before.text}|${id}`, "");
         }
         const users = ({});
-        for (const e of out) {
-            const at = root.sort(e.key);
-            users[at] = [...(users[at] ?? []), e];
-        }
+        const use = (key, entry) => {
+            const at = root.sort(key);
+            users[at] = [...(users[at] ?? []), entry];
+        };
+        for (const e of out)
+            use(e.key, e);
         for (const b of binds) {
-            const same = users[root.sort(keyOf(b))];
-            if (!b.has_description && !b.submap && !b.release && same)
-                same.push({ text: "" });
+            if (!b.submap && !b.release && !named(b))
+                use(keyOf(b), { text: "" });
         }
+        root.users = users;
         for (const e of out) {
-            const others = e.key === "" ? [] : users[root.sort(e.key)].filter(o => o !== e && (o.text !== e.text));
             // On a shipped key that belongs to another program's bind nothing is wrong yet
-            if (others.length > 0 && (e.changed || others.some(o => o.changed)))
-                e.twin = others.map(o => o.text).filter(Boolean).join(", ") || "?";
+            if (e.changed || users[root.sort(e.key)].some(o => o.changed))
+                e.twin = root.othersOn(e.key, e);
         }
         root.list = out;
     }

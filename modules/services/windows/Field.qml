@@ -25,7 +25,7 @@ Rectangle {
 
     height: 32
     radius: 4
-    color: ui.dark ? (input.activeFocus ? "#1f1f1f" : "#0fffffff") : (input.activeFocus ? "#ffffff" : "#b3ffffff")
+    color: input.activeFocus ? ui.look.shade("content", "#1f1f1f", "#ffffff") : ui.look.shade("control", "#0fffffff", "#b3ffffff")
     border.width: 1
     border.color: ui.controlStroke
 
@@ -34,7 +34,7 @@ Rectangle {
         anchors.horizontalCenter: parent.horizontalCenter
         width: parent.width - 4
         height: input.activeFocus ? 2 : 1
-        color: input.activeFocus ? root.ui.accentColor : root.ui.dark ? "#9a9a9a" : "#868686"
+        color: input.activeFocus ? root.ui.accentColor : root.ui.strokeStrong
     }
 
     Glyph {

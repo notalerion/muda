@@ -92,7 +92,7 @@ ColumnLayout {
                         anchors.verticalCenter: parent.verticalCenter
                         genuine: true
                         implicitSize: 16
-                        icon: "speaker-settings"
+                        icon: "options"
                     }
 
                     FluentIcon {

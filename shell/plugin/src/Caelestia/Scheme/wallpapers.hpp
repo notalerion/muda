@@ -69,8 +69,6 @@ public:
     Q_INVOKABLE [[nodiscard]] bool hasScreenWallpaper(const QString& screenName) const;
     Q_INVOKABLE void setWallpaperForScreen(const QString& screenName, const QString& path, bool commit = true);
     Q_INVOKABLE void clearScreenWallpaper(const QString& screenName, bool commit = true);
-    Q_INVOKABLE void setRandomForScreen(
-        const QString& screenName, bool preferPortrait = false, bool commit = true);
     Q_INVOKABLE [[nodiscard]] QString mediaOrientation(const QString& path) const;
 
     Q_INVOKABLE static QString defaultWallpaper();

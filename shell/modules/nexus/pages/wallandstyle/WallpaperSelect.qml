@@ -2,18 +2,17 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
-import Quickshell
 import Caelestia.Components
 import Caelestia.Config
 import Caelestia.I18n
-import Caelestia.Models
 import Caelestia.Scheme
+import qs.pieces
 import qs.components
 import qs.components.controls
-import qs.components.filedialog
 import qs.modules.look
 import qs.modules.nexus
 import qs.modules.nexus.common
+import qs.services
 
 PageBase {
     id: root
@@ -23,6 +22,13 @@ PageBase {
 
     readonly property var service: SettingsKit.services?.wallpaper ?? null
     readonly property var groups: [...new Set((root.service?.brought ?? []).map(w => w.category))]
+
+    function browse(): void {
+        FilePick.picture(Tr.tr("Select a wallpaper"), true, path => {
+            Wallpapers.setWallpaper(path);
+            root?.nState.closeSubPage();
+        });
+    }
 
     ColumnLayout {
         anchors.horizontalCenter: parent.horizontalCenter
@@ -41,7 +47,7 @@ PageBase {
                 first: true
                 icon: "photo_library"
                 text: Tr.tr("Browse")
-                onClicked: browseDialog.open()
+                onClicked: root.browse()
             }
 
             RowButton {
@@ -69,18 +75,7 @@ PageBase {
                 shapeMorph: true
                 horizontalPadding: Tokens.padding.extraLarge
                 verticalPadding: Tokens.padding.medium
-                onClicked: browseDialog.open()
-
-                FileDialog {
-                    id: browseDialog
-
-                    title: Tr.tr("Select a wallpaper")
-                    filters: FileSystemModel.Images | FileSystemModel.Videos
-                    onAccepted: path => {
-                        Wallpapers.setWallpaper(path);
-                        root.nState.closeSubPage();
-                    }
-                }
+                onClicked: root.browse()
             }
 
             IconTextButton {
@@ -138,45 +133,31 @@ PageBase {
             useCustomViewport: true
             viewport: Qt.rect(0, Math.max(0, root.flickable.contentY) - y, width, Math.max(200, root.flickable.height))
 
-            model: ScriptModel {
-                values: {
-                    const walls = Wallpapers.model.entries;
-                    const baseDir = LibConfig.wallpapersDir;
-                    const categories = {};
+            model: KeyedRows {
+                objectProp: "id"
+                rows: {
+                    const first = {};
                     const list = [];
-                    for (const w of walls) {
-                        if (w.parentDir !== baseDir) {
-                            const category = Wallpapers.categoryFor(w);
-                            if (category && (!(category in categories) || categories[category].name.localeCompare(w.name) > 0))
-                                categories[category] = w;
-                        } else {
+                    for (const w of root.service?.own ?? []) {
+                        if (w.category === "")
                             list.push(w);
-                        }
+                        else if (!(first[w.category]?.name.localeCompare(w.name) <= 0))
+                            first[w.category] = w;
                     }
-                    list.push(...Object.values(categories));
-                    list.sort((a, b) => ((a.parentDir === baseDir) - (b.parentDir === baseDir)) || a.name.localeCompare(b.name));
-                    return list;
+                    return [...Object.values(first), ...list].sort((a, b) => (a.category === "") - (b.category === "") || a.name.localeCompare(b.name));
                 }
             }
 
             delegate: WallItem {
-                required property FileSystemEntry modelData
+                required property var modelData
+                readonly property string category: modelData?.category ?? ""
 
                 radius: SettingsKit.active ? Look.radius : Tokens.rounding.largeIncreased
-                source: String(modelData?.path ?? "")
-                text: {
-                    if (!modelData)
-                        return "";
-
-                    if (modelData.parentDir !== LibConfig.wallpapersDir) {
-                        const category = Wallpapers.categoryFor(modelData);
-                        return category.slice(0, 1).toUpperCase() + category.slice(1);
-                    }
-                    return modelData.name;
-                }
+                source: modelData?.path ?? ""
+                text: category ? category.slice(0, 1).toUpperCase() + category.slice(1) : modelData?.name ?? ""
                 onClicked: {
-                    if (modelData.parentDir !== LibConfig.wallpapersDir) {
-                        root.nState.selectedWallpaperCategory = Wallpapers.categoryFor(modelData);
+                    if (category) {
+                        root.nState.selectedWallpaperCategory = category;
                         root.nState.openSubPage(2); // Category page
                     } else {
                         Wallpapers.setWallpaper(modelData.path);
@@ -270,7 +251,7 @@ PageBase {
                             radius: SettingsKit.active ? Look.radius : Tokens.rounding.largeIncreased
                             source: root.service.thumbOf(modelData.path)
                             text: root.service.coming.includes(modelData.path) ? Tr.tr("Downloading…") : `${modelData.offered ? "↓ " : ""}${Tr.tr(modelData.name)}`
-                            onClicked: root.service.wearBrought(modelData.path)
+                            onClicked: root.service.setWallpaper(modelData.path)
                         }
                     }
                 }

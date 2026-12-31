@@ -181,6 +181,13 @@ local function windows_of(id)
     return hl.get_workspace(tostring(id)) and hl.get_workspace_windows(tostring(id)) or {}
 end
 
+local function use_screen(mon)
+    local before = hl.get_active_monitor()
+    if before and before.name == mon.name then return nil end
+    hl.dispatch(hl.dsp.focus({ monitor = mon.name }))
+    return before
+end
+
 --- Show a desktop on a screen that keeps its focus or not
 local function show(mon, id, focus)
     local ws = hl.get_workspace(tostring(id))
@@ -188,31 +195,20 @@ local function show(mon, id, focus)
         -- Seen on another screen: the two change places
         hl.dispatch(hl.dsp.workspace.swap_monitors({ monitor1 = ws.monitor.name, monitor2 = mon.name }))
     end
-    if active_id(mon) ~= id then
-        if hl.get_workspace(tostring(id)) then
-            place(id, mon)
-            if not focus then
-                mon:set_workspace(tostring(id))
-                return
-            end
-        else
-            -- A new workspace appears on the focused screen
-            local before = hl.get_active_monitor()
-            if not before or before.name ~= mon.name then
-                hl.dispatch(hl.dsp.focus({ monitor = mon.name }))
-            end
-            hl.dispatch(hl.dsp.focus({ workspace = tostring(id) }))
-            place(id, mon)
-            if not focus and before and before.name ~= mon.name then
-                hl.dispatch(hl.dsp.focus({ monitor = before.name }))
-            end
-            return
-        end
+    if active_id(mon) == id then
+        if focus then use_screen(mon) end
+    elseif not hl.get_workspace(tostring(id)) then
+        -- A new workspace appears on the focused screen
+        local before = use_screen(mon)
         hl.dispatch(hl.dsp.focus({ workspace = tostring(id) }))
-    elseif focus then
-        local now = hl.get_active_monitor()
-        if not now or now.name ~= mon.name then
-            hl.dispatch(hl.dsp.focus({ monitor = mon.name }))
+        place(id, mon)
+        if before and not focus then use_screen(before) end
+    else
+        place(id, mon)
+        if focus then
+            hl.dispatch(hl.dsp.focus({ workspace = tostring(id) }))
+        else
+            mon:set_workspace(tostring(id))
         end
     end
 end
@@ -227,13 +223,17 @@ local function follow(mon, id)
     end
 end
 
-local function quietly(run)
+local function guarded(run, ...)
+    local ok, err = pcall(run, ...)
+    if not ok then print("[muda desktops] " .. tostring(err)) end
+end
+
+local function quietly(run, ...)
     if busy then return end
     busy = true
-    local ok, err = pcall(run)
+    guarded(run, ...)
     busy = false
     save()
-    if not ok then print("[muda desktops] " .. tostring(err)) end
 end
 
 local function go(mon, id)
@@ -278,10 +278,14 @@ function M.focus(n, name)
     if mon then go(mon, numbered(mon, n)) end
 end
 
+local function screen_for(id, name)
+    local ws = id and hl.get_workspace(tostring(id))
+    return ws and (way == "separate" or way == "main") and ws.monitor or screen(name)
+end
+
 function M.focus_id(id, name)
     id = tonumber(id)
-    local ws  = id and hl.get_workspace(tostring(id))
-    local mon = ws and (way == "separate" or way == "main") and ws.monitor or screen(name)
+    local mon = screen_for(id, name)
     if id and mon then go(mon, id) end
 end
 
@@ -313,7 +317,7 @@ function M.move(n, options)
         id = numbered(mon, n)
     end
     if not id then return end
-    quietly(function() move_window(win, id, mon) end)
+    quietly(move_window, win, id, mon)
     if options.follow then go(mon, id) end
 end
 
@@ -323,13 +327,12 @@ function M.move_id(address, id)
     if not win or not id then return end
     local ws  = hl.get_workspace(tostring(id))
     local mon = ws and ws.monitor or owner(id) or win.monitor
-    quietly(function() move_window(win, id, mon) end)
+    quietly(move_window, win, id, mon)
 end
 
 --- Its windows go to the desktop beside it
 function M.close(id, name)
-    local ws   = id and hl.get_workspace(tostring(id))
-    local mon  = ws and (way == "separate" or way == "main") and ws.monitor or screen(name)
+    local mon = screen_for(id, name)
     if not mon then return end
     id = tonumber(id) or active_id(mon)
     local list = M.list(mon)
@@ -387,7 +390,7 @@ function M.window_to_screen(address, name)
     local win = address and hl.get_window(address) or not address and hl.get_active_window()
     local to  = type(name) == "string" and named(name) or next_screen(tonumber(name))
     if not win or not to or not active_id(to) or win.monitor and win.monitor.name == to.name then return end
-    quietly(function() move_window(win, active_id(to), to) end)
+    quietly(move_window, win, active_id(to), to)
     hl.dispatch(hl.dsp.focus({ window = win }))
 end
 
@@ -435,71 +438,14 @@ end
 -- No workspace rule ties an id to a screen: a reload applies the rules again and would move
 -- desktops, and their windows would stay outside.
 
-local leaving = {}
-
-local function rect_on(win, mon)
-    return { x = win.at.x - mon.x, y = win.at.y - mon.y, w = win.size.x, h = win.size.y }
-end
-
-local function same(a, b)
-    return windows.near(a, b, 2)
-end
-
-local function free(win)
-    return win.floating and win.mapped ~= false and win.monitor and windows.fullscreen(win) == 0
-        and not (win.workspace and win.workspace.special)
-end
-
-local function leave(ws)
-    local home = owner_name(ws.id)
-    if not ws.monitor or not home or home == ws.monitor.name then return end
-    local into = ws.monitor.name == "FALLBACK" and state.places or leaving
-    for _, win in ipairs(windows_of(ws.id)) do
-        if free(win) and not require("hyprland.snap").get_entry(win) then
-            local now, kept = rect_on(win, win.monitor), state.places[win.address]
-            if not kept then
-                now.home = home
-                into[win.address] = now
-            elseif kept.rest and not same(kept.rest, now) then
-                state.places[win.address] = nil
-            else
-                kept.rest = nil
-            end
-        end
-    end
-end
-
-local function gone(name)
-    for address, kept in pairs(leaving) do
-        if kept.home == name then state.places[address] = kept end
-    end
-    leaving = {}
-end
-
-local function stand(desktops_are_home)
-    local displays, waiting = require("hyprland.displays"), {}
-    for address, kept in pairs(state.places) do
-        local win = hl.get_window("address:" .. address)
-        local seen = win and free(win)
-        if not win or seen and kept.rest and not same(kept.rest, rect_on(win, win.monitor))
-            or desktops_are_home and named(kept.home) and not (seen and win.monitor.name == kept.home) then
-            state.places[address] = nil
-        elseif seen then
-            waiting[address] = win
-        end
-    end
-    displays.gather()
-    for address, win in pairs(waiting) do
-        local kept, mon = state.places[address], win.monitor
-        local back = { x = mon.x + kept.x, y = mon.y + kept.y, w = kept.w, h = kept.h }
-        if mon.name == kept.home and displays.stands(win, back) then
-            windows.put(win, back)
-            state.places[address] = nil
-        else
-            kept.rest = rect_on(win, mon)
-        end
-    end
-end
+local guests = require("hyprland.guests")({
+    state       = state,
+    named       = named,
+    owner       = owner,
+    owner_name  = owner_name,
+    windows_of  = windows_of,
+    move_window = move_window,
+})
 
 --- What an unplugged screen showed stays in sight: its windows join the desktop shown here. With one row
 --- across all screens each of its desktops joins the same one here
@@ -512,22 +458,7 @@ local function join_orphans()
         local into = linked and base_of(mon) + offset_of(ws.id) or active_id(mon)
         local was_seen = home and state.shown[home] == ws.id
         if not owner(ws.id) and (linked or was_seen) and into and into ~= ws.id then
-            for _, win in ipairs(windows_of(ws.id)) do
-                state.homes[win.address] = { id = ws.id, into = into }
-                move_window(win, into, mon)
-            end
-        end
-    end
-end
-
---- They go back when it returns, but for those that were moved to another desktop meanwhile
-local function send_home()
-    for address, guest in pairs(state.homes) do
-        local home = type(guest) == "table" and owner(guest.id)
-        if home then
-            local win = hl.get_window("address:" .. address)
-            if win and win.workspace and win.workspace.id == guest.into then move_window(win, guest.id, home) end
-            state.homes[address] = nil
+            guests.join(ws, into, mon)
         end
     end
 end
@@ -547,58 +478,68 @@ local function adopt(mon)
     end
 end
 
+local function adopt_new(all)
+    local fresh = {}
+    for _, mon in ipairs(all) do
+        if not state.screens[mon.name] then
+            fresh[mon.name] = true
+            adopt(mon)
+        end
+    end
+    return fresh
+end
+
+local function own_desktop(mon)
+    local was = state.shown[mon.name]
+    if was and hl.get_workspace(tostring(was)) and owner_name(was) == mon.name then return was end
+    for _, ws in ipairs(workspaces()) do
+        if owner_name(ws.id) == mon.name then return ws.id end
+    end
+    local first = base_of(mon) + 1
+    return hl.get_workspace(tostring(first)) and fresh_id(mon) or first
+end
+
+local function wanted(mon, lead, came_back)
+    if linked then return base_of(mon) + offset_of(active_id(lead) or 1) end
+    local now  = active_id(mon)
+    local home = now and owner_name(now)
+    local is_guest = way == "separate" and (not now or home ~= mon.name and named(home or ""))
+    return (came_back or is_guest) and own_desktop(mon) or now
+end
+
+local function show_wanted(mon, lead, came_back)
+    local id = wanted(mon, lead, came_back)
+    if id and id ~= active_id(mon) then show(mon, id, false) end
+    state.shown[mon.name] = active_id(mon)
+end
+
+local function bring_to_its_screen(ws, first)
+    local at = ws.monitor
+    if not at then return end
+    local is_shown = active_id(at) == ws.id
+    if way == "separate" or linked then
+        local home = owner(ws.id)
+        if home and home.name ~= at.name and not (is_shown and at.name == "FALLBACK") then place(ws.id, home) end
+    elseif way == "main" and first and at.name ~= first.name and not is_shown then
+        place(ws.id, first)
+    end
+end
+
 --- Bring every desktop to the screen where the chosen way wants it. `arrived`: just plugged in
 local function settle(arrived)
     local all = screens()
     if #all == 0 then return end
-    local fresh = {}
-    for _, mon in ipairs(all) do
-        if not state.screens[mon.name] then
-            adopt(mon)
-            fresh[mon.name] = true
-        end
-    end
-    send_home()
-    local first = way == "main" and main_screen() or nil
+    local fresh = adopt_new(all)
+    guarded(guests.send_home)
+    local first   = way == "main" and main_screen() or nil
+    local focused = hl.get_active_monitor()
+    local lead    = usable(focused) and focused.name ~= arrived and focused or all[1]
 
     -- What each screen shows comes first, so that nothing visible is taken away from it
-    local focused = hl.get_active_monitor()
-    for _, mon in ipairs(all) do
-        local now, base = active_id(mon), base_of(mon)
-        local want      = now
-        local back      = fresh[mon.name] or arrived == mon.name
-        if linked then
-            local lead = usable(focused) and focused.name ~= arrived and focused or all[1]
-            want = base + offset_of(active_id(lead) or 1)
-        elseif way == "separate" or back then
-            local home = now and owner_name(now)
-            if back or not now or home ~= mon.name and named(home or "") then
-                local was = state.shown[mon.name]
-                want = nil
-                if was and hl.get_workspace(tostring(was)) and owner_name(was) == mon.name then want = was end
-                for _, ws in ipairs(workspaces()) do
-                    if not want and owner_name(ws.id) == mon.name then want = ws.id end
-                end
-                want = want or (hl.get_workspace(tostring(base + 1)) and fresh_id(mon) or base + 1)
-            end
-        end
-        if want and want ~= now then show(mon, want, false) end
-        state.shown[mon.name] = active_id(mon)
-    end
-
-    for _, ws in ipairs(workspaces()) do
-        local at = ws.monitor
-        if way == "separate" or linked then
-            local home        = owner(ws.id)
-            local placeholder = at and at.name == "FALLBACK" and active_id(at) == ws.id
-            if home and at and home.name ~= at.name and not placeholder then place(ws.id, home) end
-        elseif way == "main" and first and at and at.name ~= first.name and active_id(at) ~= ws.id then
-            place(ws.id, first)
-        end
-    end
-
-    join_orphans()
-    stand(true)
+    for _, mon in ipairs(all) do guarded(show_wanted, mon, lead, fresh[mon.name] or arrived == mon.name) end
+    for _, ws in ipairs(workspaces()) do guarded(bring_to_its_screen, ws, first) end
+    guarded(join_orphans)
+    guarded(guests.stand, true)
 end
 
 function M.start() quietly(settle) end
@@ -634,16 +575,16 @@ end
 load()
 M.read_options()
 
-hl.on("monitor.added", function(mon) quietly(function() settle(mon.name) end) end)
+hl.on("monitor.added", function(mon) quietly(settle, mon.name) end)
 -- Hyprland sends it also in the middle of a new screen, before the desktops are back on it:
 -- https://github.com/hyprwm/Hyprland/blob/v0.57.2/src/output/Monitor.cpp#L336
-hl.on("monitor.layout_changed", function() quietly(stand) end)
+hl.on("monitor.layout_changed", function() quietly(guests.stand) end)
 hl.on("monitor.removed", function(mon)
-    gone(mon and mon.name)
+    guests.screen_left(mon and mon.name)
     M.start()
 end)
 hl.on("workspace.move_to_monitor", function(ws)
-    if ws and not ws.special and type(ws.id) == "number" and ws.id > 0 then leave(ws) end
+    if ws and not ws.special and type(ws.id) == "number" and ws.id > 0 then guests.desktop_leaves(ws) end
 end)
 hl.on("config.reloaded", function() M.start() end)
 hl.on("window.open", function(win)

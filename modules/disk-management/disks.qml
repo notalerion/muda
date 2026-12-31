@@ -8,117 +8,25 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import Quickshell
-import Quickshell.Io
 import "kit"
 import "nothing" as Nothing
 
 ShellRoot {
+    DiskState {
+        id: engine
+
+        systemName: face.item?.rootName ?? tr("Local Disk (C:)")
+        onAsked: what => question.ask(what)
+    }
+
     Frame {
         id: window
 
-        property var disks: []
-        property var tools: []
-        property bool loaded: false
-        property string failed: ""
-        property string picked: ""
-        readonly property bool working: worker.busy
-
-        readonly property var volumes: [].concat(...disks.map((d, i) => d.parts.filter(p => !p.free).map(p => Object.assign({ disk: i }, p))))
         readonly property var columns: [[tr("Volume"), 0.24], [tr("Layout"), 0.09], [tr("File System"), 0.13], [tr("Status"), 0.22], [tr("Capacity"), 0.11], [tr("Free Space"), 0.11], [tr("% Free"), 0.1]]
-        readonly property color sheet: dark ? "#1f1f1f" : "#ffffff"
-        readonly property color edge: dark ? "#3d3d3d" : "#d0d0d0"
-        readonly property color primary: dark ? "#3a6ea5" : "#00007f"
-        readonly property color empty: dark ? "#7a7a7a" : "#000000"
-
-        function size(bytes: real): string {
-            const step = [[1099511627776, "TB"], [1073741824, "GB"], [1048576, "MB"], [1024, "KB"]].find(s => bytes >= s[0]) ?? [1, "B"];
-            return `${(bytes / step[0]).toFixed(step[0] === 1 ? 0 : 2)} ${step[1]}`;
-        }
-
-        function called(p: var): string {
-            return (p.mounts?.includes("/") ? (face.item?.rootName ?? window.tr("Local Disk (C:)")) : p.label) || p.kind || p.device.replace("/dev/", "");
-        }
-
-        function status(p: var): string {
-            if (p.locked)
-                return window.tr("Encrypted");
-            const about = [p.mounts.includes("/") ? window.tr("System") : "", p.mounts.some(m => /^\/(boot|efi)/.test(m)) ? window.tr("Boot") : "", p.swap ? window.tr("Swap") : "", p.ends && !p.mounts.length ? window.tr("Not mounted") : ""].filter(Boolean);
-            return about.length ? window.tr("Online (%1)").arg(about.join(", ")) : window.tr("Online");
-        }
-
-        function run(args: var): void {
-            if (window.working)
-                return;
-            worker.call(args, said => {
-                if (!said.ok)
-                    window.tell(window.name, said.error);
-                soon.restart();
-            });
-        }
-
-        function read(): void {
-            reader.call(["state"], said => {
-                window.loaded = true;
-                window.failed = said.ok ? "" : said.error;
-                window.disks = said.disks ?? [];
-                window.tools = said.tools ?? [];
-            });
-        }
-
-        Component.onCompleted: read()
-
-        function tell(title: string, body: string): void {
-            question.ask({ title, body, answers: [[window.tr("OK"), null]] });
-        }
-
-        function rename(p: var): void {
-            question.ask({
-                title: window.tr("Change the name of %1").arg(window.called(p)),
-                body: window.tr("%1 characters at most.").arg(p.longest),
-                prompt: "name",
-                value: p.label,
-                answers: [[window.tr("OK"), name => {
-                    if (name !== p.label)
-                        window.run(["label", p.device, name]);
-                }], [window.tr("Cancel"), null]]
-            });
-        }
-
-        function properties(p: var): void {
-            window.tell(window.called(p), [
-                [window.tr("Device"), p.device],
-                [window.tr("File system"), p.fs || window.tr("None")],
-                [window.tr("Status"), window.status(p)],
-                [window.tr("Capacity"), window.size(p.size)],
-                [window.tr("Free Space"), p.avail < 0 ? "" : window.size(p.avail)],
-                [window.tr("Folder"), p.mounts.join(", ")],
-                [window.tr("Volume ID"), p.uuid]
-            ].filter(l => l[1]).map(l => `${l[0]}: ${l[1]}`).join("\n") + (p.locked ? "\n\n" + window.tr("Open it in the file manager and type its password.") : ""));
-        }
-
-        function later(text: string): var {
-            return { text, key: window.tr("Not yet"), off: true };
-        }
-
-        function entries(p: var): var {
-            if (p.free)
-                return [window.later(window.tr("New Simple Volume..."))];
-            const mounted = p.mounts.length > 0;
-            return [
-                { text: window.tr("Open"), off: !mounted, act: () => Quickshell.execDetached([Quickshell.shellPath("../files/open"), p.mounts[0]]) },
-                mounted ? { text: window.tr("Unmount"), off: p.system, act: () => window.run(["unmount", p.device]) } : { text: window.tr("Mount"), off: !p.ends, act: () => window.run(["mount", p.device]) },
-                null,
-                { text: window.tr("Change Name..."), off: !p.names, act: () => window.rename(p) },
-                { text: window.tr("Mount at start"), checked: p.start, off: p.start ? !p.startOurs : p.system || !p.ends, act: () => window.run(["start", p.device, p.start ? "no" : "yes"]) },
-                null,
-                window.later(window.tr("Format...")),
-                window.later(window.tr("Extend Volume...")),
-                window.later(window.tr("Shrink Volume...")),
-                window.later(window.tr("Delete Volume...")),
-                null,
-                { text: window.tr("Properties"), act: () => window.properties(p) }
-            ];
-        }
+        readonly property color sheet: window.look.shade("content", "#1f1f1f", "#ffffff")
+        readonly property color edge: window.look.shade("stroke", "#3d3d3d", "#d0d0d0")
+        readonly property color primary: window.look.shade("accent", "#3a6ea5", "#00007f")
+        readonly property color empty: window.look.ownGround ? window.off : dark ? "#7a7a7a" : "#000000"
 
         function menuAt(item: var, x: real, y: real, list: var): void {
             const at = item.mapToItem(window.overlay, x, y);
@@ -126,7 +34,7 @@ ShellRoot {
             menu.popup(at.x, at.y);
         }
 
-        name: tr("Disk Management")
+        name: engine.title
         iconName: "drive-harddisk"
         readonly property bool dotted: look.dots
 
@@ -148,39 +56,8 @@ ShellRoot {
             anchors.fill: parent
             active: window.dotted
             focus: active
-            Component.onCompleted: setSource("nothing/Face.qml", { model: window, look: look })
+            Component.onCompleted: setSource("nothing/Face.qml", { model: engine, look: look })
             onLoaded: (item as Item).forceActiveFocus()
-        }
-
-        Helper {
-            id: reader
-
-            script: Qt.resolvedUrl("disks.py")
-        }
-
-        Helper {
-            id: worker
-
-            script: Qt.resolvedUrl("disks.py")
-        }
-
-        // Says something only when a disk changes
-        Process {
-            running: true
-            command: ["setpriv", "--pdeathsig", "TERM", "gdbus", "monitor", "--system", "--dest", "org.freedesktop.UDisks2"]
-            stdout: SplitParser {
-                onRead: line => {
-                    if (/InterfacesAdded|InterfacesRemoved|MountPoints|CleartextDevice|IdLabel|Configuration|is owned by/.test(line))
-                        soon.restart();
-                }
-            }
-        }
-
-        Timer {
-            id: soon
-
-            interval: 300
-            onTriggered: window.read()
         }
 
         FocusScope {
@@ -189,7 +66,7 @@ ShellRoot {
             focus: visible
             Keys.onPressed: event => {
                 if (event.key === Qt.Key_F5)
-                    window.read();
+                    engine.read();
             }
 
             // --- Menu row ---
@@ -205,11 +82,10 @@ ShellRoot {
                     ui: window
                     text: window.tr("Action")
                     onClicked: {
-                        const chosen = window.volumes.find(v => v.device === window.picked);
                         window.menuAt(actionButton, 0, height, [
-                            { text: window.tr("Refresh"), key: "F5", act: () => window.read() },
-                            ...(window.tools.length ? [{ text: window.tr("Open the partition program"), act: () => Quickshell.execDetached([window.tools[0]]) }] : []),
-                            ...(chosen ? [null, ...window.entries(chosen)] : [])
+                            { text: window.tr("Refresh"), key: "F5", act: () => engine.read() },
+                            ...(engine.tools.length ? [{ text: window.tr("Open the partition program"), act: () => engine.openTool() }] : []),
+                            ...(engine.chosen ? [null, ...engine.entries(engine.chosen)] : [])
                         ]);
                     }
                 }
@@ -275,18 +151,19 @@ ShellRoot {
                     height: parent.height - 29
                     clip: true
                     boundsBehavior: Flickable.StopAtBounds
-                    model: window.volumes
+                    model: engine.volumes
                     ScrollBar.vertical: ScrollBar {}
 
                     delegate: Rectangle {
                         id: line
 
                         required property var modelData
-                        readonly property var cells: [window.called(modelData), window.tr("Simple"), modelData.fs, window.status(modelData), window.size(modelData.size), modelData.avail < 0 ? "" : window.size(modelData.avail), modelData.avail < 0 ? "" : Math.round(100 * modelData.avail / modelData.size) + " %"]
+                        readonly property real spare: engine.left(modelData)
+                        readonly property var cells: [engine.called(modelData), window.tr("Simple"), modelData.fs, engine.status(modelData), engine.size(modelData.size), engine.room(modelData), spare < 0 ? "" : `${Math.round(100 * spare)} %`]
 
                         width: ListView.view.width
                         height: 24
-                        color: window.picked === modelData.device ? Qt.alpha(window.accentColor, 0.25) : lineMouse.containsMouse ? window.hover : "transparent"
+                        color: engine.picked === modelData.device ? Qt.alpha(window.accentColor, 0.25) : lineMouse.containsMouse ? window.hover : "transparent"
 
                         Row {
                             Repeater {
@@ -327,13 +204,13 @@ ShellRoot {
                             hoverEnabled: true
                             acceptedButtons: Qt.LeftButton | Qt.RightButton
                             onClicked: mouse => {
-                                window.picked = line.modelData.device;
+                                engine.picked = line.modelData.device;
                                 if (mouse.button === Qt.RightButton)
-                                    window.menuAt(line, mouse.x, mouse.y, window.entries(line.modelData));
+                                    window.menuAt(line, mouse.x, mouse.y, engine.entries(line.modelData));
                             }
                             onDoubleClicked: mouse => {
                                 if (mouse.button === Qt.LeftButton)
-                                    window.properties(line.modelData);
+                                    engine.properties(line.modelData);
                             }
                         }
                     }
@@ -359,7 +236,7 @@ ShellRoot {
                     ui: window
                     color: window.dim
                     size: 14
-                    text: !window.loaded ? window.tr("Reading the disks...") : window.failed !== "" ? window.tr("The disks cannot be read. This needs the service UDisks2 (package udisks2).") + "\n" + window.failed : window.disks.length ? "" : window.tr("No disks found")
+                    text: engine.emptyText
                 }
 
                 ListView {
@@ -367,7 +244,7 @@ ShellRoot {
                     anchors.margins: 1
                     clip: true
                     boundsBehavior: Flickable.StopAtBounds
-                    model: window.disks
+                    model: engine.disks
                     ScrollBar.vertical: ScrollBar {}
 
                     delegate: Item {
@@ -401,7 +278,7 @@ ShellRoot {
                                     width: parent.width
                                     ui: window
                                     strong: true
-                                    text: disk.modelData.kind === "cd" ? window.tr("CD-ROM %1").arg(disk.index) : window.tr("Disk %1").arg(disk.index)
+                                    text: engine.diskName(disk.modelData, disk.index)
                                 }
                                 Words {
                                     width: parent.width
@@ -411,7 +288,7 @@ ShellRoot {
                                 Words {
                                     width: parent.width
                                     ui: window
-                                    text: window.size(disk.modelData.size)
+                                    text: engine.size(disk.modelData.size)
                                 }
                                 Words {
                                     width: parent.width
@@ -424,12 +301,7 @@ ShellRoot {
                                 acceptedButtons: Qt.LeftButton | Qt.RightButton
                                 onClicked: mouse => {
                                     if (mouse.button === Qt.RightButton)
-                                        window.menuAt(this, mouse.x, mouse.y, [
-                                            {
-                                                text: window.tr("Properties"),
-                                                act: () => window.tell(disk.modelData.name || disk.modelData.device, [[window.tr("Device"), disk.modelData.device], [window.tr("Capacity"), window.size(disk.modelData.size)], [window.tr("Partition style"), ({ gpt: "GPT", dos: "MBR" })[disk.modelData.table] ?? window.tr("None")], [window.tr("Connection"), disk.modelData.bus.toUpperCase()]].filter(l => l[1]).map(l => `${l[0]}: ${l[1]}`).join("\n"))
-                                            }
-                                        ]);
+                                        window.menuAt(this, mouse.x, mouse.y, [{ text: window.tr("Properties"), act: () => engine.diskProperties(disk.modelData) }]);
                                 }
                             }
                         }
@@ -446,7 +318,7 @@ ShellRoot {
                                     id: part
 
                                     required property var modelData
-                                    readonly property bool chosen: !modelData.free && window.picked === modelData.device
+                                    readonly property bool chosen: !modelData.free && engine.picked === modelData.device
 
                                     width: disk.base + Math.max(0, disk.room - disk.base * disk.modelData.parts.length) * modelData.size / Math.max(1, disk.sum)
                                     height: 92
@@ -470,17 +342,17 @@ ShellRoot {
                                             visible: !part.modelData.free
                                             ui: window
                                             strong: true
-                                            text: part.modelData.free ? "" : window.called(part.modelData)
+                                            text: engine.called(part.modelData)
                                         }
                                         Words {
                                             width: parent.width
                                             ui: window
-                                            text: `${window.size(part.modelData.size)} ${part.modelData.fs}`
+                                            text: `${engine.size(part.modelData.size)} ${part.modelData.fs}`
                                         }
                                         Words {
                                             width: parent.width
                                             ui: window
-                                            text: part.modelData.free ? window.tr("Unallocated") : window.status(part.modelData)
+                                            text: part.modelData.free ? engine.called(part.modelData) : engine.status(part.modelData)
                                         }
                                     }
                                     MouseArea {
@@ -490,13 +362,13 @@ ShellRoot {
                                         hoverEnabled: true
                                         acceptedButtons: Qt.LeftButton | Qt.RightButton
                                         onClicked: mouse => {
-                                            window.picked = part.modelData.device;
+                                            engine.picked = part.modelData.device;
                                             if (mouse.button === Qt.RightButton)
-                                                window.menuAt(part, mouse.x, mouse.y, window.entries(part.modelData));
+                                                window.menuAt(part, mouse.x, mouse.y, engine.entries(part.modelData));
                                         }
                                         onDoubleClicked: mouse => {
                                             if (mouse.button === Qt.LeftButton && !part.modelData.free)
-                                                window.properties(part.modelData);
+                                                engine.properties(part.modelData);
                                         }
                                     }
                                 }

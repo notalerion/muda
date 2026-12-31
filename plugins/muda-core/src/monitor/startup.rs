@@ -20,10 +20,9 @@ pub struct App {
 }
 
 fn folders() -> (PathBuf, Vec<PathBuf>) {
-    let shared = util::var("XDG_CONFIG_DIRS").unwrap_or_else(|| "/etc/xdg".into());
     (
         util::xdg("XDG_CONFIG_HOME", ".config").join("autostart"),
-        shared.split(':').filter(|p| !p.is_empty()).map(|p| PathBuf::from(p).join("autostart")).collect(),
+        util::folders("XDG_CONFIG_DIRS", "/etc/xdg").iter().map(|p| p.join("autostart")).collect(),
     )
 }
 
@@ -140,10 +139,6 @@ pub fn set(name: &str, on: bool) -> Result<(), Box<dyn Error>> {
     } else {
         return Err("this startup entry is gone".into());
     }
-    let folder = target.parent().ok_or("not a startup entry")?;
-    fs::create_dir_all(folder)?;
-    let new = folder.join(format!(".{}.new", target.file_name().unwrap_or_default().to_string_lossy()));
-    fs::write(&new, text)?;
-    fs::rename(new, target)?;
-    Ok(())
+    fs::create_dir_all(target.parent().ok_or("not a startup entry")?)?;
+    Ok(util::replace(&target, &text, 0o666)?)
 }

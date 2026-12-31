@@ -5,13 +5,12 @@ use crate::{
     catalog::Entry,
     local::{Remote, helper_of_root},
     say,
-    util::{self, Fault, command, fault, sentence},
+    util::{self, Fault, command, fault},
     world,
 };
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::{
-    collections::HashMap,
     fs,
     io::{BufRead, BufReader, Read, Write},
     os::{fd::FromRawFd, unix::process::CommandExt},
@@ -21,6 +20,23 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum State {
+    #[default]
+    Waiting,
+    Working,
+    Done,
+    Cancelled,
+    Failed,
+}
+
+impl State {
+    fn is_open(self) -> bool {
+        matches!(self, State::Waiting | State::Working)
+    }
+}
+
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct Job {
     pub job: u64,
@@ -28,7 +44,7 @@ pub struct Job {
     pub name: String,
     pub icon: String,
     pub verb: String,
-    pub state: String,
+    pub state: State,
     pub phase: String,
     pub progress: f64,
     pub done: u64,
@@ -38,6 +54,9 @@ pub struct Job {
     pub text: String,
     pub detail: String,
     pub at: i64,
+    /// What it does; taken away when it starts or never will.
+    #[serde(skip)]
+    work: Option<Work>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -65,9 +84,7 @@ enum Stop {
 #[derive(Default)]
 struct Queue {
     jobs: Vec<Job>,
-    work: HashMap<u64, Work>,
     last: u64,
-    now: Vec<u64>,
     stop: Option<Stop>,
     stopped: bool,
     closing: bool,
@@ -107,18 +124,17 @@ pub fn list() -> Vec<Job> {
 
 pub fn clear() {
     let mut q = queue();
-    q.jobs.retain(|j| j.state == "waiting" || j.state == "working");
+    q.jobs.retain(|j| j.state.is_open());
 }
 
 pub fn add(e: Option<&Entry>, verb: &str, work: Work) -> Result<u64, Fault> {
     let mut q = queue();
     let key = e.map(|e| e.key.clone()).unwrap_or_default();
-    if q.closing || q.jobs.iter().any(|j| j.key == key && (j.state == "waiting" || j.state == "working")) {
+    if q.closing || q.jobs.iter().any(|j| j.key == key && j.state.is_open()) {
         return fault("busy", key);
     }
     q.last += 1;
-    let j = Job { job: q.last, key, name: e.map(|e| e.name.clone()).unwrap_or_default(), icon: e.map(|e| e.icon.clone()).unwrap_or_default(), verb: verb.into(), state: "waiting".into(), progress: -1.0, cancel: true, at: util::now(), ..Job::default() };
-    q.work.insert(j.job, work);
+    let j = Job { job: q.last, key, name: e.map(|e| e.name.clone()).unwrap_or_default(), icon: e.map(|e| e.icon.clone()).unwrap_or_default(), verb: verb.into(), progress: -1.0, cancel: true, at: util::now(), work: Some(work), ..Job::default() };
     q.jobs.push(j.clone());
     tell(&j);
     drop(q);
@@ -128,14 +144,14 @@ pub fn add(e: Option<&Entry>, verb: &str, work: Work) -> Result<u64, Fault> {
 
 pub fn cancel(job: u64) {
     let mut q = queue();
-    if let Some(j) = q.jobs.iter_mut().find(|j| j.job == job && j.state == "waiting") {
-        j.state = "cancelled".into();
+    if let Some(j) = q.jobs.iter_mut().find(|j| j.job == job && j.state == State::Waiting) {
+        j.state = State::Cancelled;
         j.cancel = false;
+        j.work = None;
         tell(j);
-        q.work.remove(&job);
         return;
     }
-    if q.now.contains(&job) && q.jobs.iter().any(|j| j.job == job && j.cancel) {
+    if q.jobs.iter().any(|j| j.job == job && j.state == State::Working && j.cancel) {
         stop(&mut q);
     }
 }
@@ -153,17 +169,12 @@ fn stop(q: &mut Queue) {
 pub fn close() {
     let mut q = queue();
     q.closing = true;
-    q.work.clear();
-    if q.jobs.iter().any(|j| q.now.contains(&j.job) && j.cancel && j.verb != "updateAll") {
+    q.jobs.iter_mut().for_each(|j| j.work = None);
+    let busy = |q: &Queue| q.jobs.iter().any(|j| j.state == State::Working && j.verb != "updateAll");
+    if q.jobs.iter().any(|j| j.state == State::Working && j.cancel && j.verb != "updateAll") {
         stop(&mut q);
     }
-    MORE.notify_all();
-    let end = Instant::now() + Duration::from_secs(1800);
-    while !q.now.is_empty() && q.jobs.iter().any(|j| j.state == "working" && j.verb != "updateAll") && Instant::now() < end {
-        drop(q);
-        std::thread::sleep(Duration::from_millis(100));
-        q = queue();
-    }
+    let _ = MORE.wait_timeout_while(q.0, Duration::from_secs(1800), |q| q.as_ref().is_some_and(busy));
 }
 
 /// The jobs that are worked on now; what is told is told of all of them.
@@ -493,23 +504,24 @@ pub fn work() {
     loop {
         let mut q = queue();
         let (jobs, all) = loop {
-            let waiting: Vec<u64> = q.jobs.iter().filter(|j| j.state == "waiting" && q.work.contains_key(&j.job)).map(|j| j.job).collect();
-            if let Some(&first) = waiting.first() {
-                let mut jobs = vec![first];
+            let mut waiting = q.jobs.iter_mut().filter(|j| j.work.is_some());
+            if let Some(first) = waiting.next() {
+                let mut now = vec![first];
                 // One password for all programs of the system that wait
-                if matches!(q.work[&first], Work::System(_)) {
-                    jobs.extend(waiting[1..].iter().filter(|j| matches!(q.work[j], Work::System(_))));
+                if matches!(now[0].work, Some(Work::System(_))) {
+                    now.extend(waiting.filter(|j| matches!(j.work, Some(Work::System(_)))));
                 }
-                let all: Vec<Work> = jobs.iter().filter_map(|j| q.work.remove(j)).collect();
-                break (jobs, all);
+                break now.into_iter().filter_map(|j| {
+                    j.state = State::Working;
+                    Some((j.job, j.work.take()?))
+                }).unzip::<u64, Work, Vec<_>, Vec<_>>();
             }
             q = Held(MORE.wait(q.0).unwrap_or_else(PoisonError::into_inner));
         };
-        q.now = jobs.clone();
         q.stopped = false;
         drop(q);
         let mut h = Hand { jobs, told: Instant::now(), phase: "-".into() };
-        h.change(true, |j| j.state = "working".into());
+        h.change(true, |_| {});
         let end = does(&mut h, &all);
         // An update that failed can have brought new lists all the same
         let changed = end.is_ok() || all[0] == Work::All;
@@ -527,10 +539,10 @@ pub fn work() {
             j.at = util::now();
             (j.done, j.total) = (0, 0);
             match &end {
-                None => (j.state, j.progress) = ("done".into(), 1.0),
-                Some(f) if f.word == "cancelled" => (j.state, j.progress) = ("cancelled".into(), -1.0),
+                None => (j.state, j.progress) = (State::Done, 1.0),
+                Some(f) if f.word == "cancelled" => (j.state, j.progress) = (State::Cancelled, -1.0),
                 Some(f) => {
-                    j.state = "failed".into();
+                    j.state = State::Failed;
                     j.progress = -1.0;
                     j.error = f.word.clone();
                     j.text = util::told(f);
@@ -538,7 +550,7 @@ pub fn work() {
                 }
             }
         });
-        queue().now.clear();
+        MORE.notify_all();
         if changed {
             say(&json!({"event": "changed", "what": "library"}));
         }

@@ -987,11 +987,10 @@ A style that does not load is refused, and the one before stays. The answer of `
 ```sh
 call profile switchTo minimal
 call profile status | jq '{state, lastError}'
-bash prototype/profiles/check.sh 2>&1 | grep minimal     # in the code; takes a minute or two
+bash prototype/profiles/check.sh 2>&1 | grep minimal     # in the code
 ```
 
-The last line lists what is wrong with your files. A line with `"name" not found on type "QuickshellScreenInfo"` is no fault, the
-shipped parts have it too.
+The last line lists what is wrong with your files.
 
 |What you see|What it is|
 |-|-|

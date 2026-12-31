@@ -5,7 +5,6 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
-import Quickshell
 import qs.pieces
 import "../../../styles/nothing"
 import "../../../styles/nothing/glyph"
@@ -96,9 +95,9 @@ Item {
 
                     sourceComponent: Item {
                         Repeater {
-                            model: ScriptModel {
+                            model: KeyedRows {
                                 objectProp: "address"
-                                values: wsCard.desk.windows
+                                rows: wsCard.desk.windows
                             }
 
                             delegate: WindowOnDesktop {

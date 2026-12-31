@@ -8,31 +8,22 @@ import QtQuick.Shapes
 import Caelestia.Config
 import Caelestia.Scheme
 import qs.components
-import qs.modules.nexus
 
 // A course over time. source: services.diagnostics, which: 0 memory, 1 processor
-ConnectedRect {
+KitRow {
     id: root
 
     property string label
     property var source: null
     property int which
 
-    useKitChrome: kitLoader.used
-    Layout.fillWidth: true
-    implicitHeight: kitLoader.used ? kitLoader.implicitHeight : words.implicitHeight + 64 + Tokens.padding.medium * 3
-
-    KitLoader {
-        id: kitLoader
-
-        row: root
-        name: "GraphRow"
-    }
+    kitName: "GraphRow"
+    plainHeight: words.implicitHeight + 64 + Tokens.padding.medium * 3
 
     RowLayout {
         id: words
 
-        visible: !kitLoader.used
+        visible: !root.useKit
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: parent.top
@@ -56,7 +47,7 @@ ConnectedRect {
     Item {
         id: plot
 
-        visible: !kitLoader.used
+        visible: !root.useKit
         anchors.left: words.left
         anchors.right: words.right
         anchors.top: words.bottom

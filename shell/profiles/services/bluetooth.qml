@@ -44,6 +44,7 @@ Scope {
     readonly property var devices: root.available ? [...Bluetooth.devices.values].map(d => ({
         id: String(d.address ?? ""),
         name: String(d.name || d.deviceName || ""),
+        named: Boolean(d.deviceName),
         icon: String(d.icon ?? ""),
         connected: Boolean(d.connected),
         paired: Boolean(d.paired),
@@ -52,7 +53,7 @@ Scope {
         disconnecting: d.state === BluetoothDeviceState.Disconnecting,
         battery: d.batteryAvailable ? Number(d.battery) : -1,
         percent: d.batteryAvailable ? Math.round(d.battery * 100) : -1
-    })).sort((a, b) => (Number(b.connected) - Number(a.connected)) || (Number(b.paired) - Number(a.paired)) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id)) : []
+    })).sort((a, b) => (Number(b.connected) - Number(a.connected)) || (Number(b.paired) - Number(a.paired)) || (Number(b.named) - Number(a.named)) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id)) : []
 
     readonly property string connectedName: root.devices.find(d => d.connected && d.name)?.name ?? ""
 

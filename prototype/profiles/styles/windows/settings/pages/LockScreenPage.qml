@@ -33,7 +33,7 @@ Page {
                 Label {
                     page: root
                     anchors.horizontalCenter: parent.horizontalCenter
-                    text: root.sys?.timeText ?? ""
+                    text: root.services?.clock?.timeText ?? ""
                     color: "#ffffff"
                     font.pixelSize: 30
                     font.weight: Font.DemiBold

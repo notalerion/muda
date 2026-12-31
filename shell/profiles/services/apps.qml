@@ -5,6 +5,7 @@ import Quickshell
 import Quickshell.Io
 import Caelestia.Config
 import qs.modules.launcher.services
+import qs.pieces
 import qs.services
 import qs.utils
 import Caelestia.I18n
@@ -492,14 +493,15 @@ Scope {
             seen[own.id] = true;
             out.unshift(own);
         }
-        const described = allEntries.filter(e => `${e.id} ${e.genericName}`.toLowerCase().includes(ql));
-        for (const rawItem of [...Apps.search(q), ...described]) {
+        for (const rawItem of Apps.search(q)) {
             const id = String(rawItem.id ?? "");
             if (!seen[id]) {
                 seen[id] = true;
                 out.push(box.byId[id] ?? formatEntry(rawItem));
             }
         }
+        if (!allEntries.some(e => e.overridden && seen[e.id]))
+            out.push(...Find.find(allEntries.filter(e => e.overridden && !seen[e.id]), q, e => `${e.name} ${e.role}`));
         if (box.searchCount >= 64) {
             box.searchMap = ({});
             box.searchCount = 0;
@@ -591,6 +593,10 @@ Scope {
         const entry = entryOf(appId);
         if (!root.isOwn(entry))
             Quickshell.execDetached([`${Paths.modules}/store/open`, `remove:${entry.id}`]);
+    }
+
+    function findInStore(name: string): void {
+        Quickshell.execDetached([`${Paths.modules}/store/open`, `search:${name}`]);
     }
 
     // The menu of a program: { id: open | action | favourite | bar | properties | uninstall, text, icon, on, leaves, run }

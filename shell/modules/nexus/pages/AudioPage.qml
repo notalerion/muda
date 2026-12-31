@@ -3,7 +3,6 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
-import Quickshell.Services.Pipewire
 import Caelestia.Config
 import Caelestia.I18n
 import qs.services
@@ -14,6 +13,7 @@ import qs.modules.nexus.common
 PageBase {
     id: root
 
+    readonly property var audio: SettingsKit.services?.audio ?? null
     readonly property var eq: SettingsKit.services?.equaliser ?? null
 
     title: Tr.tr("Audio")
@@ -23,28 +23,20 @@ PageBase {
     component Devices: Repeater {
         id: devices
 
-        required property var nodes
-        required property PwNode current
+        required property var list
         required property string sign
 
-        signal chosen(node: PwNode)
-
-        function byName(nodes: var): var {
-            const name = n => n.description || n.name || "";
-            return [...nodes].sort((a, b) => name(a).localeCompare(name(b)));
-        }
-
         model: ScriptModel {
-            values: devices.byName(devices.nodes)
+            values: [...devices.list].sort((a, b) => a.name.localeCompare(b.name))
         }
 
         OptionRow {
-            required property PwNode modelData
+            required property var modelData
 
             icon: devices.sign
-            label: modelData?.description || modelData?.name || Tr.trCtx("Unknown", "unknown audio device")
-            active: modelData === devices.current
-            onPicked: devices.chosen(modelData)
+            label: modelData?.name ?? ""
+            active: modelData?.isDefault ?? false
+            onPicked: modelData.use()
         }
     }
 
@@ -80,10 +72,8 @@ PageBase {
             }
 
             Devices {
-                nodes: Audio.sinks
-                current: Audio.sink
+                list: root.audio?.sinks ?? []
                 sign: "speaker"
-                onChosen: node => Audio.setAudioSink(node)
             }
         }
 
@@ -112,10 +102,8 @@ PageBase {
             }
 
             Devices {
-                nodes: Audio.sources
-                current: Audio.source
+                list: root.audio?.sources ?? []
                 sign: "mic"
-                onChosen: node => Audio.setAudioSource(node)
             }
         }
 

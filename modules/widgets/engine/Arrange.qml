@@ -24,10 +24,7 @@ Variants {
         required property ShellScreen modelData
         readonly property var look: root.engine.look
         readonly property string name: win.modelData.name
-        readonly property var keys: root.engine.desktopKeys.filter(k => {
-            const on = root.engine.item(k)?.desktop?.screen;
-            return on === win.name || (win.modelData === Quickshell.screens[0] && !Quickshell.screens.some(s => s.name === on));
-        })
+        readonly property var keys: root.engine.desktopKeys.filter(k => root.engine.placeOf(k)?.screen === win.name)
         readonly property string mine: win.keys.includes(root.chosen) ? root.chosen : ""
         property string open: ""
         property var guides: ({ x: -1, y: -1 })
@@ -56,7 +53,6 @@ Variants {
         function put(id: string, size: string): void {
             const own = root.engine.measure(id, size);
             const at = Places.freePlace(win.others(""), own.width, own.height, win);
-            root.engine.remember();
             root.chosen = root.engine.addToDesktop(id, size, win.name, at);
         }
 
@@ -88,7 +84,7 @@ Variants {
 
             focus: true
             Keys.onPressed: event => {
-                const d = root.engine.item(win.mine)?.desktop;
+                const chosen = win.mine !== "";
                 const step = event.modifiers & Qt.ShiftModifier ? 1 : 12;
                 const by = ({ [Qt.Key_Left]: [-step, 0], [Qt.Key_Right]: [step, 0], [Qt.Key_Up]: [0, -step], [Qt.Key_Down]: [0, step] })[event.key];
                 if (event.key === Qt.Key_Escape) {
@@ -98,11 +94,9 @@ Variants {
                         root.engine.arrange(false);
                 } else if (event.key === Qt.Key_Z && event.modifiers & Qt.ControlModifier) {
                     root.engine.undo();
-                } else if (d && event.key === Qt.Key_Delete) {
-                    root.engine.remember();
+                } else if (chosen && event.key === Qt.Key_Delete) {
                     root.engine.unpin(win.mine);
-                } else if (d && by) {
-                    root.engine.remember();
+                } else if (chosen && by) {
                     root.engine.place(win.mine, tools.holder.x + by[0], tools.holder.y + by[1]);
                 } else {
                     return;
@@ -122,7 +116,7 @@ Variants {
                 id: holder
 
                 required property string modelData
-                readonly property var spot: root.engine.item(holder.modelData)?.desktop ?? ({ x: 0, y: 0 })
+                readonly property var spot: root.engine.placeOf(holder.modelData) ?? ({ x: 0, y: 0 })
                 readonly property bool on: root.chosen === holder.modelData
                 readonly property point rest: root.engine.spot(holder.spot, holder.width, holder.height, Qt.size(win.width, win.height))
                 property var to: null
@@ -199,7 +193,6 @@ Variants {
                         win.guides = { x: -1, y: -1 };
                         if (!holder.held)
                             return;
-                        root.engine.remember();
                         root.engine.place(holder.modelData, holder.x, holder.y);
                         holder.to = null;
                     }
@@ -230,7 +223,6 @@ Variants {
                             holder.grown = root.engine.fit(card.context.info, Math.max(p.x / card.width, p.y / card.height) * (card.grid > 0 ? card.unit / card.grid : 1));
                         }
                         onReleased: {
-                            root.engine.remember();
                             root.engine.wear(holder.modelData, { zoom: holder.grown });
                             holder.grown = 0;
                         }
@@ -256,28 +248,6 @@ Variants {
             color: win.look.accent
         }
 
-        component Bar: Rectangle {
-            default property alias content: row.data
-
-            width: row.implicitWidth + 16
-            height: 44
-            radius: win.look.windows ? 8 : 22
-            color: win.look.over
-            border.width: 1
-            border.color: win.look.line
-
-            MouseArea {
-                anchors.fill: parent
-            }
-
-            Row {
-                id: row
-
-                anchors.centerIn: parent
-                spacing: 4
-            }
-        }
-
         component Split: Item {
             width: 9
             height: 28
@@ -291,10 +261,12 @@ Variants {
         }
 
         // What can be done with the chosen one
-        Bar {
+        Strip {
+            look: win.look
             id: tools
 
             readonly property var item: root.engine.item(win.mine)
+            readonly property var at: root.engine.placeOf(win.mine)
             readonly property var info: root.engine.info(tools.item?.id ?? "")
             readonly property Item holder: {
                 win.keys;
@@ -306,8 +278,7 @@ Variants {
             readonly property var others: Quickshell.screens.filter(s => s.name !== win.name)
 
             function grow(by: real): void {
-                const now = tools.item?.desktop?.zoom ?? 1;
-                root.engine.remember();
+                const now = tools.at?.zoom ?? 1;
                 root.engine.wear(win.mine, { zoom: root.engine.fit(tools.info, now + (tools.info?.grid ? Math.sign(by) / tools.info.grid : by)) });
             }
 
@@ -325,10 +296,7 @@ Variants {
                     text: ({ small: "S", medium: "M", large: "L" })[modelData]
                     hint: modelData
                     on: tools.item?.size === modelData
-                    onClicked: {
-                        root.engine.remember();
-                        root.engine.resize(win.mine, modelData);
-                    }
+                    onClicked: root.engine.resize(win.mine, modelData)
                 }
             }
 
@@ -343,11 +311,8 @@ Variants {
                     required property var modelData
 
                     text: root.engine.tr(modelData[1])
-                    on: (tools.item?.desktop?.dress ?? "card") === modelData[0]
-                    onClicked: {
-                        root.engine.remember();
-                        root.engine.wear(win.mine, { dress: modelData[0] });
-                    }
+                    on: (tools.at?.dress ?? "card") === modelData[0]
+                    onClicked: root.engine.wear(win.mine, { dress: modelData[0] })
                 }
             }
 
@@ -357,15 +322,12 @@ Variants {
 
             Btn {
                 readonly property var kinds: [["", "No effect"], ["glow", "Glow"], ["screen", "Old screen"], ["shine", "Shine"], ["glitch", "Glitch"]]
-                readonly property int at: Math.max(0, kinds.findIndex(k => k[0] === (tools.item?.desktop?.effect ?? tools.info?.effect ?? "")))
+                readonly property int at: Math.max(0, kinds.findIndex(k => k[0] === (tools.at?.effect ?? tools.info?.effect ?? "")))
 
                 icon: "auto_awesome"
                 hint: root.engine.tr("Change the effect")
                 text: root.engine.tr(kinds[at][1])
-                onClicked: {
-                    root.engine.remember();
-                    root.engine.wear(win.mine, { effect: kinds[(at + 1) % kinds.length][0] });
-                }
+                onClicked: root.engine.wear(win.mine, { effect: kinds[(at + 1) % kinds.length][0] })
             }
 
             Split {}
@@ -380,7 +342,7 @@ Variants {
                 width: 40
                 height: 28
                 horizontalAlignment: Text.AlignHCenter
-                text: `${Math.round((tools.item?.desktop?.zoom ?? 1) * 100)}%`
+                text: `${Math.round((tools.at?.zoom ?? 1) * 100)}%`
             }
 
             Btn {
@@ -394,7 +356,7 @@ Variants {
             Btn {
                 icon: "anchor"
                 hint: root.engine.tr("Fix to a side, a corner or the middle")
-                on: win.open === "places" || Boolean(tools.item?.desktop?.fixed)
+                on: win.open === "places" || Boolean(tools.at?.fixed)
                 onClicked: win.toggle("places")
             }
 
@@ -414,18 +376,14 @@ Variants {
                 hint: root.engine.tr("To the next display")
                 onClicked: {
                     const all = Quickshell.screens;
-                    root.engine.remember();
-                    root.engine.wear(win.mine, { screen: all[(all.indexOf(win.modelData) + 1) % all.length].name });
+                    root.engine.send(win.mine, all[(all.indexOf(win.modelData) + 1) % all.length].name);
                 }
             }
 
             Btn {
                 icon: "delete"
                 hint: root.engine.tr("Remove from desktop")
-                onClicked: {
-                    root.engine.remember();
-                    root.engine.unpin(win.mine);
-                }
+                onClicked: root.engine.unpin(win.mine)
             }
         }
 
@@ -460,7 +418,7 @@ Variants {
                         readonly property int column: spot.index % 3
                         readonly property int row: Math.floor(spot.index / 3)
                         readonly property bool on: {
-                            const f = tools.item?.desktop?.fixed;
+                            const f = tools.at?.fixed;
                             return Boolean(f) && f[0] * 2 === spot.column && f[1] * 2 === spot.row;
                         }
 
@@ -485,17 +443,15 @@ Variants {
 
                             anchors.fill: parent
                             hoverEnabled: true
-                            onClicked: {
-                                root.engine.remember();
-                                root.engine.wear(win.mine, { fixed: spot.on ? undefined : [spot.column / 2, spot.row / 2] });
-                            }
+                            onClicked: root.engine.wear(win.mine, { fixed: spot.on ? undefined : [spot.column / 2, spot.row / 2] })
                         }
                     }
                 }
             }
         }
 
-        Bar {
+        Strip {
+            look: win.look
             z: 5
             visible: win.open === "layouts"
             anchors.horizontalCenter: parent.horizontalCenter
@@ -509,23 +465,18 @@ Variants {
                     required property var modelData
 
                     text: root.engine.tr(modelData.name)
-                    onClicked: {
-                        root.engine.remember();
-                        root.engine.lay(modelData.name, win.modelData);
-                    }
+                    onClicked: root.engine.lay(modelData.name, win.modelData)
                 }
             }
 
             Btn {
                 text: root.engine.tr("Empty")
-                onClicked: {
-                    root.engine.remember();
-                    root.engine.clearDesktop(win.name);
-                }
+                onClicked: root.engine.clearDesktop(win.name)
             }
         }
 
-        Bar {
+        Strip {
+            look: win.look
             id: main
 
             z: 5

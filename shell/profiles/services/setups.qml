@@ -3,7 +3,7 @@
 // A style (theme) is how the desktop is built; a setup is how somebody lives in it. Each style wears one, and one may be worn by
 // several. What is changed while a setup is worn is kept in it; going to another style or setup brings that one's things.
 // The file: ~/.config/muda/setups.json { version, setups: [{ id, name, parts: [...], kept: { part: value } }], worn: { style: id }, begun: { style: true } }
-// A new part: a name in `parts`, how it is now in now(), how it is put back in put().
+// A new part is one entry in `parts`.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -21,8 +21,60 @@ Scope {
     property var themes: () => [] // [{ name, label }]
     property string layout: "" // of the widgets, the style on the screen begins with: "desktopWidgets" in the tokens of its profile
 
-    readonly property list<string> parts: ["widgets", "wallpaper", "colours", "pointer", "taskbar"]
-    readonly property var partNames: ({ widgets: Tr.tr("Widgets"), wallpaper: Tr.tr("Wallpaper"), colours: Tr.tr("Colors"), pointer: Tr.tr("Pointer"), taskbar: Tr.tr("Taskbar") })
+    // key: its name in the file. now(): undefined while it cannot be told. own: each style has its own on the screen.
+    // late: follows when the style is there. comparable(value): the kept value as now() would say it here.
+    // joins: now() may leave out what was kept. missing(value, tell): names what was kept and is not on this computer any more
+    readonly property var parts: [
+        {
+            key: "widgets", name: Tr.tr("Widgets"), own: true,
+            now: () => root.engine?.ready ? root.engine.items : undefined,
+            put: value => root.engine?.bring(value),
+            missing: (value, tell) => [...new Set(value.map(i => i.id))].filter(id => !root.engine?.info(id)).forEach(tell)
+        },
+        {
+            key: "wallpaper", name: Tr.tr("Wallpaper"), late: true,
+            now: () => Wallpapers.committed && Wallpapers.current !== "" ? { all: root.ownPicture(Wallpapers.current), screens: Object.assign({}, Wallpapers.screenWallpapers) } : undefined,
+            put: value => {
+                for (const s in Wallpapers.screenWallpapers)
+                    if (!value.screens?.[s])
+                        Wallpapers.clearScreenWallpaper(s, false);
+                for (const s in value.screens ?? {})
+                    Wallpapers.setWallpaperForScreen(s, value.screens[s], false);
+                Wallpapers.setWallpaper(value.all || Wallpapers.stylePicture(), true);
+            },
+            missing: (value, tell) => [...new Set([value.all, ...Object.values(value.screens ?? {})])].filter(Boolean).forEach(path => there.call(["-e", path], said => {
+                if (!said.ok)
+                    tell(path.split("/").pop());
+            }, null))
+        },
+        {
+            key: "colours", name: Tr.tr("Colors"), joins: true,
+            now: root.coloursNow,
+            put: root.putColours,
+            // "scheme" is known only to the default style
+            comparable: value => root.plain ? value : { mode: value.mode, accent: value.accent }
+        },
+        {
+            key: "pointer", name: Tr.tr("Pointer"), late: true,
+            now: () => root.access.pointers.length > 0 && !root.access.pointerBusy ? { theme: root.access.pointerChanged ? root.access.pointerTheme : "", size: root.access.pointerSize } : undefined,
+            put: value => root.access.setPointer(value.theme, value.size),
+            missing: (value, tell) => {
+                if (value.theme && root.access.pointers.length > 0 && !root.access.pointers.some(p => p.id === value.theme && p.here))
+                    tell(value.theme);
+            }
+        },
+        {
+            key: "taskbar", name: Tr.tr("Taskbar"), own: true,
+            now: () => root.shared(root.services.taskbar.stored),
+            put: value => {
+                const bar = root.services.taskbar, next = root.shared(value);
+                for (const k of root.ofThisPc)
+                    if (k in bar.stored)
+                        next[k] = bar.stored[k];
+                bar.restore(next);
+            }
+        }
+    ]
     // What belongs to this computer's screens and not to a setup
     readonly property list<string> ofThisPc: ["mainScreen", "hiddenScreens", "version"]
 
@@ -54,27 +106,24 @@ Scope {
         return /\/(assets\/wallpapers|share\/caelestia)\/[^\/]*$/.test(path) ? "" : path;
     }
 
-    function now(part: string): var {
-        if (part === "widgets")
-            return root.engine?.ready ? root.engine.items : undefined;
-        if (part === "wallpaper") {
-            const screens = {};
-            for (const s in Wallpapers.screenWallpapers)
-                screens[s] = Wallpapers.screenWallpapers[s];
-            return Wallpapers.committed && Wallpapers.current !== "" ? { all: root.ownPicture(Wallpapers.current), screens } : undefined;
+    function coloursNow(): var {
+        const a = root.services.accent.entry;
+        const accent = { accent: a.accent ?? "", automatic: a.automatic === true, bars: a.bars === true, frames: a.frames === true,
+            surfaces: a.surfaces === true, tint: Number(a.tint) || 0, programs: a.programs !== false, glass: a.glass ?? {},
+            scheme: a.scheme ?? "", ramps: a.ramps ?? {} };
+        return root.plain ? { mode: Colours.mode === ColoursImpl.Light ? "light" : "dark", scheme: [Colours.scheme, Colours.flavour], accent } : { mode: root.services.profile.mode, accent };
+    }
+
+    function putColours(value: var): void {
+        if (!root.plain) {
+            root.services.profile.setMode(value.mode);
+            root.services.accent.change(value.accent);
+            return;
         }
-        if (part === "colours") {
-            const a = root.services.accent.entry;
-            const accent = { accent: a.accent ?? "", automatic: a.automatic === true, bars: a.bars === true, frames: a.frames === true,
-                surfaces: a.surfaces === true, tint: Number(a.tint) || 0, programs: a.programs !== false, glass: a.glass ?? {},
-                scheme: a.scheme ?? "", ramps: a.ramps ?? {} };
-            return root.plain ? { mode: Colours.mode === ColoursImpl.Light ? "light" : "dark", scheme: [Colours.scheme, Colours.flavour], accent } : { mode: root.services.profile.mode, accent };
-        }
-        if (part === "pointer")
-            return root.access.pointers.length > 0 && !root.access.pointerBusy ? { theme: root.access.pointerChanged ? root.access.pointerTheme : "", size: root.access.pointerSize } : undefined;
-        if (part === "taskbar")
-            return root.shared(root.services.taskbar.stored);
-        return undefined;
+        root.services.accent.change(value.accent);
+        if (value.scheme && !value.accent.accent && value.scheme.join() !== [Colours.scheme, Colours.flavour].join())
+            Colours.setScheme(value.scheme[0], value.scheme[1]);
+        Colours.setMode(value.mode === "light" ? ColoursImpl.Light : ColoursImpl.Dark);
     }
 
     function shared(options: var): var {
@@ -85,37 +134,6 @@ Scope {
         return out;
     }
 
-    function put(part: string, value: var): void {
-        if (part === "widgets") {
-            root.engine?.bring(value);
-        } else if (part === "wallpaper") {
-            for (const s in Wallpapers.screenWallpapers)
-                if (!value.screens?.[s])
-                    Wallpapers.clearScreenWallpaper(s, false);
-            for (const s in value.screens ?? {})
-                Wallpapers.setWallpaperForScreen(s, value.screens[s], false);
-            Wallpapers.setWallpaper(value.all || Wallpapers.stylePicture(), true);
-        } else if (part === "colours") {
-            if (root.plain) {
-                root.services.accent.change(value.accent);
-                if (value.scheme && !value.accent.accent && value.scheme.join() !== [Colours.scheme, Colours.flavour].join())
-                    Colours.setScheme(value.scheme[0], value.scheme[1]);
-                Colours.setMode(value.mode === "light" ? ColoursImpl.Light : ColoursImpl.Dark);
-            } else {
-                root.services.profile.setMode(value.mode);
-                root.services.accent.change(value.accent);
-            }
-        } else if (part === "pointer") {
-            root.access.setPointer(value.theme, value.size);
-        } else if (part === "taskbar") {
-            const bar = root.services.taskbar, next = root.shared(value);
-            for (const k of root.ofThisPc)
-                if (k in bar.stored)
-                    next[k] = bar.stored[k];
-            bar.restore(next);
-        }
-    }
-
     // --- Wearing ---
 
     readonly property bool ready: (root.engine === null || root.engine.ready) && (root.access.pointers.length > 0 || root.patience === 0)
@@ -123,14 +141,14 @@ Scope {
 
     property string dressed: "" // the style that has its widgets, taskbar and colours on the screen
 
-    readonly property var sameInEachStyle: ["widgets", "taskbar"]
     onStyleChanged: {
-        root.keepIn(root.worn[root.dressed] ?? "", root.sameInEachStyle);
+        root.keepIn(root.worn[root.dressed] ?? "", root.parts.filter(p => p.own));
         root.leave();
     }
 
     function leave(): void {
         root.settled = false;
+        root.broughtBack = [];
         calm.stop(); // that of a change just before would keep the things of the old style as those of the new one
         arrive.interval = 1200; // the style itself, its pointer and its wallpaper come first
         arrive.restart();
@@ -144,7 +162,7 @@ Scope {
             return;
         const setup = root.find(root.current);
         if (setup)
-            root.bring(setup, ["widgets", "taskbar", "colours"]);
+            root.bring(setup, root.parts.filter(p => !p.late));
         if (root.layout !== "" || !setup)
             root.beginWidgets();
         root.dressed = root.style;
@@ -168,7 +186,7 @@ Scope {
             root.dress();
             const setup = root.find(root.current);
             if (setup)
-                root.bring(setup, ["wallpaper", "pointer"]);
+                root.bring(setup, root.parts.filter(p => p.late));
             else if (!root.readOnly)
                 root.first();
             calm.restart();
@@ -185,16 +203,50 @@ Scope {
 
     // Only what differs: at a normal start that is nothing
     function bring(setup: var, wanted: var): void {
-        for (const part of setup.parts.filter(p => wanted.includes(p))) {
-            const value = setup.kept[part];
+        for (const part of wanted.filter(p => setup.parts.includes(p.key))) {
+            const value = setup.kept[part.key];
             if (value === undefined || value === null)
                 continue;
-            const is = root.now(part);
-            // "scheme" is known only to the default style
-            const comparable = part === "colours" && !root.plain ? { mode: value.mode, accent: value.accent } : value;
-            if (JSON.stringify(is) !== JSON.stringify(comparable))
-                root.put(part, value);
+            if (JSON.stringify(part.now()) === JSON.stringify(part.comparable ? part.comparable(value) : value))
+                continue;
+            part.put(value);
+            root.broughtBack = [...root.broughtBack, { part, value }];
         }
+    }
+
+    // --- What could not be put back is said, once for each thing ---
+
+    property var broughtBack: []
+    property list<string> told: []
+    readonly property bool through: root.settled && !root.access.pointerBusy
+    onThroughChanged: {
+        const setup = root.find(root.current), brought = root.broughtBack;
+        if (!root.through || !setup)
+            return;
+        root.broughtBack = [];
+        for (const { part, value } of brought)
+            part.missing?.(value, what => root.tellMissing(setup, part.name, what));
+    }
+
+    function tellMissing(setup: var, part: string, what: string): void {
+        const about = [setup.id, part, what].join("\n");
+        if (root.told.includes(about))
+            return;
+        root.told = [...root.told, about];
+        notices.tell(Tr.tr("Not everything of %1 is back").arg(setup.name), Tr.tr("%1: %2 is not on this computer any more.").arg(part).arg(what), "dialog-warning");
+    }
+
+    Notices {
+        id: notices
+
+        app: Tr.tr("Setups")
+    }
+
+    HelperProcess {
+        id: there
+
+        script: "test"
+        text: true
     }
 
     function onDesktop(items: var): string {
@@ -230,7 +282,7 @@ Scope {
     function first(): void {
         root.beginWidgets();
         const label = root.themes().find(t => t.name === root.style)?.label ?? root.style;
-        const setup = root.made(label.charAt(0).toUpperCase() + label.slice(1), root.parts);
+        const setup = root.made(label.charAt(0).toUpperCase() + label.slice(1), root.parts.map(p => p.key));
         root.worn = Object.assign({}, root.worn, { [root.style]: setup.id });
         root.list = [...root.list, setup];
         root.write();
@@ -239,9 +291,9 @@ Scope {
     function made(name: string, parts: var): var {
         const kept = {};
         for (const part of root.parts) {
-            const value = root.now(part);
+            const value = part.now();
             if (value !== undefined)
-                kept[part] = value;
+                kept[part.key] = value;
         }
         let id = Date.now().toString(36);
         while (root.find(id))
@@ -259,14 +311,14 @@ Scope {
 
     // --- What is changed is kept ---
 
-    readonly property string seen: root.settled ? JSON.stringify(root.parts.map(p => root.now(p) ?? null)) : ""
+    readonly property string seen: root.settled ? JSON.stringify(root.parts.map(p => p.now() ?? null)) : ""
     onSeenChanged: {
         if (root.settled)
             Qt.callLater(root.keep);
     }
 
     function keep(): void {
-        root.keepIn(root.current, root.settled ? root.parts : root.dressed !== "" ? root.sameInEachStyle : []);
+        root.keepIn(root.current, root.settled ? root.parts : root.dressed !== "" ? root.parts.filter(p => p.own) : []);
     }
 
     function keepIn(id: string, wanted: var): void {
@@ -274,10 +326,10 @@ Scope {
         if (!setup)
             return;
         const kept = Object.assign({}, setup.kept);
-        for (const part of setup.parts.filter(p => wanted.includes(p))) {
-            const value = root.now(part);
+        for (const part of wanted.filter(p => setup.parts.includes(p.key))) {
+            const value = part.now();
             if (value !== undefined)
-                kept[part] = part === "colours" ? Object.assign({}, kept.colours, value) : value;
+                kept[part.key] = part.joins ? Object.assign({}, kept[part.key], value) : value;
         }
         if (JSON.stringify(kept) !== JSON.stringify(setup.kept))
             root.edit(setup.id, { kept });
@@ -297,6 +349,7 @@ Scope {
             return;
         root.keep();
         root.settled = false;
+        root.broughtBack = [];
         root.link(id, root.style);
         root.bring(root.find(id), root.parts);
         calm.restart();
@@ -321,7 +374,7 @@ Scope {
         if (root.readOnly || !root.settled)
             return "";
         root.keep();
-        const setup = root.made(name || root.find(root.current)?.name || "", root.find(root.current)?.parts ?? root.parts);
+        const setup = root.made(name || root.find(root.current)?.name || "", root.find(root.current)?.parts ?? root.parts.map(p => p.key));
         root.list = [...root.list, setup];
         root.worn = Object.assign({}, root.worn, { [root.style]: setup.id });
         root.write();
@@ -339,7 +392,7 @@ Scope {
         const setup = root.find(id);
         if (!setup)
             return;
-        root.edit(id, { parts: root.parts.filter(p => p === part ? on : setup.parts.includes(p)) });
+        root.edit(id, { parts: [...setup.parts.filter(p => p !== part), ...(on ? [part] : [])] });
         if (on && id === root.current)
             root.keep();
     }

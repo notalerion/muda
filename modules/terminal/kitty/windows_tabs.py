@@ -379,7 +379,7 @@ def open_menu(boss):
     """windows_menu.qml shows the list at the pointer and writes the choice"""
     script = os.path.join(HERE, "windows_menu.qml")
     try:
-        p = subprocess.Popen(["qs", "-p", script], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        p = subprocess.Popen(["qs", "--no-detailed-logs", "-p", script], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
     except OSError:
         return boss.combine(ACTIONS["tab"])
 

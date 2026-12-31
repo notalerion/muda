@@ -5,7 +5,6 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
-import Quickshell
 import qs.pieces
 import "../../../styles/nothing"
 import "../../../styles/nothing/glyph"
@@ -151,9 +150,9 @@ OverviewContent {
             anchors.horizontalCenter: parent ? parent.horizontalCenter : undefined
 
             Repeater {
-                model: ScriptModel {
+                model: KeyedRows {
                     objectProp: "address"
-                    values: contentRoot.arrangedToplevels[clientRow.index] ?? []
+                    rows: contentRoot.arrangedToplevels[clientRow.index] ?? []
                 }
 
                 delegate: Item {
@@ -167,7 +166,7 @@ OverviewContent {
                     implicitWidth: Math.max(150, Math.round(scaledSize.width))
                     implicitHeight: Math.round(scaledSize.height) + windowItem.headerHeight
 
-                    TaskViewWindow {
+                    GlyphWindowCard {
                         id: windowItem
 
                         z: windowItem.Drag.active ? 3 : 1
@@ -246,16 +245,19 @@ OverviewContent {
             spacing: 10
             boundsBehavior: Flickable.StopAtBounds
 
-            model: contentRoot.workspaceSlotCount
+            model: KeyedRows {
+                objectProp: "id"
+                rows: contentRoot.slots
+            }
 
             delegate: TaskViewWorkspace {
                 id: workspaceItem
 
-                required property int index
+                required property var modelData
 
                 desk: OverviewDesktop {
                     view: contentRoot
-                    index: workspaceItem.index
+                    slot: workspaceItem.modelData
                 }
                 theme: contentRoot.theme
 

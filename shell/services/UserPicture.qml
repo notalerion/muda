@@ -4,6 +4,8 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Caelestia
+import Caelestia.I18n
 import qs.profiles.services
 import qs.utils
 
@@ -31,7 +33,26 @@ Singleton {
         shell.call(["-c", 'case $(file -bL --mime-type -- "$2") in image/*) python3 "$1" picture "$2" | grep -q "\\"ok\\": true" && exit ;; esac; python3 "$1" picture ""', "sh", helper, path], root.refresh);
     }
 
+    function pick(): void {
+        FilePick.picture(Tr.tr("Select a profile picture"), true, path => {
+            if (CUtils.copyFile(Qt.resolvedUrl(path), Qt.resolvedUrl(`${Paths.home}/.face`))) {
+                root.choose(path);
+                // TRANSLATORS: %1 = a file path
+                notices.tell(Tr.tr("Profile picture changed"), Tr.tr("Profile picture changed to %1").arg(Paths.shortenHome(path)), "user-identity", { options: ["-u", "low", "-h", `STRING:image-path:${path}`] });
+            } else {
+                // TRANSLATORS: %1 = a file path
+                notices.tell(Tr.tr("Unable to change profile picture"), Tr.tr("Failed to change profile picture to %1").arg(Paths.shortenHome(path)), "dialog-error", { options: ["-u", "critical"] });
+            }
+        });
+    }
+
     Component.onCompleted: root.refresh()
+
+    Notices {
+        id: notices
+
+        app: "Muda"
+    }
 
     HelperProcess {
         id: shell

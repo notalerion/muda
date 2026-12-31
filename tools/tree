@@ -38,6 +38,25 @@ end() {
     git -C "$main" worktree remove "$t" && git -C "$main" branch -qd "tree/$1"
 }
 
+loads() { # what this copy gives, against what the main branch already says itself
+    local files gone found old=''
+    [[ ! ${ANYWAY:-} ]] || return 0
+    mapfile -t files < <(git diff --name-only --no-renames --diff-filter=d "$branch" HEAD -- '*.qml')
+    gone=$(git diff --name-only --no-renames --diff-filter=D "$branch" HEAD -- '*.qml' | sed 's|.*/||; s|\.qml$||' | paste -sd,)
+    if [[ $gone ]]; then
+        mapfile -t -O "${#files[@]}" files < <(git grep -lwE "${gone//,/|}" -- '*.qml')
+    fi
+    ((${#files[@]})) || return 0
+    mapfile -t files < <(printf '%s\n' "${files[@]}" | sort -u)
+    found=$("$here/tools/qml-check" "$here" ${gone:+--gone "$gone"} "${files[@]}") && return 0
+    [[ $found ]] || return 0
+    old=$("$here/tools/qml-check" "$main" "${files[@]}" | sed -E 's/:[0-9]+: /: /') || true
+    found=$(while IFS= read -r l; do grep -qxF -- "$(sed -E 's/:[0-9]+: /: /' <<<"$l")" <<<"$old" || echo "$l"; done <<<"$found")
+    [[ $found ]] || return 0
+    echo "tree: not given, with this the shell would not load:"$'\n'"$found"$'\n'"Repair, commit, give again. If the line is right: ANYWAY=1 tools/tree give, and tell @pace-." >&2
+    return 1
+}
+
 case ${1:-} in
 start)
     [[ $name ]] || exit 2
@@ -89,6 +108,7 @@ give)
         git merge-base --is-ancestor "$branch" HEAD || { tail -n 5 "$log" >&2; exit 1; }
         n=$(git rev-list --count "$branch..HEAD")
         ((n)) || { echo "nothing to give; the copy is as new as $branch"; exit 0; }
+        loads || exit 1
         # Only forward: files that somebody has uncommitted in the main tree are never written over
         before=$(git rev-parse "$branch")
         if text=$(git -C "$main" merge -q --ff-only "$(git rev-parse HEAD)" 2>&1); then

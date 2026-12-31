@@ -6,7 +6,7 @@ Import from any `slots/<slot>/windows/*.qml` part with:
 import "../../../styles/windows"
 ```
 
-All QML files in `styles/windows/` use only `QtQuick`, `QtQuick.*`, `Quickshell`, and `Quickshell.Wayland` (enforced by `prototype/profiles/check.sh`). Keep upstream GPL-3.0 notices on adapted/copied code and MIT notice (`icons/LICENSE-MIT.txt`) on `fluentui-system-icons` glyphs.
+All QML files in `styles/windows/` use only the modules that `prototype/profiles/check.sh` lists, each with its reason. Keep upstream GPL-3.0 notices on adapted/copied code and MIT notice (`icons/LICENSE-MIT.txt`) on `fluentui-system-icons` glyphs.
 
 ## Connecting `tokens`, `services`, and `bus`
 
@@ -37,13 +37,12 @@ Connections {
   - Helpers: `wifiIconForStrength(strength)`, `audioDeviceIcon(node)`, `audioAppIcon(node)`, `bluetoothDeviceIcon(device)`
 - **`ColorUtils`** (`ColorUtils.qml`): `colorWithLightness`, `mix`, `transparentize`, `applyAlpha`, `clamp01`, `solveOverlayColor`
 - **`StringUtils`** (`StringUtils.qml`): `format`, `cleanMusicTitle`
-- **`DateUtils`** (`DateUtils.qml`): `getFirstDayOfWeek(date, firstDay)`, `sameDate(d1, d2)`, `getIthDayDateOfSameWeek(date, i, firstDay)`
 
 ## Icons & Avatars
 
 - **`FluentIcon.qml`**: `required string icon`, `bool filled: false`, `bool monochrome: true` (alias `isMask`), `int implicitSize: 20`, `color color: Looks.colors.fg`, `string fallback: icon`, `url source` (resolves `${Looks.iconsPath}/${icon}${filled ? "-filled" : ""}.svg`, falling back to `Quickshell.iconPath(fallback, true)`). Pure `QtQuick` + `QtQuick.Effects` (`MultiEffect` alpha mask when `monochrome` is true; no Kirigami import).
 - **`Glyphs.qml`** (singleton) and `FluentIcon { genuine: true }`: the glyph of Segoe Fluent Icons from the owner's private Windows files (`~/.local/share/muda/private`, or `MUDA_ICON_FONT`), at its real size (16 in quick settings). Without that font the free icon is drawn at the same visible size. The font is never in git. Add a name to `codes` to use it.
-- `accessibility`, `color`, `laptop`, `more`, `project` (projection_screen), `speaker-settings`, `zoom-in`, `wrench`: `ic_fluent_*_20_regular` of `@fluentui/svg-icons` 1.1.300 (MIT), unchanged.
+- `accessibility`, `color`, `laptop`, `more`, `project` (projection_screen), `zoom-in`, `wrench`: `ic_fluent_*_20_regular` of `@fluentui/svg-icons` 1.1.300 (MIT), unchanged.
 - `snip-rectangle` (square_add), `snip-window` (window), `snip-full-screen` (screenshot): `ic_fluent_*_16_regular`; `person-picture` (person): `ic_fluent_person_48_filled`; `sleep` (weather_moon) and `hibernate` (clock): `ic_fluent_*_20_regular`; `scan-text` (scan_text) and `snip-freeform` (lasso): `ic_fluent_*_20_regular`; all of `microsoft/fluentui-system-icons` (MIT), unchanged.
 - **`WAppIcon.qml`**: `required string iconName`, `bool separateLightDark: false`, `bool tryCustomIcon: true`, `real implicitSize: 26`, `color color: Looks.colors.fg`, `string fallback: iconName`, `var services: Looks.services`. Resolves custom SVG in `Looks.iconsPath`, `services.apps.iconFor(iconName)`, or `Quickshell.iconPath(fallback, true)`.
 - **`WUserAvatar.qml`**: `StyledImage` circular avatar (`source`, `list<string> fallbacks`, `size sourceSize: Qt.size(32, 32)`).
@@ -106,7 +105,7 @@ Connections {
 - **`StyledToolTip.qml`**: `ToolTip` (`bool extraVisibleCondition: true`, `bool alternativeVisibleCondition: false`, `readonly bool internalVisibleCondition`)
 - **`PopupToolTip.qml`**: `string text`, `bool extraVisibleCondition: true`, `bool alternativeVisibleCondition: false`, `real horizontalPadding: 10`, `real verticalPadding: 5`, `real horizontalMargin`, `real verticalMargin`, `var anchorEdges: Edges.Top`, `var anchorGravity`, `Item contentItem`, `updateAnchor()`
 - **`StyledIndeterminateProgressBar.qml`**: `ProgressBar` (`indeterminate: true`, `color accentColor: Looks.colors.accent`, `color trackColor: "transparent"`)
-- **`CalendarView.qml`** (+ **`WeekRow.qml`**): `Component delegate`, `int paddingWeeks: 2`, `var locale: Qt.locale()`, `int weeksPerScroll: 1`, `real targetWeekDiff: 0`, `real weekDiff`, `int contentWeekDiff`, `bool scrolling`, `date todayDate`, `date dateInFirstWeek`, `date focusedDate`, `int focusedMonth`, `real verticalPadding: 0`, `real buttonSize: 40`, `real buttonSpacing: 2`, `real buttonVerticalSpacing`, `scrollMonthsAndSnap(int x)`
+- **`CalendarView.qml`**: weeks that scroll, its days from `shell/pieces/Days.js`. `var locale`, `Month present` (today and its month), `var focused` (`year`, `month`, `date` of the title), `show(year, month)`, `turn(by)`, `int paddingWeeks: 2`, `int weeksPerScroll: 1`, `real verticalPadding: 0`, `real buttonSize: 40`, `real buttonSpacing: 2`, `real buttonVerticalSpacing`
 - **`FullscreenPolkitWindow.qml`**: `Scope` (`required Component contentComponent`, `var services: Looks.services`, `bool active: services?.polkit?.active ?? false`)
 - **`NotificationHeaderButton.qml`**: `WBorderlessButton` (`real implicitSize: 16`)
 - **`WNotificationList.qml`**: `WListView` for notifications: a closed one slides out while the others take its place (`readonly real shownHeight`: the height in step with them)

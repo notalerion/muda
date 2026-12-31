@@ -8,6 +8,7 @@ import Caelestia.I18n
 import qs.components.controls
 import qs.modules.nexus
 import qs.modules.nexus.common
+import qs.pieces
 
 // Phones, and who may send to this computer
 PageBase {
@@ -47,7 +48,10 @@ PageBase {
         }
 
         Repeater {
-            model: root.near?.phoneOn ? root.devices : []
+            model: KeyedRows {
+                objectProp: "id"
+                rows: root.near?.phoneOn ? root.devices : []
+            }
 
             RowButton {
                 required property var modelData
@@ -96,7 +100,7 @@ PageBase {
             first: true
             enabled: !root.near?.shut
             label: Tr.tr("Who may send to me")
-            subtext: root.near?.allUntil > 0 ? Tr.tr("All until %1").arg(new Date(root.near.allUntil).toLocaleTimeString(Qt.locale(), Locale.ShortFormat)) : Tr.tr("From phones, Windows, Mac and Linux with the free app LocalSend. You are asked each time")
+            subtext: root.near?.allUntil > 0 ? Tr.tr("All until %1").arg(SettingsKit.services.clock.time(new Date(root.near.allUntil))) : Tr.tr("From phones, Windows, Mac and Linux with the free app LocalSend. You are asked each time")
             choices: root.near?.visibleChoices ?? []
             value: root.near?.visible
             onPicked: value => root.near.setVisible(value)

@@ -339,6 +339,7 @@ Item {
     // What "muda-install run" tells, one object a line
     property int percent
     property string doing: "verify"
+    property var jobs: []
     property var later: []
     property var fetching: null
     property var fault: ({ text: "", changed: false, changes: "" })
@@ -360,7 +361,9 @@ Item {
 
     function tell(event: var): void {
         root.percent = event.percent ?? root.percent;
-        if (event.event === "step") {
+        if (event.event === "steps")
+            root.jobs = event.steps;
+        else if (event.event === "step") {
             root.doing = event.id;
             root.fetching = null;
         } else if (event.event === "fetch")

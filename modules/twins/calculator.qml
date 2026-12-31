@@ -10,6 +10,7 @@ import Quickshell
 import Quickshell.Io
 import "kit"
 import "calculator"
+import "calculator/kinds.js" as Kinds
 
 ShellRoot {
     IpcHandler {
@@ -27,19 +28,14 @@ ShellRoot {
     Frame {
         id: window
 
-        readonly property var modes: [
-            { group: tr("Calculator") },
-            { id: "standard", text: tr("Standard") }, { id: "scientific", text: tr("Scientific") }, { id: "graphing", text: tr("Graphing") }, { id: "programmer", text: tr("Programmer") }, { id: "date", text: tr("Date calculation") },
-            { group: tr("Converter") },
-            { id: "currency", text: tr("Currency") }, { id: "volume-unit", text: tr("Volume") }, { id: "length", text: tr("Length") }, { id: "weight", text: tr("Weight and mass") }, { id: "temperature", text: tr("Temperature") },
-            { id: "energy", text: tr("Energy") }, { id: "area", text: tr("Area") }, { id: "speed", text: tr("Speed") }, { id: "time", text: tr("Time") }, { id: "power", text: tr("Power") },
-            { id: "data", text: tr("Data") }, { id: "pressure", text: tr("Pressure") }, { id: "angle", text: tr("Angle") }
-        ]
         property string mode: "standard"
+        readonly property var kind: Kinds.kindOf(mode)
         property bool pinned: false
-        readonly property bool keypad: ["standard", "scientific", "programmer"].includes(mode)
+        readonly property bool keypad: kind.page === "keys"
 
         function setMode(name: string): void {
+            if (!Kinds.kindOf(name))
+                return;
             window.mode = name;
             if (window.keypad)
                 keys.setMode(name);
@@ -70,7 +66,7 @@ ShellRoot {
             ui: window
             size: 20
             strong: true
-            text: window.modes.find(m => m.id === window.mode)?.text ?? ""
+            text: window.tr(window.kind.text)
         }
 
         IconButton {
@@ -117,7 +113,7 @@ ShellRoot {
             width: parent.width
             height: parent.height - y
             active: !window.keypad
-            sourceComponent: window.mode === "date" ? dates : window.mode === "graphing" ? graph : units
+            sourceComponent: ({ date: dates, graph: graph, units: units })[window.kind.page] ?? null
             onLoaded: item.forceActiveFocus()
         }
 
@@ -239,7 +235,7 @@ ShellRoot {
                 anchors.fill: parent
                 anchors.topMargin: 44
                 clip: true
-                model: nav.visible ? window.modes : []
+                model: nav.visible ? Kinds.KINDS : []
                 boundsBehavior: Flickable.StopAtBounds
 
                 delegate: Item {
@@ -257,7 +253,7 @@ ShellRoot {
                         ui: window
                         size: 14
                         strong: true
-                        text: entry.modelData.group ?? ""
+                        text: window.tr(entry.modelData.group ?? "")
                     }
 
                     ListRow {
@@ -283,7 +279,7 @@ ShellRoot {
                             anchors.verticalCenter: parent.verticalCenter
                             ui: window
                             size: 14
-                            text: entry.modelData.text ?? ""
+                            text: window.tr(entry.modelData.text ?? "")
                         }
                     }
                 }

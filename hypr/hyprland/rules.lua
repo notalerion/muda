@@ -43,6 +43,7 @@ local TAGS = {
     { tag = "float_60_70", effect = sized("float_60_70"), class = {
         "org.pulseaudio.pavucontrol|com.saivert.pwvucontrol", -- Sound
         "yad-icon-browser",
+        "muda-file-dialog",
     }, title = {
         "(Select|Open)( a)? (File|Folder)(s)?", -- File dialogs
         "Save As",

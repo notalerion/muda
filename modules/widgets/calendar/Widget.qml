@@ -3,43 +3,38 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import qs.pieces
 import "../kit"
 
 Item {
     id: root
 
     property var w
-    readonly property string today: root.name(root.w.live ? new Date() : new Date())
+    readonly property string today: month.today
     property string day: root.today
-    property date shown: new Date()
-    readonly property int first: root.w.settings.monday === "" ? root.w.locale.firstDayOfWeek % 7 : Number(root.w.settings.monday)
     readonly property var own: root.w.store.events ?? []
     property var others: []
     readonly property string source: root.w.settings.source ?? ""
+    readonly property string asked: !root.w.live || root.source === "" ? "" : JSON.stringify([root.source, Days.key(new Date(month.year, month.month - 1, 20, 12)), Days.key(new Date(month.year, month.month + 2, 10, 12))])
     property string trouble: ""
     readonly property var marked: new Set([...root.own, ...root.others].map(e => e.date))
     readonly property var plans: [...root.own, ...root.others].filter(e => root.w.small ? e.date >= root.today : e.date === root.day).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time))
-    readonly property string heading: root.w.small ? "" : root.w.locale.toString(root.shown, "MMMM yyyy")
+    readonly property string heading: root.w.small ? "" : root.w.locale.toString(month.start, "MMMM yyyy")
     property bool writing: false
 
-    function name(d: date): string {
-        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-    }
-
-    function turn(by: int): void {
-        root.shown = by === 0 ? new Date() : new Date(root.shown.getFullYear(), root.shown.getMonth() + by, 1);
-        root.read();
-    }
-
     function read(): void {
+        const asked = root.asked;
         root.trouble = "";
         if (root.source === "")
             root.others = [];
-        else if (root.w.live)
-            root.w.ask(["ics", root.source, root.name(new Date(root.shown.getFullYear(), root.shown.getMonth() - 1, 20)), root.name(new Date(root.shown.getFullYear(), root.shown.getMonth() + 2, 10))], 900, said => {
-                root.trouble = said.ok ? "" : said.error;
-                root.others = said.events ?? [];
-            });
+        if (asked === "")
+            return;
+        root.w.ask(["ics", ...JSON.parse(asked)], 900, said => {
+            if (asked !== root.asked)
+                return;
+            root.trouble = said.ok ? "" : said.error;
+            root.others = said.events ?? [];
+        });
     }
 
     // "14:30 Dentist": the time is what stands in front
@@ -51,20 +46,23 @@ Item {
         root.w.save({ events: [...root.own, { id: Date.now().toString(36), date: root.day, time: found[1] ? `${found[1].padStart(2, "0")}:${found[2]}` : "", title: found[3] }] });
     }
 
-    onSourceChanged: root.read()
+    onWantedChanged: root.read()
 
-    Connections {
-        target: root.w
+    Now {
+        id: clock
 
-        function onLiveChanged(): void {
-            if (root.w.live)
-                root.read();
-        }
+        live: root.w.live
+    }
+
+    Month {
+        id: month
+
+        now: clock.date
+        locale: root.w.locale
+        first: root.w.settings.monday === "" ? root.w.locale.firstDayOfWeek % 7 : Number(root.w.settings.monday)
     }
 
     Item {
-        id: month
-
         visible: !root.w.small
         width: parent.width
         height: 218
@@ -76,11 +74,11 @@ Item {
 
             Btn {
                 icon: "chevron_left"
-                onClicked: root.turn(-1)
+                onClicked: month.shift--
             }
             Btn {
                 icon: "chevron_right"
-                onClicked: root.turn(1)
+                onClicked: month.shift++
             }
         }
 
@@ -97,7 +95,7 @@ Item {
                     height: 24
                     horizontalAlignment: Text.AlignHCenter
                     sub: true
-                    text: root.w.locale.dayName((index + root.first) % 7, Locale.ShortFormat).slice(0, 2)
+                    text: root.w.locale.dayName((index + month.first) % 7, Locale.ShortFormat).slice(0, 2)
                 }
             }
 
@@ -108,12 +106,7 @@ Item {
                     id: cell
 
                     required property int index
-                    readonly property date at: {
-                        const y = root.shown.getFullYear(), m = root.shown.getMonth();
-                        return new Date(y, m, 1 + cell.index - (new Date(y, m, 1).getDay() - root.first + 7) % 7);
-                    }
-                    readonly property string date: root.name(cell.at)
-                    readonly property bool now: cell.date === root.today
+                    readonly property var at: month.days[cell.index]
 
                     width: root.width / 7
                     height: 32
@@ -123,27 +116,27 @@ Item {
                         width: 28
                         height: 28
                         radius: 14
-                        color: cell.now ? root.w.look.accent : over.containsMouse ? root.w.look.hover : "transparent"
-                        border.width: cell.date === root.day ? 1 : 0
+                        color: cell.at.now ? root.w.look.accent : over.containsMouse ? root.w.look.hover : "transparent"
+                        border.width: cell.at.key === root.day ? 1 : 0
                         border.color: root.w.look.accent
                     }
 
                     Txt {
                         anchors.centerIn: parent
-                        text: cell.at.getDate()
-                        strong: cell.now
-                        color: cell.now ? root.w.look.accentInk : root.w.look.fg
-                        opacity: cell.at.getMonth() === root.shown.getMonth() ? 1 : 0.4
+                        text: cell.at.day
+                        strong: cell.at.now
+                        color: cell.at.now ? root.w.look.accentInk : root.w.look.fg
+                        opacity: cell.at.own ? 1 : 0.4
                     }
 
                     Rectangle {
-                        visible: root.marked.has(cell.date)
+                        visible: root.marked.has(cell.at.key)
                         anchors.horizontalCenter: parent.horizontalCenter
                         y: 25
                         width: 4
                         height: 4
                         radius: 2
-                        color: cell.now ? root.w.look.accentInk : root.w.look.accent
+                        color: cell.at.now ? root.w.look.accentInk : root.w.look.accent
                     }
 
                     MouseArea {
@@ -151,7 +144,7 @@ Item {
 
                         anchors.fill: parent
                         hoverEnabled: true
-                        onClicked: root.day = cell.date
+                        onClicked: root.day = cell.at.key
                         onDoubleClicked: root.writing = true
                     }
                 }

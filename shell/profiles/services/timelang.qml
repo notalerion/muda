@@ -33,6 +33,10 @@ Scope {
     property string error: ""
     readonly property string busy: helper.running
 
+    readonly property bool translated: Tr.supportedLanguages.length > 0
+    readonly property string chosenText: root.translated ? Tr.tr("The desktop changes at once, programs after signing in again") : Tr.tr("For programs, after signing in again. The desktop itself speaks English so far")
+    readonly property string addedText: root.translated ? Tr.tr("It is set up for programs and becomes the language of the desktop") : Tr.tr("It is set up for programs. The desktop itself speaks English so far")
+
     readonly property string formats: root.locale.LC_TIME || root.locale.LANG || "C"
     readonly property string country: root.locale.LC_ADDRESS || root.locale.LANG || "C"
 

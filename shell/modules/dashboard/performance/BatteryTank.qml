@@ -64,7 +64,6 @@ ClipRect {
         required property color accentColour
         required property color textColour
         required property color subTextColour
-        readonly property bool charging: [UPowerDeviceState.Charging, UPowerDeviceState.FullyCharged, UPowerDeviceState.PendingCharge].includes(UPower.displayDevice.state)
 
         spacing: 0
 
@@ -92,7 +91,7 @@ ClipRect {
                 if (UPower.displayDevice.state === UPowerDeviceState.FullyCharged)
                     return Tr.trCtx("Full", "battery state");
 
-                if (contents.charging)
+                if (Power.charging)
                     return Tr.trCtx("Charging", "battery state");
 
                 const s = Reserve.secondsLeft;
@@ -126,8 +125,8 @@ ClipRect {
                 fontStyle: Tokens.font.icon.large
                 fill: 1
 
-                scale: contents.charging ? 1 : 0
-                opacity: contents.charging ? 1 : 0
+                scale: Power.charging ? 1 : 0
+                opacity: Power.charging ? 1 : 0
 
                 Behavior on scale {
                     Anim {

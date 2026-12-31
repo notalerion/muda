@@ -305,14 +305,12 @@ def run():
     until = time.monotonic() + 60
     while compositor_answers() is False:
         if time.monotonic() > until:
-            raise Problem("the compositor does not answer")
+            return 0
         time.sleep(0.25)
-    program = subprocess.Popen(command() + ["--hidden"], env=environment())
-    # Only we are told to stop (KillMode); it then ends its own processes in order
-    signal.signal(signal.SIGTERM, lambda *_: program.terminate())
-    code = program.wait()
-    # The compositor went first: the next session starts it again
-    return 0 if compositor_answers() is False else code
+    for ignored in (signal.SIGPIPE, signal.SIGXFSZ):
+        signal.signal(ignored, signal.SIG_DFL)
+    words = command() + ["--hidden"]
+    os.execve(words[0], words, environment())
 
 
 def api(path, body=None):

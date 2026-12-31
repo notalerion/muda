@@ -189,15 +189,13 @@ Column {
                 id: screenRow
 
                 required property var modelData
-                readonly property var away: root.options?.get("hiddenScreens") ?? []
 
                 kit: root.kit
                 title: screenRow.modelData.name
                 sub: screenRow.modelData.model
-                on: !screenRow.away.includes(screenRow.modelData.name)
-                // One stays
-                enabled: !screenRow.on || Quickshell.screens.filter(s => !screenRow.away.includes(s.name)).length > 1
-                onMoved: on => root.options.set("hiddenScreens", on ? screenRow.away.filter(n => n !== screenRow.modelData.name) : [...screenRow.away, screenRow.modelData.name])
+                on: root.options.showsOn(screenRow.modelData.name)
+                enabled: !root.options.isOnlyOn(screenRow.modelData.name)
+                onMoved: on => root.options.setShownOn(screenRow.modelData.name, on)
             }
         }
     }

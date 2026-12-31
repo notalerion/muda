@@ -47,6 +47,7 @@ LAST, TEST, PROGRESS = STATE / "backup.json", STATE / "test.json", RUNTIME / "ba
 LOOKS = storage.CACHE / "muda" / "care" / "look"
 SECRETS = hooks.Kept(STATE / "secrets", private=True)
 HOST = re.sub(r"[^\w.-]", "-", socket.gethostname()) or "computer"
+MACHINE = Path("/etc/machine-id")
 WAIT = {"hour": 3600, "day": 86400, "week": 7 * 86400}
 KEEP = {"month": ("--keep-hourly", "24", "--keep-daily", "30"),
         "year": ("--keep-hourly", "24", "--keep-daily", "30", "--keep-monthly", "12"),
@@ -59,6 +60,13 @@ SKIP = {"games": [f"{XDG['DATA']}/Steam", f"{HOME}/.steam", f"{HOME}/Games", f"{
         "machines": ["*.qcow2", "*.vdi", "*.vmdk", "*.iso", f"{XDG['DATA']}/libvirt/images", f"{XDG['DATA']}/containers", f"{HOME}/VirtualBox VMs"],
         "code": ["node_modules", "__pycache__", ".venv", ".gradle", ".cargo/registry", ".rustup/toolchains", ".npm/_cacache"],
         "downloads": []}
+
+
+def own_tags():
+    """Computers may share name, place and password, and accounts a computer: each thins only its own copies."""
+    if not MACHINE.is_file():
+        return TAG
+    return f"{TAG},from-{hashlib.sha256(f'muda-backup {MACHINE.read_text().strip()} {os.getuid()}'.encode()).hexdigest()[:12]}"
 
 
 # --- Passwords ---
@@ -127,7 +135,7 @@ def mounted(uuid):
     return Path(disk["mount"])
 
 
-def address(target, new=False):
+def address(target, new=False, share=None):
     """What restic calls the place, and what it needs for it."""
     kind = target.get("kind")
     if kind in ("disk", "folder"):
@@ -151,7 +159,8 @@ def address(target, new=False):
     if kind == "share":
         if not shutil.which("rclone"):
             raise Problem("rclone")
-        hidden = subprocess.run(["rclone", "obscure", "-"], input=secret("share"), capture_output=True, text=True).stdout.strip() if secret("share") else ""
+        share = secret("share") if share is None else share
+        hidden = subprocess.run(["rclone", "obscure", "-"], input=share, capture_output=True, text=True).stdout.strip() if share else ""
         path = "/".join(p.strip("/") for p in (target["share"], target.get("path") or f"Muda Backup/{HOST}"))
         return f"rclone::smb:{path}", [], {"RCLONE_SMB_HOST": target["host"], "RCLONE_SMB_USER": target.get("user") or "guest", "RCLONE_SMB_PASS": hidden}
     raise Problem("none")
@@ -180,48 +189,48 @@ def checked(target):
 # --- restic ---
 
 class Restic:
-    def __init__(self, target=None, new=False, word=None):
+    def __init__(self, target=None, new=False, word=None, share=None):
         if not shutil.which("restic"):
             raise Problem("restic")
         target = target or wishes()["backup"]["target"]
         if not target:
             raise Problem("none")
-        place, self.options, more = address(target, new)
+        place, self.options, more = address(target, new, share)
         word = word if word is not None else secret("backup")
         if not word:
             raise Problem("secret")
         self.env = {**os.environ, **more, "RESTIC_REPOSITORY": place, "RESTIC_PASSWORD": word, "RESTIC_PROGRESS_FPS": "1", "LC_ALL": "C.UTF-8", "LANGUAGE": ""}
 
-    def start(self, *args, **more):
-        return subprocess.Popen(["nice", "-n", "15", "restic", "--retry-lock", "5m", *self.options, *args], env=self.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                stdin=subprocess.DEVNULL, **more)
-
-    def run(self, *args, fine=(0,), **more):
-        proc = self.start(*args, **more)
-        text, bad = proc.communicate()
-        if proc.returncode not in fine:
-            raise Problem(reason(proc.returncode, bad.decode(errors="replace")))
-        return text.decode(errors="surrogateescape")
-
-    def lines(self, *args):
-        """Answers as they come, for lists that can be long."""
+    def lines(self, *args, fine=(0,)):
+        """What it says, as it comes. It never goes on without us: whoever stops listening ends it."""
         with tempfile.TemporaryFile() as bad:
-            proc = subprocess.Popen(["restic", "--retry-lock", "5m", *self.options, *args], env=self.env, stdout=subprocess.PIPE, stderr=bad, stdin=subprocess.DEVNULL)
+            proc = subprocess.Popen(["nice", "-n", "15", "restic", "--retry-lock", "5m", *self.options, *args], env=self.env, stdout=subprocess.PIPE, stderr=bad, stdin=subprocess.DEVNULL)
             try:
-                for line in proc.stdout:
-                    with contextlib.suppress(ValueError):
-                        yield json.loads(line)
-                if proc.wait():
-                    bad.seek(0)
-                    raise Problem(reason(proc.returncode, bad.read().decode(errors="replace")))
+                yield from proc.stdout
+                self.status = proc.wait()
             finally:
                 if proc.poll() is None:
-                    proc.terminate()
+                    proc.send_signal(signal.SIGINT)
                     try:
-                        proc.wait(timeout=5)
+                        proc.wait(timeout=10)
                     except subprocess.TimeoutExpired:
                         proc.kill()
                         proc.wait()
+            bad.seek(0)
+            self.complaints = bad.read().decode(errors="replace")
+        if self.status not in fine:
+            raise Problem(reason(self.status, self.complaints))
+
+    def objects(self, *args, fine=(0,)):
+        for line in self.lines(*args, fine=fine):
+            with contextlib.suppress(ValueError):
+                yield json.loads(line)
+
+    def body(self, *args):
+        return b"".join(self.lines(*args))
+
+    def run(self, *args):
+        return self.body(*args).decode(errors="surrogateescape")
 
 
 def reason(status, text):
@@ -239,37 +248,46 @@ def reason(status, text):
     return text.removeprefix("Fatal: ")[:300] or "failed"
 
 
+def holds_copies(tool):
+    try:
+        tool.run("cat", "config", "--json")
+        return True
+    except Problem as error:
+        if str(error) != "gone":
+            raise
+        return False
+
+
+@contextlib.contextmanager
+def without_a_run():
+    """A run that still goes would write its result for the place of before."""
+    stop()
+    with lock("backup", True):
+        yield
+
+
 def setup():
     ask = json.loads(sys.stdin.read())
     target, word = checked(ask["target"]), str(ask.get("password") or "")
     if len(word) < 8 or "\n" in word:
         raise Problem("short")
-    if target["kind"] == "share":
-        keep_secret("share", str(ask.get("secret") or ""))
-    tool = Restic(target, True, word)
-    existing = True
-    try:
-        tool.run("cat", "config", "--json")
-    except Problem as error:
-        if str(error) != "gone":
-            raise
-        existing = False
-        # Something that is no backup lies there: a folder of its own inside
-        if target["kind"] == "folder" and any(Path(target["path"]).iterdir()):
-            target["path"] = str(Path(target["path"]) / "Muda Backup" / HOST)
-            tool = Restic(target, True, word)
-            try:
-                tool.run("cat", "config", "--json")
-                existing = True
-            except Problem as again:
-                if str(again) != "gone":
-                    raise
-        if not existing:
-            tool.run("init", "--json")
-    keep_secret("backup", word)
-    TEST.unlink(missing_ok=True)
-    LAST.unlink(missing_ok=True)
-    wish("backup", target=target, on=True)
+    share = str(ask.get("secret") or "")
+    tool = Restic(target, True, word, share)
+    existing = holds_copies(tool)
+    # Something that is no backup lies there: a folder of its own inside
+    if not existing and target["kind"] == "folder" and any(Path(target["path"]).iterdir()):
+        target["path"] = str(Path(target["path"]) / "Muda Backup" / HOST)
+        tool = Restic(target, True, word, share)
+        existing = holds_copies(tool)
+    if not existing:
+        tool.run("init", "--json")
+    with without_a_run():
+        if target["kind"] == "share":
+            keep_secret("share", share)
+        keep_secret("backup", word)
+        TEST.unlink(missing_ok=True)
+        LAST.unlink(missing_ok=True)
+        wish("backup", target=target, on=True)
     return {"ok": True, "existing": existing}
 
 
@@ -296,57 +314,44 @@ def run():
         if not mine:
             raise Problem("busy")
         began = time.time()
-        proc = None
 
         def end(*_):
-            if proc and proc.poll() is None:
-                proc.send_signal(signal.SIGINT)
+            signal.signal(signal.SIGTERM, signal.SIG_IGN)
             raise Problem("stopped")
 
+        def tell_progress(**how_far):
+            write(PROGRESS, {"running": True, "pid": os.getpid(), "started": began, **how_far})
+
         prev_sigterm = signal.signal(signal.SIGTERM, end)
-        write(PROGRESS, {"running": True, "pid": os.getpid(), "started": began, "part": 0})
         before = read(LAST, {})
         try:
+            tell_progress(part=0)
             folders = [f for f in plan["folders"] if os.path.isdir(f)]
             if not folders:
                 raise Problem("folders")
+            missing = [f for f in plan["folders"] if f not in folders and f in before.get("folders", [])]
             tool = Restic()
             # Only locks that nobody holds any more
             tool.run("unlock")
-            with tempfile.NamedTemporaryFile("w", suffix=".txt") as leave, tempfile.TemporaryFile() as bad:
+            total = {}
+            with tempfile.NamedTemporaryFile("w", suffix=".txt") as leave:
                 leave.write("\n".join(outs()))
                 leave.flush()
-                proc = subprocess.Popen(["nice", "-n", "15", "restic", "--retry-lock", "5m", *tool.options, "backup", "--json", "--tag", TAG, "--host", HOST, "--exclude-caches",
-                                         "--exclude-file", leave.name, "--", *folders], env=tool.env, stdout=subprocess.PIPE, stderr=bad, stdin=subprocess.DEVNULL)
-                try:
-                    total = {}
-                    for line in proc.stdout:
-                        said = json.loads(line) if line.startswith(b"{") else {}
+                # 3: a copy was made, some files could not be read
+                with contextlib.closing(tool.objects("backup", "--json", "--tag", own_tags(), "--host", HOST, "--exclude-caches", "--exclude-file", leave.name, "--", *folders, fine=(0, 3))) as news:
+                    for said in news:
                         if said.get("message_type") == "status":
-                            write(PROGRESS, {"running": True, "pid": os.getpid(), "started": began, "part": said.get("percent_done", 0), "left": said.get("seconds_remaining", 0),
-                                             "files": said.get("files_done", 0), "size": said.get("bytes_done", 0)})
+                            tell_progress(part=said.get("percent_done", 0), left=said.get("seconds_remaining", 0), files=said.get("files_done", 0), size=said.get("bytes_done", 0))
                         elif said.get("message_type") == "summary":
                             total = said
-                    status = proc.wait()
-                    proc = None
-                finally:
-                    if proc and proc.poll() is None:
-                        with contextlib.suppress(OSError):
-                            proc.send_signal(signal.SIGINT)
-                        try:
-                            proc.wait(timeout=10)
-                        except subprocess.TimeoutExpired:
-                            proc.kill()
-                            proc.wait()
-                bad.seek(0)
-                errors = bad.read().decode(errors="replace")
-            # 3: a copy was made, some files could not be read
-            if status not in (0, 3):
-                raise Problem(reason(status, errors))
-            skipped = len(re.findall(r'"message_type":"error"', errors)) if status == 3 else 0
+            skipped = len(re.findall(r'"message_type":"error"', tool.complaints)) if tool.status == 3 else 0
             write(LAST, {"time": time.time(), "tried": time.time(), "first": before.get("first", began), "error": "", "files": total.get("total_files_processed", 0),
-                         "size": total.get("total_bytes_processed", 0), "added": total.get("data_added_packed", 0), "skipped": skipped, "pruned": before.get("pruned", began)})
-            tidy(tool, plan)
+                         "size": total.get("total_bytes_processed", 0), "added": total.get("data_added_packed", 0), "skipped": skipped, "pruned": before.get("pruned", began),
+                         "folders": [*folders, *missing], "missing": missing})
+            if not missing:
+                tidy(tool, plan)
+            elif missing != before.get("missing"):
+                tell("A folder is missing in the backup", f"{', '.join(missing)}: it is not there. Its older copies are kept.", "dialog-warning")
         except Problem as error:
             stopped = str(error) == "stopped"
             write(LAST, {**before, "tried": time.time(), "error": before.get("error", "") if stopped else str(error)})
@@ -365,7 +370,7 @@ def tidy(tool, plan):
     last = read(LAST, {})
     heavy = time.time() - last.get("pruned", 0) > 7 * 86400
     try:
-        tool.run("forget", "--tag", TAG, "--host", HOST, "--group-by", "host,tags", *keep, *(["--prune"] if heavy else []))
+        tool.run("forget", "--tag", own_tags(), "--host", HOST, "--group-by", "host,tags", *keep, *(["--prune"] if heavy else []))
         if heavy:
             write(LAST, {**last, "pruned": time.time()})
     except Problem as error:
@@ -376,7 +381,7 @@ def tidy(tool, plan):
 def stop():
     pid = read(PROGRESS, {}).get("pid", 0)
     with contextlib.suppress(OSError):
-        if pid and b"backup.py" in Path(f"/proc/{pid}/cmdline").read_bytes() or pid and b"care.py" in Path(f"/proc/{pid}/cmdline").read_bytes():
+        if pid and re.search(rb"(backup|care)\.py", Path(f"/proc/{pid}/cmdline").read_bytes()):
             os.kill(pid, signal.SIGTERM)
     return {"ok": True}
 
@@ -466,7 +471,7 @@ def versions(path):
 def browse(copy, path):
     path = os.path.abspath(path)
     entries = []
-    for node in Restic().lines("ls", "--json", copy_id(copy), path):
+    for node in Restic().objects("ls", "--json", copy_id(copy), path):
         if node.get("struct_type") == "node" and node["path"] != path and os.path.dirname(node["path"]) == path:
             entries.append({"name": node["name"], "path": node["path"], "folder": node["type"] == "dir", "size": node.get("size", -1), "time": stamp(node["mtime"])})
     return {"ok": True, "copy": copy, "path": path, "entries": sorted(entries, key=lambda e: (not e["folder"], e["name"].lower()))}
@@ -478,15 +483,11 @@ def copy_id(text):
     return text
 
 
-def beside(path, words):
-    """A name that is free: "Letter (from 2026-12-29 18.40).odt"."""
-    path = Path(path)
-    stem, end = (path.name, "") if path.is_dir() else (path.name[:-len(path.suffix)] if path.suffix else path.name, path.suffix)
-    for n in range(1, 1000):
-        other = path.with_name(f"{stem} ({words}{f' {n}' if n > 1 else ''}){end}")
-        if not os.path.lexists(other):
-            return other
-    raise Problem("name")
+def set_aside(old, path, words):
+    """Renames to a free name, never over another: "Letter (from 2026-12-29 18.40).odt"."""
+    folder = os.path.isdir(old) and not os.path.islink(old)
+    end = "" if folder else hooks.ending(path.name)
+    return hooks.first_free(path.with_name(f"{path.name.removesuffix(end)} ({words}){end}"), lambda free: hooks.move(old, free), folder=folder)
 
 
 def forget_looks():
@@ -521,10 +522,16 @@ def restore(copy, path, how):
                 got.chmod(0o400)
             shown = True
             return {"ok": True, "path": str(got)}
-        goal = Path(path) if how == "here" else beside(path, f"from {day}")
-        if how == "here" and os.path.lexists(path):
-            os.rename(path, beside(path, f"before {datetime.now().strftime('%Y-%m-%d %H.%M')}"))
-        os.rename(got, goal)
+        goal = Path(path)
+        if how == "beside":
+            return {"ok": True, "path": str(set_aside(got, goal, f"from {day}"))}
+        present = set_aside(goal, goal, f"before {datetime.now().strftime('%Y-%m-%d %H.%M')}") if os.path.lexists(goal) else None
+        try:
+            hooks.move(got, goal)
+        except OSError:
+            if present:
+                hooks.move(present, goal)
+            raise
         return {"ok": True, "path": str(goal)}
     except OSError as error:
         raise Problem("write") from error
@@ -541,18 +548,22 @@ def test():
         said = {"time": time.time(), "good": False, "file": "", "error": ""}
         try:
             tool.run("check", "--read-data-subset=2%")
+            own = json.loads(tool.run("snapshots", "--json", "--tag", own_tags(), "--host", HOST) or "[]")
+            newest = ("latest", "--tag", own_tags() if own else TAG, "--host", HOST)
             # One of many, each with the same chance, without a list of all of them
             pick, seen = None, 0
-            for node in tool.lines("ls", "--json", "--recursive", "latest", "--tag", TAG, "--host", HOST):
+            for node in tool.objects("ls", "--json", "--recursive", *newest):
                 if node.get("type") == "file" and 0 < node.get("size", 0) < 50 << 20:
                     seen += 1
                     if random.randrange(seen) == 0:
                         pick = node
             if pick:
                 said["file"] = pick["path"]
-                proc = tool.start("dump", "latest", "--tag", TAG, "--host", HOST, "--", pick["path"])
-                body = proc.communicate()[0]
-                if proc.returncode or len(body) != pick["size"]:
+                try:
+                    body = tool.body("dump", *newest, "--", pick["path"])
+                except Problem:
+                    body = b""
+                if len(body) != pick["size"]:
                     raise Problem("unreadable")
                 with contextlib.suppress(OSError):
                     info = os.stat(pick["path"])
@@ -590,7 +601,7 @@ def entry(key, how, text):
     if key == "folders":
         text = os.path.abspath(os.path.expanduser(text))
         if how == "add" and not os.path.isdir(text):
-            raise Problem("value")
+            raise Problem("nofolder")
     text = text.strip()
     if not text or "\n" in text:
         raise Problem("value")
@@ -611,14 +622,16 @@ def whole(how):
 
 
 def forget():
-    drop_secrets()
-    for file in (LAST, TEST):
-        file.unlink(missing_ok=True)
-    wish("backup", target=None, on=False)
+    with without_a_run():
+        drop_secrets()
+        for file in (LAST, TEST):
+            file.unlink(missing_ok=True)
+        wish("backup", target=None, on=False)
     return {"ok": True}
 
 
 def status():
+    RUNTIME.mkdir(parents=True, exist_ok=True)
     plan, last = wishes()["backup"], read(LAST, {})
     now = read(PROGRESS, {})
     if now and not os.path.exists(f"/proc/{now.get('pid', 0)}"):  # it was killed

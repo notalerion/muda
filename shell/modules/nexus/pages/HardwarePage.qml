@@ -34,7 +34,7 @@ PageBase {
             first: true
             label: Tr.tr("Fan mode")
             subtext: Tr.tr("Quieter and cooler, or faster and louder")
-            choices: (root.hw?.fans.modes ?? []).map(m => ({ text: root.hw.modeNames[m], value: m }))
+            choices: root.hw?.fanChoices ?? []
             value: root.hw?.fans.mode ?? ""
             onPicked: value => root.hw.setFanMode(value)
         }

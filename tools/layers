@@ -27,13 +27,11 @@ DONE = [
       (SLOTS + "taskView/nothing/TaskViewContent.qml", "OverviewContent")]),
     ("Choice of a wallpaper: list, groups, search, preview and back", "`services.wallpaper.choice`", "436 fewer, 175 in the engine",
      [(SERVICES + "WallpaperChoice.qml", "function begin"), (SLOTS + "wallpaper/default/Surface.qml", "WallpaperSurface"),
-      (SLOTS + "wallpaper/windows/Surface.qml", "WallpaperSurface"), (SLOTS + "wallpaper/nothing/Walls.qml", "root.service.find")]),
+      (SLOTS + "wallpaper/windows/Surface.qml", "WallpaperSurface"), (SLOTS + "wallpaper/nothing/Walls.qml", "root.service.choice")]),
     ("Game controller page: letters of the maker, who holds it, list of keys", "`services.gamepads`", "83 fewer, 25 in the engine",
-     [(SERVICES + "gamepads.qml", "readonly property var letters"), (STYLES + N + P + "ControllerPage.qml", "PadTest"),
-      (STYLES + W + P + "ControllerPage.qml", "PadTest"), ("shell/modules/nexus/pages/hardware/ControllersPage.qml", "hold(true)")]),
+     [(SERVICES + "gamepads.qml", "readonly property var letters"), (STYLES + W + P + "ControllerPage.qml", "PadTest"), ("shell/modules/nexus/pages/hardware/ControllersPage.qml", "PadTest")]),
     ("Power page: times in words, lists of choices", "`services.power.choices`", "58 fewer, 54 in the engine",
-     [(SERVICES + "PowerChoices.qml", "function span"), (STYLES + N + P + "PowerPage.qml", "property var words"),
-      (STYLES + W + P + "PowerPage.qml", "property var words")]),
+     [(SERVICES + "PowerChoices.qml", "function span"), (STYLES + W + P + "PowerPage.qml", "property var words")]),
     ("Icons of the desktop: places, selection, drag, renaming, menu, questions", "`shell/pieces/desktop`", "moved, the styles have only a skin",
      [("shell/pieces/desktop/DesktopIcons.qml", "function beginDrag"), (SLOTS + "desktop/default/Surface.qml", "DesktopSkin"),
       (SLOTS + "desktop/windows/Surface.qml", "DesktopSkin"), (SLOTS + "desktop/nothing/Surface.qml", "DesktopSkin")]),
@@ -43,35 +41,27 @@ DONE = [
     ("Question for the password: on which screen, stays there, goes when locked, what is typed", "`shell/pieces`", "some 130 fewer",
      [("shell/pieces/PasswordSurface.qml", "function sync"), ("shell/pieces/PasswordContent.qml", "function submit"),
       (SLOTS + "polkit/nothing/Surface.qml", "PasswordSurface"), (SLOTS + "polkit/windows/Surface.qml", "PasswordSurface")]),
+    ("List of key combinations: search, groups, wait for a new one", "`shell/pieces`", "moved, the styles have only a skin",
+     [("shell/pieces/ShortcutChoice.qml", "readonly property var found"), (SLOTS + "shortcuts/nothing/Surface.qml", "ShortcutChoice {"),
+      (SLOTS + "shortcuts/windows/Surface.qml", "ShortcutChoice {")]),
 ]
 TWICE = [
-    ("Lights page: level, colour, zone of a lamp", "`services.hardware`", "a slider that sends too often to the keyboard",
-     [(STYLES + N + P + "LightsPage.qml", "function setLevel"), (STYLES + W + P + "LightsPage.qml", "function setLevel")]),
-    ("Language page: names sorted, one language for each country, the desktop follows", "`services.timelang`",
-     "the desktop follows only when the system took the language",
-     [(STYLES + N + P + "LanguagePage.qml", "function countries"), (STYLES + W + P + "LanguagePage.qml", "function countries")]),
-    ("List of key combinations: search, groups, wait for a new one", "`services.shortcuts`",
-     "the waiting row must keep the keyboard",
-     [(SLOTS + "shortcuts/nothing/Surface.qml", "readonly property var found"),
-      (SLOTS + "shortcuts/windows/Surface.qml", "readonly property var found")]),
 ]
 
 BASE = "right: `default` is Caelestia without a style, not one more style"
 # file: (how many lines, why). Fewer or more than that is said
 WORKS = {
     STYLES + "nothing/glyph/Signs.qml": (1, "right: reads the shapes of its own icons, which only this style has"),
+    STYLES + "windows/MicaTextures.qml": (1, "right: has the texture of its own windows painted, which only this style has"),
 }
 NEEDS = {}
 COMPARES = {
     "shell/profiles/ProfileManager.qml": (1, BASE),
+    "shell/profiles/profileRules.js": (1, BASE),
     "shell/modules/nexus/pages/styles/StylesBridge.qml": (2, "right: `default` stands first in the list of styles"),
     "shell/profiles/services/accent.qml": (1, BASE),
     "shell/profiles/services/setups.qml": (1, BASE),
-    "modules/terminals/hook.py": (1, BASE),
-    "modules/files/apply.py": (9, "to do: columns, colours and rows of Dolphin belong into the profile file"),
-    "modules/apps/apply.py": (2, "to do: the look of GTK and Qt programs belongs into the profile file"),
-    "modules/terminal/hook.py": (1, "to do: the look of the terminal belongs into the profile file"),
-    "plugins/explorer/explorer.cpp": (3, "to do: Dolphin's plugin knows three looks; a style of the user gets none"),
+    "modules/hooks.py": (1, BASE),
 }
 
 

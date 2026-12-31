@@ -24,11 +24,6 @@ PanelSurface {
         return Math.round(Math.max(8, Math.min(root.height - height - 8, y)));
     }
 
-    function paste(key: string): void {
-        root.dismiss();
-        root.past.paste(key);
-    }
-
     slot: "clipboard"
     style: "nothing"
     overBar: true
@@ -149,6 +144,8 @@ PanelSurface {
         id: listCard
 
         Rectangle {
+            id: card
+
             width: 440
             height: Math.min(560, root.height - 80)
             radius: root.tokens.plain ? 25 : 28
@@ -156,12 +153,21 @@ PanelSurface {
             border.width: root.tokens.plain ? 0 : 1
             border.color: theme.s3
 
+            focus: true
+            Keys.onPressed: event => choice.press(event)
             Component.onCompleted: {
-                root.past.hold(true);
-                root.past.refresh();
-                list.forceActiveFocus();
+                choice.start();
+                card.forceActiveFocus();
             }
-            Component.onDestruction: root.past?.hold(false)
+
+            ClipboardChoice {
+                id: choice
+
+                past: root.past
+                open: root.open
+                list: list
+                onDone: root.dismiss()
+            }
 
             // A click on an empty place is not a click beside it
             MouseArea {
@@ -182,7 +188,7 @@ PanelSurface {
                 anchors.right: parent.right
                 anchors.rightMargin: 24
                 y: 24
-                visible: root.past.enabled && root.past.items.some(i => !i.pinned)
+                visible: choice.clearable
                 text: root.tr("Clear all")
                 color: clearArea.containsMouse ? theme.fg : theme.grey
 
@@ -202,13 +208,13 @@ PanelSurface {
                 width: parent.width - 64
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.WordWrap
-                visible: !list.visible
-                text: !root.past.available ? root.tr("The programs cliphist and wl-clipboard are missing") : root.past.enabled ? root.tr("Nothing here") : root.tr("Clipboard history is off. Click to turn it on")
+                visible: !["", "reading"].includes(choice.lacking)
+                text: choice.lacking === "programs" ? root.tr("The programs cliphist and wl-clipboard are missing") : choice.lacking === "off" ? root.tr("Clipboard history is off. Click to turn it on") : choice.lacking === "failed" ? root.past.error : root.tr("Nothing here")
                 color: theme.grey
 
                 MouseArea {
                     anchors.fill: parent
-                    enabled: root.past.available && !root.past.enabled
+                    enabled: choice.lacking === "off"
                     onClicked: root.past.setEnabled(true)
                 }
             }
@@ -222,31 +228,28 @@ PanelSurface {
                 anchors.rightMargin: 16
                 anchors.bottomMargin: 20
                 clip: true
-                focus: true
                 spacing: 6
-                visible: root.past.enabled && root.past.available && list.count > 0
-                model: root.past.items
-
-                Keys.onReturnPressed: root.paste(root.past.items[list.currentIndex].key)
-                Keys.onDeletePressed: root.past.remove(root.past.items[list.currentIndex].key)
+                visible: choice.lacking === ""
+                model: choice.model
 
                 delegate: Rectangle {
                     id: row
 
                     required property var modelData
+                    required property int index
                     readonly property bool image: row.modelData.kind === "image"
 
                     width: ListView.view.width
                     height: row.image ? 116 : Math.max(48, words.height + 24)
                     radius: 16
-                    color: rowArea.containsMouse || row.ListView.isCurrentItem ? theme.s3 : theme.s2
+                    color: rowArea.containsMouse || choice.at === row.index ? theme.s3 : theme.s2
 
                     MouseArea {
                         id: rowArea
 
                         anchors.fill: parent
                         hoverEnabled: true
-                        onClicked: root.paste(row.modelData.key)
+                        onClicked: choice.paste(row.modelData)
                     }
 
                     Text {
@@ -287,8 +290,8 @@ PanelSurface {
 
                         Repeater {
                             model: [
-                                { icon: "bookmark", lit: row.modelData.pinned, act: () => root.past.setPinned(row.modelData.key, !row.modelData.pinned) },
-                                { icon: "delete", lit: false, act: () => root.past.remove(row.modelData.key) }
+                                { icon: "bookmark", lit: row.modelData.pinned, act: () => choice.pin(row.modelData) },
+                                { icon: "delete", lit: false, act: () => choice.remove(row.modelData) }
                             ]
 
                             Item {

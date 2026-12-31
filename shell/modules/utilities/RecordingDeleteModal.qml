@@ -10,6 +10,7 @@ import Caelestia.Scheme
 import qs.components
 import qs.components.controls
 import qs.components.effects
+import qs.utils
 
 Loader {
     id: root
@@ -28,7 +29,11 @@ Loader {
 
         property string path
 
-        Component.onCompleted: path = root.props.recordingConfirmDelete
+        Binding on path {
+            value: root.props.recordingConfirmDelete
+            when: root.props.recordingConfirmDelete !== ""
+            restoreMode: Binding.RestoreNone
+        }
 
         hoverEnabled: true
         onClicked: root.props.recordingConfirmDelete = ""
@@ -195,7 +200,7 @@ Loader {
                         text: Tr.trCtx("Delete", "button")
                         type: TextButton.Text
                         onClicked: {
-                            CUtils.deleteFile(Qt.resolvedUrl(root.props.recordingConfirmDelete));
+                            CUtils.deleteFile(Paths.address(deleteConfirmation.path));
                             root.props.recordingConfirmDelete = "";
                         }
                     }

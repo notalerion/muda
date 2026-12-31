@@ -8,6 +8,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
+import qs.pieces
 import "../../../styles/windows"
 
 ColumnLayout {
@@ -17,12 +18,22 @@ ColumnLayout {
     property var handle: null
     property bool active: true
     property int minimumWidth: 168
-    property int current: -1
-    property int asked: -1 // the row whose `more` is open
+    property var current: null
+    property var asked: null // the row whose `more` is open
 
-    onCurrentChanged: root.asked = -1
+    onCurrentChanged: root.asked = null
+
+    function named(list: var): var {
+        const seen = {};
+        return list.map(i => {
+            const name = `${i.type ?? ""} ${i.text ?? ""}`;
+            seen[name] = (seen[name] ?? 0) + 1;
+            return Object.assign({ key: `${name} ${seen[name]}` }, i);
+        });
+    }
 
     readonly property var items: !root.active ? [] : root.handle ? [...(opener.children?.values ?? [])].map(e => ({
+                key: e,
                 type: e.isSeparator ? "separator" : "",
                 text: String(e.text ?? ""),
                 iconSource: String(e.icon ?? ""),
@@ -31,17 +42,17 @@ ColumnLayout {
                 checkable: e.buttonType !== QsMenuButtonType.None,
                 handle: e.hasChildren ? e : null,
                 action: () => e.triggered()
-            })) : (root.model ?? [])
+            })) : root.named(root.model ?? [])
     readonly property bool hasIcons: root.items.some(i => i.iconName || i.iconSource || i.checkable)
 
     signal done()
 
-    function pick(index: int): void {
-        const item = root.items[index];
+    function pick(key: var): void {
+        const item = root.items.find(i => i.key === key);
         if (!item || item.type || item.enabled === false)
             return;
         if (item.handle || item.children) {
-            root.current = index;
+            root.current = key;
             return;
         }
         root.done();
@@ -49,10 +60,10 @@ ColumnLayout {
     }
 
     function step(by: int): void {
-        for (let n = 0, i = root.current; n < root.items.length; n++) {
+        for (let n = 0, i = root.items.findIndex(e => e.key === root.current); n < root.items.length; n++) {
             i = (i + by + root.items.length) % root.items.length;
             if (!root.items[i].type && root.items[i].enabled !== false) {
-                root.current = i;
+                root.current = root.items[i].key;
                 return;
             }
         }
@@ -73,7 +84,10 @@ ColumnLayout {
     }
 
     Repeater {
-        model: root.items
+        model: KeyedRows {
+            objectProp: "key"
+            rows: root.items
+        }
 
         Item {
             id: row
@@ -82,8 +96,8 @@ ColumnLayout {
             required property int index
             readonly property bool plain: !row.modelData.type
             readonly property bool on: row.modelData.enabled !== false
-            readonly property bool marked: root.current === row.index
-            readonly property var sub: row.modelData.handle ?? row.modelData.children ?? (root.asked === row.index ? row.modelData.more ?? null : null)
+            readonly property bool marked: root.current === row.modelData.key
+            readonly property var sub: row.modelData.handle ?? row.modelData.children ?? (root.asked === row.modelData.key ? row.modelData.more ?? null : null)
             readonly property color ink: row.on ? Looks.colors.fg : (Looks.dark ? "#5DFFFFFF" : "#5C000000")
 
             Layout.fillWidth: true
@@ -168,13 +182,13 @@ ColumnLayout {
                 anchors.fill: parent
                 hoverEnabled: true
                 enabled: row.plain
-                onEntered: root.current = row.on ? row.index : -1
+                onEntered: root.current = row.on ? row.modelData.key : null
                 acceptedButtons: Qt.LeftButton | Qt.RightButton
                 onClicked: event => {
                     if (event.button === Qt.RightButton && row.modelData.more)
-                        root.asked = row.index;
+                        root.asked = row.modelData.key;
                     else
-                        root.pick(row.index);
+                        root.pick(row.modelData.key);
                 }
             }
 

@@ -6,6 +6,7 @@ for their files, below anything the user chose. Another style does not list them
 
 - `kit/`: window with title row, buttons, menus, questions, icons. Colours come from the look in use.
 - `calculator/`: Standard, Scientific, Programmer, Date and twelve converters, on decimal numbers.
+  `kinds.js` says which kinds and keys there are, `engine.js` works without a picture, `KeyGrid.qml` draws any list of keys.
 - `calculator/Rates.qml`: Currency, with the daily rates of the European Central Bank. The only thing here
   that uses the network: one plain request to www.ecb.europa.eu, only when the page is open and the kept
   rates (`~/.cache/muda/rates.json`) are older than a day, or by "Update rates". Nothing about the user is sent.

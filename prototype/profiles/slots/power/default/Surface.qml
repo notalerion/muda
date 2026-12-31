@@ -58,12 +58,7 @@ PanelSurface {
                     spacing: 8
 
                     Repeater {
-                        model: [
-                            { label: root.tr("Lock"), action: "lock" },
-                            ...(root.services?.session?.canSuspend === false ? [] : [{ label: root.tr("Sleep"), action: "suspend" }]),
-                            { label: root.tr("Reboot"), action: "reboot" },
-                            { label: root.tr("Off"), action: "poweroff" }
-                        ]
+                        model: root.services.session.offers(["lock", "suspend", "reboot", "poweroff"])
 
                         Rectangle {
                             id: actionBtn
@@ -80,8 +75,14 @@ PanelSurface {
                             }
 
                             Text {
-                                anchors.centerIn: parent
-                                text: actionBtn.modelData.label
+                                anchors {
+                                    fill: parent
+                                    margins: 3
+                                }
+                                horizontalAlignment: Text.AlignHCenter
+                                verticalAlignment: Text.AlignVCenter
+                                elide: Text.ElideRight
+                                text: actionBtn.modelData.text
                                 color: btnMouse.containsMouse ? root.bgColor : root.fgColor
                                 font.pixelSize: 11
                             }
@@ -93,9 +94,7 @@ PanelSurface {
                                 hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: {
-                                    const fn = root.services.session[actionBtn.modelData.action];
-                                    if (fn)
-                                        fn();
+                                    actionBtn.modelData.run();
                                     root.dismiss();
                                 }
                             }

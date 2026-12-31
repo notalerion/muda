@@ -6,7 +6,6 @@ import Caelestia.Components
 import Caelestia.Config
 import Caelestia.I18n
 import Caelestia.Scheme
-import Caelestia.Services
 import qs.components
 import qs.components.controls
 import qs.modules.nexus
@@ -17,16 +16,14 @@ StyledRect {
     required property var props
     required property ScreenState screenState
     readonly property var capture: SettingsKit.services?.capture ?? null
+    readonly property bool recording: Boolean(root.capture?.recording)
+    readonly property bool paused: Boolean(root.capture?.paused)
     readonly property real nonAnimHeight: btnLayout.implicitHeight + (micLayout.visible ? micLayout.implicitHeight + layout.spacing : 0) + listOrControls.implicitHeight + layout.spacing + layout.anchors.margins * 2
 
     implicitHeight: layout.implicitHeight + layout.anchors.margins * 2
 
     radius: Tokens.rounding.large
     color: Colours.tPalette.surfaceContainer
-
-    ServiceRef {
-        service: Recorder
-    }
 
     ColumnLayout {
         id: layout
@@ -48,7 +45,7 @@ StyledRect {
                 }
 
                 radius: Tokens.rounding.full
-                color: Recorder.running ? Colours.palette.secondary : Colours.palette.secondaryContainer
+                color: root.recording ? Colours.palette.secondary : Colours.palette.secondaryContainer
 
                 MaterialIcon {
                     id: icon
@@ -56,7 +53,7 @@ StyledRect {
                     anchors.centerIn: parent
                     anchors.verticalCenterOffset: 1
                     text: "screen_record"
-                    color: Recorder.running ? Colours.palette.onSecondary : Colours.palette.onSecondaryContainer
+                    color: root.recording ? Colours.palette.onSecondary : Colours.palette.onSecondaryContainer
                     fontStyle: Tokens.font.icon.large
                 }
             }
@@ -74,7 +71,7 @@ StyledRect {
 
                 StyledText {
                     Layout.fillWidth: true
-                    text: Recorder.paused ? Tr.trCtx("Paused", "recorder state") : Recorder.running ? Tr.trCtx("Running...", "recorder state") : root.capture && !root.capture.recorder ? Tr.tr("Needs wf-recorder or gpu-screen-recorder") : Tr.trCtx("Ready", "recorder state")
+                    text: root.paused ? Tr.trCtx("Paused", "recorder state") : root.recording ? Tr.trCtx("Running...", "recorder state") : root.capture && !root.capture.recorder ? Tr.tr("Needs wf-recorder or gpu-screen-recorder") : Tr.trCtx("Ready", "recorder state")
                     color: Colours.palette.onSurfaceVariant
                     font: Tokens.font.body.small
                     elide: Text.ElideRight
@@ -83,7 +80,7 @@ StyledRect {
             }
 
             SplitButton {
-                disabled: Recorder.running || !root.capture?.recorder
+                disabled: root.recording || !root.capture?.recorder
 
                 active: menuItems.find(m => root.props.recordingMode === m.icon + m.text) ?? menuItems[0]
                 menu.onItemSelected: item => root.props.recordingMode = item.icon + item.text
@@ -144,7 +141,7 @@ StyledRect {
         Loader {
             id: listOrControls
 
-            property bool running: Recorder.running
+            property bool running: root.recording
 
             asynchronous: true
             Layout.fillWidth: true
@@ -214,7 +211,7 @@ StyledRect {
 
             StyledRect {
                 radius: Tokens.rounding.full
-                color: Recorder.paused ? Colours.palette.tertiary : Colours.palette.error
+                color: root.paused ? Colours.palette.tertiary : Colours.palette.error
 
                 implicitWidth: recText.implicitWidth + Tokens.padding.medium * 2
                 implicitHeight: recText.implicitHeight + Tokens.padding.large
@@ -224,8 +221,8 @@ StyledRect {
 
                     anchors.centerIn: parent
                     animate: true
-                    text: Recorder.paused ? Tr.trCtx("PAUSED", "recording status") : Tr.trCtx("REC", "recording status")
-                    color: Recorder.paused ? Colours.palette.onTertiary : Colours.palette.onError
+                    text: root.paused ? Tr.trCtx("PAUSED", "recording status") : Tr.trCtx("REC", "recording status")
+                    color: root.paused ? Colours.palette.onTertiary : Colours.palette.onError
                     font: Tokens.font.mono.small
                 }
 
@@ -234,7 +231,7 @@ StyledRect {
                 }
 
                 SequentialAnimation on opacity {
-                    running: !Recorder.paused
+                    running: !root.paused
                     alwaysRunToEnd: true
                     loops: Animation.Infinite
 
@@ -255,22 +252,8 @@ StyledRect {
 
             StyledText {
                 Layout.fillWidth: true
-                text: {
-                    const elapsed = Recorder.elapsed;
-
-                    const hours = Math.floor(elapsed / 3600);
-                    const mins = Math.floor((elapsed % 3600) / 60);
-                    const secs = Math.floor(elapsed % 60).toString().padStart(2, "0");
-
-                    let time;
-                    if (hours > 0)
-                        time = `${hours}:${mins.toString().padStart(2, "0")}:${secs}`;
-                    else
-                        time = `${mins}:${secs}`;
-
-                    // TRANSLATORS: %1 = elapsed recording duration, e.g. 01:23
-                    return Tr.tr("Recording for %1").arg(time);
-                }
+                // TRANSLATORS: %1 = elapsed recording duration, e.g. 01:23
+                text: Tr.tr("Recording for %1").arg(root.capture?.recordTime ?? "")
                 font: Tokens.font.body.medium
                 elide: Text.ElideMiddle
             }
@@ -278,48 +261,36 @@ StyledRect {
             ButtonRow {
                 spacing: Tokens.spacing.extraSmall
 
-                IconButton {
-                    shapeMorph: true
-                    isRound: true
+                Key {
                     label.animate: true
                     visible: Boolean(root.capture?.canPause)
-                    icon: Recorder.paused ? "play_arrow" : "pause"
+                    icon: root.paused ? "play_arrow" : "pause"
                     isToggle: true
-                    checked: Recorder.paused
+                    checked: root.paused
                     type: IconButton.Tonal
-                    font: Tokens.font.icon.medium
                     onClicked: {
                         root.capture?.togglePause();
-                        internalChecked = Qt.binding(() => Recorder.paused);
-                    }
-
-                    implicitWidth: {
-                        // Ensure even size so icon is centered properly
-                        const h = label.implicitHeight + Tokens.padding.large * 2;
-                        if (h % 2 !== 0)
-                            return h + 1;
-                        return h;
+                        internalChecked = Qt.binding(() => root.paused);
                     }
                 }
 
-                IconButton {
-                    shapeMorph: true
-                    isRound: true
+                Key {
                     icon: "stop"
                     inactiveColour: Colours.palette.error
                     inactiveOnColour: Colours.palette.onError
-                    font: Tokens.font.icon.medium
                     onClicked: root.capture?.stopRecording()
-
-                    implicitWidth: {
-                        // Ensure even size so icon is centered properly
-                        const h = label.implicitHeight + Tokens.padding.large * 2;
-                        if (h % 2 !== 0)
-                            return h + 1;
-                        return h;
-                    }
                 }
             }
+        }
+    }
+
+    component Key: IconButton {
+        shapeMorph: true
+        isRound: true
+        font: Tokens.font.icon.medium
+        implicitWidth: {
+            const width = label.implicitHeight + Tokens.padding.large * 2;
+            return width + width % 2;
         }
     }
 }

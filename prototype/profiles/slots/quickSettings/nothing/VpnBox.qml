@@ -3,6 +3,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import qs.pieces
 import "../../../styles/nothing/glyph"
 
 Box {
@@ -18,7 +19,10 @@ Box {
     }
 
     Repeater {
-        model: root.net.vpns
+        model: KeyedRows {
+            objectProp: "name"
+            rows: root.net.vpns
+        }
 
         Column {
             id: way

@@ -30,10 +30,7 @@ Scope {
             // One size only: such a window floats
             minimumSize: Qt.size(1040, 700)
             maximumSize: Qt.size(1040, 700)
-            onVisibleChanged: {
-                if (!visible)
-                    root.service.finish();
-            }
+            onClosed: root.service.close()
 
             FirstStart {
                 anchors.fill: parent

@@ -28,7 +28,7 @@ BarButton {
     checked: root.menu.active
     tipAllowed: true
     press: () => root.menu.toggle()
-    tip: root.power.awakeProgram !== "" && !root.power.awakeByHand ? root.tr("Awake while %1 runs").arg(root.power.awakeProgram) : root.power.awakeUntil > 0 ? root.tr("Awake until %1").arg(new Date(root.power.awakeUntil).toLocaleTimeString(Qt.locale(), Locale.ShortFormat)) : root.tr("Awake until you turn it off")
+    tip: root.power.awakeProgram !== "" && !root.power.awakeByHand ? root.tr("Awake while %1 runs").arg(root.power.awakeProgram) : root.power.awakeUntil > 0 ? root.tr("Awake until %1").arg(root.services.clock.time(new Date(root.power.awakeUntil))) : root.tr("Awake until you turn it off")
     rows: [
         root.time(30, "30 minutes"),
         root.time(60, "1 hour"),

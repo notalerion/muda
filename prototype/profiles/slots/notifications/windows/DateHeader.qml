@@ -57,8 +57,7 @@ FooterRectangle {
                 WText {
                     id: bigTime
 
-                    // The clock of the taskbar decides between 12 and 24 hours
-                    readonly property bool twelve: /[ap]\.?m/i.test(String(root.services?.clock?.timeText ?? ""))
+                    readonly property bool twelve: root.services?.clock?.twelve === true
 
                     text: Qt.formatTime(ticking.date, bigTime.twelve ? "h:mm:ss ap" : "HH:mm:ss").replace(/ ?[ap]m$/i, "")
                     font.pixelSize: 28

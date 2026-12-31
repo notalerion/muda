@@ -15,21 +15,16 @@ Scope {
 
     required property var engine
 
-    // Its screen is not there: on the first one, but it comes back
-    function screenOf(key: string): var {
-        const name = root.engine.item(key)?.desktop?.screen ?? "";
-        return Quickshell.screens.find(s => s.name === name) ?? Quickshell.screens[0];
-    }
-
     // The window of each widget: "glass 0.1 DP-1". Those of glass have one of their own, which is blurred and lies above the plain one.
     // Only where a widget lies on one of the other kind, in the order of the engine, a further window is above. The numbers are all
     // levels up to its own: when a lower one comes in, those above are made again, as the window made last is on top
     readonly property var homes: Places.homes(root.engine.desktopKeys.map(key => {
-        const i = root.engine.item(key), screen = root.screenOf(key);
-        const own = root.engine.measure(i.id, i.size), zoom = i.desktop.zoom ?? 1;
+        const i = root.engine.item(key), place = root.engine.placeOf(key);
+        const screen = Quickshell.screens.find(s => s.name === place.screen);
+        const own = root.engine.measure(i.id, i.size), zoom = place.zoom ?? 1;
         const width = own.width * zoom, height = own.height * zoom;
-        const at = root.engine.spot(i.desktop, width, height, Qt.size(screen?.width ?? 1920, screen?.height ?? 1080));
-        return { key, screen: screen?.name ?? "", glass: i.desktop.dress === "glass", x: at.x, y: at.y, width, height };
+        const at = root.engine.spot(place, width, height, Qt.size(screen?.width ?? 1920, screen?.height ?? 1080));
+        return { key, screen: screen?.name ?? "", glass: place.dress === "glass", x: at.x, y: at.y, width, height };
     }))
 
     function isText(item: var): bool {
@@ -82,7 +77,7 @@ Scope {
 
                 required property string modelData
                 readonly property bool isPlace: true
-                readonly property var spot: cards.board.engine.item(place.modelData)?.desktop ?? ({ screen: "", x: 0, y: 0 })
+                readonly property var spot: cards.board.engine.placeOf(place.modelData) ?? ({ screen: "", x: 0, y: 0 })
                 readonly property point rest: cards.board.engine.spot(place.spot, card.shownWidth, card.shownHeight, Qt.size(cards.own?.width ?? 1920, cards.own?.height ?? 1080))
                 property var to: null
                 readonly property bool held: place.to !== null

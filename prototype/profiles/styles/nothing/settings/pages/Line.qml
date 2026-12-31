@@ -3,6 +3,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import qs.pieces
 import ".."
 import "../.."
 
@@ -117,7 +118,10 @@ Item {
             color: root.kit.subfg
         }
         Repeater {
-            model: root.actions
+            model: KeyedRows {
+                objectProp: "text"
+                rows: root.actions
+            }
 
             Pill {
                 required property var modelData

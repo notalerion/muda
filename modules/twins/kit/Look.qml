@@ -27,12 +27,12 @@ Item {
     property bool wallpaperDark: true
     readonly property real clear: root.state.look?.blur === true ? Math.max(0, Math.min(90, Number(root.state.look.clear) || 0)) / 100 : 0
 
-    readonly property var values: {
-        const base = root.lookOf("default", [], true);
-        const own = root.lookOf(root.name, [], false) ?? root.lookOf(root.fallback, [], false) ?? {};
-        return root.merge(base, own);
-    }
+    property string drawnFor: root.face
+    readonly property var plain: root.lookOf("default", [], true)
+    readonly property var values: root.merge(root.plain, root.lookOf(root.name, [], false) ?? root.lookOf(root.fallback, [], false) ?? {})
     readonly property string face: ["windows", "nothing"].includes(root.values.face) ? root.values.face : "default"
+    readonly property var shipped: root.merge(root.plain, root.lookOf(root.drawnFor, [], true) ?? {})
+    readonly property bool ownGround: root.differs("base")
     readonly property bool ownTitle: root.values.ownTitle === true
     readonly property bool borders: root.values.borders === true
     readonly property bool dots: root.values.dots === true
@@ -99,8 +99,48 @@ Item {
     }
 
     function colour(role: string): color {
-        const [dark, light, source] = [].concat(root.values.colours?.[role] ?? "#808080");
+        return root.colourIn(root.values, role);
+    }
+
+    function colourIn(values: var, role: string): color {
+        const [dark, light, source] = [].concat(values.colours?.[role] ?? "#808080");
         return root.sourced(source ?? "") ?? (root.dark ? dark : light ?? dark);
+    }
+
+    function differs(role: string): bool {
+        return !Qt.colorEqual(root.colourIn(root.shipped, role), root.colour(role));
+    }
+
+    function shades(table: var): var {
+        return root.table(Object.entries(table).map(([name, [role, night, day]]) => [name, root.shade(role, night, day)]));
+    }
+
+    function shade(role: string, night: string, day: string): color {
+        const usual = root.dark ? night : day;
+        if (!["base", "text", role].some(r => root.differs(r)))
+            return usual;
+        const light = c => 0.299 * c.r + 0.587 * c.g + 0.114 * c.b;
+        const ground = root.colourIn(root.shipped, "base"), from = Qt.tint(ground, root.colourIn(root.shipped, role));
+        const span = light(root.colourIn(root.shipped, "text")) - light(from);
+        const way = Math.abs(span) < 0.05 ? 0 : Math.max(-1, Math.min(1, (light(Qt.tint(ground, usual)) - light(from)) / span));
+        const start = Qt.tint(root.base, root.colour(role));
+        const moved = channel => Math.max(0, Math.min(1, start[channel] + way * (root.text[channel] - start[channel])));
+        return Qt.rgba(moved("r"), moved("g"), moved("b"), 1);
+    }
+
+    function brightness(c: color): real {
+        const linear = v => v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+        return 0.2126 * linear(c.r) + 0.7152 * linear(c.g) + 0.0722 * linear(c.b);
+    }
+
+    function contrast(a: color, b: color): real {
+        const [low, high] = [root.brightness(a), root.brightness(b)].sort((x, y) => x - y);
+        return (high + 0.05) / (low + 0.05);
+    }
+
+    function underText(colour: color, ground: color): color {
+        const part = [1, 0.85, 0.7, 0.55, 0.4, 0.25].find(a => root.contrast(Qt.tint(ground, Qt.alpha(colour, a)), root.text) >= 4.5) ?? 0;
+        return part === 1 ? colour : Qt.tint(ground, Qt.alpha(colour, part));
     }
 
     function sourced(source: string): var {

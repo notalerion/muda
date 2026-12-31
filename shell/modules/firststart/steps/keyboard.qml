@@ -13,8 +13,7 @@ Item {
     required property FirstStart start
     readonly property var layouts: page.start.all.layouts
     readonly property var found: {
-        const used = l => page.layouts.chosen.some(c => c.layout === l.layout && c.variant === l.variant);
-        const free = page.layouts.all.filter(l => !used(l));
+        const free = page.layouts.all.filter(l => !page.layouts.has(l.layout, l.variant));
         return find.word === "" ? free.filter(l => l.variant === "") : Find.find(free, find.word, l => `${l.name} ${l.layout}`);
     }
 
@@ -55,12 +54,14 @@ Item {
             id: find
 
             width: parent.width
-            hint: Tr.tr("Add another layout")
+            enabled: !page.layouts.full
+            hint: enabled ? Tr.tr("Add another layout") : Tr.tr("Four is the most that can be used at the same time")
         }
     }
     LookList {
         anchors.fill: parent
         anchors.topMargin: top.height + 10
+        visible: !page.layouts.full
         model: page.found
 
         delegate: LookRow {

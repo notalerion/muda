@@ -4,6 +4,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
+import qs.pieces
 import "../../../styles/windows"
 
 RowLayout {
@@ -110,7 +111,10 @@ RowLayout {
                 rowSpacing: 2
 
                 Repeater {
-                    model: overflowPopup.active ? root.unpinnedItems : []
+                    model: KeyedRows {
+                        objectProp: "id"
+                        rows: overflowPopup.active ? root.unpinnedItems : []
+                    }
 
                     TrayButton {
                         required property var modelData
@@ -139,7 +143,10 @@ RowLayout {
     Repeater {
         id: trayButtons
 
-        model: root.pinnedItems
+        model: KeyedRows {
+            objectProp: "id"
+            rows: root.pinnedItems
+        }
 
         TrayButton {
             required property var modelData

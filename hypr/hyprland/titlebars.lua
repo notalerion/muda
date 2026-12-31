@@ -32,7 +32,11 @@ local buttons_until_reload = false
 
 local function plugin(ctx)
     local bars = ctx.has_plugin("hyprbars") and hl.plugin and hl.plugin.hyprbars
-    local has_our_patch = bars and bars.set_own_buttons
+    if not bars then
+        return nil
+    end
+    local known, width = pcall(hl.get_config, "plugin.hyprbars.button_width")
+    local has_our_patch = known and width ~= nil
     return has_our_patch and bars or nil
 end
 

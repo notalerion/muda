@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Effects
 import Quickshell
 import Caelestia.Blobs
 import Caelestia.Config
@@ -27,35 +26,15 @@ Item {
         onSelected: region => root.selected(region)
     }
 
-    Item {
+    BlobSheet {
+        id: sheet
+
         anchors.fill: parent
-        layer.enabled: true
-        layer.effect: MultiEffect {
-            shadowEnabled: true
-            blurMax: 15
-            shadowColor: Qt.alpha("black", 0.4)
-        }
-
-        BlobGroup {
-            id: group
-
-            smoothing: root.Tokens.rounding.extraLargeIncreased
-            color: Colours.palette.secondaryContainer
-
-            Behavior on color {
-                CAnim {}
-            }
-        }
-
-        BlobInvertedRect {
-            group: group
-            anchors.fill: parent
-        }
 
         BlobRect {
             id: toolbarBg
 
-            group: group
+            group: sheet.group
             anchors.horizontalCenter: parent.horizontalCenter
             y: !root.open || root.rState.selecting ? -height - 10 : 0
 

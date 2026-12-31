@@ -30,13 +30,25 @@ StyledRect {
 
             // TODO: hide wallpaper playing toggle if wallpaper is live
 
-            if (item.id === "vpn")
-                return GlobalConfig.utilities.vpn.selectedProvider.length > 0;
-
             seenIds.add(item.id);
-            return true;
+            return item.id !== "vpn" || GlobalConfig.utilities.vpn.selectedProvider.length > 0;
         });
     }
+    readonly property bool vpnStuck: ["needs-auth", "error"].includes(VPN.status.state)
+    readonly property var switches: ({
+            wifi: { icon: "wifi", there: Object.values(Nmcli.deviceInfo).some(d => d.type === "wifi"), on: Nmcli.wifiEnabled, press: () => Nmcli.toggleWifi() },
+            bluetooth: { icon: "bluetooth", on: Bluetooth.defaultAdapter?.enabled ?? false, press: () => SettingsKit.services?.bluetooth?.toggle() },
+            mic: { icon: "mic", on: !Audio.sourceMuted, press: () => Audio.setStreamMuted(Audio.source, !Audio.sourceMuted) },
+            settings: { icon: "settings", plain: true, press: () => {
+                    root.screenState.utilities = false;
+                    WindowFactory.open();
+                } },
+            gameMode: { icon: "gamepad", on: RuntimeState.gameMode, press: () => RuntimeState.gameMode = !RuntimeState.gameMode },
+            saver: { icon: "energy_savings_leaf", on: Saver.on, press: () => Saver.set(!Saver.on) },
+            wallpaperPlaying: { icon: "smart_display", on: PersistentState.wallpaperPlaying, press: () => PersistentState.wallpaperPlaying = !PersistentState.wallpaperPlaying },
+            dnd: { icon: "notifications_off", on: Notifs.quiet, press: () => Notifs.setQuiet(!Notifs.quiet) },
+            vpn: { icon: "vpn_key", plain: root.vpnStuck, on: VPN.connected && !root.vpnStuck, busy: VPN.connecting || VPN.disconnecting, press: () => VPN.toggle() }
+        })
     readonly property int splitIndex: Math.ceil(quickToggles.length / 2)
     readonly property bool needExtraRow: quickToggles.length > 6
 
@@ -76,107 +88,23 @@ StyledRect {
         Repeater {
             id: repeater
 
-            delegate: DelegateChooser {
-                role: "id"
+            delegate: IconButton {
+                required property var modelData
+                readonly property var what: root.switches[modelData.id] ?? ({ icon: "" })
 
-                DelegateChoice {
-                    roleValue: "wifi"
-                    delegate: Toggle {
-                        icon: "wifi"
-                        // Without a Wi-Fi device there is nothing to switch
-                        disabled: !Object.values(Nmcli.deviceInfo).some(d => d.type === "wifi")
-                        checked: Nmcli.wifiEnabled
-                        onClicked: Nmcli.toggleWifi()
-                    }
-                }
-                DelegateChoice {
-                    roleValue: "bluetooth"
-                    delegate: Toggle {
-                        icon: "bluetooth"
-                        checked: Bluetooth.defaultAdapter?.enabled ?? false
-                        onClicked: {
-                            const adapter = Bluetooth.defaultAdapter;
-                            if (adapter)
-                                adapter.enabled = !adapter.enabled;
-                        }
-                    }
-                }
-                DelegateChoice {
-                    roleValue: "mic"
-                    delegate: Toggle {
-                        icon: "mic"
-                        checked: !Audio.sourceMuted
-                        onClicked: {
-                            const audio = Audio.source?.audio;
-                            if (audio)
-                                audio.muted = !audio.muted;
-                        }
-                    }
-                }
-                DelegateChoice {
-                    roleValue: "settings"
-                    delegate: Toggle {
-                        icon: "settings"
-                        inactiveOnColour: Colours.palette.onSurfaceVariant
-                        isToggle: false
-                        onClicked: {
-                            root.screenState.utilities = false;
-                            WindowFactory.open();
-                        }
-                    }
-                }
-                DelegateChoice {
-                    roleValue: "gameMode"
-                    delegate: Toggle {
-                        icon: "gamepad"
-                        checked: RuntimeState.gameMode
-                        onClicked: RuntimeState.gameMode = !RuntimeState.gameMode
-                    }
-                }
-                DelegateChoice {
-                    roleValue: "saver"
-                    delegate: Toggle {
-                        icon: "energy_savings_leaf"
-                        checked: Saver.on
-                        onClicked: Saver.set(!Saver.on)
-                    }
-                }
-                DelegateChoice {
-                    roleValue: "wallpaperPlaying"
-                    delegate: Toggle {
-                        icon: "smart_display"
-                        checked: PersistentState.wallpaperPlaying
-                        onClicked: PersistentState.wallpaperPlaying = !PersistentState.wallpaperPlaying
-                    }
-                }
-                DelegateChoice {
-                    roleValue: "dnd"
-                    delegate: Toggle {
-                        icon: "notifications_off"
-                        checked: Notifs.quiet
-                        onClicked: Notifs.setQuiet(!Notifs.quiet)
-                    }
-                }
-                DelegateChoice {
-                    roleValue: "vpn"
-                    delegate: Toggle {
-                        icon: "vpn_key"
-                        checked: VPN.connected && VPN.status.state !== "needs-auth" && VPN.status.state !== "error"
-                        enabled: !VPN.connecting && !VPN.disconnecting
-                        isToggle: VPN.status.state !== "needs-auth" && VPN.status.state !== "error"
-                        inactiveOnColour: Colours.palette.onSurfaceVariant
-                        onClicked: VPN.toggle()
-                    }
-                }
+                visible: what.icon !== ""
+                icon: what.icon
+                disabled: what.there === false
+                enabled: !what.busy
+                checked: Boolean(what.on)
+                isToggle: !what.plain
+                inactiveColour: Colours.layer(Colours.palette.surfaceContainerHighest, 2)
+                inactiveOnColour: Colours.palette.onSurfaceVariant
+                fillWidth: true
+                isRound: true
+                shapeMorph: true
+                onClicked: what.press()
             }
         }
-    }
-
-    component Toggle: IconButton {
-        inactiveColour: Colours.layer(Colours.palette.surfaceContainerHighest, 2)
-        fillWidth: true
-        isToggle: true
-        isRound: true
-        shapeMorph: true
     }
 }

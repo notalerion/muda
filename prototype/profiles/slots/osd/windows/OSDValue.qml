@@ -9,58 +9,24 @@ import "../../../styles/windows"
 Item {
     id: root
 
-    property bool barAtBottom: true
-    property bool shown: false
-
-    signal closed()
-
     required property string iconName
-    property real value: 0
+    required property real value
+    property bool barAtBottom: true
     property bool showNumber: true
-    property int timeoutMs: 2000
-    property bool autoClose: true
-    property bool closing: false
-
-    readonly property alias timer: autoCloseTimer
-
-    function requestClose(): void {
-        if (root.closing)
-            return;
-        root.closing = true;
-        root.shown = false;
-        fadeOut.start();
-    }
+    property bool leaving: false
+    property bool risen: false
 
     implicitWidth: pane.implicitWidth + 24
     implicitHeight: pane.implicitHeight + 24
-    Component.onCompleted: root.shown = true
-
-    Timer {
-        id: fadeOut
-
-        interval: Motion.panelOut + 13
-        onTriggered: root.closed()
-    }
-
-    Timer {
-        id: autoCloseTimer
-
-        running: root.autoClose
-        interval: root.timeoutMs
-        repeat: false
-        onTriggered: {
-            if (root.autoClose)
-                root.requestClose();
-        }
-    }
+    Component.onCompleted: root.risen = true
 
     WPane {
         id: pane
 
-        property real offsetY: root.shown || root.closing ? 0 : (root.barAtBottom ? 12 : -12)
+        property real offsetY: root.risen ? 0 : (root.barAtBottom ? 12 : -12)
 
         anchors.centerIn: parent
-        opacity: root.shown ? 1 : 0
+        opacity: root.risen && !root.leaving ? 1 : 0
         transform: Translate {
             y: pane.offsetY
         }

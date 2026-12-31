@@ -22,16 +22,16 @@ Rectangle {
 
     height: 32
     radius: 4
-    color: ui.dark ? (input.activeFocus ? "#1f1f1f" : "#2d2d2d") : (input.activeFocus ? "#ffffff" : "#fbfcfd")
+    color: input.activeFocus ? ui.shades.fieldInUse : ui.shades.field
     border.width: 1
-    border.color: ui.dark ? "#3a3a3a" : "#dfe3e6"
+    border.color: ui.shades.fieldLine
 
     Rectangle {
         anchors.bottom: parent.bottom
         anchors.horizontalCenter: parent.horizontalCenter
         width: parent.width - 4
         height: input.activeFocus ? 2 : 1
-        color: input.activeFocus ? root.ui.accentColor : root.ui.dark ? "#9a9a9a" : "#868686"
+        color: input.activeFocus ? root.ui.accentColor : root.ui.shades.fieldFoot
     }
 
     Icon {

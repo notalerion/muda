@@ -38,14 +38,19 @@ Make only what you want to be different; the rest comes from the theme in `exten
 |**The picture and facts of a new terminal** (fastfetch)|`modules/fetch/configs/ember.json`, `modules/fetch/logos/ember.txt`|
 |Names and icons of programs, which one opens for what|`modules/apps/styles/ember.json`|
 |Icons, pointer, letters and colours of other programs (GTK, Qt), and under `terminal` the letters, edge and opacity in foot, Alacritty, WezTerm and Ghostty|`themes/profiles/ember.json`|
-|The file manager: only the shipped themes, see below|`modules/files/styles/`|
-
-Three of these do not come from the theme you extend when you leave them out: terminal colours, the line and fastfetch are then
-those of `default`. So a theme made from `windows` that should keep its terminal needs copies of those files. The file manager
-has no file of yours yet: it looks as in `windows` or `nothing` when you extend one of them, else as Dolphin comes.
+|The file manager|`modules/files/styles/ember/`, or `~/.config/muda/modules/files/styles/ember/`, see below|
 
 More than the guide says:
 
+- **The file manager**: without a folder of yours it looks as in the theme you extend, else as Dolphin comes. With one, each key and
+  file you leave out comes from there, and in the end from `modules/files/styles/usual.json`. `explorer.json` is the look of the
+  window (`plugins/explorer`), `dolphin.json` the rest: `name`, `columns` and `columnWidths` of the details, `rowIcon` (size by the
+  beginning of the icon theme's name, `""` for any), `dolphinrc` (groups and keys of Dolphin itself), `markKeepsText`, `properties`
+  (our own window for Properties), `likeExplorer` (opens on Home), `blackFolders`. A theme with a folder of its own also
+  keeps its own views of folders; they begin anew, not with those of the theme it extends. Beside them, when you want: `dolphinui.rc`, `dolphin.qss`, `icons/`.
+  Icons, letters and colours come from `themes/profiles/ember.json`.
+- **Konsole** takes its colours from the terminal colours and the rest from `terminal` in `themes/profiles/ember.json`.
+  `"privatePictures": true` in `modules/apps/styles/ember.json` lets programs see the user's own Windows icons and sounds.
 - **Windows** (`hypr/profiles/ember.lua`): besides `config`, `apply` and `restyle` there are `animations`, `layer_rules`,
   `window_rules`, `titlebar_height` and `undo`. The tables are put back by themselves; what else `apply` does, `undo` undoes.
   Values alone are enough for the rest: `frame` (borders, title bar, shadow for dark and light), `glass` (blur behind panels),
@@ -112,6 +117,13 @@ A colour is `"#rrggbb"`, or `[dark, light]`, or `[dark, light, source]`. The sou
 |`bad`, `good`|failed, in order|
 |`dotOff`|a dot that is not lit|
 
+A drawing that needs a shade between two of these asks `modules/twins/kit/Look.qml`: `shade(role, dark, light)`, or
+`shades({ name: [role, dark, light] })` for many. In the shipped look of its face it is exactly the colour given; in a style
+with another `base`, `text` or that role it lies as far from the role towards the text as before. `underText(colour, ground)`
+takes back a colour until the text on it has a contrast of 4.5, `ownGround` says that the ground is not the shipped one. A
+program with one drawing sets `drawnFor` to the face it was drawn for: its shades are measured from that shipped look, its
+colours and letters are those of the style in use, whichever that is.
+
 |Shape|For|
 |-|-|
 |`panel`, `card`, `row`, `tile`, `field`, `small`, `button`|corners: widget, card, row, plate in a card, field, small part, button (99: round)|
@@ -160,7 +172,6 @@ A theme works without these. For one that shall be complete, look here:
 
 |Where|What|
 |-|-|
-|`modules/files/apply.py`, `SUPPORTED_STYLES`|the file manager|
 |`shell/modules/firststart/steps/style.qml`|the three cards of the first start|
 
 The whole list, with what is still to do: [LAYERS.md](LAYERS.md#over-the-border-and-why).

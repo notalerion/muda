@@ -168,7 +168,7 @@ Scope {
         const fallback = manager.currentSpec.parentName;
         const mode = shellServices.profile.mode;
         const accent = shellServices.accent;
-        moduleManager.reapplyAll(name, mode, manager.currentSpec.tokens);
+        moduleManager.reapplyAll();
         const look = `{ mode = ${Hypr.luaString(mode)}, accent = ${Hypr.luaString(accent.value)}, accent_frame = ${accent.onFrames}, tint = ${accent.tint}, ramp = ${Hypr.luaString(accent.ramp)}${root.luaGlass(accent.glass)} }`;
         Hypr.extras.message(`eval require("hyprland.profiles").apply(${Hypr.luaString(name)}, ${fallback ? Hypr.luaString(fallback) : "nil"}, ${look})`);
         const option = (key, value, wanted) => wanted ? [key, value] : [];
@@ -236,7 +236,7 @@ Scope {
 
         function onProgramModeChanged(): void {
             if (!manager.active)
-                moduleManager.reapplyAll("default", shellServices.programMode, ({}));
+                moduleManager.reapplyAll();
         }
     }
 
@@ -357,6 +357,12 @@ Scope {
 
     ModuleManager {
         id: moduleManager
+
+        worn: () => ({
+                styles: manager.active ? root.styles : ["default"],
+                mode: manager.active ? shellServices.profile.mode : shellServices.programMode,
+                tokens: manager.currentSpec?.tokens ?? ({})
+            })
     }
 
     Curtain {
@@ -387,7 +393,7 @@ Scope {
             root.saveChoice();
             SysInfo.style = ["default"];
             SettingsKit.reset();
-            moduleManager.reapplyAll("default", shellServices.programMode, ({}));
+            moduleManager.reapplyAll();
             Hypr.extras.message('eval require("hyprland.profiles").reset()');
             programs.giveBack();
         }
@@ -492,11 +498,11 @@ Scope {
         }
 
         function refresh(): void {
-            moduleManager.refresh(manager.currentProfile, shellServices.programMode);
+            moduleManager.refresh();
         }
 
         function setEnabled(name: string, enabled: bool, consentGranted: bool): void {
-            moduleManager.setEnabled(name, enabled, consentGranted, manager.currentProfile, shellServices.programMode, manager.currentSpec?.tokens ?? ({}));
+            moduleManager.setEnabled(name, enabled, consentGranted);
         }
     }
 
@@ -515,7 +521,7 @@ Scope {
                 initial = own.extends || "none";
         }
         if (initial === "" || initial === "none" || !manager.switchProfile(initial).ok) {
-            moduleManager.startup("", shellServices.programMode, ({}));
+            moduleManager.startPlain();
             // Reset Hyprland visual profile if a previous run switched live and restarted plain.
             Hypr.extras.message('eval local ok, p = pcall(require, "hyprland.profiles"); if ok and p.current() ~= "default" then p.reset() end');
             // Reset GTK/Qt/icon/cursor theme only if theme-state.json names a non-default active profile.

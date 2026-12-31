@@ -1,12 +1,10 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Module lifecycle hooks (apply, undo, check, reload) for `terminal` (kitty)."""
+"""Module lifecycle hooks (apply, undo, check) for `terminal` (kitty)."""
 
 from __future__ import annotations
 
 import contextlib
-import glob
-import json
 import os
 import re
 import shutil
@@ -35,14 +33,7 @@ DEFAULT_MANAGED_FILES = [
 
 
 DEFAULT_FONT = "JetBrainsMono Nerd Font"
-
-
-def font_installed(name: str) -> bool:
-    try:
-        out = subprocess.run(["fc-list", f":family={name}", "family"], capture_output=True, text=True, timeout=5)
-        return bool(out.stdout.strip())
-    except (OSError, subprocess.SubprocessError):
-        return False
+DEFAULT_PADDING = 10
 
 
 def sanitize_font_family(raw: object) -> str:
@@ -56,20 +47,6 @@ def sanitize_font_family(raw: object) -> str:
     return cleaned
 
 
-def process_catches_sigusr1(pid: int) -> bool:
-    """Return True only if /proc/<pid>/status SigCgt shows SIGUSR1 has a handler."""
-    sigusr1_bit = 1 << (int(signal.SIGUSR1) - 1)
-    try:
-        with open(f"/proc/{pid}/status", "r", encoding="utf-8", errors="ignore") as fh:
-            for line in fh:
-                if line.startswith("SigCgt:"):
-                    mask = int(line.split(":", 1)[1].strip(), 16)
-                    return (mask & sigusr1_bit) != 0
-    except (OSError, ValueError):
-        return False
-    return False
-
-
 def restyle_unused_shells() -> None:
     """Terminals without a command yet draw their picture again in the new style (shell-prompt/zsh/init.zsh)."""
     folder = Path(os.environ.get("XDG_RUNTIME_DIR") or "/nonexistent") / "muda-unused-shells"
@@ -81,71 +58,7 @@ def restyle_unused_shells() -> None:
             same = False
         if not same:
             entry.unlink(missing_ok=True)  # closed without a word
-        elif process_catches_sigusr1(pid):
-            os.kill(pid, signal.SIGUSR1)
-
-
-def reload_open_kitty(theme_path: str) -> None:
-    runtime_dir = os.environ.get("XDG_RUNTIME_DIR", "").strip()
-    wayland_display = os.environ.get("WAYLAND_DISPLAY", "").strip()
-    xdg_cfg_env = os.environ.get("XDG_CONFIG_HOME", "").strip()
-    home_env = os.environ.get("HOME", "").strip()
-    kitty_bin = shutil.which("kitty")
-
-    if runtime_dir and kitty_bin:
-        for sock in sorted(glob.glob(os.path.join(runtime_dir, "muda-kitty*"))):
-            try:
-                st = os.stat(sock)
-                if not stat.S_ISSOCK(st.st_mode):
-                    continue
-            except OSError:
-                continue
-            with contextlib.suppress(Exception):
-                subprocess.run(
-                    [kitty_bin, "@", "--to", f"unix:{sock}", "set-colors", "--all", "--configured", theme_path],
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                    timeout=2,
-                    check=False,
-                )
-
-    # Session-scoped SIGUSR1 reloads kitty.conf + included theme/settings even with remote control off.
-    # Only signal processes whose SigCgt bitmask confirms SIGUSR1 is caught (never kill starting kitty).
-    uid = os.getuid()
-    for entry in os.listdir("/proc"):
-        if not entry.isdigit():
-            continue
-        pid = int(entry)
-        if pid == os.getpid():
-            continue
-        proc_dir = f"/proc/{pid}"
-        try:
-            if os.stat(proc_dir).st_uid != uid:
-                continue
-            with open(f"{proc_dir}/comm", "r", encoding="utf-8", errors="ignore") as f:
-                if f.read().strip() != "kitty":
-                    continue
-            if not process_catches_sigusr1(pid):
-                continue
-            with open(f"{proc_dir}/environ", "rb") as f:
-                raw_env = f.read().split(b"\0")
-        except OSError:
-            continue
-        penv = {}
-        for item in raw_env:
-            if b"=" in item:
-                k, v = item.split(b"=", 1)
-                penv[k.decode("utf-8", "ignore")] = v.decode("utf-8", "ignore")
-        if runtime_dir and penv.get("XDG_RUNTIME_DIR", "") != runtime_dir:
-            continue
-        if wayland_display and penv.get("WAYLAND_DISPLAY", "") != wayland_display:
-            continue
-        if xdg_cfg_env:
-            if penv.get("XDG_CONFIG_HOME", "") != xdg_cfg_env:
-                continue
-        elif home_env and penv.get("HOME", "") != home_env:
-            continue
-        with contextlib.suppress(OSError):
+        elif hooks.catches(pid, signal.SIGUSR1):
             os.kill(pid, signal.SIGUSR1)
 
 
@@ -158,11 +71,7 @@ def cmd_apply(payload: dict) -> None:
         raise ValueError("consent required before modifying kitty.conf")
     source = Path(payload.get("moduleDir") or Path(__file__).resolve().parent) / "kitty"
     config_dir = hooks.config_dir(payload)
-    profile = str(payload.get("profile") or "").strip()
-    if not profile:
-        profile = hooks.read(config_dir / "active-profile").strip()
-    if not re.fullmatch(r"[a-z0-9_-]+", profile) or not (source / "themes" / f"{profile}.conf").is_file():
-        profile = "default"
+    styles = hooks.styles_of(payload if payload.get("profile") else {"styles": hooks.read(config_dir / "active-profile").split()})
 
     mode = str(payload.get("mode") or "dark").strip()
     if mode not in ("dark", "light"):
@@ -201,28 +110,27 @@ def cmd_apply(payload: dict) -> None:
     ]
     lay("kitty.conf", "\n".join([*base_lines, f"watcher {term_cfg_dir / 'windows_tabs.py'}", *managed_includes]) + "\n")
 
-    theme_name = f"{profile}.conf"
-    if mode == "light" and (source / "themes" / f"{profile}-light.conf").is_file():
-        theme_name = f"{profile}-light.conf"
-    cur_theme = term_cfg_dir / "current-theme.conf"
-    hooks.link(f"themes/{theme_name}", cur_theme)
+    theme = hooks.terminal_colours([*styles, "default"], mode, source / "themes")
+    if theme is None:
+        raise ValueError("missing colours: kitty/themes/default.conf")
+    hooks.link(f"themes/{theme.name}", term_cfg_dir / "current-theme.conf")
     managed_files.add("current-theme.conf")
 
     # Write sanitized settings.conf (overrides base defaults, still overridden by user.conf).
     font_family = sanitize_font_family(settings.get("fontFamily"))
     font_size = hooks.clamp(settings.get("fontSize"), 8.0, 24.0, 12.0)
     bg_opacity = hooks.clamp(settings.get("backgroundOpacity"), 0.5, 1.0, 0.88)
-    padding = hooks.clamp(settings.get("padding"), 0, 32, 10)
+    padding = hooks.clamp(settings.get("padding"), 0, 32, DEFAULT_PADDING)
     cursor_trail = 1 if settings.get("cursorTrail", True) is not False else 0
     scrollback = hooks.clamp(settings.get("scrollbackLines"), 1000, 100000, 20000)
     remote_control = settings.get("remoteControl", False) is True
     live_reload = settings.get("liveReload", True) is not False
 
-    # Windows Terminal: Cascadia, 8 px. Only for what still has the default of module.json
-    if profile == "windows":
-        if font_family == DEFAULT_FONT:
-            font_family = next((f for f in ("Cascadia Mono NF", "Cascadia Mono") if font_installed(f)), font_family)
-        padding = 8 if padding == 10 else padding
+    look = hooks.profile_says(styles, "terminal")
+    if font_family == DEFAULT_FONT:
+        font_family = hooks.installed_font(look.get("font", []), DEFAULT_FONT)
+    if padding == DEFAULT_PADDING:
+        padding = look.get("padding", DEFAULT_PADDING)
 
     lay("settings.conf", "\n".join([
         "# Managed by muda terminal module (changes via Settings / muda CLI; user.conf loads after this).",
@@ -248,7 +156,7 @@ def cmd_apply(payload: dict) -> None:
     hooks.write_json(state_file, {"format": 1, "kittyConfPath": str(kitty_conf_path), **kept, "managedFiles": sorted(managed_files)})
 
     if live_reload:
-        reload_open_kitty(str(cur_theme))
+        hooks.signal_open(("kitty",), signal.SIGUSR1)
         restyle_unused_shells()
 
 
@@ -285,8 +193,4 @@ def cmd_check(payload: dict) -> None:
 
 
 if __name__ == "__main__":
-    if sys.argv[1:2] == ["reload"] and len(sys.argv) > 2:
-        reload_open_kitty(sys.argv[2])
-        restyle_unused_shells()
-    else:
-        hooks.run("terminal", apply=cmd_apply, undo=cmd_undo, check=cmd_check)
+    hooks.run("terminal", apply=cmd_apply, undo=cmd_undo, check=cmd_check)

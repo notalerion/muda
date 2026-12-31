@@ -19,29 +19,34 @@ Item {
     required property var service
     readonly property var all: SettingsKit.services
 
-    readonly property var steps: [
-        { id: "language", title: Tr.tr("Choose your language"), sub: Tr.tr("For menus, dates and numbers."), there: root.all.timelang.localeService },
+    readonly property var every: [
+        { id: "language", title: Tr.tr("Choose your language"), sub: Tr.tr("For menus and messages. Dates and numbers stay as they are; Settings changes them."), there: root.all.timelang.localeService },
         { id: "keyboard", title: Tr.tr("Is this the right keyboard layout?"), sub: Tr.tr("Try it in the box, or add another one."), there: true },
         { id: "network", title: Tr.tr("Let's connect you to a network"), sub: Tr.tr("With a cable there is nothing to do."), there: root.all.network.running },
         { id: "you", title: Tr.tr("Who is using this PC?"), sub: Tr.tr("Your name and picture on the sign-in screen and in Start."), there: root.all.accounts.state !== "missing" },
+        { id: "bring", title: Tr.tr("Bring your things from another computer or disk"), sub: Tr.tr("Files and wallpaper. It can also be done later, in Settings, Accounts."), there: false },
         { id: "style", title: Tr.tr("Choose your style"), sub: Tr.tr("It changes at once, so look around."), there: true },
         { id: "colour", title: Tr.tr("Pick your colors"), sub: Tr.tr("Dark or light, one color for what matters, and a wallpaper."), there: true },
         { id: "screens", title: Tr.tr("Set up your screens"), sub: Tr.tr("The size of everything, and which screen is the main one."), there: root.all.displays.list.length > 0 },
         { id: "programs", title: Tr.tr("Add the programs you need"), sub: Tr.tr("More can come later."), there: root.service.groups.length > 0 },
         { id: "privacy", title: Tr.tr("Choose your privacy level"), sub: Tr.tr("What this computer remembers and what programs may use."), there: true },
         { id: "ready", title: Tr.tr("You're all set"), sub: Tr.tr("All of this can be changed later in Settings."), there: true }
-    ].filter(s => s.there && !(root.service.stored.answered ?? []).includes(s.id))
+    ]
+    readonly property var steps: root.every.filter(s => s.there && !(root.service.stored.answered ?? []).includes(s.id))
     property alias styles: bridge
     property string at: root.service.stored.step || "language"
-    readonly property int number: Math.max(0, root.steps.findIndex(s => s.id === root.at))
+    readonly property int number: {
+        const place = id => root.every.findIndex(s => s.id === id);
+        const nextThere = root.steps.findIndex(s => place(s.id) >= place(root.at));
+        return nextThere < 0 ? root.steps.length - 1 : nextThere;
+    }
     readonly property var step: root.steps[root.number]
     readonly property bool last: root.number === root.steps.length - 1
 
     readonly property bool online: !root.all.network.running || root.all.network.online
-    readonly property string programsText: root.service.error || (root.service.installing ? root.service.progress || Tr.tr("Installing...") : root.service.installed ? Tr.tr("Installed") : "")
 
     function next(): void {
-        body.item.leave?.();
+        body.item?.leave?.();
         root.go(1);
     }
     function go(by: int): void {
@@ -248,7 +253,7 @@ Item {
                 spacing: 8
 
                 LookButton {
-                    visible: !root.last
+                    visible: !root.last && !body.item?.skipsWithNext
                     text: root.number === 0 ? Tr.tr("Skip everything") : Tr.tr("Skip")
                     plain: true
                     onClicked: root.number === 0 ? root.service.finish() : root.go(1)

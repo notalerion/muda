@@ -4,7 +4,6 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Effects
 import QtQuick.Layouts
-import Quickshell
 import qs.pieces
 import "../../../styles/windows"
 
@@ -130,9 +129,9 @@ OverviewContent {
             anchors.horizontalCenter: parent ? parent.horizontalCenter : undefined
 
             Repeater {
-                model: ScriptModel {
+                model: KeyedRows {
                     objectProp: "address"
-                    values: contentRoot.arrangedToplevels[clientRow.index] ?? []
+                    rows: contentRoot.arrangedToplevels[clientRow.index] ?? []
                 }
 
                 delegate: Item {
@@ -290,24 +289,23 @@ OverviewContent {
                 clip: true
                 spacing: 4
 
-                model: IndexModel {
-                    id: workspaceIndexModel
-
-                    count: contentRoot.workspaceSlotCount
+                model: KeyedRows {
+                    objectProp: "id"
+                    rows: contentRoot.slots
                 }
 
                 delegate: TaskViewWorkspace {
                     id: workspaceItem
 
-                    required property int index
+                    required property var modelData
 
                     desk: OverviewDesktop {
                         view: contentRoot
-                        index: workspaceItem.index
+                        slot: workspaceItem.modelData
                     }
 
                     cardWidth: {
-                        const count = Math.max(1, workspaceIndexModel.count);
+                        const count = Math.max(1, contentRoot.workspaceSlotCount);
                         const avail = Math.max(132, wsBg.width - 10 - (count - 1) * 4);
                         return Math.max(132, Math.min(contentRoot.thumbWidth + 20, Math.floor(avail / count)));
                     }

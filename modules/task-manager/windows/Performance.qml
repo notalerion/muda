@@ -38,7 +38,7 @@ Item {
             width: side.width - 12
             height: tall ? 70 : 60
             radius: 4
-            color: current ? (root.ui.dark ? "#292929" : "#f3f3f3") : entryMouse.containsMouse ? root.ui.hover : "transparent"
+            color: current ? root.ui.shades.device : entryMouse.containsMouse ? root.ui.hover : "transparent"
 
             Graph {
                 x: 8
@@ -72,7 +72,7 @@ Item {
 
                         ui: root.ui
                         width: parent.width
-                        color: root.ui.dark ? "#e0e0e0" : root.ui.dim
+                        color: root.ui.dark ? root.ui.shades.deviceText : root.ui.dim
                         text: entry.device.lines[index] ?? ""
                     }
                 }

@@ -15,30 +15,19 @@ PageBase {
     readonly property var care: SettingsKit.services?.care ?? null
     property string kind: "disk"
     property string disk: ""
-    readonly property bool far: root.kind === "server" || root.kind === "share"
-    readonly property bool complete: password.text.length >= 8 && password.text === twice.text && (root.kind === "disk" ? root.disk !== "" : root.kind === "folder" ? path.text.startsWith("/") : host.text !== "" && (root.kind !== "share" || share.text !== ""))
+    readonly property bool far: Boolean(root.care?.isFar(root.kind))
+    readonly property var form: ({ kind: root.kind, uuid: root.disk, path: path.text, folder: folder.text, user: user.text, host: host.text, share: share.text, password: password.text, twice: twice.text, secret: secret.text })
+    readonly property bool complete: Boolean(root.care?.fits(root.form))
 
     title: Tr.tr("Place of the backup")
     isSubPage: true
     Component.onCompleted: root.care?.loadBackup()
 
     function send(): void {
-        if (!root.complete || root.care.connecting)
-            return;
-        const disk = root.care.backup.disks.find(d => d.uuid === root.disk);
-        root.care.connect({
-            kind: root.kind,
-            uuid: root.disk,
-            name: disk?.name ?? "",
-            path: root.far ? folder.text : path.text,
-            user: user.text,
-            host: host.text,
-            share: share.text
-        }, password.text, secret.text, () => {
+        root.care.connect(root.form, () => {
             password.clear();
             twice.clear();
             secret.clear();
-            root.care.start();
             root.nState.closeSubPage();
         });
     }
@@ -85,7 +74,7 @@ PageBase {
 
                     icon: modelData.removable ? "usb" : "hard_drive"
                     text: modelData.name
-                    subtext: modelData.mount ? Tr.tr("%1 free of %2").arg(root.care.size(modelData.free)).arg(root.care.size(modelData.size)) : root.care.size(modelData.size)
+                    subtext: root.care.diskText(modelData)
                     trailingIcon: root.disk === modelData.uuid ? "check_circle" : ""
                     onClicked: root.disk = modelData.uuid
                 }

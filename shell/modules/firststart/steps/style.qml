@@ -11,6 +11,7 @@ Row {
 
     required property FirstStart start
     readonly property string now: page.start.styles.activeProfile
+    readonly property bool known: page.start.styles.profiles.length > 0
 
     spacing: 14
 
@@ -19,7 +20,7 @@ Row {
             { name: "none", file: "default", title: "Caelestia", sub: Tr.tr("Soft and round, takes its colors from your wallpaper") },
             { name: "nothing", file: "nothing", title: "Nothing", sub: Tr.tr("Black, white, dots and one red") },
             { name: "windows", file: "windows", title: "Windows", sub: Tr.tr("Taskbar, Start and windows where you know them") }
-        ]
+        ].filter(s => s.name === "none" || !page.known || (page.start.styles.findProfile(s.name)?.state ?? "broken") !== "broken")
 
         LookChoice {
             id: card

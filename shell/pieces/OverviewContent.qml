@@ -23,11 +23,13 @@ PanelView {
     property bool draggingWindow: false
     property QtObject hoveredWorkspace: null
     property int chosen: -1
+    property string chosenAddress: ""
     readonly property real openProgress: root.motion.progress
 
     readonly property var overview: root.services.overview
     readonly property var desktops: root.panelVisible ? root.overview.desktops(root.screenName) : []
-    readonly property int workspaceSlotCount: root.panelVisible ? root.desktops.length + 1 : 0
+    readonly property var slots: root.panelVisible ? [...root.desktops, { id: "new" }] : []
+    readonly property int workspaceSlotCount: root.slots.length
     readonly property var visibleToplevels: root.panelVisible ? root.overview.windows(root.screenName) : []
     readonly property var arrangedToplevels: root.arrange(root.maxWindowHeight)
 
@@ -70,13 +72,23 @@ PanelView {
     }
 
     function isChosen(win: var): bool {
-        return root.chosen >= 0 && root.visibleToplevels[root.chosen]?.address === win.address;
+        return root.chosenAddress !== "" && root.chosenAddress === win.address;
+    }
+
+    function choose(at: int): void {
+        root.chosen = at;
+        root.chosenAddress = root.visibleToplevels[at]?.address ?? "";
+    }
+
+    function chooseAgain(): void {
+        const at = root.visibleToplevels.findIndex(w => w.address === root.chosenAddress);
+        root.choose(at < 0 ? Math.min(root.chosen, root.visibleToplevels.length - 1) : at);
     }
 
     function step(by: int): void {
         const n = root.visibleToplevels.length;
         if (n > 0)
-            root.chosen = root.chosen < 0 ? (by > 0 ? 0 : n - 1) : (root.chosen + by + n) % n;
+            root.choose(root.chosen < 0 ? (by > 0 ? 0 : n - 1) : (root.chosen + by + n) % n);
         root.follow();
     }
 
@@ -85,7 +97,7 @@ PanelView {
         const at = root.rowOfChosen();
         if (root.chosen < 0 || !rows[at.row + by])
             return root.chosen < 0 ? root.step(by) : undefined;
-        root.chosen = rows.slice(0, at.row + by).reduce((n, r) => n + r.length, 0) + Math.min(at.col, rows[at.row + by].length - 1);
+        root.choose(rows.slice(0, at.row + by).reduce((n, r) => n + r.length, 0) + Math.min(at.col, rows[at.row + by].length - 1));
         root.follow();
     }
 
@@ -105,13 +117,13 @@ PanelView {
     }
 
     onOpening: {
-        root.chosen = -1;
+        root.choose(-1);
         root.list.contentY = 0;
         root.services.wm.refresh();
         root.hoveredWorkspace = null;
         root.draggingWindow = false;
     }
-    onVisibleToplevelsChanged: root.chosen = Math.min(root.chosen, root.visibleToplevels.length - 1)
+    onVisibleToplevelsChanged: root.chooseAgain()
     Keys.onPressed: event => {
         const key = event.key;
         const win = root.visibleToplevels[root.chosen] ?? null;

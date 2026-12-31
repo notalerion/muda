@@ -1,10 +1,10 @@
 singleton ColorUtils 1.0 ColorUtils.qml
-singleton DateUtils 1.0 DateUtils.qml
 singleton Glyphs 1.0 Glyphs.qml
 singleton Looks 1.0 Looks.qml
 singleton StringUtils 1.0 StringUtils.qml
 singleton WIcons 1.0 WIcons.qml
 singleton Motion 1.0 Motion.qml
+singleton MicaTextures 1.0 MicaTextures.qml
 PanelMotion 1.0 PanelMotion.qml
 AcrylicButton 1.0 AcrylicButton.qml
 AcrylicRectangle 1.0 AcrylicRectangle.qml
@@ -37,7 +37,6 @@ WBorderedButton 1.0 WBorderedButton.qml
 WBorderlessButton 1.0 WBorderlessButton.qml
 WButton 1.0 WButton.qml
 WChoiceButton 1.0 WChoiceButton.qml
-WeekRow 1.0 WeekRow.qml
 WFadeLoader 1.0 WFadeLoader.qml
 WIndeterminateProgressBar 1.0 WIndeterminateProgressBar.qml
 WListView 1.0 WListView.qml
@@ -76,3 +75,4 @@ WPanel 1.0 WPanel.qml
 Move 1.0 Move.qml
 Fade 1.0 Fade.qml
 ColorFade 1.0 ColorFade.qml
+WindowCard 1.0 WindowCard.qml

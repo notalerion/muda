@@ -17,8 +17,11 @@ free=$((ram * 7 / 100))
 [ "$free" -le 1048576 ] || free=1048576
 # and the memory in zram is full, and a quarter of what is on the disk: beyond that a computer only swaps
 left=$((zram / 10 + disk * 3 / 4))
+# The kernel measures against memory and swap together: with much swap the 300 points of a tab outweigh a program that fills the memory
+largest=
+[ $((zram + disk)) -lt $((ram * 2)) ] || largest=--sort-by-rss
 # What belongs to root is no candidate: login, services, an update that runs
-exec /usr/bin/earlyoom -r 3600 -N /usr/local/lib/muda/memory-closed -p -M "$free,$((free / 2))" -S "$left,$left" --ignore-root-user \
+exec /usr/bin/earlyoom -r 3600 -N /usr/local/lib/muda/memory-closed -p -M "$free,$((free / 2))" -S "$left,$left" --ignore-root-user $largest \
     --ignore '^(Hyprland|start-hyprland|Xwayland|systemd|\(sd-pam\)|sddm.*|dbus-broker.*|dbus-daemon|pacman|makepkg)$' \
     --avoid '^(qs|quickshell|pipewire.*|wireplumber|xdg-(desktop|docum|permi).*|gnome-keyring-d|kwalletd.*|polkitd|hyprlock)$' \
     --prefer '^(Web Content|Isolated Web Co|Isolated Servic)$'

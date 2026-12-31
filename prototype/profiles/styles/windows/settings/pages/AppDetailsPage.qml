@@ -2,6 +2,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import qs.pieces
 
 // Advanced options of one app
 Page {
@@ -12,10 +13,6 @@ Page {
     readonly property var fact: root.sys?.appInfo?.[root.appId] ?? null
 
     Component.onCompleted: root.sys?.readApps?.()
-
-    function size(bytes: real): string {
-        return bytes >= 1e9 ? root.tr("%1 GB").arg((bytes / 1e9).toFixed(2)) : root.tr("%1 MB").arg((bytes / 1e6).toFixed(1));
-    }
 
     Item {
         width: root.width
@@ -79,7 +76,7 @@ Page {
                 model: [
                     [root.tr("Package"), root.fact?.package || (root.fact ? root.tr("None: added by you") : "")],
                     [root.tr("Version"), root.fact?.version ?? ""],
-                    [root.tr("Size"), root.fact?.size > 0 ? root.size(root.fact.size) : ""],
+                    [root.tr("Size"), Size.wordsOrNone(root.fact?.size ?? 0)],
                     [root.tr("Installed on"), root.fact?.date > 0 ? root.sys.dayText(root.fact.date, true) : ""],
                     [root.tr("Website"), root.fact?.url ?? ""],
                     [root.tr("App ID"), root.appId],

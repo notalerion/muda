@@ -3,6 +3,7 @@
 // Reads only while a page holds it.
 import QtQuick
 import Quickshell
+import Caelestia.I18n
 
 Scope {
     id: root
@@ -32,6 +33,10 @@ Scope {
 
     function stream(id: string): var {
         return root.streams.find(s => s.id === id) ?? null;
+    }
+
+    function format(fact: var): string {
+        return !fact ? "" : [Tr.tr("%1 channels").arg(fact.channels), fact.bits ? Tr.tr("%1 bit").arg(fact.bits) : "", Tr.tr("%1 Hz").arg(fact.rate)].filter(Boolean).join(", ");
     }
 
     function refresh(): void {

@@ -24,12 +24,19 @@ PageBase {
     property string draftBase: ""
     property string draftName: ""
     property string draftMode: "dark"
-    property string draftAccent: "#8aadf4"
-    property string draftBg: "#181926"
-    property string draftSurface: "#24273a"
-    property string draftFg: "#cad3f5"
-    property string draftMuted: "#6e738d"
-    property string draftBorder: "#363a4f"
+    property var draftColours: root.startColours.dark
+    readonly property var startColours: ({
+            dark: { accent: "#8aadf4", bg: "#181926", surface: "#24273a", fg: "#cad3f5", muted: "#6e738d", border: "#363a4f" },
+            light: { accent: "#8aadf4", bg: "#f3f3f3", surface: "#ffffff", fg: "#1a1a1a", muted: "#707070", border: "#363a4f" }
+        })
+    // Those that can be typed: [name of the colour, title, what it is for, example, what is said when it is none]
+    readonly property var colourRows: [
+        ["accent", Tr.tr("Accent colour"), Tr.tr("Highlights, active controls and focus rings"), "#0078d4", Tr.tr("Use a hex colour such as #0078d4")],
+        ["bg", Tr.tr("Background colour"), Tr.tr("Main backdrop colour token"), "#202020", Tr.tr("Use a hex colour such as #202020")],
+        ["surface", Tr.tr("Surface colour"), Tr.tr("Panels, bars and cards"), "#2d2d2d", Tr.tr("Use a hex colour such as #2d2d2d")],
+        ["fg", Tr.tr("Foreground colour"), Tr.tr("Primary text and icons"), "#f3f3f3", Tr.tr("Use a hex colour such as #f3f3f3")],
+        ["border", Tr.tr("Border colour"), Tr.tr("Dividers and panel outlines"), "#3a3a3a", Tr.tr("Use a hex colour such as #3a3a3a")]
+    ]
     property var draftSlots: ({})
     property bool replaceConfirmed: false
 
@@ -50,50 +57,14 @@ PageBase {
         onSaved: root.replaceConfirmed = false
     }
 
-    readonly property var validProfiles: {
-        const out = [];
-        for (let i = 0; i < bridge.profiles.length; i++) {
-            if (bridge.profiles[i].state !== "broken")
-                out.push(bridge.profiles[i]);
-        }
-        return out;
-    }
+    readonly property var validProfiles: bridge.profiles.filter(p => p.state !== "broken")
 
     readonly property var baseProfileObj: bridge.findProfile(root.draftBase)
     readonly property var baseTokens: root.baseProfileObj?.tokens ?? ({})
     readonly property var baseSlots: root.baseProfileObj?.slots ?? ({})
 
-    readonly property var changedPartLabels: {
-        const out = [];
-        const keys = bridge.slotNames;
-        for (let i = 0; i < keys.length; i++) {
-            const slot = keys[i];
-            const picked = root.draftSlots[slot];
-            const inherited = root.baseSlots[slot] ?? "";
-            if (picked && picked !== "" && picked !== inherited)
-                out.push(`${slot}: ${picked}`);
-        }
-        return out;
-    }
-
-    readonly property int colourOverrideCount: {
-        let count = 0;
-        const pairs = [
-            ["accent", root.draftAccent],
-            ["bg", root.draftBg],
-            ["surface", root.draftSurface],
-            ["fg", root.draftFg],
-            ["border", root.draftBorder]
-        ];
-        for (let i = 0; i < pairs.length; i++) {
-            const key = pairs[i][0];
-            const val = String(pairs[i][1] || "").trim().toLowerCase();
-            const baseVal = String(root.baseTokens[key] || "").trim().toLowerCase();
-            if (val !== "" && val !== baseVal)
-                count += 1;
-        }
-        return count;
-    }
+    readonly property var changedPartLabels: bridge.slotNames.filter(slot => root.draftSlots[slot] && root.draftSlots[slot] !== (root.baseSlots[slot] ?? "")).map(slot => `${slot}: ${root.draftSlots[slot]}`)
+    readonly property int colourOverrideCount: root.colourRows.filter(([name]) => root.plainHex(root.draftColours[name]) !== "" && root.plainHex(root.draftColours[name]) !== root.plainHex(root.baseTokens[name])).length
 
     readonly property string trimmedDraftName: root.draftName.trim()
     readonly property bool draftNameIsReserved: bridge.isReservedName(root.trimmedDraftName)
@@ -103,11 +74,7 @@ PageBase {
         && !root.draftNameIsReserved
         && !root.draftNameIsShipped
         && root.trimmedDraftName !== root.draftBase
-    readonly property bool draftColoursValid: isValidHex(root.draftAccent)
-        && isValidHex(root.draftBg)
-        && isValidHex(root.draftSurface)
-        && isValidHex(root.draftFg)
-        && isValidHex(root.draftBorder)
+    readonly property bool draftColoursValid: root.colourRows.every(([name]) => isValidHex(root.draftColours[name]))
     readonly property bool canSave: root.draftNameValid
         && root.draftColoursValid
         && root.draftBase !== ""
@@ -118,8 +85,16 @@ PageBase {
         return /^#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(String(val ?? "").trim());
     }
 
-    function safeColor(val: string, fallback: color): color {
-        return isValidHex(val) ? String(val).trim() : fallback;
+    function plainHex(val: var): string {
+        return String(val || "").trim().toLowerCase();
+    }
+
+    function safeColour(name: string): color {
+        return isValidHex(root.draftColours[name]) ? root.draftColours[name].trim() : root.startColours.dark[name];
+    }
+
+    function setDraftColour(name: string, value: string): void {
+        root.draftColours = Object.assign({}, root.draftColours, { [name]: value });
     }
 
     function loadDraftFromProfile(name: string): void {
@@ -128,13 +103,8 @@ PageBase {
             return;
         root.draftBase = prof.name;
         root.draftMode = String(prof.mode || "dark");
-        const t = prof.tokens ?? ({});
-        root.draftAccent = String(t.accent || "#8aadf4");
-        root.draftBg = String(t.bg || (root.draftMode === "light" ? "#f3f3f3" : "#181926"));
-        root.draftSurface = String(t.surface || (root.draftMode === "light" ? "#ffffff" : "#24273a"));
-        root.draftFg = String(t.fg || (root.draftMode === "light" ? "#1a1a1a" : "#cad3f5"));
-        root.draftMuted = String(t.muted || (root.draftMode === "light" ? "#707070" : "#6e738d"));
-        root.draftBorder = String(t.border || "#363a4f");
+        const start = root.startColours[root.draftMode === "light" ? "light" : "dark"];
+        root.draftColours = Object.keys(start).reduce((all, name) => Object.assign(all, { [name]: String(prof.tokens?.[name] || start[name]) }), {});
         root.draftSlots = ({});
     }
 
@@ -149,14 +119,7 @@ PageBase {
     }
 
     function buildDraftTokens(): var {
-        return {
-            accent: root.draftAccent.trim().toLowerCase(),
-            bg: root.draftBg.trim().toLowerCase(),
-            surface: root.draftSurface.trim().toLowerCase(),
-            fg: root.draftFg.trim().toLowerCase(),
-            muted: root.draftMuted.trim().toLowerCase(),
-            border: root.draftBorder.trim().toLowerCase()
-        };
+        return Object.keys(root.draftColours).reduce((all, name) => Object.assign(all, { [name]: root.plainHex(root.draftColours[name]) }), {});
     }
 
     function saveDraft(applyAfter: bool): void {
@@ -265,17 +228,15 @@ PageBase {
             baseName: root.draftBase
             draftName: root.draftName
             draftMode: root.draftMode
-            previewBg: root.safeColor(root.draftBg, "#181926")
-            previewSurface: root.safeColor(root.draftSurface, "#24273a")
-            previewFg: root.safeColor(root.draftFg, "#cad3f5")
-            previewMuted: root.safeColor(root.draftMuted, "#6e738d")
-            previewAccent: root.safeColor(root.draftAccent, "#8aadf4")
-            previewBorder: root.safeColor(root.draftBorder, "#363a4f")
+            previewBg: root.safeColour("bg")
+            previewSurface: root.safeColour("surface")
+            previewFg: root.safeColour("fg")
+            previewMuted: root.safeColour("muted")
+            previewAccent: root.safeColour("accent")
+            previewBorder: root.safeColour("border")
             changedParts: root.changedPartLabels
 
-            onAccentPicked: hex => {
-                root.draftAccent = hex;
-            }
+            onAccentPicked: hex => root.setDraftColour("accent", hex)
         }
 
         SelectRow {
@@ -318,66 +279,25 @@ PageBase {
             text: Tr.tr("Colours")
         }
 
-        TextFieldRow {
-            first: true
-            label: Tr.tr("Accent colour")
-            subtext: Tr.tr("Highlights, active controls and focus rings")
-            value: root.draftAccent
-            placeholderText: "#0078d4"
-            errorText: Tr.tr("Use a hex colour such as #0078d4")
-            smallField: true
-            validate: v => root.isValidHex(v)
-            onValueEdited: v => root.draftAccent = v
-            onEditingFinished: v => root.draftAccent = v.trim()
-        }
+        Repeater {
+            model: root.colourRows
 
-        TextFieldRow {
-            label: Tr.tr("Background colour")
-            subtext: Tr.tr("Main backdrop colour token")
-            value: root.draftBg
-            placeholderText: "#202020"
-            errorText: Tr.tr("Use a hex colour such as #202020")
-            smallField: true
-            validate: v => root.isValidHex(v)
-            onValueEdited: v => root.draftBg = v
-            onEditingFinished: v => root.draftBg = v.trim()
-        }
+            TextFieldRow {
+                required property var modelData
+                required property int index
 
-        TextFieldRow {
-            label: Tr.tr("Surface colour")
-            subtext: Tr.tr("Panels, bars and cards")
-            value: root.draftSurface
-            placeholderText: "#2d2d2d"
-            errorText: Tr.tr("Use a hex colour such as #2d2d2d")
-            smallField: true
-            validate: v => root.isValidHex(v)
-            onValueEdited: v => root.draftSurface = v
-            onEditingFinished: v => root.draftSurface = v.trim()
-        }
-
-        TextFieldRow {
-            label: Tr.tr("Foreground colour")
-            subtext: Tr.tr("Primary text and icons")
-            value: root.draftFg
-            placeholderText: "#f3f3f3"
-            errorText: Tr.tr("Use a hex colour such as #f3f3f3")
-            smallField: true
-            validate: v => root.isValidHex(v)
-            onValueEdited: v => root.draftFg = v
-            onEditingFinished: v => root.draftFg = v.trim()
-        }
-
-        TextFieldRow {
-            last: true
-            label: Tr.tr("Border colour")
-            subtext: Tr.tr("Dividers and panel outlines")
-            value: root.draftBorder
-            placeholderText: "#3a3a3a"
-            errorText: Tr.tr("Use a hex colour such as #3a3a3a")
-            smallField: true
-            validate: v => root.isValidHex(v)
-            onValueEdited: v => root.draftBorder = v
-            onEditingFinished: v => root.draftBorder = v.trim()
+                first: index === 0
+                last: index === root.colourRows.length - 1
+                label: modelData[1]
+                subtext: modelData[2]
+                value: root.draftColours[modelData[0]]
+                placeholderText: modelData[3]
+                errorText: modelData[4]
+                smallField: true
+                validate: v => root.isValidHex(v)
+                onValueEdited: v => root.setDraftColour(modelData[0], v)
+                onEditingFinished: v => root.setDraftColour(modelData[0], v.trim())
+            }
         }
 
         // Section 4: Take single parts from another style (dynamic slot mixer)

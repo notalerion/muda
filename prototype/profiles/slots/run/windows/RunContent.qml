@@ -205,13 +205,12 @@ PanelView {
                 id: cancel
 
                 text: root.tr("Cancel")
-                KeyNavigation.tab: browse.visible ? browse : input
+                KeyNavigation.tab: browse
                 onClicked: root.closeRequested()
             },
             DialogButton {
                 id: browse
 
-                visible: root.run.canBrowse
                 text: root.tr("Browse...")
                 KeyNavigation.tab: input
                 onClicked: root.run.browse()

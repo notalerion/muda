@@ -498,36 +498,6 @@ void Wallpapers::clearScreenWallpaper(const QString& screenName, bool commit) {
         this->commit();
 }
 
-void Wallpapers::setRandomForScreen(const QString& screenName, bool preferPortrait, bool commit) {
-    const int total = m_model->rowCount();
-    if (total == 0)
-        return;
-
-    QStringList matching;
-    QStringList all;
-    all.reserve(total);
-
-    for (int i = 0; i < total; ++i) {
-        const auto idx = m_model->index(i, 0);
-        const auto* entry = m_model->data(idx, Qt::UserRole).value<models::FileSystemEntry*>();
-        if (!entry || entry->path().isEmpty())
-            continue;
-        all.append(entry->path());
-        if (preferPortrait && mediaOrientation(entry->path()) == u"portrait"_s)
-            matching.append(entry->path());
-    }
-
-    const auto& pool = !matching.isEmpty() ? matching : all;
-    if (pool.isEmpty())
-        return;
-
-    const auto chosen = pool.at(QRandomGenerator::global()->bounded(pool.size()));
-    if (screenName.trimmed().isEmpty())
-        setWallpaper(chosen, commit);
-    else
-        setWallpaperForScreen(screenName, chosen, commit);
-}
-
 QString Wallpapers::mediaOrientation(const QString& path) const {
     const auto cleanPath = path.trimmed();
     if (cleanPath.isEmpty())

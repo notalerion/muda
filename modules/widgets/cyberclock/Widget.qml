@@ -55,7 +55,7 @@ Item {
         fontSizeMode: Text.HorizontalFit
         minimumPixelSize: 60
         tone: "#0b0b12"
-        text: Qt.formatTime(now.date, root.w.settings.twelve ? "h:mm" : "HH:mm")
+        text: root.w.clockText(now.date)
     }
     // The day, hour by hour
     Row {

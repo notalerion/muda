@@ -3,6 +3,7 @@
 import QtQuick
 import Quickshell
 import Caelestia.I18n
+import qs.pieces
 
 Scope {
     id: root
@@ -81,9 +82,7 @@ Scope {
     }
 
     function size(bytes: real): string {
-        const step = [[1099511627776, "TB"], [1073741824, "GB"], [1048576, "MB"], [1024, "KB"]].find(s => bytes >= s[0]) ?? [1, "B"];
-        const n = bytes / step[0];
-        return `${n >= 100 || step[0] === 1 ? Math.round(n) : n.toPrecision(3)} ${step[1]}`;
+        return Size.words(bytes);
     }
 
     HelperProcess {

@@ -29,7 +29,8 @@ end
 
 local function after_unlock()
     if not may_take_keyboard(TOP, OVERLAY) then
-        give(hl.get_active_window())
+        local workspace = hl.get_active_workspace()
+        give(hl.get_active_window() or (workspace and workspace.last_window))
     end
 end
 

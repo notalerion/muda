@@ -10,11 +10,15 @@ Rectangle {
 
     property var ui: null
     readonly property string mode: ui?.dark === false ? "light" : "dark"
+    readonly property bool wanted: ui?.look.ownGround === false
 
     onModeChanged: Qt.callLater(root.bake)
+    onWantedChanged: Qt.callLater(root.bake)
     Component.onCompleted: Qt.callLater(root.bake)
 
     function bake(): void {
+        if (!root.wanted)
+            return;
         baker.command = ["sh", "-c", 'exec python3 "$1" --wallpaper "$(cat "${XDG_STATE_HOME:-$HOME/.local/state}/caelestia/wallpaper/path.txt")" --width 1920 --height 1080 --kind base --mode "$2"', "mica", Quickshell.shellPath("../../tools/mica-bake"), root.mode];
         baker.running = true; // while it runs: again when it is done
     }
@@ -49,7 +53,7 @@ Rectangle {
         width: Math.max(root.width, Screen.width)
         height: Math.max(root.height, Screen.height)
         asynchronous: true
-        opacity: status === Image.Ready && root.Window.active ? 1 : 0
+        opacity: root.wanted && status === Image.Ready && root.Window.active ? 1 : 0
 
         Behavior on opacity {
             NumberAnimation {

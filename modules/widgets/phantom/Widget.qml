@@ -118,7 +118,7 @@ Item {
             y: 50
             face: "tall"
             px: 40
-            text: Qt.formatTime(now.date, root.w.settings.twelve ? "h:mm AP" : "HH:mm")
+            text: Qt.formatTime(now.date, root.w.twelve ? "h:mm AP" : "HH:mm")
         }
     }
     Item {

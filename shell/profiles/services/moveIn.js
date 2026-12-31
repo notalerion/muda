@@ -70,14 +70,14 @@ function widget(item, catalog) {
 
 function setup(raw, known) {
     const left = [], commands = [], kept = {};
-    if (!isObject(raw) || !isObject(raw.kept) || words(raw.name, 40) === "")
+    if (!isObject(raw) || !isObject(raw.kept) || !/^[A-Za-z0-9-]{1,40}$/.test(raw.id) || words(raw.name, 40) === "")
         return null;
     const from = raw.kept;
     if (Array.isArray(from.widgets)) {
         kept.widgets = [];
         for (const item of from.widgets.slice(0, 200)) {
             const own = widget(item, known.catalog);
-            if (!own) {
+            if (!own || kept.widgets.some(w => w.key === own.key)) {
                 left.push(words(item?.id, 40) || "?");
             } else if (own.id === "command") {
                 if (own.settings.command)
@@ -123,7 +123,7 @@ function setups(raw, known) {
     const out = { list: [], left: [], commands: [] };
     for (const one of Array.isArray(raw) ? raw.slice(0, 50) : []) {
         const own = setup(one, known);
-        if (!own)
+        if (!own || out.list.some(s => s.id === own.setup.id))
             continue;
         out.list.push(own.setup);
         out.left.push(...own.left);
@@ -155,30 +155,37 @@ function pins(raw) {
     return Array.isArray(raw) ? raw.filter(p => typeof p === "string" && /^[\w.@+ -]{1,200}$/.test(p)).slice(0, 200) : [];
 }
 
-function shortcuts(raw, list, own, sort) {
-    const out = { free: {}, asked: [], left: [] };
+function movesWithoutLoss(wishes, list, own, sort, hasUnnamedUse) {
+    const holder = id => list.find(e => e.id !== id && e.key !== "" && sort(e.key) === sort(wishes[id]));
+    let ids = Object.keys(wishes).filter(id => !(id in own));
+    for (let before = -1; before !== ids.length;) {
+        before = ids.length;
+        ids = ids.filter(id => wishes[id] === "" || !hasUnnamedUse(wishes[id]) && (!holder(id) || ids.includes(holder(id).id)));
+    }
+    return { ids, holder };
+}
+
+function shortcuts(raw, list, own, sort, hasUnnamedUse) {
+    const left = [], wishes = {};
     for (const id of Object.keys(isObject(raw) ? raw : {}).slice(0, 500)) {
         const key = raw[id];
         const mine = list.find(e => e.id === id);
-        if (!mine || typeof key !== "string" || key !== "" && !KEY.test(key)) {
-            out.left.push(words(id, 60));
-            continue;
-        }
-        if (sort(mine.key) === sort(key))
-            continue;
-        const other = key === "" ? null : list.find(e => e.id !== id && e.key !== "" && sort(e.key) === sort(key) && (typeof raw[e.id] !== "string" || sort(raw[e.id]) === sort(e.key)));
-        if (other)
-            out.asked.push({ id, key, here: other.text, there: mine.text, loses: other.id });
-        else if (id in own)
-            out.asked.push({ id, key, here: mine.text, hereKey: mine.key, there: mine.text, loses: "" });
-        else
-            out.free[id] = key;
+        if (!mine || typeof key !== "string" || key !== "" && !KEY.test(key))
+            left.push(words(id, 60));
+        else if (sort(mine.key) !== sort(key))
+            wishes[id] = key;
     }
-    return out;
+    const { ids, holder } = movesWithoutLoss(wishes, list, own, sort, hasUnnamedUse);
+    const asked = Object.keys(wishes).filter(id => !ids.includes(id)).map(id => {
+        const mine = list.find(e => e.id === id);
+        const other = wishes[id] === "" ? null : holder(id);
+        return { id, key: wishes[id], there: mine.text, here: other?.text ?? "", loses: other?.id ?? "", hereKey: mine.key, chosen: id in own };
+    });
+    return { free: keysOf(wishes, id => ids.includes(id)), asked, left };
 }
 
 function programs(raw) {
-    return (Array.isArray(raw) ? raw : []).filter(p => isObject(p) && /^[\w.@+-]{1,128}$/.test(p.id) && ["here", "store", "missing"].includes(p.state)).map(p => ({ id: p.id, state: p.state }));
+    return (Array.isArray(raw) ? raw : []).filter(p => isObject(p) && /^[\w.@+-]{1,128}$/.test(p.id) && ["here", "store", "missing"].includes(p.state)).slice(0, 500).map(p => ({ id: p.id, state: p.state }));
 }
 
 function toSave(list, ownPicture, ofThisPc) {

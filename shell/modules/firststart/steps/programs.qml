@@ -84,6 +84,6 @@ Item {
         maximumLineCount: 2
         elide: Text.ElideRight
         color: page.service.error ? Look.bad : Look.subfg
-        text: page.start.programsText || (page.start.online ? Tr.tr("The whole system is brought up to date with them. You can go on meanwhile.") : Tr.tr("There is no internet, so nothing is installed now. You can add programs later."))
+        text: page.service.programsText || (page.start.online ? Tr.tr("The whole system is brought up to date with them. You can go on meanwhile.") : Tr.tr("There is no internet, so nothing is installed now. You can add programs later."))
     }
 }

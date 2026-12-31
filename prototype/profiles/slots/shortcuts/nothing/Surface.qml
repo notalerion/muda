@@ -12,25 +12,15 @@ KeyPanel {
     readonly property var source: root.services.shortcuts
 
     slot: "shortcuts"
-    onOpenChanged: {
-        if (root.open)
-            root.source.refresh();
-        else if (root.source.waiting !== "")
-            root.source.wait("");
-    }
 
     card: Item {
         id: panel
 
-        readonly property var found: {
-            const found = Find.find(root.source.list, search.text, e => `${root.tr(e.text)} ${e.keys.join(" ")}`);
-            const out = [];
-            for (const group of root.source.groups) {
-                const own = found.filter(e => e.group === group);
-                if (own.length > 0)
-                    out.push({ title: group }, ...own);
-            }
-            return out;
+        readonly property ShortcutChoice choice: ShortcutChoice {
+            source: root.source
+            open: root.open
+            tr: root.tr
+            typed: search.text
         }
 
         width: Math.min(720, root.width - 32)
@@ -39,18 +29,13 @@ KeyPanel {
         Component.onCompleted: search.input.forceActiveFocus()
 
         Keys.priority: Keys.BeforeItem
-        Keys.onPressed: event => {
-            if (root.source.waiting !== "") {
-                root.source.pressed(event);
-                event.accepted = true;
-            }
-        }
+        Keys.onPressed: event => panel.choice.press(event)
 
         // While waiting, the search box must not take the key
         Item {
             id: catcher
 
-            focus: root.source.waiting !== ""
+            focus: panel.choice.waiting
             onFocusChanged: {
                 if (!catcher.focus)
                     search.input.forceActiveFocus();
@@ -90,41 +75,36 @@ KeyPanel {
             }
             clip: true
             spacing: 4
-            model: panel.found
+            model: panel.choice.model
             boundsBehavior: Flickable.StopAtBounds
 
             delegate: Rectangle {
                 id: row
 
                 required property var modelData
-                required property int index
-                // A second key for the same thing: its name stands once
-                readonly property bool more: !row.heading && panel.found[row.index - 1]?.text === row.modelData.text
-                readonly property bool heading: row.modelData.title !== undefined
-                readonly property bool waiting: !row.heading && root.source.waiting === row.modelData.id
 
                 width: ListView.view.width
-                height: row.heading ? 34 : row.modelData.twin ? 64 : 46
+                height: row.modelData.heading ? 34 : row.modelData.note !== "" ? 64 : 46
                 radius: 16
-                color: row.heading ? "transparent" : rowArea.containsMouse || row.waiting ? root.theme.s3 : root.theme.s2
+                color: row.modelData.heading ? "transparent" : rowArea.containsMouse || row.modelData.asks !== "" ? root.theme.s3 : root.theme.s2
 
                 KeyText {
-                    x: row.heading ? 4 : 16
-                    y: row.heading ? 14 : 23 - height / 2
+                    x: row.modelData.heading ? 4 : 16
+                    y: row.modelData.heading ? 14 : 23 - height / 2
                     width: parent.width - keys.width - 90
                     elide: Text.ElideRight
                     tokens: root.tokens
-                    text: row.more ? root.tr("or") : root.tr(row.heading ? row.modelData.title : row.modelData.text)
-                    color: row.heading || row.more ? root.theme.grey : root.theme.fg
-                    px: row.heading ? 10 : 12
+                    text: row.modelData.text
+                    color: row.modelData.heading || row.modelData.more ? root.theme.grey : root.theme.fg
+                    px: row.modelData.heading ? 10 : 12
                 }
 
                 KeyText {
                     x: 16
                     y: 40
-                    visible: !row.heading && Boolean(row.modelData.twin)
+                    visible: row.modelData.note !== ""
                     tokens: root.tokens
-                    text: root.tr("Also on this key: %1").replace("%1", row.modelData.twin === "?" ? root.tr("another program") : root.tr(row.modelData.twin ?? ""))
+                    text: row.modelData.note
                     color: root.theme.danger
                     px: 9
                 }
@@ -133,11 +113,11 @@ KeyPanel {
                     id: rowArea
 
                     anchors.fill: parent
-                    enabled: !row.heading
+                    enabled: !row.modelData.heading
                     hoverEnabled: true
                     onClicked: {
-                        root.source.wait(row.waiting ? "" : row.modelData.id);
-                        if (root.source.waiting !== "")
+                        panel.choice.choose(row.modelData.id);
+                        if (panel.choice.waiting)
                             catcher.forceActiveFocus();
                     }
                 }
@@ -146,7 +126,7 @@ KeyPanel {
                     anchors.right: keys.left
                     anchors.rightMargin: 4
                     y: 5
-                    visible: !row.heading && Boolean(row.modelData.changed)
+                    visible: row.modelData.changed
                     tokens: root.tokens
                     theme: root.theme
                     name: "update"
@@ -164,17 +144,17 @@ KeyPanel {
                     spacing: 4
 
                     KeyText {
-                        visible: row.waiting
+                        visible: row.modelData.asks !== ""
                         height: 28
                         verticalAlignment: Text.AlignVCenter
                         tokens: root.tokens
-                        text: root.tr("Press the new keys")
+                        text: row.modelData.asks
                         color: root.theme.accent
                         px: 11
                     }
 
                     Repeater {
-                        model: row.heading || row.waiting ? [] : row.modelData.keys.length > 0 ? row.modelData.keys : ["–"]
+                        model: row.modelData.keys
 
                         Rectangle {
                             id: cap

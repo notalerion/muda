@@ -41,6 +41,8 @@ Scope {
     property var lights: []
     // { modes, mode, own: more than the power mode, curves: modes that have one, points, floor, fans: [{ name, rpm }], temps: [{ name, degrees }] }
     property var fans: ({ modes: [], mode: "", own: false, curves: [], points: 0, floor: [], fans: [], temps: [] })
+    readonly property string fanModes: root.fans.modes.join("\n")
+    readonly property var fanChoices: root.fanModes.split("\n").filter(Boolean).map(m => ({ text: root.modeNames[m], value: m }))
 
     // What the user chose. curves: { mode: { fan: [[degrees, percent]] } }
     readonly property alias stored: file.stored

@@ -16,14 +16,11 @@ PanelView {
     property bool open: false
 
     property int filter: 0
-    property int sel: 0
     property string ask: ""
     property int choice: 0
 
     readonly property real t: way.progress
     readonly property var past: root.services.clipboard
-    readonly property bool keeps: root.past.available && root.past.enabled
-    readonly property string query: search.text
     readonly property var filters: ["all", "text", "links", "images"]
     readonly property var signs: ({
         code: "\u{F0169}", text: "\u{F09A8}", link: "\u{F0337}", image: "\u{F02E9}", color: "\u{F03D8}", file: "\u{F0214}"
@@ -32,21 +29,17 @@ PanelView {
         code: root.tr("code"), text: root.tr("text"), link: root.tr("link"), image: root.tr("image"), color: root.tr("color"), file: root.tr("file")
     })
 
-    readonly property var entries: Array.from(root.keeps && root.visible ? root.past.items : []).map(e => Object.assign({
+    readonly property var entries: (history.usable && root.visible ? root.past.items : []).map(e => Object.assign({
         type: e.kind === "image" ? "image" : root.kind(e.text),
         preview: e.kind === "image" ? e.size || root.tr("Picture") : e.text.replace(/\s+/g, " ").trim(),
-        about: [e.format, e.bytes >= 1024 ? root.weight(e.bytes) : ""].filter(Boolean).join(" · ")
+        about: [e.format, e.bytes >= 1024 ? Size.words(e.bytes) : ""].filter(Boolean).join(" · ")
     }, e))
-    readonly property var view: Find.find(root.entries.filter(e => root.filter === 0 || root.filter === 2 && e.type === "link" || root.filter === 3 && e.type === "image"
-        || root.filter === 1 && e.type !== "link" && e.type !== "image"), root.query, e => e.text)
-    readonly property var cur: root.view[root.sel] ?? null
-
     readonly property var choices: root.ask === "clear" ? [
         { text: root.tr("cancel"), run: () => root.ask = "" },
         { text: root.tr("clear all"), run: () => { root.ask = ""; root.past.clear(); } }
     ] : [
         { text: root.past.paused ? root.tr("resume") : root.tr("pause"), run: () => { root.ask = ""; root.past.paused = !root.past.paused; } },
-        ...(root.entries.some(e => !e.pinned) ? [{ text: root.tr("clear all"), run: () => { root.choice = 0; root.ask = "clear"; } }] : [])
+        ...(history.clearable ? [{ text: root.tr("clear all"), run: () => { root.choice = 0; root.ask = "clear"; } }] : [])
     ]
 
     function tr(text: string): string {
@@ -64,10 +57,6 @@ PanelView {
         return /[{};]|^(sudo|git|cd|qs|hyprctl|pacman|paru|yay|npm|cargo|systemctl|sh|bash|curl) /.test(t) ? "code" : "text";
     }
 
-    function weight(bytes: real): string {
-        return bytes < 1048576 ? `${Math.ceil(bytes / 1024)} KiB` : `${(bytes / 1048576).toFixed(1)} MiB`;
-    }
-
     function fromWeb(text: string): string {
         const s = text.trim();
         return s.length === 9 ? "#" + s.slice(7) + s.slice(1, 7) : s;
@@ -77,47 +66,30 @@ PanelView {
         root.closeRequested();
     }
 
-    function move(by: int): void {
-        if (root.view.length)
-            root.sel = Math.max(0, Math.min(root.sel + by, root.view.length - 1));
-    }
-
-    function fire(): void {
-        if (!root.open || !root.cur)
-            return;
-        const key = root.cur.key;
-        root.close();
-        root.past.paste(key);
-    }
-
-    function hold(): void {
-        if (root.cur)
-            root.past.setPinned(root.cur.key, !root.cur.pinned);
-    }
-
-    function burn(): void {
-        if (root.cur && !root.cur.pinned)
-            root.past.remove(root.cur.key);
-    }
-
-    Component.onCompleted: root.past.hold(true)
-    Component.onDestruction: root.past?.hold(false)
-
     motion: way
     firstFocus: search.input
     onOpening: {
         const place = root.past.takePlace();
         search.text = "";
         root.filter = 0;
-        root.sel = 0;
         root.choice = 0;
         root.ask = place?.menu ? "menu" : "";
-        root.past.refresh();
+        history.start();
     }
-    onQueryChanged: root.sel = 0
-    onFilterChanged: root.sel = 0
-    onViewChanged: root.sel = Math.max(0, Math.min(root.sel, root.view.length - 1))
-    onSelChanged: rows.positionViewAtIndex(root.sel, ListView.Contain)
+    onFilterChanged: history.at = 0
+
+    ClipboardChoice {
+        id: history
+
+        past: root.past
+        open: root.open
+        list: rows
+        entries: root.entries
+        typed: search.text
+        pinnedStay: true
+        fits: e => root.filter === 0 || root.filter === (e.type === "link" ? 2 : e.type === "image" ? 3 : 1)
+        onDone: root.close()
+    }
 
     PanelMotion {
         id: way
@@ -186,31 +158,17 @@ PanelView {
                         root.choice = (root.choice + 1) % n;
                     else if (root.ask && [Qt.Key_Left, Qt.Key_Backtab].includes(key))
                         root.choice = (root.choice + n - 1) % n;
-                    else if (key === Qt.Key_Escape)
-                        root.close();
-                    else if (enter && !root.keeps && root.past.available)
-                        root.past.setEnabled(true);
-                    else if (enter)
-                        root.fire();
                     else if (key === Qt.Key_Tab)
                         root.filter = (root.filter + 1) % 4;
                     else if (key === Qt.Key_Backtab)
                         root.filter = (root.filter + 3) % 4;
-                    else if (key === Qt.Key_Down || ctrl && key === Qt.Key_J)
-                        root.move(1);
-                    else if (key === Qt.Key_Up || ctrl && key === Qt.Key_K)
-                        root.move(-1);
-                    else if (key === Qt.Key_PageDown || key === Qt.Key_PageUp)
-                        root.move(key === Qt.Key_PageDown ? 6 : -6);
-                    else if (ctrl && key === Qt.Key_P)
-                        root.hold();
-                    else if (root.keeps && (key === Qt.Key_Menu || ctrl && key === Qt.Key_M)) {
+                    else if (history.usable && (key === Qt.Key_Menu || ctrl && key === Qt.Key_M)) {
                         root.choice = 0;
                         root.ask = "menu";
-                    } else if (key === Qt.Key_Delete && !ctrl)
-                        root.burn();
-                    else
+                    } else {
+                        history.press(event);
                         return;
+                    }
                     event.accepted = true;
                 }
             }
@@ -230,14 +188,14 @@ PanelView {
 
                     Num {
                         anchors.baseline: unit.baseline
-                        text: root.view.length
+                        text: history.view.length
                         font.pixelSize: 34
                     }
 
                     Lb {
                         id: unit
 
-                        text: root.past.paused ? root.tr("paused") : root.view.length === 1 ? root.tr("entry") : root.tr("entries")
+                        text: root.past.paused ? root.tr("paused") : history.view.length === 1 ? root.tr("entry") : root.tr("entries")
                     }
                 }
 
@@ -256,7 +214,7 @@ PanelView {
                     id: tools
 
                     anchors { right: parent.right; verticalCenter: parent.verticalCenter }
-                    visible: root.keeps
+                    visible: history.usable
 
                     Repeater {
                         model: root.choices
@@ -281,10 +239,7 @@ PanelView {
                 clip: true
                 spacing: 4
                 boundsBehavior: Flickable.StopAtBounds
-                model: ScriptModel {
-                    objectProp: "key"
-                    values: root.view
-                }
+                model: history.model
                 delegate: Entry {}
             }
 
@@ -301,25 +256,25 @@ PanelView {
                     anchors { left: parent.left; leftMargin: 30; right: acts.left; rightMargin: 8 }
                     y: 30
                     elide: Text.ElideRight
-                    text: root.cur ? `${root.words[root.cur.type]} · ${root.sel + 1} / ${root.view.length}` : ""
+                    text: history.current ? `${root.words[history.current.type]} · ${history.at + 1} / ${history.view.length}` : ""
                 }
 
                 Row {
                     id: acts
 
                     anchors { right: parent.right; rightMargin: 18; verticalCenter: kindLb.verticalCenter }
-                    visible: root.cur !== null
+                    visible: history.current !== null
 
                     Chip {
-                        text: root.cur?.pinned ? root.tr("pinned") : root.tr("pin")
-                        on: root.cur?.pinned ?? false
-                        onTapped: root.hold()
+                        text: history.current?.pinned ? root.tr("pinned") : root.tr("pin")
+                        on: history.current?.pinned ?? false
+                        onTapped: history.pin(history.current)
                     }
 
                     Chip {
-                        visible: !(root.cur?.pinned ?? true)
+                        visible: !(history.current?.pinned ?? true)
                         text: root.tr("delete")
-                        onTapped: root.burn()
+                        onTapped: history.remove(history.current)
                     }
                 }
 
@@ -327,7 +282,7 @@ PanelView {
                     anchors { left: parent.left; right: parent.right; top: kindLb.bottom; bottom: parent.bottom; margins: 30; topMargin: 26 }
                     clip: true
                     active: root.visible
-                    sourceComponent: root.cur ? ({ text: textPart, code: codePart, link: linkPart, color: colorPart, image: imagePart, file: filePart })[root.cur.type] : emptyPart
+                    sourceComponent: history.current ? ({ text: textPart, code: codePart, link: linkPart, color: colorPart, image: imagePart, file: filePart })[history.current.type] : emptyPart
                 }
             }
 
@@ -345,7 +300,7 @@ PanelView {
         required property var modelData
         required property int index
         readonly property string type: row.modelData.type
-        readonly property bool on: root.sel === row.index
+        readonly property bool on: history.at === row.index
 
         width: rows.width
         height: 64
@@ -357,13 +312,13 @@ PanelView {
             radius: row.radius
             onTapped: {
                 if (row.on)
-                    root.fire();
+                    history.paste(row.modelData);
                 else
-                    root.sel = row.index;
+                    history.at = row.index;
             }
             onMenu: {
-                root.sel = row.index;
-                root.hold();
+                history.at = row.index;
+                history.pin(row.modelData);
             }
         }
 
@@ -447,7 +402,7 @@ PanelView {
         id: textPart
 
         Text {
-            text: root.cur?.text ?? ""
+            text: history.current?.text ?? ""
             textFormat: Text.PlainText
             wrapMode: Text.Wrap
             elide: Text.ElideRight
@@ -461,7 +416,7 @@ PanelView {
         id: codePart
 
         Text {
-            text: root.cur?.text ?? ""
+            text: history.current?.text ?? ""
             textFormat: Text.PlainText
             wrapMode: Text.Wrap
             elide: Text.ElideRight
@@ -481,7 +436,7 @@ PanelView {
                 width: parent.width
                 elide: Text.ElideRight
                 textFormat: Text.PlainText
-                text: root.cur?.text.match(/^\w+:\/\/([^\/?#]+)/)?.[1] ?? root.cur?.text ?? ""
+                text: history.current?.text.match(/^\w+:\/\/([^\/?#]+)/)?.[1] ?? history.current?.text ?? ""
                 font { family: Theme.ui; pixelSize: 44; weight: Font.Medium; letterSpacing: -0.88 }
                 color: Theme.fg
             }
@@ -496,7 +451,7 @@ PanelView {
         Column {
             id: colour
 
-            readonly property color c: root.cur?.type === "color" ? root.fromWeb(root.cur.text) : "transparent"
+            readonly property color c: history.current?.type === "color" ? root.fromWeb(history.current.text) : "transparent"
 
             spacing: 28
 
@@ -509,7 +464,7 @@ PanelView {
             }
 
             Num {
-                text: root.cur?.text.trim().toUpperCase() ?? ""
+                text: history.current?.text.trim().toUpperCase() ?? ""
                 font.pixelSize: 64
             }
 
@@ -528,7 +483,7 @@ PanelView {
             Image {
                 width: parent.width
                 height: Math.max(1, parent.height - dims.height - parent.spacing)
-                source: width > 0 && root.cur?.picture ? Theme.url(root.cur.picture) : ""
+                source: width > 0 && history.current?.picture ? Theme.url(history.current.picture) : ""
                 sourceSize: Qt.size(Math.max(1, width), Math.max(1, height))
                 cache: false
                 fillMode: Image.PreserveAspectFit
@@ -546,14 +501,14 @@ PanelView {
                 Num {
                     anchors.baseline: about.baseline
                     visible: text !== ""
-                    text: root.cur?.size ?? ""
+                    text: history.current?.size ?? ""
                     font.pixelSize: 34
                 }
 
                 Lb {
                     id: about
 
-                    text: root.cur?.about ?? ""
+                    text: history.current?.about ?? ""
                 }
             }
         }
@@ -582,7 +537,7 @@ PanelView {
                 width: parent.width
                 elide: Text.ElideRight
                 textFormat: Text.PlainText
-                text: root.cur?.text.trim().replace(/\/$/, "").split("/").pop() ?? ""
+                text: history.current?.text.trim().replace(/\/$/, "").split("/").pop() ?? ""
                 font { family: Theme.ui; pixelSize: 34; weight: Font.Medium; letterSpacing: -0.68 }
                 color: Theme.fg
             }
@@ -610,17 +565,17 @@ PanelView {
                     width: parent.width
                     horizontalAlignment: Text.AlignHCenter
                     wrapMode: Text.WordWrap
-                    text: !root.past.available ? root.tr("The programs cliphist and wl-clipboard are missing")
-                        : !root.past.enabled ? root.tr("Clipboard history is off")
-                        : root.past.error ? root.past.error
-                        : root.entries.length ? root.tr("no matches")
-                        : root.past.busy ? root.tr("reading")
+                    text: history.lacking === "programs" ? root.tr("The programs cliphist and wl-clipboard are missing")
+                        : history.lacking === "off" ? root.tr("Clipboard history is off")
+                        : history.lacking === "failed" ? root.past.error
+                        : history.lacking === "unmatched" ? root.tr("no matches")
+                        : history.lacking === "reading" ? root.tr("reading")
                         : root.tr("clipboard is empty")
                 }
 
                 Chip {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    visible: root.past.available && !root.past.enabled
+                    visible: history.lacking === "off"
                     text: root.tr("turn on")
                     on: true
                     onTapped: root.past.setEnabled(true)
@@ -635,7 +590,7 @@ PanelView {
         wrapMode: Text.WrapAnywhere
         maximumLineCount: 8
         elide: Text.ElideRight
-        text: root.cur?.text.trim() ?? ""
+        text: history.current?.text.trim() ?? ""
         font { family: Theme.mono; pixelSize: 14 }
         lineHeight: 1.5
         color: Theme.grey

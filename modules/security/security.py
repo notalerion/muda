@@ -6,7 +6,7 @@
   security.py mode NAME                  unprotected | normal | private | strict | one of the user's
   security.py keep | back                the last change stays, or is undone
   security.py system KEY VALUE           one setting of the computer: on, off or a word
-  security.py trust on|off               the network of this moment is a home network
+  security.py trust on|off [ASKED]       home networks or not: those the person was asked about, as status and network name them; else all of this moment
   security.py ports                      home networks reach what is on now, and no longer what is off
   security.py open ID [ADDRESS...]       an app the way the mode says
   security.py link ADDRESS...            the browser that belongs to the app it came from
@@ -23,7 +23,7 @@
   security.py cut camera|microphone|screen
   security.py vault create|open|close    the password on stdin
   security.py panic | calm
-  security.py network                    after the network changed: { unknown, name }
+  security.py network                    after the network changed: { unknown, name, asked }
 
 Every answer is one line of JSON. An error is a word that the service translates, or the text of the program.
 """
@@ -31,12 +31,15 @@ Every answer is one line of JSON. An error is a word that the service translates
 import json
 import os
 import re
+import select
 import shutil
 import signal
 import subprocess
 import sys
 import tempfile
 import time
+from concurrent.futures import ThreadPoolExecutor
+from functools import cache
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -72,8 +75,15 @@ def run(*args, feed=None, wait=20, env=None):
         return done.returncode, done.stdout.strip(), done.stderr.strip()
     except FileNotFoundError:
         return 127, "", "missing"
-    except (OSError, subprocess.TimeoutExpired) as e:
+    except subprocess.TimeoutExpired:
+        return 124, "", "slow"
+    except OSError as e:
         return 1, "", str(e)
+
+
+def active(whose, *units):
+    """{ unit: is it on }, empty when systemd gives no answer"""
+    return dict(zip(units, (word == "active" for word in run("systemctl", whose, "is-active", *units)[1].splitlines())))
 
 
 def read(path, other):
@@ -88,6 +98,7 @@ def mine():
     return {**START, **MINE.read()}
 
 
+@cache
 def modes():
     shipped = read(HERE / "modes.json", {}).get("modes", {})
     return {**shipped, **read(CONFIG / "security-modes.json", {}).get("modes", {})}
@@ -187,19 +198,16 @@ def set_mode(name):
     before, c["mode"] = c["mode"], name
     c["was"] = before if net().get("until") else None
     if mode.get("sharing", True):
-        for unit in c["stopped"]:
-            run("systemctl", "--user", "start", unit)
+        if c["stopped"]:
+            run("systemctl", "--user", "start", *c["stopped"])
         c["stopped"] = []
     else:
-        c["stopped"] = [u for u in SHARING if run("systemctl", "--user", "is-active", u)[1] == "active"] or c["stopped"]
-        for unit in SHARING:
-            run("systemctl", "--user", "stop", unit)
+        c["stopped"] = [u for u, on in active("--user", *SHARING).items() if on] or c["stopped"]
+        run("systemctl", "--user", "stop", *SHARING)
         run("pkill", "-u", str(os.getuid()), "-x", "kdeconnectd")
     MINE.write(c)
     # Only what was started from here; a window that the user opened another way is theirs
-    for a in table(c):
-        if a["kind"] == "browser" and "only" in mode and a["id"] not in mode["only"]:
-            close(a["id"])
+    close(*(a["id"] for a in table(c) if a["kind"] == "browser" and "only" in mode and a["id"] not in mode["only"]))
 
 
 def settle(verb):
@@ -265,13 +273,29 @@ def in_tunnel(name, command, env):
     return ["pkexec", NET, "run", name, *(x for k in keep for x in ("--env", f"{k}={env[k]}")), "--cwd", str(HOME), "--", *command]
 
 
-def scopes(ident):
-    out = run("systemctl", "--user", "list-units", "--type=scope", "--no-legend", "--plain", f"muda-app-{ident}-*.scope")[1]
-    return [line.split()[0] for line in out.splitlines() if re.fullmatch(rf"muda-app-{re.escape(ident)}-\d+\.scope", line.split()[0])]
+def scopes():
+    """{ app: its running scopes }"""
+    found = {}
+    for line in run("systemctl", "--user", "list-units", "--type=scope", "--no-legend", "--plain", "muda-app-*.scope")[1].splitlines():
+        hit = re.fullmatch(r"muda-app-(.+)-\d+\.scope", line.split()[0])
+        if hit:
+            found.setdefault(hit[1], []).append(hit[0])
+    return found
 
 
 def say(title, text):
     run("notify-send", "-a", "Muda", "-i", "security-high", title, text)
+
+
+def become(command, env):
+    """Nothing to clear up behind the app: this process turns into it and Python does not wait"""
+    os.chdir(HOME)
+    with open(os.devnull, "r+b") as nothing:
+        for stream in (0, 1, 2):
+            os.dup2(nothing.fileno(), stream)
+    for number in (signal.SIGPIPE, signal.SIGXFSZ):
+        signal.signal(number, signal.SIG_DFL)
+    os.execvpe(command[0], command, env)
 
 
 def open_app(ident, addresses, via=None):
@@ -314,9 +338,11 @@ def open_app(ident, addresses, via=None):
     if tunnel:
         command = in_tunnel(tunnel, command, env)
     unit = f"muda-app-{ident}-{os.getpid()}"
+    start = ["systemd-run", "--user", "--scope", "--quiet", "--collect", f"--unit={unit}", "--", *command]
+    if not folder and not tunnel:
+        become(start, env)
     try:
-        subprocess.run(["systemd-run", "--user", "--scope", "--quiet", "--collect", f"--unit={unit}", "--", *command], env=env, cwd=HOME,
-                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.run(start, env=env, cwd=HOME, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     finally:
         if folder:
             # The browser may write for a moment after its window is gone
@@ -337,12 +363,13 @@ def link(addresses):
     open_app(mode.get("links", "daily"), addresses)
 
 
-def close(ident):
+def close(*idents):
     c = mine()
-    prog = program(by_id(c, ident))
-    units = scopes(ident)
+    apps, running = [by_id(c, i) for i in idents], scopes()
+    units = [u for a in apps for u in running.get(a["id"], [])]
     if units:
         run("systemctl", "--user", "stop", *units)
+    for prog in (program(a) for a in apps if a["id"] in running):
         if prog and prog[0] == "flatpak":
             run("flatpak", "kill", prog[1])
 
@@ -456,13 +483,25 @@ def connections():
     return [(r[0], ":".join(r[2:]).replace("\\", "")) for r in rows if len(r) > 2 and r[1] in ("802-3-ethernet", "802-11-wireless")]
 
 
-def trust(on):
+def names_of(networks):
+    return ", ".join(name for _, name in networks)
+
+
+def ids_of(networks):
+    return ",".join(uuid for uuid, _ in networks)
+
+
+def trust(on, asked=None):
     n, c = net(), mine()
     if not n:
         raise Problem("setup")
     now = {u for u, _ in connections()}
     if not now:
         raise Problem("offline")
+    if asked is not None:
+        if not set(asked.split(",")) <= now:
+            raise Problem("moved")
+        now = set(asked.split(","))
     for u in now:
         c["known"][u] = "home" if on else "other"
     MINE.write(c)
@@ -480,7 +519,7 @@ def network():
     if c["auto"] and any(c["known"].get(u) != "home" for u, _ in now) and c["mode"] == "normal":
         set_mode("private")
         raised = True
-    return {"unknown": bool(unknown), "name": unknown[0][1] if unknown else now[0][1] if now else "", "raised": raised, "home": bool(now) and all(c["known"].get(u) == "home" for u, _ in now)}
+    return {"unknown": bool(unknown), "name": names_of(unknown or now), "asked": ids_of(unknown), "raised": raised, "home": bool(now) and all(c["known"].get(u) == "home" for u, _ in now)}
 
 
 def tunnel_add(name, file):
@@ -513,27 +552,26 @@ def tunnel_free():
 
 
 def sign_in(minutes):
-    """The page of a hotel in a browser of its own, which alone goes out directly for some minutes."""
+    """The page of a hotel in a browser of its own, which alone goes out directly for some minutes.
+    It says where it is and waits for the way out; without one it never starts."""
     prog = program({"run": [["librewolf"], ["firefox"], ["chromium"]]})
     if not prog:
         raise Problem("missing:LibreWolf")
     RUNTIME.mkdir(mode=0o700, exist_ok=True)
     folder = profile(Path(tempfile.mkdtemp(prefix="portal-", dir=RUNTIME)), "once")
     unit = f"muda-portal-{os.getpid()}.scope"
-    # It waits for the way out before it starts
-    ready = folder / "ready"
     where = ["--profile", str(folder), "--no-remote", "--name", "muda-portal"] if prog[0] in FIREFOX else [f"--user-data-dir={folder}"]
     browser = subprocess.Popen(["systemd-run", "--user", "--scope", "--quiet", "--collect", f"--unit={unit}", "--", "sh", "-c",
-                                'while [ ! -e "$1" ]; do sleep 0.2; done; shift; exec "$@"', "sh", str(ready), *prog, *where, "http://neverssl.com"],
-                               start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                                'read -r way </proc/self/cgroup; echo "${way#0::}"; read -r _ || exit 1; exec "$@" </dev/null >/dev/null',
+                                "sh", *prog, *where, "http://neverssl.com"],
+                               start_new_session=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
     try:
-        for _ in range(25):
-            group = run("systemctl", "--user", "show", "-p", "ControlGroup", "--value", unit)[1]
-            if group:
-                break
-            time.sleep(0.2)
+        group = browser.stdout.readline().strip() if select.select([browser.stdout], [], [], 20)[0] else ""
+        if not group:
+            raise Problem("No answer")
         ask("portal", str(minutes), group)
-        ready.touch()
+        browser.stdin.write("\n")
+        browser.stdin.close()
         print(json.dumps({"ok": True, "opened": True}), flush=True)
         browser.wait()
     finally:
@@ -562,34 +600,49 @@ def leaktest(name):
     if not NAME.fullmatch(name):
         raise Problem("name")
     ask("run", name, "--", "/usr/bin/true")
-    from concurrent.futures import ThreadPoolExecutor
-    with ThreadPoolExecutor() as pool:
-        direct, inside = pool.map(seen, ([], ["pkexec", NET, "run", name, "--"]))
-    run("pkexec", NET, "release", name)
+    try:
+        with ThreadPoolExecutor() as pool:
+            direct, inside = pool.map(seen, ([], ["pkexec", NET, "run", name, "--"]))
+    finally:
+        run("pkexec", NET, "release", name)
     whole = n["state"]["everything"] == name
     verdict = "unknown" if not inside["ip"] else "good" if whole else "leak" if direct["ip"] == inside["ip"] else "dns" if direct["dns"] and direct["dns"] == inside["dns"] else "good"
     return {"tunnel": name, "direct": direct, "inside": inside, "verdict": verdict}
 
 
+def ufw_enabled():
+    """Its service runs also when it is switched off"""
+    return re.search(r"^ENABLED=yes", hooks.read(Path("/etc/ufw/ufw.conf")), re.M | re.I) is not None
+
+
 def check():
-    """[{ id, good (true, false, null: only to know), detail }]"""
+    """[{ id, good (true, false, null: only to know, or could not be read), detail }]"""
     n, out = net(), []
 
     def tell(ident, good, detail=""):
         out.append({"id": ident, "good": good, "detail": detail})
 
-    state = n.get("state", {})
-    other = next((u for u in ("ufw", "firewalld") if run("systemctl", "is-active", u)[1] == "active"), "")
+    with ThreadPoolExecutor() as pool:
+        services = pool.submit(active, "--system", "ufw", "firewalld", "sshd", "opensnitchd")
+        waiting = pool.submit(run, "ss", "-Hltunp")
+        drives = pool.submit(run, "lsblk", "-J", "-o", "NAME,TYPE,MOUNTPOINTS")
+        lookup = pool.submit(run, "resolvectl", "status")
+        audit = pool.submit(run, "arch-audit", "-qu", wait=30) if shutil.which("arch-audit") else None
+
+    state, units = n.get("state", {}), services.result()
+    other = "ufw" if units.get("ufw") and ufw_enabled() else "firewalld" if units.get("firewalld") else ""
     ours = bool(state.get("firewall") and n.get("holds"))
-    tell("firewall", ours or bool(other), "" if ours else other)
+    guarded = ours or bool(other)
+    tell("firewall", True if guarded else False if units else None, "" if ours else other)
+    code, rows, _ = waiting.result()
     heard = {}
-    for row in run("ss", "-Hltunp")[1].splitlines():
+    for row in rows.splitlines():
         f = row.split()
         where, _, port = f[4].rpartition(":")
         if not re.match(r"127\.|\[::1\]|.*%lo$", where):
             who = re.search(r'\(\("([^"]+)"', row)
             heard[f"{port}/{f[0]}"] = who[1] if who else ""
-    tell("ports", ours or bool(other) or not heard, ", ".join(f"{k} {v}".strip() for k, v in sorted(heard.items(), key=lambda x: int(x[0].split("/")[0]) if x[0][0].isdigit() else 0)[:12]))
+    tell("ports", None if code else guarded or not heard, ", ".join(f"{k} {v}".strip() for k, v in sorted(heard.items(), key=lambda x: int(x[0].split("/")[0]) if x[0][0].isdigit() else 0)[:12]))
 
     def crypt(tree, inside=False):
         for d in tree:
@@ -602,7 +655,7 @@ def check():
         return None
 
     try:
-        disk = crypt(json.loads(run("lsblk", "-J", "-o", "NAME,TYPE,MOUNTPOINTS")[1])["blockdevices"])
+        disk = crypt(json.loads(drives.result()[1])["blockdevices"])
     except (ValueError, KeyError):
         disk = None
     tell("disk", disk)
@@ -611,15 +664,16 @@ def check():
         tell("boot", None if efi is None else efi.read_bytes()[-1] == 1)
     except OSError:
         tell("boot", None)
-    if shutil.which("arch-audit"):
-        code, holes, _ = run("arch-audit", "-qu", wait=30)
+    if audit:
+        code, holes, _ = audit.result()
         tell("holes", None if code else holes == "", ", ".join(holes.split()[:12]))
     tell("restart", Path("/usr/lib/modules", os.uname().release).is_dir())
-    if run("systemctl", "is-active", "sshd")[1] == "active":
+    if units.get("sshd"):
         tell("ssh", None)
-    if run("systemctl", "is-active", "opensnitchd")[1] == "active":
+    if units.get("opensnitchd"):
         tell("watch", True, "OpenSnitch")
-    tell("dns", bool(state.get("dns")) or "+DNSOverTLS" in run("resolvectl", "status")[1], state.get("dns", ""))
+    code, names, _ = lookup.result()
+    tell("dns", True if state.get("dns") or "+DNSOverTLS" in names else None if code else False, state.get("dns", ""))
     return out
 
 
@@ -639,18 +693,15 @@ def clean(files):
 
 
 def cut(kind):
-    """Ends the running recordings of one kind; the program may ask again."""
+    """Ends the running recordings of one kind, sorted as the light in the bar sorts them; the program may ask again."""
+    sys.path.append(str(HERE.parents[1] / "shell" / "profiles" / "services"))
+    from privacy import recorders
     try:
-        nodes = json.loads(run("pw-dump")[1])
+        found = {number for number, what, _ in recorders(json.loads(run("pw-dump")[1])) if what == kind}
     except ValueError:
-        raise Problem("missing:pipewire")
-    for node in nodes:
-        info = node.get("info") or {}
-        props = info.get("props") or {}
-        if node.get("type") != "PipeWire:Interface:Node" or info.get("state") != "running":
-            continue
-        if props.get("media.class") == ("Stream/Input/Audio" if kind == "microphone" else "Stream/Input/Video"):
-            run("pw-cli", "destroy", str(int(node["id"])))
+        raise Problem("missing:pipewire") from None
+    for number in found:
+        run("pw-cli", "destroy", str(int(number)))
 
 
 def vault(verb):
@@ -681,16 +732,21 @@ def vault(verb):
 
 
 def panic():
-    run("nmcli", "networking", "off")
+    """Everything is tried; the worst of what did not work is said at the end."""
+    offline = run("nmcli", "networking", "off")[0] == 0
     c = mine()
-    for a in table(c):
-        if a["id"] != "daily" and a["kind"] != "web":
-            close(a["id"])
+    close(*(a["id"] for a in table(c) if a["id"] != "daily" and a["kind"] != "web"))
     run("wl-copy", "--clear")
-    try:
-        vault("close")
-    except Problem:
-        pass
+    stuck = None
+    if os.path.ismount(OPENED):
+        try:
+            vault("close")
+        except Problem as p:
+            stuck = p
+    if not offline:
+        raise Problem("online")
+    if stuck:
+        raise stuck
 
 
 # ---- Answers ----
@@ -704,8 +760,7 @@ def status():
         c["was"] = None
         MINE.write(c)
     mode = all_modes.get(c["mode"], {})
-    apps = []
-    listed = run("systemctl", "--user", "list-units", "--type=scope", "--no-legend", "--plain", "muda-app-*.scope")[1]
+    apps, running = [], scopes()
     for a in table(c):
         base = by_id(c, a["in"]) if a["kind"] == "web" else a
         lacks = False
@@ -717,14 +772,14 @@ def status():
         apps.append({"id": a["id"], "name": a["name"], "kind": a["kind"], "present": program(base) is not None, "tunnel": base.get("tunnel", ""), "goes": goes, "lacks": lacks,
                      "isolated": base.get("run", [[""]])[0][0] == "flatpak", "camera": base.get("camera", True), "own": a["own"], "memory": a.get("home") == "memory",
                      "blocked": base["kind"] == "browser" and "only" in mode and base["id"] not in mode["only"],
-                     "running": re.search(rf"^muda-app-{re.escape(a['id'])}-\d+\.scope", listed, re.M) is not None})
+                     "running": a["id"] in running})
     now = connections()
     trusted = n.get("state", {}).get("trusted", [])
     wrong = differs(mode, n) if n else []
     return {"installed": bool(n), "outdated": bool(n) and n.get("version") != VERSION, "mode": c["mode"], "modes": list(all_modes), "wrong": wrong,
             "holds": n.get("holds", True) and not wrong, "net": n, "tunnel": first_tunnel(c, n) if n else "", "apps": apps,
             "mailDirect": c["mailDirect"], "links": c["links"], "menu": c["menu"], "auto": c["auto"], "sharing": c["sharing"],
-            "network": now[0][1] if now else "", "home": bool(now) and all(u in trusted for u, _ in now),
+            "network": names_of(now), "asked": ids_of(now), "home": bool(now) and all(u in trusted for u, _ in now),
             "tools": {t: shutil.which(t) is not None for t in ("wgcf", "mat2", "gocryptfs")},
             "vault": "open" if os.path.ismount(OPENED) else "closed" if (VAULT / "gocryptfs.conf").exists() else "none"}
 
@@ -743,13 +798,15 @@ def main(args):
         return {}
     verbs = {
         "status": (0, status), "mode": (1, set_mode), "keep": (0, lambda: settle("keep")), "back": (0, lambda: settle("back")), "system": (2, system),
-        "trust": (1, lambda v: trust(v == "on")), "ports": (0, ports), "close": (1, close), "app": (3, set_app), "option": (2, option), "tunnel-add": (2, tunnel_add),
+        "ports": (0, ports), "close": (1, close), "app": (3, set_app), "option": (2, option), "tunnel-add": (2, tunnel_add),
         "tunnel-remove": (1, lambda t: ask("remove", t)), "tunnel-free": (0, tunnel_free), "portal": (1, lambda m: sign_in(int(m))), "check": (0, lambda: {"items": check()}),
         "panic": (0, panic), "calm": (0, lambda: run("nmcli", "networking", "on") and None), "network": (0, network),
         "refresh": (0, lambda: ask("status") and None),
     }
     if verb in verbs and len(rest) == verbs[verb][0]:
         return verbs[verb][1](*rest) or {}
+    if verb == "trust" and len(rest) in (1, 2):
+        return trust(rest[0] == "on", *rest[1:]) or {}
     if verb == "add" and len(rest) == 2 and rest[0] in ("mail", "browser"):
         return add(*rest) or {}
     if verb == "forget" and len(rest) == 1:
@@ -777,7 +834,7 @@ if __name__ == "__main__":
         said = {"ok": True, **main(sys.argv[1:])}
     except Problem as p:
         said = {"ok": False, "error": str(p)}
-    except (OSError, ValueError, KeyError) as e:
+    except (OSError, ValueError, LookupError) as e:
         said = {"ok": False, "error": f"{type(e).__name__}: {e}"}
     print(json.dumps(said))
     sys.exit(0 if said["ok"] else 1)

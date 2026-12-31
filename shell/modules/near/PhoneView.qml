@@ -2,6 +2,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import qs.pieces
 import Caelestia.I18n
 import qs.modules.look
 import qs.modules.nexus
@@ -73,7 +74,10 @@ Item {
                 onClicked: root.near.openWall()
             }
             Repeater {
-                model: root.near.others
+                model: KeyedRows {
+                    objectProp: "id"
+                    rows: root.near.others
+                }
 
                 Pairing {}
             }
@@ -188,7 +192,10 @@ Item {
                 spacing: 6
 
                 Repeater {
-                    model: root.near.paired
+                    model: KeyedRows {
+                        objectProp: "id"
+                        rows: root.near.paired
+                    }
 
                     LookButton {
                         required property var modelData
@@ -284,7 +291,7 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
 
                 Repeater {
-                    model: [["previous", "skip_previous"], ["play", root.phone?.media?.playing ? "pause" : "play_arrow"], ["next", "skip_next"]]
+                    model: [["previous", "skip_previous"], ["play", "play_arrow"], ["next", "skip_next"]]
 
                     Rectangle {
                         id: key
@@ -298,7 +305,7 @@ Item {
 
                         LookIcon {
                             anchors.centerIn: parent
-                            name: key.modelData[1]
+                            name: key.modelData[0] === "play" && root.phone?.media?.playing ? "pause" : key.modelData[1]
                         }
                         MouseArea {
                             id: keyArea
@@ -350,7 +357,10 @@ Item {
             width: parent.width
             clip: true
             spacing: 8
-            model: root.phone?.notes ?? []
+            model: KeyedRows {
+                objectProp: "id"
+                rows: root.phone?.notes ?? []
+            }
 
             delegate: Rectangle {
                 id: note

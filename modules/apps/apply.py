@@ -182,26 +182,20 @@ def put_chosen_first(merged: dict[str, dict[str, Any]], choice: dict[str, Any] |
 
 
 def load_effective_roles(
-    style: str, fallback: str | None, styles_dir: Path, muda_config: Path, extra_settings: dict[str, Any] | None
+    styles: list[str], styles_dir: Path, muda_config: Path, extra_settings: dict[str, Any] | None
 ) -> tuple[dict[str, dict[str, Any]], bool]:
     """What each role is called, of the style, its parent and the user; and whether there was any list"""
-    styles: list[str] = []
-    if fallback and hooks.is_safe_name(fallback):
-        styles.append(fallback)
-    if hooks.is_safe_name(style) and style not in styles:
-        styles.append(style)
-
     merged: dict[str, dict[str, Any]] = {}
     found_any = False
 
-    for st in styles:
+    for st in reversed(styles):
         data = hooks.read_json(styles_dir / f"{st}.json")
         if data is not None:
             found_any = True
             merge_overlay(merged, data)
 
     user_apps_dir = muda_config / "modules" / "apps"
-    for st in styles:
+    for st in reversed(styles):
         udata = hooks.read_json(user_apps_dir / "styles" / f"{st}.json")
         if udata is not None:
             found_any = True
@@ -396,7 +390,6 @@ def default_programs(app_ids: list[str]) -> str:
     return "[Default Applications]\n" + "\n".join(lines) + "\n" if lines else ""
 
 
-KITTY_THEMES = MODULE_ROOT.parent / "terminal" / "kitty" / "themes"
 
 
 def lay(path: Path, text: str) -> None:
@@ -410,12 +403,16 @@ def picture_folders(theme: Path, name: str) -> set[str]:
     return found | {"apps/scalable"}
 
 
-def lay_pictures(styles_dir: Path, style: str, icons_out: Path, search_dirs: list[Path]) -> bool:
-    """The pictures of styles/STYLE.json, "pictures": they lie over the free sets it names, for every program that asks
-    for an icon by its name. A picture is a file of styles/pictures or a path inside the set."""
-    pictures = (hooks.read_json(styles_dir / f"{style}.json") or {}).get("pictures")
-    if not pictures:
-        return False
+def lay_pictures(styles_dir: Path, styles: list[str], icons_out: Path, search_dirs: list[Path]) -> None:
+    """The pictures of styles/STYLE.json, "pictures", of the first style that has some: they lie over the free sets
+    it names, for every program that asks for an icon by its name. A picture is a file of styles/pictures or a path inside the set."""
+    def pictures_of(style: str) -> Any:
+        return (hooks.read_json(styles_dir / f"{style}.json") or {}).get("pictures")
+
+    style = hooks.first_with(styles, pictures_of)
+    if not style:
+        return
+    pictures = pictures_of(style)
     for set_name in pictures["sets"]:
         theme = next((d / "icons" / set_name for d in search_dirs if (d / "icons" / set_name / "index.theme").is_file()), None)
         if theme is None or (icons_out / set_name).is_symlink():  # a link leads into the private pictures of the user
@@ -428,22 +425,19 @@ def lay_pictures(styles_dir: Path, style: str, icons_out: Path, search_dirs: lis
                 out = icons_out / set_name / folder / f"{name}.svg"
                 out.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(source, out)
-    return True
 
 
-def write_konsole(stage_dir: Path, style: str, mode: str) -> None:
+def write_konsole(stage_dir: Path, styles: list[str], mode: str) -> None:
     """Colours, a profile and its place as default, all in our folder: a profile the user made
     the default in ~/.config/konsolerc wins. The colours are those of the kitty theme."""
-    source = KITTY_THEMES / f"{style}-light.conf"
-    if mode != "light" or not source.is_file():
-        source = KITTY_THEMES / f"{style}.conf"
-    if not source.is_file():
+    source = hooks.terminal_colours(styles, mode)
+    if source is None:
         return
     found = dict(re.findall(r"^(\w+)\s+#([0-9a-fA-F]{6})\s*$", source.read_text(encoding="utf-8"), re.M))
     if any(f"color{i}" not in found for i in range(16)) or not {"foreground", "background"} <= found.keys():
         return
-    windows = style == "windows"
-    parts = {"General": {"Description": "Muda", "Opacity": "1" if windows else "0.88"}}
+    look = hooks.profile_says(styles, "terminal")
+    parts = {"General": {"Description": "Muda", "Opacity": f"{look.get('opacity', 0.88):g}"}}
     for name, key in (("Background", "background"), ("Foreground", "foreground"), *((f"Color{i}", f"color{i}") for i in range(8))):
         bright = f"color{int(name[5:]) + 8}" if name.startswith("Color") else key
         for part, colour in ((name, key), (f"{name}Intense", bright)):
@@ -452,10 +446,11 @@ def write_konsole(stage_dir: Path, style: str, mode: str) -> None:
     folder.mkdir()
     lay(folder / "Muda.colorscheme", "\n".join(
         f"[{part}]\n" + "".join(f"{k}={v}\n" for k, v in values.items()) for part, values in parts.items()))
-    font = "Cascadia Mono" if windows else "JetBrainsMono Nerd Font"
+    fonts = look.get("font") or ["JetBrainsMono Nerd Font"]
+    font = hooks.installed_font(fonts, fonts[-1])
     lay(folder / "Muda.profile", (
         f"[Appearance]\nColorScheme=Muda\nFont={font},12,-1,5,400,0,0,0,0,0\n\n"
-        f"[Cursor Options]\nCursorShape=1\n\n[General]\nName=Muda\nParent=FALLBACK/\nTerminalMargin={8 if windows else 10}\n"))
+        f"[Cursor Options]\nCursorShape=1\n\n[General]\nName=Muda\nParent=FALLBACK/\nTerminalMargin={look.get('padding', 10)}\n"))
     config = stage_dir / "xdg-config"
     config.mkdir(exist_ok=True)
     lay(config / "konsolerc", (
@@ -483,13 +478,14 @@ def apply_style(
     if fallback is not None and fallback != "" and not hooks.is_safe_name(fallback):
         raise ValueError(f"invalid fallback style name: {fallback!r}")
 
+    worn = hooks.styles_of({"profile": style, "fallback": fallback})
     ddir = data_dir or hooks.xdg("DATA")
     mstate = muda_state or hooks.state_dir()
     apps_root = ddir / "muda" / "apps"
     hooks.owned(ddir, "muda", "apps")
 
     with hooks.locked(mstate / LOCK_FILENAME):
-        roles, found_any = load_effective_roles(style, fallback, styles_dir, muda_config or hooks.config_dir(), extra_settings)
+        roles, found_any = load_effective_roles(worn or ["default"], styles_dir, muda_config or hooks.config_dir(), extra_settings)
 
         # Style without any map -> undo cleanly, no error
         if not found_any:
@@ -577,52 +573,47 @@ def apply_style(
                     shutil.copy2(picture, stage_dir / "pixmaps" / f"{icon_name}.svg")
 
             # Expose private Windows icon/cursor and sound themes if present on this machine (never inside repo)
-            is_windows_family = style == "windows" or fallback == "windows"
+            user_styles = (muda_config or hooks.config_dir()) / "modules" / "apps" / "styles"
+            wears_private = any((hooks.read_json(folder / f"{name}.json") or {}).get("privatePictures") is True
+                                for name in worn for folder in (user_styles, styles_dir))
             private_icons_dir = ddir / "muda" / "private" / "windows-icons" / "icons"
             private_sounds_dir = ddir / "muda" / "private" / "windows-icons" / "sounds"
             has_private_assets = False
-            if is_windows_family and private_icons_dir.is_dir():
+            if wears_private and private_icons_dir.is_dir():
                 (stage_dir / "icons").mkdir()
                 for theme in sorted(private_icons_dir.iterdir()):
                     os.symlink(theme, stage_dir / "icons" / theme.name)
                 has_private_assets = True
-            for name in (style, fallback or ""):
-                if hooks.is_safe_name(name) and lay_pictures(styles_dir, name, stage_dir / "icons", search_dirs):
-                    break
-            if is_windows_family and private_sounds_dir.is_dir():
+            lay_pictures(styles_dir, worn, stage_dir / "icons", search_dirs)
+            if wears_private and private_sounds_dir.is_dir():
                 os.symlink(str(private_sounds_dir), stage_dir / "sounds")
                 has_private_assets = True
 
             # Expose per-style app layout config overlays (read-only reference copy, never touching ~/.config/<app>rc)
-            cfg_src = configs_dir / style
-            if not cfg_src.is_dir() and fallback:
-                cfg_src = configs_dir / fallback
-            if cfg_src.is_dir():
+            configured = hooks.first_with(worn, lambda name: (configs_dir / name).is_dir())
+            if configured:
+                cfg_src = configs_dir / configured
                 cfg_out = stage_dir / "xdg-config"
                 cfg_out.mkdir(parents=True, exist_ok=True)
                 for item in sorted(cfg_src.iterdir()):
                     if item.is_file() and not item.is_symlink():
                         shutil.copy2(item, cfg_out / item.name)
                 # What differs between dark and light: more groups for the same files
-                for item in sorted((configs_dir / f"{cfg_src.name}-{mode}").glob("*rc")):
+                for item in sorted((configs_dir / f"{configured}-{mode}").glob("*rc")):
                     with open(cfg_out / item.name, "a", encoding="utf-8") as out:
                         out.write("\n" + item.read_text(encoding="utf-8"))
                 layouts = configs_dir.parent / "kxmlgui"
                 if layouts.is_dir():
                     shutil.copytree(layouts, stage_dir / "kxmlgui5")
-                editor_theme = configs_dir.parent / "editor" / f"{cfg_src.name}-{mode}.theme"
+                editor_theme = configs_dir.parent / "editor" / f"{configured}-{mode}.theme"
                 if editor_theme.is_file():
                     themes_out = stage_dir / "org.kde.syntax-highlighting" / "themes"
                     themes_out.mkdir(parents=True)
                     shutil.copy2(editor_theme, themes_out / "muda.theme")
 
-            # "default" changes nothing; a style of the user has the palette of its parent
-            for name in (style, fallback or ""):
-                if name in ("windows", "nothing"):
-                    write_konsole(stage_dir, name, mode)
-                    break
+            write_konsole(stage_dir, worn, mode)
 
-            if not generated_ids and not has_private_assets and not cfg_src.is_dir():
+            if not generated_ids and not has_private_assets and not configured:
                 shutil.rmtree(stage_dir, ignore_errors=True)
                 reset_unlocked(ddir, mstate)
                 return {"active": style, "generated": 0, "desktopIds": [], "untouched": True}

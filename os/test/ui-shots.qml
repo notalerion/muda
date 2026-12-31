@@ -40,6 +40,7 @@ Window {
         recovery: "cbdefghi-jklnrtuv-bdfhjlru-cegiknvt-tvrnlkji-hgfedbcu-nrtbcdgk-ijuvfelh"
         percent: 64
         doing: "copy"
+        jobs: [{ id: "verify", text: "Checking the USB" }, { id: "disks", text: "Preparing the disk" }, { id: "copy", text: "Copying the system" }, { id: "drivers", text: "Drivers and programs for this PC" }, { id: "account", text: "Your account" }, { id: "start", text: "Start menu" }]
         reports: true
         told: ({ id: "1e7c60fa", sent: true, body: "{}" })
         fault: ({ text: "The USB is damaged. Make it again", changed: false, changes: "Nothing was changed. All disks are as they were." })

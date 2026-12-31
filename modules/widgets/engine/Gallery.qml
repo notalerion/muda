@@ -143,7 +143,7 @@ Rectangle {
                 delegate: Btn {
                     required property string modelData
 
-                    text: ({ small: root.engine.tr("Small"), medium: root.engine.tr("Medium"), large: root.engine.tr("Large") })[modelData]
+                    text: root.engine.sizeText(modelData)
                     on: root.size === modelData
                     onClicked: root.size = modelData
                 }

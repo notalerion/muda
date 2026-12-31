@@ -461,7 +461,7 @@ def look_slow():
         if pid in before and pid != os.getpid():
             busy[name] = busy.get(name, 0) + (used - before[pid][1]) / per * 100
     name, most = max(busy.items(), key=lambda b: b[1], default=("", 0))
-    step("processor", most < 80, f"{name}: {round(most)} %", note=most < 80 * (os.cpu_count() or 1) / 2 and most < 150)
+    step("processor", most < 80, f"{name}: {round(most)} %" if name else "", note=most < 80 * (os.cpu_count() or 1) / 2 and most < 150)
     mem = memory()
     low = mem["MemAvailable"] < mem["MemTotal"] * 0.08
     if low:

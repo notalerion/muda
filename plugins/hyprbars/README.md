@@ -18,19 +18,26 @@ title bar) when the `windows` or `nothing` profile is active.
 - A window that draws its own bar gets none of ours. The plugin asks the window
   (xdg-decoration, KDE's decoration protocol, Motif hints), not a list of names;
   `hyprbars:no_bar` is there for the few that answer wrongly.
-- `nothing` has it with `dots = true`: a 26 px bar with the app's name
-  in the dot font, and small dot-matrix buttons only while the pointer is over the bar.
+- What a bar looks like stands in `frame.bar` of `hypr/profiles/STYLE.lua`; the plugin knows no style.
 - Switching back to `default` disables `hyprbars` and its CSD rule.
 - **Without `build/plugins/hyprbars.so`**: the desktop and the `windows` profile
   start and run normally with zero errors; SSD windows simply have no title bar
   buttons.
 
-## Our part: `fluent.cpp`, tied in by `patches/muda.patch`
+## Our part, tied in by `patches/muda.patch`
+
+|File|What|
+|---|---|
+|`fluent.cpp`, `fluent.hpp`|The bar: its look from the settings, buttons, icon, title, the corners under it|
+|`pictures.cpp`|Signs, plates and icons, each made once and kept, at most 256 of a kind|
+|`press.cpp`|Pointer: buttons, edges, dragging, what Lua is told|
+|`frame.cpp`|Whether a client draws its own frame, and what it is told about it|
+|`shadow.cpp`|The shadow|
 
 Upstream draws round buttons with a text character and one shadow for all. The
 patch adds, only while `fluent = true`:
 
-- flat 46 px buttons with thin glyphs, hover, pressed and unfocused colours; the
+- flat buttons with thin glyphs, hover, pressed and unfocused colours; the
   mouse acts on release, over the same button; dialogs only get Close
 - only the left button drags and presses; the right one runs `on_right_click`
   (the window menu: `hypr/hyprland/window_menu.lua`)
@@ -42,22 +49,25 @@ patch adds, only while `fluent = true`:
   presses. Gone after a config reload, so set it again. The same function hears `"over"` when the
   pointer comes onto a maximize button, `"left"` when it goes and `"clear"` when the button is pressed
 
-- with `dots` too: 24 px buttons on round plates, no app icon. The shapes are window-close,
+- `dot_glyphs`: the signs as a matrix of dots. The shapes are window-close,
   window-minimize and view-fullscreen of the dotware set (GPL-3.0, `modules/icons/CREDITS.md`)
   reduced to 5x5 dots; `buttons_on_hover` works with it
 
-New options: `fluent`, `dots`, `on_right_click`, `bar_color_inactive`, `col.text_inactive`,
+Look, in logical pixels: `button_width` (46), `button_margin` (0, to the edge), `button_plate` (0: the whole button, else
+a disc of this size), `icon_size` (16, 0: none), `content_padding` (8), `title_drop` (0).
+
+New options: `fluent`, `dot_glyphs`, `on_right_click`, `bar_color_inactive`, `col.text_inactive`,
 `col.button_hover`, `col.close_hover`, `col.shadow`, `col.shadow_inactive`.
 
-**Cost of keeping it**: `fluent.cpp` is ours (796 lines), `muda.patch` (720) ties it into the
+**Cost of keeping it**: our files are drawing, pressing and frame; `muda.patch` ties them into the
 drawing and mouse code of `barDeco.cpp`. Every Hyprland update needs a
 new pinned commit and probably a repaired patch. It reads private members of
 Hyprland's two decoration protocols, which have no promise at all. If the patch does
 not apply, the build stops and the old `.so` is not loaded by the new Hyprland. A
 `.so` without the patch is ignored by the profile: no bars rather than round buttons.
 
-Work on it in a copy of the sources, then copy `fluent.cpp` back and write the patch again with
-`git diff -- . ':!hyprbars/fluent.cpp'`. One patch, never a second one on top.
+Work on it in a copy of the sources, then copy our files back and write the patch again with
+`git diff` without them. One patch, never a second one on top.
 
 ## Edges and pointer
 

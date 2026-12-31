@@ -7,6 +7,7 @@ import QtQuick
 import QtQuick.Layouts
 import Caelestia.Config
 import Caelestia.Scheme
+import qs.pieces
 import qs.modules.nexus
 
 ColumnLayout {
@@ -77,7 +78,10 @@ ColumnLayout {
     }
 
     Repeater {
-        model: root.openActions
+        model: KeyedRows {
+            objectProp: "text"
+            rows: root.openActions
+        }
 
         RowButton {
             required property var modelData

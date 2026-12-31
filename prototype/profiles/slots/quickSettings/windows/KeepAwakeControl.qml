@@ -38,7 +38,7 @@ ControlPage {
             spacing: 4
 
             SectionText {
-                text: root.awake && root.end > 0 ? root.tr("Awake until %1").arg(new Date(root.end).toLocaleTimeString(Qt.locale(), Locale.ShortFormat)) : root.tr("Keep my device awake")
+                text: root.awake && root.end > 0 ? root.tr("Awake until %1").arg(root.services.clock.time(new Date(root.end))) : root.tr("Keep my device awake")
             }
 
             Repeater {

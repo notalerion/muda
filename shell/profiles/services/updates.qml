@@ -8,6 +8,7 @@ import Quickshell
 import Quickshell.Io
 import Caelestia.I18n
 import Caelestia.Services
+import qs.pieces
 import qs.utils
 import "updates.js" as Sums
 
@@ -19,6 +20,7 @@ Scope {
     property bool waits: false
     // Opens the page of the updates
     property var opener: null
+    property var clock: null
 
     property var state: ({})
     readonly property bool ready: state.settings !== undefined
@@ -208,6 +210,7 @@ Scope {
             keys: Tr.tr("Renewing the keys"),
             download: Tr.tr("Downloading"),
             install: root.run.kind === "undo" ? Tr.tr("Putting back") : Tr.tr("Installing"),
+            drivers: Tr.tr("Fetching the driver of the graphics card. On a slow connection this takes many minutes"),
             finish: Tr.tr("Finishing"),
             back: Tr.tr("Bringing the old state back"),
             build: Tr.tr("Building")
@@ -239,7 +242,7 @@ Scope {
         { text: Tr.tr("Every day"), value: 1 },
         { text: Tr.tr("Every week"), value: 7 }
     ]
-    readonly property var hourChoices: Array.from({ length: 24 }, (_, h) => ({ text: new Date(2000, 0, 1, h).toLocaleTimeString(Qt.locale(), Locale.ShortFormat), value: h }))
+    readonly property var hourChoices: Array.from({ length: 24 }, (_, h) => ({ text: root.clock?.time(new Date(2000, 0, 1, h)) ?? "", value: h }))
     readonly property string mudaText: {
         if (!muda.release)
             return Tr.tr("Runs from its source here, so it does not update itself");
@@ -256,12 +259,12 @@ Scope {
 
     function timeText(seconds: real): string {
         const day = new Date(seconds * 1000);
-        const time = day.toLocaleTimeString(Qt.locale(), Locale.ShortFormat);
+        const time = root.clock?.time(day) ?? "";
         return day.toDateString() === new Date().toDateString() ? Tr.tr("Today, %1").arg(time) : `${root.dayText(seconds)}, ${time}`;
     }
 
     function sizeText(bytes: real): string {
-        return bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : bytes >= 1e6 ? `${Math.round(bytes / 1e6)} MB` : bytes > 0 ? `${Math.max(1, Math.round(bytes / 1e3))} kB` : "";
+        return Size.wordsOrNone(bytes);
     }
 
     function versions(p: var): string {

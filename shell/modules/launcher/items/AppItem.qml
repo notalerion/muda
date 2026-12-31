@@ -15,6 +15,11 @@ Item {
 
     signal menuAsked(x: real, y: real)
 
+    function launch(): void {
+        Apps.launch(root.modelData);
+        root.screenState.launcher = false;
+    }
+
     implicitHeight: Tokens.sizes.launcher.itemHeight
 
     anchors.left: parent?.left
@@ -26,8 +31,7 @@ Item {
         onClicked: event => {
             if (event?.button === Qt.RightButton)
                 return root.menuAsked(event.x, event.y);
-            Apps.launch(root.modelData);
-            root.screenState.launcher = false;
+            root.launch();
         }
     }
 

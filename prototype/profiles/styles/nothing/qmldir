@@ -2,7 +2,7 @@ singleton GlyphFontStore 1.0 GlyphFontStore.qml
 singleton Motion 1.0 Motion.qml
 PanelMotion 1.0 PanelMotion.qml
 DotIcon 1.0 DotIcon.qml
-DotMark 1.0 DotMark.qml
+GlyphWindowCard 1.0 GlyphWindowCard.qml
 GlyphAppIcon 1.0 GlyphAppIcon.qml
 GlyphAppImage 1.0 GlyphAppImage.qml
 GlyphDotAvatar 1.0 GlyphDotAvatar.qml

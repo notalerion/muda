@@ -28,8 +28,7 @@ Singleton {
     readonly property string activeConnection: deviceInfo[activeInterface]?.connection ?? ""
     readonly property bool isConnected: activeInterface !== ""
     readonly property var wirelessDeviceDetails: Object.values(deviceInfo).find(d => d.type === "wifi" && d.state === 100 && d.connection !== hotspotName) ?? null
-    readonly property list<EthernetDevice> ethernetDevices: []
-    readonly property EthernetDevice activeEthernet: ethernetDevices.find(d => d.connected) ?? null
+    readonly property bool wired: Object.values(deviceInfo).some(d => d.type === "ethernet" && !d.software && d.state === 100)
     property string ethernetDataUsage: ""
 
     readonly property list<AccessPoint> networks: []
@@ -186,18 +185,6 @@ Singleton {
         return cards.find(k => info[k].metric < noWayOut) ?? ["ethernet", "wifi", "gsm", "bt"].map(t => cards.find(k => info[k].type === t)).find(k => k) ?? "";
     }
 
-    function speedText(mbit: int): string {
-        if (mbit <= 0)
-            return "";
-        // TRANSLATORS: %1 = a number
-        return mbit >= 1000 ? Tr.tr("%1 Gbps").arg(mbit % 1000 === 0 ? mbit / 1000 : (mbit / 1000).toFixed(1)) : Tr.tr("%1 Mbps").arg(mbit);
-    }
-
-    // Containers and virtual machines have cards of type "ethernet" too
-    onDeviceInfoChanged: sync(ethernetDevices, Object.keys(deviceInfo).filter(k => deviceInfo[k].type === "ethernet" && !deviceInfo[k].software).map(k => Object.assign({
-            iface: k
-        }, deviceInfo[k])), d => d.iface, ethComp)
-
     function readDevices(callback: var): void {
         executeCommand(["-t", "-f", "RUNNING,CONNECTIVITY,WIFI-HW,WIFI", "general", "status"], general => {
             const state = terseFields(general.output.trim());
@@ -291,7 +278,7 @@ Singleton {
                 const deletedMeanwhile = blocks.length < uuids.length;
                 if (deletedMeanwhile && tries > 1)
                     return readProfiles(tries - 1, done);
-                root.savedProfiles = blocks.map(b => ({
+                const profiles = blocks.map(b => ({
                             uuid: b["connection.uuid"],
                             name: b["connection.id"] ?? "",
                             ssid: b["802-11-wireless.ssid"] ?? "",
@@ -299,6 +286,8 @@ Singleton {
                             autoconnect: b["connection.autoconnect"] !== "no",
                             metered: b["connection.metered"] ?? "unknown"
                         }));
+                if (JSON.stringify(profiles) !== JSON.stringify(root.savedProfiles))
+                    root.savedProfiles = profiles;
                 done(!deletedMeanwhile);
             });
         });
@@ -407,17 +396,6 @@ Singleton {
 
     function toggleWifi(callback: var): void {
         enableWifi(!wifiEnabled, callback);
-    }
-
-    function connectEthernet(connectionName: string, interfaceName: string, callback: var): void {
-        if (connectionName)
-            executeCommand(["connection", "up", connectionName], callback);
-        else
-            bringInterfaceUp(interfaceName, callback);
-    }
-
-    function disconnectEthernet(connectionName: string, callback: var): void {
-        executeCommand(["connection", "down", connectionName], callback);
     }
 
     function bringInterfaceUp(interfaceName: string, callback: var): void {
@@ -565,12 +543,6 @@ Singleton {
         AccessPoint {}
     }
 
-    Component {
-        id: ethComp
-
-        EthernetDevice {}
-    }
-
     component Reader: QtObject {
         required property var read
         property bool busy: false
@@ -604,20 +576,5 @@ Singleton {
         readonly property int frequency: lastIpcObject.frequency
         readonly property bool active: lastIpcObject.active
         readonly property string security: lastIpcObject.security
-        readonly property bool isSecure: security.length > 0
-    }
-
-    component EthernetDevice: QtObject {
-        required property var lastIpcObject
-        readonly property string iface: lastIpcObject.iface
-        readonly property string state: lastIpcObject.stateText
-        readonly property string connection: lastIpcObject.connection
-        readonly property bool connected: lastIpcObject.state === 100
-        readonly property bool cable: lastIpcObject.cable
-        readonly property string ipAddress: lastIpcObject.ipAddress
-        readonly property string gateway: lastIpcObject.gateway
-        readonly property var dns: lastIpcObject.dns
-        readonly property string macAddress: lastIpcObject.mac
-        readonly property string speed: root.speedText(lastIpcObject.speed)
     }
 }

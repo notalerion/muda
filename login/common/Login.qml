@@ -21,6 +21,7 @@ Rectangle {
 
     // The password was wrong: empty the field and take the keys again
     signal loginRefused
+    signal accountChosen
 
     function cfgBool(key: string, fallback: bool): bool {
         // qmllint disable unqualified
@@ -137,6 +138,8 @@ Rectangle {
 
     property bool busy: false
     property bool loggedIn: false
+    readonly property bool working: root.busy || root.loggedIn
+    property bool typingName: false
     property string errorText: ""
     property var wrongs: ({}) // by user
     property int sessionIdx: root.sessionModelRef ? Math.max(0, Number(root.sessionModelRef.lastIndex ?? 0)) : 0
@@ -209,13 +212,10 @@ Rectangle {
         return (sessionProxy.itemAt(index) as SessionEntry)?.sessionName || root.tr("Session");
     }
 
-    readonly property string kbShortName: {
-        if (!root.keyboardRef || !root.keyboardRef.layouts)
-            return "";
-        const idx = Number(root.keyboardRef.currentLayout ?? 0);
-        const item = root.keyboardRef.layouts[idx];
-        return item && item.shortName ? String(item.shortName).toUpperCase() : "";
-    }
+    readonly property var keyboardLayout: root.keyboardRef?.layouts?.[Number(root.keyboardRef.currentLayout ?? 0)] ?? null
+    readonly property string kbShortName: String(root.keyboardLayout?.shortName ?? "").toUpperCase()
+    readonly property string kbLongName: root.keyboardLayout?.longName || root.kbShortName
+    readonly property bool severalKeyboards: (root.keyboardRef?.layouts?.length ?? 0) > 1
 
     readonly property var accounts: Array.from({ length: userProxy.count }, (_, i) => {
         const entry = userProxy.itemAt(i) as UserEntry;
@@ -228,13 +228,57 @@ Rectangle {
         return (userProxy.itemAt(index) as UserEntry)?.userName ?? "";
     }
 
-    function chooseFirstUser(): void {
-        if (root.currentUser === "" && userProxy.count > 0)
-            root.currentUser = root.userNameAt(Math.min(root.userIdx, userProxy.count - 1));
+    function pictureOf(account: string): string {
+        return account !== "" ? `file:///var/lib/AccountsService/icons/${encodeURIComponent(account)}` : "";
+    }
+
+    function take(index: int): void {
+        root.typingName = index < 0 || index >= userProxy.count;
+        if (!root.typingName)
+            root.userIdx = index;
+        root.currentUser = root.userNameAt(index);
+    }
+
+    function begin(): void {
+        const known = Array.from({ length: userProxy.count }, (_, i) => root.userNameAt(i)).indexOf(root.currentUser);
+        if (known >= 0)
+            root.userIdx = known;
+        else if (userProxy.count === 0)
+            root.typingName = true;
+        else if (root.currentUser === "")
+            root.take(Math.min(root.userIdx, userProxy.count - 1));
+        root.accountChosen();
+    }
+
+    function choose(index: int): void {
+        if (root.working)
+            return;
+        root.errorText = "";
+        root.take(index);
+        root.accountChosen();
+    }
+
+    function stepUser(step: int): void {
+        const next = root.userIdx + step;
+        if (!root.typingName && next >= 0 && next < userProxy.count)
+            root.choose(next);
+    }
+
+    function askName(): void {
+        root.choose(root.typingName ? root.userIdx : userProxy.count);
+    }
+
+    function powers(order: var): var {
+        const all = {
+            sleep: { can: root.sddmRef?.canSuspend, text: root.tr("Sleep"), run: () => root.sddmRef.suspend() },
+            restart: { can: root.sddmRef?.canReboot, text: root.tr("Restart"), run: () => root.sddmRef.reboot() },
+            off: { can: root.sddmRef?.canPowerOff, text: root.tr("Shut down"), run: () => root.sddmRef.powerOff() }
+        };
+        return order.map(id => Object.assign({ id }, all[id])).filter(one => one.can);
     }
 
     function signIn(password: string): void {
-        if (root.busy || root.loggedIn || root.currentUser === "")
+        if (root.working || root.currentUser === "")
             return;
         root.busy = true;
         root.errorText = "";
@@ -243,11 +287,8 @@ Rectangle {
     }
 
     function cycleKeyboardLayout(): void {
-        if (!root.keyboardRef || !root.keyboardRef.layouts)
-            return;
-        const n = root.keyboardRef.layouts.length;
-        if (n > 1)
-            root.keyboardRef.currentLayout = (Number(root.keyboardRef.currentLayout) + 1) % n;
+        if (root.severalKeyboards)
+            root.keyboardRef.currentLayout = (Number(root.keyboardRef.currentLayout) + 1) % root.keyboardRef.layouts.length;
     }
 
     Connections {

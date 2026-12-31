@@ -3,7 +3,7 @@
 """The hook of this module (docs/MODULES.md): `apply.py apply|undo|check`, what is asked as JSON on stdin.
 
 A style with recipes gets its themes in $XDG_DATA_HOME/muda/icons, links to them where programs look for icons, and
-`current` for the one in use. Any other style takes the links away. Pictures of the user are only read.
+`current` for the one in use. One without them wears those of the style it extends; without any the links go. Pictures of the user are only read.
 """
 from __future__ import annotations
 
@@ -54,6 +54,7 @@ def _make(icons: Path, choice: B.Choice, own: dict[str, Path]) -> str:
     have = {"style": "nothing"} | (hooks.read_json(icons / B.MADE_WITH) or {})
     if have == wanted and _stand(icons, choice.style):
         return "reused"
+    (icons / B.MADE_WITH).unlink(missing_ok=True)
     ready = choice == B.Choice(choice.style) and not own and _stand(READY_MADE, choice.style)
     if ready:
         for theme in B.themes(choice.style).values():
@@ -72,9 +73,10 @@ def _draw_installed_programs(again: bool) -> None:
 
 
 def apply(asked: dict[str, Any]) -> None:
-    icons, style, settings = B.icons_folder(), str(asked.get("profile")), hooks.settings_of(asked)
+    icons, settings = B.icons_folder(), hooks.settings_of(asked)
+    style = hooks.first_with(hooks.styles_of(asked), recipes.styles().__contains__)
     with hooks.locked(lock(asked)):
-        if style not in recipes.styles():
+        if not style:
             _take_links(icons)
             print(json.dumps({"active": False}))
             return

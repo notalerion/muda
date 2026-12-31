@@ -10,9 +10,9 @@ PanelView {
     id: root
 
     required property var services
+    required property bool open
 
     readonly property var past: root.services.clipboard
-    readonly property bool usable: root.past.available && root.past.enabled
     // Which card shows its Delete button
     property string opened: ""
     // Beside the button that opened it, else in the middle
@@ -23,19 +23,20 @@ PanelView {
         return root.services.i18n.tr(text);
     }
 
-    function paste(key: string): void {
-        root.closeRequested();
-        root.past.paste(key);
-    }
-
-    Component.onCompleted: root.past.hold(true)
-    Component.onDestruction: root.past?.hold(false)
-
     motion: way
-    firstFocus: list
     onOpening: {
         root.place = root.past.takePlace();
-        root.past.refresh();
+        choice.start();
+    }
+    Keys.onPressed: event => choice.press(event)
+
+    ClipboardChoice {
+        id: choice
+
+        past: root.past
+        open: root.open
+        list: list
+        onDone: root.closeRequested()
     }
 
     PanelMotion {
@@ -79,7 +80,7 @@ PanelView {
                 y: 12
                 implicitHeight: 32
                 implicitWidth: clearText.implicitWidth + 24
-                visible: root.usable && root.past.items.some(i => !i.pinned)
+                visible: choice.clearable
                 onClicked: root.past.clear()
 
                 contentItem: WText {
@@ -117,14 +118,8 @@ PanelView {
                 bottomMargin: 12
                 spacing: 6
                 clip: true
-                focus: true
-                visible: root.usable && list.count > 0
-                model: root.past.items
-                keyNavigationEnabled: true
-
-                Keys.onReturnPressed: root.paste(root.past.items[list.currentIndex].key)
-                Keys.onEnterPressed: root.paste(root.past.items[list.currentIndex].key)
-                Keys.onDeletePressed: root.past.remove(root.past.items[list.currentIndex].key)
+                visible: choice.lacking === ""
+                model: choice.model
 
                 delegate: ClipboardCard {
                     id: card
@@ -134,13 +129,13 @@ PanelView {
 
                     width: ListView.view.width
                     entry: card.modelData
-                    current: card.ListView.isCurrentItem
+                    current: choice.at === card.index
                     opened: root.opened === card.modelData.key
                     tr: root.tr
-                    onChosen: root.paste(card.modelData.key)
+                    onChosen: choice.paste(card.modelData)
                     onMore: root.opened = card.opened ? "" : card.modelData.key
-                    onPinned: root.past.setPinned(card.modelData.key, !card.modelData.pinned)
-                    onRemoved: root.past.remove(card.modelData.key)
+                    onPinned: choice.pin(card.modelData)
+                    onRemoved: choice.remove(card.modelData)
                 }
             }
 
@@ -148,14 +143,14 @@ PanelView {
                 anchors.centerIn: parent
                 width: parent.width - 64
                 spacing: 8
-                visible: !list.visible
+                visible: !["", "reading"].includes(choice.lacking)
 
                 WText {
                     width: parent.width
                     horizontalAlignment: Text.AlignHCenter
                     wrapMode: Text.WordWrap
-                    text: !root.past.enabled ? root.tr("Can't show your clipboard history") : root.tr("Nothing here")
-                    visible: root.past.available
+                    text: choice.lacking === "empty" ? root.tr("Nothing here") : root.tr("Can't show your clipboard history")
+                    visible: choice.lacking !== "programs"
                     font.pixelSize: Looks.font.pixelSize.large
                     font.weight: Looks.font.weight.strong
                 }
@@ -164,11 +159,11 @@ PanelView {
                     horizontalAlignment: Text.AlignHCenter
                     wrapMode: Text.WordWrap
                     color: Looks.colors.subfg
-                    text: !root.past.available ? root.tr("The programs cliphist and wl-clipboard are missing") : !root.past.enabled ? root.tr("Clipboard history is turned off.") : root.tr("You'll see your clipboard history here once you've copied something.")
+                    text: choice.lacking === "programs" ? root.tr("The programs cliphist and wl-clipboard are missing") : choice.lacking === "off" ? root.tr("Clipboard history is turned off.") : choice.lacking === "failed" ? root.past.error : root.tr("You'll see your clipboard history here once you've copied something.")
                 }
                 WButton {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    visible: root.past.available && !root.past.enabled
+                    visible: choice.lacking === "off"
                     checked: true
                     text: root.tr("Turn on")
                     onClicked: root.past.setEnabled(true)

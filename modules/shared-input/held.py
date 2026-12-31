@@ -315,6 +315,7 @@ class Guard:
         self.record(submap=sm or "")
 
     def _capture_started(self, now):
+        self.nudge_at = None
         if self.entered is not None and now - self.entered < COOLDOWN and not self.captured:
             if self.pending is None:
                 self.pending = now + DEBOUNCE

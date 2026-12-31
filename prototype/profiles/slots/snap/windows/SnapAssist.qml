@@ -7,7 +7,6 @@ import QtQuick
 import Quickshell
 import Quickshell.Wayland
 import "../../../styles/windows"
-import "../../altTab/windows"
 
 // qmllint disable uncreatable-type
 PanelWindow {
@@ -28,7 +27,6 @@ PanelWindow {
     readonly property int cardWidth: Math.min(320, Math.floor((root.width - root.gap) / root.columns) - root.gap)
     readonly property int cardHeight: Math.round(root.cardWidth * 0.625) + 32
 
-    // What a card of Alt+Tab asks of the page it lies in
     readonly property bool panelVisible: root.visible
     readonly property int headerHeight: 32
     readonly property QtObject switcher: QtObject {
@@ -89,7 +87,7 @@ PanelWindow {
                 Repeater {
                     model: root.offered
 
-                    delegate: AltTabCard {
+                    delegate: WindowCard {
                         id: tile
 
                         required property var modelData

@@ -73,9 +73,10 @@ chmod +x "$T"/bin/*
 
 # A source with our command and a build that takes no time
 src=$T/src
-mkdir -p "$src"/{bin,tools/build,plugins/broken,hypr,themes,prototype/profiles}
-cp "$root/bin/muda" "$src/bin/"
+mkdir -p "$src"/{bin,tools/build,plugins/broken,hypr,themes,modules,prototype/profiles}
+cp -r "$root"/bin/muda{,.d} "$src/bin/"
 cp -r "$root"/themes/{*.py,profiles} "$src/themes/"
+cp "$root"/modules/{hooks,ini}.py "$src/modules/"
 echo 'all: ; false' >"$src/plugins/broken/Makefile"
 touch "$src/hypr/hyprland.lua" "$src/prototype/profiles/x"
 printf '/build/\n' >"$src/.gitignore"
@@ -193,8 +194,10 @@ ok "the shell stops" muda shell stop
 no "really" bash -c 'kill -0 "$(cat "$1")" 2>/dev/null' _ "$T/pid.four"
 
 # Safe loading: s3 was stopped at once, so its start did not finish
-export HYPRLAND_INSTANCE_SIGNATURE=s4 MUDA_SETTLE=1
-says "after a start that did not finish there are no plugins" no muda session
+export HYPRLAND_INSTANCE_SIGNATURE=s3b MUDA_SETTLE=1
+says "one start that did not finish may be a power cut: everything again" yes muda session
+export HYPRLAND_INSTANCE_SIGNATURE=s4
+says "after the second one in a row there are no plugins" no muda session
 says "doctor says why" "the last start did not finish" muda doctor
 ok "that shell starts" muda shell start
 ok "and knows it" grep -qx MUDA_SAFE=1 "$T/env.four"
@@ -213,12 +216,14 @@ ok "everything again" muda shell retry
 gone "$st/starting"
 for i in 1 2; do login "quick$i"; muda ended; done
 login quick3; MUDA_SETTLE=20 muda shell start >/dev/null 2>&1
-kill "$(ps -o ppid= -p "$(cat "$T/pid.four")")"
+parent=$(ps -o ppid= -p "$(cat "$T/pid.four")")
+kill -TERM $parent; kill -HUP $parent # as systemd does with a session
 ok "a shutdown is an end in order" gone "$st/starting"
 login s5d
 says "three quick ends in order are no failed start" "starts with everything" muda doctor
 says "with the plugins" yes muda session
 touch -d "30 seconds ago" "$st/starting"; muda ended
+login black1; touch -d "30 seconds ago" "$st/starting"; muda ended
 login black
 says "a desktop that never came and was switched off in order gets less" "SAFE 1" muda doctor
 muda ended; rm -f "$st"/{safe,starting}
@@ -303,6 +308,7 @@ ln -s "$T/system/releases/$id" "$share/releases/$id"; ln -s "releases/$id" "$T/s
 chmod a-w "$T/system/releases/$id/build"
 says "install knows a release of the system" "nothing new on dev" muda install --yes
 HYPRLAND_INSTANCE_SIGNATURE=sys muda session >/dev/null
+cp "$src/tools/check-all" "$T/check-all"
 printf '#!/bin/sh\nexit 1\n' >"$src/tools/check-all"
 for name in seven eight nine; do release $name; muda update >/dev/null 2>&1; done
 ok "an update there needs no sandbox" is "$(now)" nine
@@ -381,7 +387,9 @@ ok "nothing of ours is left" bash -c '! [[ -e $1/current || -e $1/releases || -L
 
 mkdir -p "$HOME/dots"; echo linked >"$HOME/dots/hyprland.conf"
 rm -r "$hypr" "$hypr".*; ln -s "$HOME/dots" "$hypr"
-"$src/bin/muda" install --channel dev --yes >/dev/null 2>&1
+cp "$T/check-all" "$src/tools/check-all"; release eleven
+ok "install where the folder is a link" "$src/bin/muda" install --channel dev --yes
+ok "the link is put aside, ours is there" test ! -L "$hypr" -a -e "$hypr/hyprland.lua" -a -L "$hypr.before-muda"
 ok "a linked folder is not written through" is "$(ls "$HOME/dots")" hyprland.conf
 echo '{ broken' >"$XDG_STATE_HOME/muda/theme-backup.json"
 says "a damaged copy of the look does not stop uninstall" "$XDG_STATE_HOME/muda/theme-backup.json" "$src/bin/muda" uninstall --yes

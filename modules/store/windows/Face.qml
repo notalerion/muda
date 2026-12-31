@@ -12,14 +12,14 @@ import "parts" as Parts
 Parts.Skin {
     id: root
 
-    readonly property color sheet: dark ? "#4d3a3a3a" : "#80ffffff"
-    readonly property color card: dark ? "#0dffffff" : "#b3ffffff"
-    readonly property color cardHover: dark ? "#15ffffff" : "#80f9f9f9"
-    readonly property color cardPressed: dark ? "#08ffffff" : "#4df9f9f9"
-    readonly property color cardStroke: dark ? "#19000000" : "#0f000000"
-    readonly property color control: dark ? "#0fffffff" : "#b3ffffff"
-    readonly property color controlHover: dark ? "#1affffff" : "#80f9f9f9"
-    readonly property color controlStroke: dark ? "#18ffffff" : "#1f000000"
+    readonly property color sheet: look.shade("content", "#4d3a3a3a", "#80ffffff")
+    readonly property color card: look.shade("card", "#0dffffff", "#b3ffffff")
+    readonly property color cardHover: look.shade("cardHover", "#15ffffff", "#80f9f9f9")
+    readonly property color cardPressed: look.shade("card", "#08ffffff", "#4df9f9f9")
+    readonly property color cardStroke: look.shade("cardLine", "#19000000", "#0f000000")
+    readonly property color control: look.shade("control", "#0fffffff", "#b3ffffff")
+    readonly property color controlHover: look.shade("cardHover", "#1affffff", "#80f9f9f9")
+    readonly property color controlStroke: look.shade("stroke", "#18ffffff", "#1f000000")
 
     readonly property bool lists: ["library", "downloads", "mine"].includes(model?.page ?? "")
     property string details: ""            // what a program said when it failed
@@ -170,7 +170,7 @@ Parts.Skin {
             anchors.topMargin: 2
             anchors.bottomMargin: 2
             radius: 6
-            color: place.current ? (root.dark ? "#0fffffff" : "#b3ffffff") : placeMouse.pressed ? root.pressed : placeMouse.containsMouse ? root.hover : "transparent"
+            color: place.current ? root.control : placeMouse.pressed ? root.pressed : placeMouse.containsMouse ? root.hover : "transparent"
             border.width: place.activeFocus ? 2 : 0
             border.color: root.text
         }

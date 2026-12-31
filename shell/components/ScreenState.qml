@@ -14,6 +14,6 @@ PersistentProperties {
 
     // Dashboard state
     property int dashboardTab
-    property date dashboardDate: new Date()
+    property int dashboardMonthsAway
     property bool dashboardTyping // a page with fields to write in
 }

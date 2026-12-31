@@ -18,6 +18,8 @@ StyledRect {
     readonly property alias items: iconColumn
 
     readonly property int spacing: Tokens.spacing.medium / 2
+    readonly property int extraGap: root.firstPresent === -1 ? 0 : root.spacing
+    readonly property var services: SettingsKit.services
 
     // Index of the first/last entry that isn't collapsed, for edge margin gating
     readonly property int firstPresent: {
@@ -123,7 +125,7 @@ StyledRect {
                     delegate: EntryWrapper {
                         MaterialIcon {
                             animate: true
-                            text: Nmcli.activeEthernet ? "cable" : Nmcli.active ? Icons.getNetworkIcon(Nmcli.active.strength ?? 0) : "wifi_off"
+                            text: Nmcli.wired ? "cable" : Nmcli.active ? Icons.getNetworkIcon(Nmcli.active.strength ?? 0) : "wifi_off"
                             color: root.colour
                             fontStyle: Tokens.font.icon.medium
                         }
@@ -148,61 +150,57 @@ StyledRect {
             }
         }
 
-        // While a program records the screen, ours or another: a click ends it
-        MaterialIcon {
-            readonly property string name: ""
+        Extra {
+            visible: (root.services?.capture?.marks ?? []).length > 0
+            sign: "stop_circle"
+            size: Tokens.font.icon.small
+            ink: Colours.palette.error
+            press: () => root.services.capture.stopMark()
+        }
 
-            Layout.topMargin: root.firstPresent === -1 ? 0 : root.spacing
-            Layout.alignment: Qt.AlignHCenter
-            visible: (SettingsKit.services?.capture?.marks ?? []).length > 0
-            text: "stop_circle"
-            color: Colours.palette.error
-            fill: 1
+        Extra {
+            name: "awake"
+            visible: Power.awake
+            sign: "coffee"
+            label: Power.awakeLeft
+        }
 
-            MouseArea {
-                anchors.fill: parent
-                anchors.margins: -4
-                cursorShape: Qt.PointingHandCursor
-                onClicked: SettingsKit.services.capture.stopMark()
+        Extra {
+            name: "hint-focus"
+            visible: Boolean(root.services?.notifications?.focusText)
+            sign: root.services?.notifications?.onBreak ? "self_improvement" : "timer"
+            label: root.services?.notifications?.focusText ?? ""
+            press: () => {
+                const state = ShellState.forScreen(root.QsWindow.window?.screen ?? null);
+                if (!state)
+                    return;
+                state.dashboardTab = 0;
+                state.dashboard = !state.dashboard;
             }
         }
 
-        AwakeStatus {
-            readonly property string name: "awake"
-
-            Layout.topMargin: root.firstPresent === -1 ? 0 : root.spacing
-            Layout.alignment: Qt.AlignHCenter
-            colour: root.colour
+        Extra {
+            name: "drives"
+            visible: (root.services?.devices?.drives.length ?? 0) > 0
+            sign: "usb"
+            fill: 0
         }
 
-        FocusStatus {
-            readonly property string name: "hint-focus"
+        Extra {
+            readonly property var near: root.services?.near ?? null
+            readonly property var battery: near?.phone?.battery ?? null
 
-            Layout.topMargin: root.firstPresent === -1 ? 0 : root.spacing
-            Layout.alignment: Qt.AlignHCenter
-            colour: root.colour
-        }
-
-        DriveStatus {
-            readonly property string name: "drives"
-
-            Layout.topMargin: root.firstPresent === -1 ? 0 : root.spacing
-            Layout.alignment: Qt.AlignHCenter
-            colour: root.colour
-        }
-
-        PhoneStatus {
-            readonly property string name: "phone"
-
-            Layout.topMargin: root.firstPresent === -1 ? 0 : root.spacing
-            Layout.alignment: Qt.AlignHCenter
-            colour: root.colour
+            name: "phone"
+            visible: Boolean(near?.phone) || (near?.allUntil ?? 0) > 0
+            sign: near?.allUntil > 0 ? "wifi_tethering" : "smartphone"
+            label: battery?.level >= 0 ? String(battery.level) : ""
+            labelInk: battery?.level <= 15 && !battery?.charging ? Colours.palette.error : ink
         }
 
         SecurityStatus {
             readonly property string name: "security"
 
-            Layout.topMargin: root.firstPresent === -1 ? 0 : root.spacing
+            Layout.topMargin: root.extraGap
             Layout.alignment: Qt.AlignHCenter
             colour: root.colour
         }
@@ -210,9 +208,49 @@ StyledRect {
         ClipboardStatus {
             readonly property string name: "clipboard"
 
-            Layout.topMargin: root.firstPresent === -1 ? 0 : root.spacing
+            Layout.topMargin: root.extraGap
             Layout.alignment: Qt.AlignHCenter
             colour: root.colour
+        }
+    }
+
+    component Extra: Column {
+        id: extra
+
+        property string name: ""
+        property string sign: ""
+        property string label: ""
+        property font size: Tokens.font.icon.medium
+        property real fill: 1
+        property color ink: root.colour
+        property color labelInk: ink
+        property var press: null
+
+        Layout.topMargin: root.extraGap
+        Layout.alignment: Qt.AlignHCenter
+
+        MaterialIcon {
+            anchors.horizontalCenter: parent.horizontalCenter
+            fontStyle: extra.size
+            text: extra.sign
+            color: extra.ink
+            fill: extra.fill
+
+            MouseArea {
+                anchors.fill: parent
+                anchors.margins: -4
+                visible: extra.press !== null
+                cursorShape: Qt.PointingHandCursor
+                onClicked: extra.press()
+            }
+        }
+
+        StyledText {
+            anchors.horizontalCenter: parent.horizontalCenter
+            visible: text !== ""
+            text: extra.label
+            color: extra.labelInk
+            font: Tokens.font.label.small
         }
     }
 

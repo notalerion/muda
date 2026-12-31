@@ -167,21 +167,26 @@ qreal LazyViewBase::dyingExtent() const {
             continue;
         const qreal h = visibleHeightOf(dying.item);
         if (h > 0)
-            extent = std::max(extent, dying.item->y() + m_contentY + h);
+            extent = std::max(extent, dying.item->y() + h);
     }
     return extent;
 }
 
-qreal LazyViewBase::contentY() const {
-    return m_contentY;
+void LazyViewBase::setSpans(QVector<qreal> heights, qreal spacing) {
+    m_spanHeights = std::move(heights);
+    m_spans = sums::stacked(m_spanHeights, spacing);
+    setLayoutHeight(m_spans.extent);
 }
 
-void LazyViewBase::setContentY(qreal contentY) {
-    if (qFuzzyCompare(m_contentY, contentY))
-        return;
-    m_contentY = contentY;
-    emit contentYChanged();
+void LazyViewBase::requestLayout() {
+    m_layoutDirty = true;
     polish();
+}
+
+void LazyViewBase::layOut() {
+    m_layoutDirty = false;
+    m_placesDirty = true;
+    relayout();
 }
 
 // --- Viewport ---
@@ -246,7 +251,7 @@ void LazyViewBase::setEstimatedItemHeight(qreal height) {
         return;
     m_estimatedItemHeight = height;
     emit estimatedItemHeightChanged();
-    polish();
+    requestLayout();
 }
 
 bool LazyViewBase::asynchronous() const {
@@ -275,7 +280,7 @@ qreal LazyViewBase::layoutHeightAt(int index) const {
 }
 
 qreal LazyViewBase::viewportTop() const {
-    return m_useCustomViewport ? m_viewport.y() : m_contentY;
+    return m_useCustomViewport ? m_viewport.y() : 0;
 }
 
 void LazyViewBase::trackHeight(qreal height) {
@@ -386,7 +391,7 @@ QQuickItem* LazyViewBase::itemAt(qreal x, qreal y) const {
         if (!m_itemToIndex.contains(item) || !item->isVisible())
             continue;
 
-        const auto top = item->y() + m_contentY;
+        const auto top = item->y();
         const auto bottom = top + visibleHeightOf(item);
         const auto left = item->x();
         const auto right = left + item->width();
@@ -455,10 +460,12 @@ void LazyViewBase::geometryChange(const QRectF& newGeometry, const QRectF& oldGe
     if (!m_componentComplete)
         return;
 
-    if (!qFuzzyCompare(newGeometry.width(), oldGeometry.width()))
+    if (!qFuzzyCompare(newGeometry.width(), oldGeometry.width())) {
         viewWidthChanged(newGeometry.width(), oldGeometry.width());
-
-    polish();
+        requestLayout();
+    } else if (!m_useCustomViewport) {
+        polish();
+    }
 }
 
 void LazyViewBase::updatePolish() {
@@ -466,8 +473,12 @@ void LazyViewBase::updatePolish() {
         return;
 
     flushPendingInserts();
-    relayout();
+    if (m_layoutDirty)
+        layOut();
     syncDelegates();
+
+    if (!std::exchange(m_placesDirty, false))
+        return;
 
     // Add animation only plays for delegates created in the insertion's polish
     for (auto& record : m_layout)
@@ -531,7 +542,7 @@ void LazyViewBase::finishDelayedInsert(QQuickItem* item) {
     if (idx >= 0 && idx < static_cast<int>(m_layout.size()))
         positionDelegate(m_delegates[idx]);
 
-    polish();
+    requestLayout();
 }
 
 // Coalesces height-driven relayouts into a single deferred pass
@@ -542,7 +553,7 @@ void LazyViewBase::scheduleRelayout() {
     m_relayoutPending = true;
     QTimer::singleShot(0, this, [this] {
         m_relayoutPending = false;
-        relayout();
+        layOut();
         polish();
     });
 }
@@ -552,7 +563,7 @@ QRectF LazyViewBase::effectiveViewport() const {
     if (m_useCustomViewport)
         vp = m_viewport;
     else
-        vp = QRectF(0, m_contentY, width(), height());
+        vp = QRectF(0, 0, width(), height());
 
     // Flickable overshoot can push the viewport fully outside the content; keep it overlapping
     if (!m_useCustomViewport && m_layoutHeight > 0) {
@@ -579,44 +590,12 @@ std::pair<int, int> LazyViewBase::computeVisibleRange() const {
     if (!m_cullDelegates)
         return { 0, static_cast<int>(m_layout.size()) - 1 };
 
-    const int spans = spanCount();
-    if (spans <= 0)
-        return { -1, -1 };
-
     const auto vp = effectiveViewport();
     if (vp.isEmpty())
         return { -1, -1 };
 
-    const qreal vpTop = vp.y();
-    const qreal vpBottom = vp.y() + vp.height();
-
-    // Binary search for first visible span
-    int lo = 0;
-    int hi = spans - 1;
-    int first = spans;
-
-    while (lo <= hi) {
-        const int mid = lo + (hi - lo) / 2;
-        if (spanTop(mid) + spanHeight(mid) >= vpTop) {
-            first = mid;
-            hi = mid - 1;
-        } else {
-            lo = mid + 1;
-        }
-    }
-
-    if (first >= spans)
-        return { -1, -1 };
-
-    // Linear scan for last visible span
-    int last = first;
-    for (int i = first; i < spans; ++i) {
-        if (spanTop(i) > vpBottom)
-            break;
-        last = i;
-    }
-
-    return itemsForSpans(first, last);
+    const auto [first, last] = sums::touching(m_spans.tops, m_spanHeights, vp.top(), vp.bottom());
+    return first < 0 ? std::pair{ -1, -1 } : itemsForSpans(first, last);
 }
 
 // --- Delegate Lifecycle ---
@@ -624,14 +603,7 @@ std::pair<int, int> LazyViewBase::computeVisibleRange() const {
 void LazyViewBase::syncDelegates() {
     const auto [first, last] = computeVisibleRange();
 
-    // Collect indices that should be alive
-    QSet<int> visibleIndices;
-    if (first >= 0) {
-        for (int i = first; i <= last; ++i)
-            visibleIndices.insert(i);
-    }
-
-    const auto toRemove = delegatesOutsideViewport(visibleIndices, effectiveViewport());
+    const auto toRemove = delegatesOutsideViewport(first, last, effectiveViewport());
     const int destroyed =
         destroyDelegates(toRemove, m_asynchronous ? k_asyncBatchDestroy : static_cast<int>(toRemove.size()));
 
@@ -639,21 +611,18 @@ void LazyViewBase::syncDelegates() {
     const int created =
         createDelegates(toCreate, m_asynchronous ? k_asyncBatchCreate : static_cast<int>(toCreate.size()));
 
-    const bool workRemains = m_asynchronous && (destroyed < static_cast<int>(toRemove.size()) ||
-                                                   created < static_cast<int>(toCreate.size()));
-    if (created > 0 || workRemains)
-        polish();
-
-    if (created > 0 || destroyed > 0)
+    if (created > 0 || destroyed > 0) {
+        requestLayout();
         emit itemsDirtyChanged();
+    }
 }
 
 // Outside the keep range and no longer overlapping the viewport, so mid-animation items stay
-QList<int> LazyViewBase::delegatesOutsideViewport(const QSet<int>& keep, const QRectF& viewport) const {
+QList<int> LazyViewBase::delegatesOutsideViewport(int first, int last, const QRectF& viewport) const {
     QList<int> outside;
 
     for (auto it = m_delegates.constBegin(); it != m_delegates.constEnd(); ++it) {
-        if (keep.contains(it.key()))
+        if (first >= 0 && it.key() >= first && it.key() <= last)
             continue;
 
         if (!it->item || viewport.isEmpty()) {
@@ -661,8 +630,7 @@ QList<int> LazyViewBase::delegatesOutsideViewport(const QSet<int>& keep, const Q
             continue;
         }
 
-        // item->y() is in view coordinates; shift back to content space to match the viewport
-        const qreal itemTop = it->item->y() + m_contentY;
+        const qreal itemTop = it->item->y();
         const qreal itemBottom = itemTop + visibleHeightOf(it->item);
         if (itemBottom < viewport.top() || itemTop > viewport.bottom())
             outside.append(it.key());
@@ -881,7 +849,7 @@ void LazyViewBase::connectModel() {
             [this] {
                 for (auto& entry : m_delegates)
                     updateDelegateData(entry);
-                polish();
+                requestLayout();
             }),
         connect(m_model, &QObject::destroyed, this,
             [this] {
@@ -918,7 +886,7 @@ void LazyViewBase::resetContent() {
     }
 
     emit itemsDirtyChanged();
-    polish();
+    requestLayout();
 }
 
 void LazyViewBase::onRowsInserted(const QModelIndex& parent, int first, int last) {
@@ -933,7 +901,7 @@ void LazyViewBase::onRowsInserted(const QModelIndex& parent, int first, int last
     });
 
     emit countChanged();
-    polish();
+    requestLayout();
 }
 
 void LazyViewBase::onRowsAboutToBeRemoved(const QModelIndex& parent, int first, int last) {
@@ -969,7 +937,7 @@ void LazyViewBase::onRowsAboutToBeRemoved(const QModelIndex& parent, int first, 
                     if (it->item == item) {
                         destroyDelegate(*it);
                         m_dyingDelegates.erase(it);
-                        polish();
+                        requestLayout();
                         return;
                     }
                 }
@@ -999,7 +967,7 @@ void LazyViewBase::onRowsRemoved(const QModelIndex& parent, int first, int last)
     });
 
     emit countChanged();
-    polish();
+    requestLayout();
 }
 
 void LazyViewBase::onRowsMoved(const QModelIndex& parent, int start, int end, const QModelIndex& destination, int row) {
@@ -1027,7 +995,7 @@ void LazyViewBase::onRowsMoved(const QModelIndex& parent, int start, int end, co
         return newIdx;
     });
 
-    polish();
+    requestLayout();
 }
 
 void LazyViewBase::onDataChanged(const QModelIndex& topLeft, const QModelIndex& bottomRight, const QList<int>& roles) {

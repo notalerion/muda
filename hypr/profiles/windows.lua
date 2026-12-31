@@ -41,6 +41,8 @@ return {
         },
         bar = {
             bar_height    = TITLEBAR_HEIGHT,
+            button_width  = 46,
+            icon_size     = 16,
             bar_text_size = 12,
             bar_text_font = "Selawik,Noto Sans", -- not "Segoe UI": fontconfig turns it into Inter
             edges         = true,

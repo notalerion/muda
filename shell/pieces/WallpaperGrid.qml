@@ -3,7 +3,6 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import Quickshell
 
 ListView {
     id: root
@@ -14,9 +13,9 @@ ListView {
 
     clip: true
     boundsBehavior: Flickable.StopAtBounds
-    model: ScriptModel {
+    model: KeyedRows {
         objectProp: "id"
-        values: root.panel.choice.rows(root.panel.cols)
+        rows: root.panel.choice.rows(root.panel.cols)
     }
 
     delegate: Row {
@@ -27,9 +26,9 @@ ListView {
         spacing: root.spacing
 
         Repeater {
-            model: ScriptModel {
+            model: KeyedRows {
                 objectProp: "id"
-                values: row.modelData.items
+                rows: row.modelData.items
             }
             delegate: root.tile
         }

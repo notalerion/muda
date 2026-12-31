@@ -30,9 +30,8 @@ use home::{Amount, Home, FOLDERS};
 use pack::Pack;
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
-use std::ffi::{CString, OsStr};
+use std::ffi::OsStr;
 use std::io::{BufRead, Read, Write};
-use std::os::unix::ffi::OsStrExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
@@ -97,9 +96,7 @@ fn refuse(why: &str, text: &str) {
 
 fn free(folder: &Path) -> u64 {
     let there = folder.ancestors().find(|p| p.is_dir()).unwrap_or(Path::new("/"));
-    let mut about: libc::statvfs = unsafe { std::mem::zeroed() };
-    let Ok(path) = CString::new(there.as_os_str().as_bytes()) else { return 0 };
-    if unsafe { libc::statvfs(path.as_ptr(), &mut about) } == 0 { about.f_bavail as u64 * about.f_frsize as u64 } else { 0 }
+    util::disk(there).map_or(0, |disk| disk.f_bavail * disk.f_frsize)
 }
 
 fn folder_here(index: usize) -> PathBuf {
@@ -154,6 +151,36 @@ fn network(helper: &str, ask: &Value) -> Result<Value, String> {
     if said["nets"].is_array() { Ok(said) } else { Err(said["kind"].as_str().unwrap_or("other").into()) }
 }
 
+fn from_base64(text: &str) -> Option<Vec<u8>> {
+    let body = text.trim_end_matches('=');
+    if text.len() % 4 != 0 || text.len() - body.len() > 2 {
+        return None;
+    }
+    let (mut out, mut bits, mut held) = (Vec::new(), 0u32, 0);
+    for byte in body.bytes() {
+        let six = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/".iter().position(|b| *b == byte)?;
+        bits = bits << 6 | six as u32;
+        held += 6;
+        if held >= 8 {
+            held -= 8;
+            out.push((bits >> held) as u8);
+        }
+    }
+    Some(out)
+}
+
+fn name_on_air(ssid: &[u8]) -> String {
+    let name = String::from_utf8_lossy(ssid);
+    let last = name.chars().count().saturating_sub(1);
+    let hidden = |at: usize, c: char| c.escape_debug().to_string().starts_with("\\u") || c.is_control() || c.is_whitespace() && (c != ' ' || at == 0 || at == last);
+    name.chars().enumerate().map(|(at, c)| if hidden(at, c) { c.escape_unicode().to_string() } else { c.to_string() }).collect()
+}
+
+fn shown_network(net: &Value) -> Value {
+    let ssid = from_base64(string(net, "ssid")).unwrap_or_default();
+    json!({"name": name_on_air(&ssid), "open": matches!(string(net, "key"), "none" | "owe")})
+}
+
 fn known_network(net: &Value) -> bool {
     let long = string(net, "psk").len();
     let fits = match string(net, "key") {
@@ -162,7 +189,7 @@ fn known_network(net: &Value) -> bool {
         "sae" => (1..=128).contains(&long),
         _ => false,
     };
-    fits && (1..=44).contains(&string(net, "ssid").len()) && string(net, "name").len() <= 200
+    fits && from_base64(string(net, "ssid")).is_some_and(|ssid| (1..=32).contains(&ssid.len()))
 }
 
 fn programs() -> Vec<Value> {
@@ -245,7 +272,7 @@ impl Session {
                 let nets: Vec<Value> = found.words["wifi"].as_array().into_iter().flatten().take(500).filter(|n| known_network(n)).cloned().collect();
                 found.words["wifi"] = nets.into();
                 let mut words = found.words.clone();
-                words["wifi"] = found.words["wifi"].as_array().into_iter().flatten().map(|n| n["name"].clone()).collect();
+                words["wifi"] = found.words["wifi"].as_array().into_iter().flatten().map(shown_network).collect();
                 words["programs"] = where_programs_are(&found.words["programs"]).into();
                 let size: usize = found.pictures.values().map(Vec::len).sum();
                 say("file", json!({"words": words, "pictures": found.pictures.len(), "bytes": size, "free": free(&wallpapers_here())}));

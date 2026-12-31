@@ -28,7 +28,7 @@ PageBase {
         spacing: Tokens.spacing.extraSmall / 2
 
         NoteText {
-            text: root.security?.checks ? "" : Tr.tr("One moment...")
+            text: root.security?.checks?.length ? "" : root.security?.outcome ?? ""
         }
 
         Group {
@@ -37,12 +37,11 @@ PageBase {
 
                 InfoRow {
                     required property var modelData
-                    readonly property var words: root.security.checkText(modelData)
 
                     icon: modelData.good === null ? "info" : modelData.good ? "check_circle" : "warning"
                     iconColour: modelData.good === null ? Colours.palette.onSurfaceVariant : modelData.good ? Colours.palette.success : Colours.palette.error
-                    label: words.title
-                    subtext: words.sub
+                    label: modelData.title
+                    subtext: modelData.sub
                     value: ""
                 }
             }

@@ -308,8 +308,8 @@ p_caught = subprocess.Popen([sys.executable, "-c", "import signal, time; signal.
 try:
     assert p_caught.stdout.readline().strip() == "READY"
     time.sleep(0.05)
-    assert mod.process_catches_sigusr1(p_uncaught.pid) is False, "must not signal process with SIGUSR1 uncaught"
-    assert mod.process_catches_sigusr1(p_caught.pid) is True, "must detect process catching SIGUSR1"
+    assert mod.hooks.catches(p_uncaught.pid, 10) is False, "must not signal process with SIGUSR1 uncaught"
+    assert mod.hooks.catches(p_caught.pid, 10) is True, "must detect process catching SIGUSR1"
 finally:
     p_uncaught.terminate(); p_caught.terminate()
     p_uncaught.wait(timeout=2); p_caught.wait(timeout=2)

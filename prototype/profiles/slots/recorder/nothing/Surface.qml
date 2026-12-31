@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Recording in the nothing style: one card (Windows+G) with record, the last 30 seconds, microphone,
-// sound and OBS; 3, 2, 1 in dots; and a pill beside the area while it records. The default style and
-// styles without this part use it too, in their colours (shell/profiles/CaptureHost.qml).
+// sound and OBS; 3, 2, 1 in dots; and a pill beside the area while it records
 import QtQuick
 import qs.pieces
 import "../../../styles/nothing"

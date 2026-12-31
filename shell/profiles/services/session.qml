@@ -70,6 +70,22 @@ QtObject {
             root.lock();
     }
 
+    // What ends or leaves the session, by name and in the order asked: [{ id, text, run }]. What this computer cannot is left out
+    function offers(ids: var): var {
+        const all = {
+            lock: { text: Tr.tr("Lock"), run: () => root.lock() },
+            switchUser: { text: Tr.tr("Switch user"), run: () => root.switchUser(), missing: !root.canSwitchUser },
+            logout: { text: Tr.tr("Sign out"), run: () => root.logout() },
+            suspend: { text: Tr.tr("Sleep"), run: () => root.suspend(), missing: !root.canSuspend },
+            hibernate: { text: Tr.tr("Hibernate"), run: () => root.hibernate(), missing: !root.canHibernate },
+            poweroff: { text: Tr.tr("Shut down"), run: () => root.poweroff() },
+            reboot: { text: Tr.tr("Restart"), run: () => root.reboot() },
+            password: { text: Tr.tr("Change a password"), run: () => root.changePassword() },
+            taskManager: { text: Tr.tr("Task Manager"), run: () => root.execApp("taskManager") }
+        };
+        return ids.filter(id => !all[id].missing).map(id => ({ id: id, text: all[id].text, run: all[id].run }));
+    }
+
     // The page of the style, else ours
     function changePassword() {
         root.openSettings(SettingsKit.pageIndex("sign-in-options") >= 0 ? "sign-in-options" : "accounts");
@@ -166,6 +182,7 @@ QtObject {
             region: "globe",
             "sign-in-options": "account_circle",
             "your-info": "account_circle",
+            "move-in": "account_circle",
             gaming: "hard_drive",
             storage: "hard_drive",
             lights: "hard_drive",

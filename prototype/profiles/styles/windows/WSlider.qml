@@ -9,6 +9,7 @@ Slider {
     property real trackWidth: 4
     property string tooltipContent: `${Math.round(root.value * 100)}`
     property bool scrollable: false
+    readonly property color ink: root.enabled ? Looks.colors.accent : Looks.colors.subfg
 
     stepSize: 0.02
     leftPadding: 0
@@ -46,7 +47,7 @@ Slider {
             }
             topLeftRadius: root.trackWidth / 2
             bottomLeftRadius: root.trackWidth / 2
-            color: Looks.colors.accent
+            color: root.ink
             implicitHeight: root.trackWidth
             width: bgArea.width * root.visualPosition
         }
@@ -83,7 +84,7 @@ Slider {
         Circle {
             anchors.centerIn: parent
             diameter: root.pressed ? 10 : handleMouseArea.containsMouse ? 14 : 12
-            color: Looks.colors.accent
+            color: root.ink
 
             Behavior on diameter {
                 Move {

@@ -5,7 +5,6 @@ import QtQuick
 import QtQuick.Layouts
 import Caelestia.Config
 import Caelestia.I18n
-import qs.services
 import qs.modules.nexus
 import qs.modules.nexus.common
 
@@ -14,10 +13,11 @@ PageBase {
     id: root
 
     readonly property var sound: SettingsKit.services?.sound ?? null
-    readonly property var nodes: [...Audio.sinks, ...Audio.sources]
-    property string shown: Audio.sink?.name ?? ""
-    readonly property var node: root.nodes.find(n => n.name === root.shown) ?? null
-    readonly property bool output: Audio.sinks.some(n => n.name === root.shown)
+    readonly property var audio: SettingsKit.services?.audio ?? null
+    readonly property var devices: [...(root.audio?.sinks ?? []), ...(root.audio?.sources ?? [])]
+    property string shown: ""
+    readonly property var device: root.audio?.device(root.shown) ?? null
+    readonly property bool output: root.device?.output ?? false
     readonly property var fact: root.sound?.device(root.shown) ?? null
     readonly property var off: root.sound?.off ?? []
 
@@ -25,7 +25,7 @@ PageBase {
     isSubPage: true
     Component.onCompleted: {
         // Chosen here from now on, whatever becomes the default one
-        root.shown = Audio.sink?.name ?? Audio.source?.name ?? "";
+        root.shown = root.devices.find(d => d.isDefault)?.id ?? "";
         root.sound?.hold(true);
     }
     Component.onDestruction: root.sound?.hold(false)
@@ -42,34 +42,28 @@ PageBase {
             page: root
             icon: root.output ? "speaker" : "mic"
             label: root.output ? Tr.tr("Output device") : Tr.tr("Input device")
-            choices: root.nodes.map(n => ({ text: n.description || n.name, value: n.name }))
+            choices: root.audio?.choices(root.devices) ?? []
             value: root.shown
-            fallbackText: root.nodes.length > 0 ? Tr.tr("Choose a device") : Tr.tr("No device is connected")
+            fallbackText: root.devices.length > 0 ? Tr.tr("Choose a device") : Tr.tr("No device is connected")
             onPicked: value => root.shown = value
         }
 
         Group {
-            visible: root.node !== null
+            visible: root.device !== null
 
             SliderRow {
                 icon: root.output ? "volume_up" : "mic"
                 label: Tr.tr("Volume")
                 valueLabel: `${Math.round(value * 100)}%`
-                value: root.node?.audio?.volume ?? 0
-                enabled: !root.node?.audio?.muted
-                onMoved: v => {
-                    if (root.node?.audio)
-                        root.node.audio.volume = v;
-                }
+                value: root.device?.volume ?? 0
+                enabled: !root.device?.muted
+                onMoved: v => root.device?.setVolume(v)
             }
 
             ToggleRow {
                 text: Tr.tr("Muted")
-                checked: root.node?.audio?.muted ?? false
-                onToggled: {
-                    if (root.node?.audio)
-                        root.node.audio.muted = checked;
-                }
+                checked: root.device?.muted ?? false
+                onToggled: root.device?.toggleMute()
             }
 
             SliderRow {
@@ -85,7 +79,7 @@ PageBase {
             InfoRow {
                 visible: root.fact !== null
                 label: Tr.tr("Format")
-                value: !root.fact ? "" : [Tr.tr("%1 channels").arg(root.fact.channels), root.fact.bits ? Tr.tr("%1 bit").arg(root.fact.bits) : "", Tr.tr("%1 Hz").arg(root.fact.rate)].filter(Boolean).join(", ")
+                value: root.sound?.format(root.fact) ?? ""
             }
 
             RowButton {
@@ -98,12 +92,12 @@ PageBase {
             }
 
             RowButton {
-                readonly property bool current: root.node === (root.output ? Audio.sink : Audio.source)
+                readonly property bool current: root.device?.isDefault ?? false
 
                 icon: "check_circle"
                 text: current ? Tr.tr("This is the default device") : Tr.tr("Use as the default device")
                 disabled: current
-                onClicked: root.output ? Audio.setAudioSink(root.node) : Audio.setAudioSource(root.node)
+                onClicked: root.device.use()
             }
 
             RowButton {

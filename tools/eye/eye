@@ -23,7 +23,10 @@ NEEDS_A_FILE = {"modules/files/preview.qml"}  # opens only through modules/files
 NAME = "eye"  # of its sandbox
 FIXED = f"{DIR}/main"  # the main branch as it was when the round began
 STILL = f"{DIR}/copy"  # the copy of an agent as it was when the round began
-CALL = 'export DRAWN_ON=WAYLAND-1; q() { qs ipc --pid "$(pgrep -xo qs)" call "$@"; }; '
+# A style opens a panel of its own and sets the drawer back to 0: then its layer says that it is open
+OPEN = "isopen() { case $1 in " + " ".join(f"{panel}) s={slot};;" for slot, panel in SLOTS.items()) + ' *) s=-;; esac; ' \
+       '[ "$(q drawers isOpen $1)" = 1 ] || hyprctl -j layers | grep -q "muda-proto-$s-"; }; '
+CALL = 'export DRAWN_ON=WAYLAND-1; q() { qs ipc --pid "$(pgrep -xo qs)" call "$@"; }; ' + OPEN + 'shut() { ! isopen "$1" || q drawers toggle "$1"; }; '
 
 
 def lab(*args, limit=90):
@@ -374,6 +377,15 @@ def again(tree, looks):
     return out
 
 
+def outdated():
+    """the sandbox copied hypr/ of the main tree when it opened: has that changed since?"""
+    try:
+        opened = os.stat(f"{ROOT}/build/nested/labs/{NAME}/ready").st_mtime
+        return any(os.stat(at).st_mtime > opened for folder, _, names in os.walk(f"{ROOT}/hypr") for at in (folder, *(f"{folder}/{n}" for n in names)))
+    except OSError:
+        return False
+
+
 def look(tree, looks, windows, changed, stop=lambda: False, sign=lambda found: found):
     """goes through it, tells after each style; False when `stop` said that something else comes first"""
     whole, looks = set(looks) == set(STYLES), again(tree, looks)
@@ -409,8 +421,8 @@ def look(tree, looks, windows, changed, stop=lambda: False, sign=lambda found: f
 
     def empty_again(style, panel, closed, open_):
         """a panel that is empty is so twice: the closed screen read anew, then the panel; seen.log says what the first look had counted"""
-        before = seen_in(inside(f"drawn 3; {ask}")[1])[1]
-        after = seen_in(inside(f"q drawers toggle {panel}; drawn 3; {ask}q drawers toggle {panel}", limit=20)[1])[1]
+        before = seen_in(inside(f"shut {panel}; drawn 3; {ask}")[1])[1]
+        after = seen_in(inside(f"q drawers toggle {panel}; drawn 3; {ask}shut {panel}", limit=20)[1])[1]
         if not before or not after - before:
             return True
         count = lambda texts: dict(collections.Counter(window for window, *_ in texts))
@@ -443,7 +455,7 @@ def look(tree, looks, windows, changed, stop=lambda: False, sign=lambda found: f
                        f"grim -s 0.5 -l 1 -o WAYLAND-1 {pic}{style}-settings-{page}.png; {ask}hyprctl eval 'hl.dispatch(hl.dsp.window.close())'", limit=30)
                 found += gather(style, p) + trial(list(look_faults(seen_in(named(text))[0], tree, every, changed, style=style, panel=p)))
                 continue
-            _, text = inside(f"q drawers toggle {p}; drawn 3; grim -s 0.5 -l 1 -o WAYLAND-1 {pic}{style}-{p}.png; {ask}q drawers toggle {p}", limit=20)
+            _, text = inside(f"shut {p}; q drawers toggle {p}; drawn 3; grim -s 0.5 -l 1 -o WAYLAND-1 {pic}{style}-{p}.png; {ask}shut {p}", limit=20)
             saw, open_ = seen_in(named(text))
             found += gather(style, p) + trial(list(look_faults(saw, tree, every, changed, style=style, panel=p)))
             if saw and closed and not open_ - closed and empty_again(style, p, closed, open_):
@@ -537,6 +549,9 @@ def main():
             whole = whole or tree == FIXED
             print(f"{seen[:8] if tree == FIXED else ''} {time.time() - start:.0f} s, {time.time() - when:.0f} s since it was noticed", flush=True)
             asked = time.time()
+        elif outdated() and free() >= 7 and NAME in lab("list")[1].split() and lab("stop", NAME)[0] == 0:
+            whole = True
+            print("the sandbox opens anew, hypr/ has changed", flush=True)
         elif whole:
             if look(FIXED, everything, (), (), stop=lambda: bool(waiting()), sign=lambda found: signed(found, good, seen)):
                 whole, good = False, seen

@@ -23,10 +23,6 @@ STOP, HOLD = f"{ROOT}/build/eye/stop", f"{ROOT}/build/eye/hold"
 LIMIT, SOON, REST = 10, 3, 900  # seconds: for a note in one style, for something to come, without notes until it ends
 KEEP = "muda-run/config muda-run/state/caelestia/scheme.json"  # what a note may change and the next must not find changed
 
-# A style opens a panel of its own and sets the drawer back to 0: then its layer says that it is open
-OPEN = "isopen() { case $1 in " + " ".join(f"{panel}) s={slot};;" for slot, panel in eye.SLOTS.items()) + ' *) s=-;; esac; ' \
-       '[ "$(q drawers isOpen $1)" = 1 ] || hyprctl -j layers | grep -q "muda-proto-$s-"; }; '
-
 # Inside the sandbox. Panels first, then windows, then settings; status 1: needs a new shell
 BACK = """
 for p in $(q drawers list); do [ "$(isopen $p; echo $?)" = "$(grep -qx "$p" /tmp/bus/panels; echo $?)" ] || q drawers toggle $p; done
@@ -61,7 +57,7 @@ def say(*words):
 
 def inside(script, limit=30):
     """the limit counts in the sandbox too, else the next question waits behind this one"""
-    code, text = eye.lab("do", "bus", "timeout", "-k", "1", str(limit), "sh", "-c", f'KEEP="{KEEP}"; {eye.CALL}{OPEN}{script}', limit=limit + 15)
+    code, text = eye.lab("do", "bus", "timeout", "-k", "1", str(limit), "sh", "-c", f'KEEP="{KEEP}"; {eye.CALL}{script}', limit=limit + 15)
     if code == 3 and "lab: bus" in text:
         raise Closed(text[-200:])
     return code, re.sub(r"\x1b\[[0-9;]*m", "", text).strip()

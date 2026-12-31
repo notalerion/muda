@@ -68,6 +68,15 @@ Scope {
     property bool menuClassic: false
 
     property string noticeText: ""
+    property string missingPackage: ""
+    onNoticeTextChanged: root.missingPackage = ""
+
+    function pressNotice(): void {
+        if (root.missingPackage !== "")
+            root.services.apps.findInStore(root.missingPackage);
+        root.noticeText = "";
+    }
+
     property var trustPrompt: null
     readonly property var noShortcut: ({ path: "", name: "", execPreview: "", workDir: "", sha256: "" })
     property string chooserPath: ""
@@ -385,6 +394,7 @@ Scope {
             root.emptyPrompt = { count: Number(said.count), token: String(said.token) };
         } else {
             root.noticeText = String(said?.error ?? "");
+            root.missingPackage = String(said?.missing ?? "");
             root.emptyAsked = Boolean(root.emptyPrompt);
         }
     }

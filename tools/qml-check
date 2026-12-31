@@ -1,0 +1,136 @@
+#!/usr/bin/python3 -I
+"""qml-check TREE [FILE...]: what keeps a QML file from loading and can be read without starting it, a line each, then status 1:
+a name whose import is missing, an import of a folder or file that is not there, and what is no QML. Without FILE all of shell, prototype and modules.
+    --gone NAME,NAME   names that this change took away: who still uses one is told too
+Asked by tools/tree give and tools/eye/hook.py. An unknown name that no module offers is let through: it may be compiled later.
+From: /usr/lib/qt6/bin/qmllint for what is no QML. New: its import warnings are drowned in false ones about qs.*, so names are looked up here"""
+import functools, itertools, json, os, re, subprocess, sys
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+LINT = "/usr/lib/qt6/bin/qmllint"  # the one in /usr/bin is of Qt 5
+EXPORT = re.compile(r'"[\w.]+/(\w+) [\d.]+"')
+IMPORT = re.compile(r'^[ \t]*import[ \t]+(?:"([^"\n]+)"|([\w.]+))(?:[ \t]+[\d.]+)?(?:[ \t]+as[ \t]+(\w+))?', re.M)
+TEXT_OR_NOTE = re.compile(r'/\*.*?\*/|//[^\n]*|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'', re.S)
+USE = re.compile(r"(?<![\w.$])([A-Z]\w*)(?=\s*\{|\.\w|\s+on\s+\w)")
+OWN = re.compile(r"\b(?:component|enum|const|let|var|function|class|as)\s+([A-Z]\w*)")
+LANGUAGE = set("Math JSON Date Object Array String Number Boolean Qt Promise Map Set RegExp Error Symbol Intl Reflect Proxy Locale "
+               "Infinity NaN Component".split())
+
+
+def read(path):
+    try:
+        return path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+
+
+@functools.cache
+def in_folder(folder):
+    listed = [l.split() for l in read(folder / "qmldir").splitlines()]
+    listed = [w[1:] if w and w[0] in ("singleton", "internal") else w for w in listed]
+    return {p.stem for p in folder.glob("*.qml")} | {w[0] for w in listed if len(w) > 1 and w[0][:1].isupper()}
+
+
+@functools.cache
+def in_module(tree, module):
+    if module.split(".")[0] == "qs":
+        return in_folder(tree.joinpath("shell", *module.split(".")[1:]))
+    names = set()
+    for library in (Path("/usr/lib/qt6/qml"), tree / "build/prefix/lib/qt6/qml"):
+        folder = library.joinpath(*module.split("."))
+        names |= in_folder(folder)
+        for types in folder.glob("*.qmltypes"):
+            names |= set(EXPORT.findall(read(types)))
+        for line in read(folder / "qmldir").splitlines():
+            words = [w for w in line.split() if w not in ("optional", "default")]
+            if words[:1] == ["import"] and len(words) > 1 and words[1] != module:
+                names |= in_module(tree, words[1])
+    return names
+
+
+def blank(match):
+    return re.sub(r"[^\n]", " ", match[0])
+
+
+def without_import(tree, file):
+    """{name: line of its first use} of what the imports of this file do not offer"""
+    text = read(file)
+    have = LANGUAGE | in_folder(file.parent)
+    for path, module, alias in IMPORT.findall(text):
+        if alias:
+            have = have | {alias}
+        elif path:
+            have = have | in_folder((file.parent / path).resolve())
+        else:
+            have = have | in_module(tree, module)
+    body = TEXT_OR_NOTE.sub(blank, IMPORT.sub(blank, text))
+    have = have | set(OWN.findall(body))
+    found = {}
+    for use in USE.finditer(body):
+        if use[1] not in have:
+            found.setdefault(use[1], body.count("\n", 0, use.start()) + 1)
+    return found
+
+
+def lost_paths(file):
+    text = read(file)
+    for found in IMPORT.finditer(text):
+        path = found[1]
+        if path and ":" not in path and not (file.parent / path).exists():
+            yield text.count("\n", 0, found.start()) + 1, path
+
+
+def offered(tree):
+    """{name: the modules that have it}, of all modules that some file of the tree imports"""
+    lines = subprocess.run(["git", "-C", tree, "grep", "-hoE", r"^\s*import +[A-Za-z][A-Za-z0-9_.]*", "--", "*.qml"], capture_output=True, text=True).stdout
+    out = {}
+    for module in sorted({l.split()[1] for l in lines.splitlines()}):
+        for name in in_module(tree, module):
+            out.setdefault(name, []).append(module)
+    return out
+
+
+def linted(files):
+    return json.loads(subprocess.run([LINT, "--json", "-", *map(str, files)], capture_output=True, text=True).stdout or '{"files": []}')["files"]
+
+
+def no_qml(files):
+    if not os.path.exists(LINT):
+        return
+    with ThreadPoolExecutor(12) as pool:
+        for file in itertools.chain.from_iterable(pool.map(linted, itertools.batched(files, 12))):
+            for w in file["warnings"]:
+                if w["id"] == "syntax":
+                    yield Path(file["filename"]), w.get("line", 0), w["message"]
+
+
+def check(tree, files, gone=()):
+    for file in files:
+        for line, path in lost_paths(file):
+            yield file, line, f"import of {path}, which is not there"
+    missing = {f: names for f in files if (names := without_import(tree, f))}
+    known = offered(tree) if missing else {}
+    for file, names in missing.items():
+        for name, line in names.items():
+            if name in known:
+                yield file, line, f"{name} needs an import: {' or '.join(known[name][:3])}"
+            elif name in gone:
+                yield file, line, f"{name} is gone"
+    yield from no_qml(files)
+
+
+def main():
+    words = sys.argv[1:]
+    gone = words.pop(at + 1).split(",") if "--gone" in words and (at := words.index("--gone")) >= 0 else []
+    words = [w for w in words if w != "--gone"]
+    tree = Path(words[0]).resolve()
+    listed = words[1:] or subprocess.run(["git", "-C", tree, "ls-files", "shell/*.qml", "prototype/*.qml", "modules/*.qml"], stdout=subprocess.PIPE, text=True, check=True).stdout.splitlines()
+    files = [tree / f for f in listed if f.endswith(".qml") and (tree / f).is_file()]
+    found = [f"{os.path.relpath(file, tree)}:{line}: {text}" for file, line, text in check(tree, files, gone)]
+    print(*found, sep="\n", end="\n" if found else "")
+    sys.exit(bool(found))
+
+
+if __name__ == "__main__":
+    main()

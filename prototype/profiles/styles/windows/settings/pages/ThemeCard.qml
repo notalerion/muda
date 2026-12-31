@@ -8,11 +8,19 @@ Card {
     id: root
 
     readonly property var wall: root.page?.services?.wallpaper ?? null
-    readonly property var pictures: (root.wall?.entries ?? []).filter(e => e.isImage !== false).slice(0, 6)
     readonly property string now: root.wall?.current ?? ""
+    property string wornAtFirst: ""
+    readonly property var pictures: {
+        const all = (root.wall?.entries ?? []).filter(e => e.isImage !== false);
+        const worn = e => e.path === root.wornAtFirst;
+        const here = e => !worn(e) && !e.offered;
+        const away = e => !worn(e) && e.offered;
+        return [...all.filter(worn), ...all.filter(here), ...all.filter(away)].slice(0, 6);
+    }
     readonly property int columns: root.width < 460 ? 3 : (root.width < 700 ? 3 : 6)
 
     pad: 16
+    Component.onCompleted: root.wornAtFirst = root.now
 
     Column {
         width: parent.width
@@ -45,6 +53,8 @@ Card {
                     page: root.page
                     width: (grid.width - grid.spacing * (root.columns - 1)) / root.columns
                     path: tile.modelData.path
+                    name: tile.modelData.offered || tile.modelData.preview ? root.page.tr(tile.modelData.name) : ""
+                    away: tile.modelData.offered === true
                     selected: tile.modelData.path === root.now
                     onClicked: root.wall.setWallpaper(tile.modelData.path)
                 }

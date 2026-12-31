@@ -92,7 +92,7 @@ Item {
     }
 
     function until(words: string, time: var): string {
-        return time > 0 ? words.arg(new Date(time).toLocaleTimeString(Qt.locale(), Locale.ShortFormat)) : "";
+        return time > 0 ? words.arg(root.services.clock.time(new Date(time))) : "";
     }
 
     function press(id: string): void {

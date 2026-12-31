@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The panels behind keys (emoji, layouts, shortcuts, magnifier, project). A style brings its own as slots; without
+// The panels behind keys (clipboard, emoji, layouts, shortcuts, magnifier, project). A style brings its own as slots; without
 // one the simple panel of the nothing style comes with Caelestia's font and colours, only while it is open.
 // Also the requests of these keys that are not a panel.
 pragma ComponentBehavior: Bound
@@ -23,8 +23,8 @@ Scope {
     property var panel: null
     property string panelSlot: ""
 
-    function show(slot: string, how: string): void {
-        const focused = Hypr.focusedMonitor?.name ?? "";
+    function show(slot: string, how: string, on = ""): void {
+        const focused = on || (Hypr.focusedMonitor?.name ?? "");
         const name = Quickshell.screens.some(s => s.name === focused) ? focused : Quickshell.screens[0]?.name ?? "";
         const bus = root.provides(slot) ? root.bus : ownBus;
         if (how === "close") {
@@ -75,6 +75,18 @@ Scope {
         }
     }
 
+    Connections {
+        target: root.services.clipboard
+
+        function onAsked(screenName: string, place: var): void {
+            const past = root.services.clipboard;
+            if (!past.available)
+                return;
+            past.place = root.shows("clipboard") ? null : place;
+            root.show("clipboard", "toggle", screenName);
+        }
+    }
+
     function build(slot: string, name: string): bool {
         const screen = Quickshell.screens.find(s => s.name === name);
         if (root.panel && root.panelSlot === slot && root.panel.screen === screen)
@@ -83,7 +95,7 @@ Scope {
             return false;
         root.drop();
         const dir = Quickshell.env("MUDA_PROFILES_ROOT") || Quickshell.shellPath("../prototype/profiles");
-        const part = Qt.createComponent(`file://${dir}/slots/${slot}/nothing/${slot === "emoji" ? "Plain" : "Surface"}.qml`);
+        const part = Qt.createComponent(`file://${dir}/slots/${slot}/nothing/${["emoji", "clipboard"].includes(slot) ? "Plain" : "Surface"}.qml`);
         const c = Colours.palette;
         const mode = Colours.mode === ColoursImpl.Light ? "light" : "dark";
         root.panel = part.createObject(root, {
@@ -91,6 +103,7 @@ Scope {
             committed: true,
             bus: ownBus,
             services: {
+                clipboard: root.services.clipboard,
                 emoji: root.services.emoji,
                 layouts: root.services.layouts,
                 shortcuts: root.services.shortcuts,

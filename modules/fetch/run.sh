@@ -18,11 +18,16 @@ else
 fi
 cfg_dir="${MUDA_USER_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/muda}"
 
-profile="${MUDA_PROFILE:-}"
-if [[ -z "$profile" && -r "$cfg_dir/active-profile" ]]; then
-    IFS= read -r profile < "$cfg_dir/active-profile" || profile=""
+worn="${MUDA_PROFILE:-}" extends=""
+if [[ -z "$worn" && -r "$cfg_dir/active-profile" ]]; then
+    { IFS= read -r worn; IFS= read -r extends; } < "$cfg_dir/active-profile" || true
 fi
-[[ -n $profile && -z ${profile//[a-z0-9_-]/} && -f "$here/configs/$profile.json" ]] || profile="default"
+profile="default"
+for style in "$worn" "$extends"; do
+    [[ -n $style && -z ${style//[A-Za-z0-9_-]/} && -f "$here/configs/$style.json" ]] || continue
+    profile=$style
+    break
+done
 
 base_cfg="$here/configs/${profile}.json"
 settings_file="$cfg_dir/fetch/settings.json"

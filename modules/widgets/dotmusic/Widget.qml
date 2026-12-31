@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // From: upstream/glyph-rice/config/quickshell/glyph/home/Home.qml
 import QtQuick
+import qs.pieces
 import "../kit"
 import "../kit/dot" as Dot
 

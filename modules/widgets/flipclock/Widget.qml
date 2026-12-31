@@ -127,7 +127,7 @@ Row {
     }
 
     Plate {
-        text: Qt.formatTime(now.date, root.w.settings.twelve ? "h AP" : "HH").split(" ")[0]
+        text: Qt.formatTime(now.date, root.w.twelve ? "h AP" : "HH").split(" ")[0]
     }
     Plate {
         text: Qt.formatTime(now.date, "mm")

@@ -157,7 +157,13 @@ Singleton {
             root.config.selectedProvider = root.providers[0]?.id ?? "";
     }
 
+    function register(): void {
+        if (root.status.state === "needs-auth" && root.active.registerCmd && !registerProc.running)
+            registerProc.exec(root.active.registerCmd);
+    }
+
     function connect(): void {
+        root.register();
         if (!root.active.accepted) {
             root.connectFailed(Tr.tr("The interface is a name of up to 15 letters and digits, not a path."));
         } else if (root.status.state === "needs-auth" && root.status.authUrl) {
@@ -267,7 +273,8 @@ Singleton {
         const before = root.status;
         if (next.state === "needs-auth" && !next.authUrl)
             next.authUrl = before.authUrl;
-        root.status = next;
+        if (["state", "reason", "authUrl"].some(k => next[k] !== before[k]))
+            root.status = next;
         root.asked = "";
         if (next.state !== before.state && (next.state !== "error" || before.state !== "disconnected"))
             root.tell(next.state);
@@ -308,10 +315,7 @@ Singleton {
         }
     }
 
-    onStatusChanged: {
-        if (root.status.state === "needs-auth" && root.active.registerCmd)
-            registerProc.exec(root.active.registerCmd);
-    }
+    onStatusChanged: root.register()
 
     onProvidersChanged: root.ensureSelection()
 

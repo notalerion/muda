@@ -17,7 +17,6 @@ ControlPage {
             title: root.tr("Sound output"),
             devicesText: root.tr("Output device"),
             devices: root.audio?.sinks,
-            use: id => root.audio.setSink(id),
             master: root.tr("Master output"),
             icon: WIcons.volumeIcon,
             volume: root.audio?.volume,
@@ -28,7 +27,6 @@ ControlPage {
             title: root.tr("Sound input"),
             devicesText: root.tr("Input device"),
             devices: root.audio?.sources,
-            use: id => root.audio.setSource(id),
             master: root.tr("Microphone"),
             icon: WIcons.micIcon,
             volume: root.audio?.micVolume,
@@ -66,7 +64,6 @@ ControlPage {
             Repeater {
                 model: ScriptModel {
                     values: root.side.devices ?? []
-                    objectProp: "id"
                 }
 
                 delegate: WChoiceButton {
@@ -76,10 +73,10 @@ ControlPage {
 
                     Layout.fillWidth: true
                     icon.name: WIcons.audioDeviceIcon(deviceChoice.modelData)
-                    text: String(deviceChoice.modelData?.name ?? deviceChoice.modelData?.id ?? "")
-                    checked: Boolean(deviceChoice.modelData?.isDefault ?? false)
+                    text: deviceChoice.modelData?.name ?? ""
+                    checked: deviceChoice.modelData?.isDefault ?? false
 
-                    onClicked: root.side.use(deviceChoice.modelData.id)
+                    onClicked: deviceChoice.modelData.use()
                 }
             }
 
@@ -104,8 +101,7 @@ ControlPage {
 
             Repeater {
                 model: ScriptModel {
-                    values: root.output ? root.audio?.streams ?? [] : []
-                    objectProp: "id"
+                    values: root.audio?.streams.filter(s => s.plays === root.output) ?? []
                 }
 
                 delegate: VolumeEntry {
@@ -114,14 +110,14 @@ ControlPage {
                     required property var modelData
 
                     Layout.fillWidth: true
-                    label: String(streamEntry.modelData?.name ?? "")
+                    label: streamEntry.modelData?.name ?? ""
                     iconName: WIcons.audioAppIcon(streamEntry.modelData)
                     monochrome: false
-                    volume: Number(streamEntry.modelData?.volume ?? 0)
-                    muted: Boolean(streamEntry.modelData?.muted ?? false)
+                    volume: streamEntry.modelData?.volume ?? 0
+                    muted: streamEntry.modelData?.muted ?? false
 
-                    onMuteToggled: root.audio.toggleStreamMute(streamEntry.modelData.id)
-                    onVolumeMoved: value => root.audio.setStreamVolume(streamEntry.modelData.id, value)
+                    onMuteToggled: streamEntry.modelData.toggleMute()
+                    onVolumeMoved: value => streamEntry.modelData.setVolume(value)
                 }
             }
 

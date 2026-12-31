@@ -277,7 +277,7 @@ PageBase {
                             menuOnTop: true
                             label: button.modelData.text
                             subtext: button.modelData.sub
-                            fallbackText: source.plan[button.modelData.key] === "sleep" ? Tr.tr("Sleep") : Tr.tr("Hibernate")
+                            fallbackText: root.words.actionText(source.plan[button.modelData.key])
                             choices: root.words.actions
                             value: source.plan[button.modelData.key]
                             onPicked: value => Power.setPlan(source.modelData, button.modelData.key, value)

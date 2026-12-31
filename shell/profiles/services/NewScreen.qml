@@ -6,6 +6,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Wayland
 import Caelestia.I18n
+import Caelestia.Scheme
 import qs.services
 import qs.modules.look
 

@@ -160,9 +160,8 @@ ShellRoot {
             property string profile: harness.batterySaver ? "power-saver" : "balanced"
         }
         readonly property var wallpaper: QtObject {
-            function micaFor(screenName, mode, kind) {
-                return "file://$work/mica-" + harness.micaWp + "-" + mode + "-" + kind + ".png";
-            }
+            function forScreen(screenName: string): string { return ""; }
+            function stillOf(path: string): string { return path; }
         }
     }
 
@@ -170,6 +169,10 @@ ShellRoot {
         property string mode: harness.mode
         property bool transparency: harness.transparency
         property bool batterySaver: harness.batterySaver
+    }
+
+    function micaSource(kind: string): string {
+        return "file://$work/mica-" + harness.micaWp + "-" + harness.mode + "-" + kind + ".png";
     }
 
     function syncLooks() {
@@ -359,6 +362,7 @@ ShellRoot {
                     radius: 8
                     focused: true
                     kind: "base"
+                    micaSource: harness.micaSource("base")
                     screenName: screenRoot.modelData.name
                     screenWidth: micaWin.width
                     screenHeight: micaWin.height
@@ -375,6 +379,7 @@ ShellRoot {
                     radius: 8
                     focused: false
                     kind: "base"
+                    micaSource: harness.micaSource("base")
                     screenName: screenRoot.modelData.name
                     screenWidth: micaWin.width
                     screenHeight: micaWin.height
@@ -391,6 +396,7 @@ ShellRoot {
                     radius: 8
                     focused: true
                     kind: "base"
+                    micaSource: harness.micaSource("base")
                     micaSource: "file:///tmp/muda-nonexistent-mica.png"
                 }
             }

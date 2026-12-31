@@ -7,7 +7,7 @@ Page {
     id: root
 
     readonly property var accounts: root.services?.accounts ?? null
-    readonly property bool can: root.accounts?.state === "on" && !root.accounts.busy
+    readonly property bool can: Boolean(root.accounts?.can)
 
     Component.onCompleted: root.accounts?.refresh()
 
@@ -84,7 +84,7 @@ Page {
 
         function save(): void {
             if (words.what === "name")
-                root.accounts.setName(field.text.trim());
+                root.accounts.setName(field.text);
             else
                 root.accounts.setEmail(field.text.trim());
         }
@@ -132,11 +132,7 @@ Page {
         stays: true
         ready: Boolean(crop.item?.ready)
         onClosed: photo.file = ""
-        onAccepted: crop.item.save(file => {
-            photo.close();
-            if (file !== "")
-                root.accounts.setPicture(file);
-        })
+        onAccepted: root.accounts.savePicture(crop.item, () => photo.close())
 
         Loader {
             id: crop

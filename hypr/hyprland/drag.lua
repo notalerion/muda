@@ -139,7 +139,7 @@ local function begins_to_move(d, win, now, pos)
     local moves = small or has_other_place(now, d.from) or far and snap.is_managed(win) and is_on_title_bar(win, d.pressed_at)
     local screen = moves and (small or snap.is_managed(win)) and zones.screen_at(windows.screens(), pos.x, pos.y)
     if screen then
-        pull_loose(d, win, small and now or d.restore, pos, screen)
+        pull_loose(d, win, small and (d.kept_by_us or now) or d.restore, pos, screen)
     end
     return moves
 end
@@ -205,6 +205,7 @@ function M.press(win, pos)
         return
     end
     local r = windows.rect_of(win)
+    local entry = snap.entries()[windows.key(win)]
     local on_title_row = pos.y < r.y + zones.OWN_TITLE_ROW
     state.drag = {
         key          = windows.key(win),
@@ -213,6 +214,7 @@ function M.press(win, pos)
         on_title_row = on_title_row,
         maximized    = on_title_row and windows.fullscreen(win) == windows.MAXIMIZED,
         restore      = snap.restore_geometry_for(win),
+        kept_by_us   = entry and entry.restore,
         neighbours   = nil, -- key -> { from, now } while an edge between snapped windows moves
         moving       = false,
         held         = nil, -- { pos, rect } once we move the window and not Hyprland

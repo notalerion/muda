@@ -63,7 +63,7 @@ Item {
             face: "thin"
             px: 56
             tone: root.tone
-            text: Qt.formatTime(now.date, "HH:mm")
+            text: root.w.clockText(now.date)
         }
     }
 }

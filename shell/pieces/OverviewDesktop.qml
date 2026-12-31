@@ -7,10 +7,10 @@ QtObject {
     id: root
 
     required property OverviewContent view
-    required property int index
+    required property var slot
 
-    readonly property var desktop: root.view.desktops[root.index] ?? null
-    readonly property bool newWorkspace: root.index >= root.view.desktops.length
+    readonly property var desktop: root.newWorkspace ? null : root.slot
+    readonly property bool newWorkspace: root.slot.id === "new"
     readonly property int workspace: root.desktop?.id ?? 0
     readonly property int number: root.desktop?.number ?? 0
     readonly property string name: root.desktop?.name ?? ""

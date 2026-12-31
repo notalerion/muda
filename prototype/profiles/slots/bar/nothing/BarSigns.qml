@@ -215,7 +215,6 @@ Pile {
 
         readonly property var net: root.services.network
         readonly property bool connected: Boolean(network.net.connected)
-        readonly property string name: network.net.type === "ethernet" ? root.bar.tr("Ethernet") : network.net.ssid || root.bar.tr("Wi-Fi")
         readonly property string other: {
             if (!network.connected)
                 return network.net.airplane ? "\u{F001D}" : network.net.wifiEnabled && !network.net.wifiProblem ? "" : "\u{F0319}";
@@ -224,7 +223,7 @@ Pile {
 
         slot: "quickSettings"
         menu: "network"
-        tip: network.connected && network.net.online !== false ? network.name : `${network.connected ? network.name : root.bar.tr("Network")} · ${network.net.internetText}`
+        tip: network.connected && network.net.online !== false ? network.net.name : `${network.net.name || root.bar.tr("Network")} · ${network.net.internetText}`
 
         Item {
             id: waves

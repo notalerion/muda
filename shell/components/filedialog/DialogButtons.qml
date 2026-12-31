@@ -39,6 +39,9 @@ Item {
                 animate: true
                 text: {
                     const entry = root.dState.selectedPath;
+                    if (root.dState.takesOpenFolder)
+                        return Tr.trCtx("\"%1\" | Folder", "selected folder label").arg(root.dState.openFolder.split("/").pop() || "/");
+
                     if (!entry)
                         return Tr.tr("No selected file");
 
@@ -63,8 +66,7 @@ Item {
             disabled: !root.dState.selectionValid
             text: root.dState.confirmLabel
             onClicked: {
-                const d = root.dState;
-                d.accepted(d.save ? d.cwd.join("/") + "/" + d.search : d.selectedPath.path);
+                root.dState.accepted(root.dState.answer);
             }
         }
 

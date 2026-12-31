@@ -35,7 +35,6 @@ import storage  # noqa: E402
 # Hours of downloads or building
 DEAR = {"huggingface", "torch", "whisper", "ollama", "lm-studio", "gpt4all", "models", "yay", "paru", "pikaur", "ms-playwright", "winetricks", "wine",
         "protontricks", "heroic", "lutris", "restic", "rclone", "vagrant", "bazel", "ccache", "sccache"}
-RULES = ("thumbnails", "caches", "bin", "downloads")
 
 
 def newest(path):
@@ -110,8 +109,11 @@ def old_downloads(before):
     return found
 
 
+RULES = {"thumbnails": old_thumbnails, "caches": old_caches, "bin": old_bin, "downloads": old_downloads}
+
+
 def find(rule, days):
-    return {"thumbnails": old_thumbnails, "caches": old_caches, "bin": old_bin, "downloads": old_downloads}[rule](time.time() - days * 86400) if days > 0 else []
+    return RULES[rule](time.time() - days * 86400) if days > 0 else []
 
 
 def preview():

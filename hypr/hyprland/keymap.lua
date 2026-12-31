@@ -36,14 +36,17 @@ local function load()
     own.format = nil
 end
 
-local function make(bind)
-    local key = own[M.id(bind.key)] or bind.key
+local function chosen(bind)
+    return own[M.id(bind.key)] or bind.key
+end
+
+-- Hyprland raises nothing for a wrong key, it gives no handle: https://github.com/hyprwm/Hyprland/blob/v0.57.2/src/config/lua/bindings/LuaBindingsToplevel.cpp
+local function place(bind, key)
     bind.now = key
-    bind.handle = nil
     -- Hyprland lists a disabled bind like any other, so one that is off is taken away
     local away = taken[M.id(key)]
     if key == "" or not bind.enabled or away == true then
-        return
+        return true
     end
     local flags = bind.flags
     if away then
@@ -53,11 +56,19 @@ local function make(bind)
         end
     end
     local ok, handle = pcall(hl.bind, key, bind.action, flags)
-    if not ok then -- written by hand and wrong: the shipped one
-        bind.now = bind.key
-        handle = hl.bind(bind.key, bind.action, bind.flags)
+    bind.handle = ok and handle or nil
+    return bind.handle ~= nil
+end
+
+local function make(bind)
+    if bind.handle then
+        bind.handle:remove()
+        bind.handle = nil
     end
-    bind.handle = handle
+    local key = chosen(bind)
+    if not place(bind, key) and key ~= bind.key then
+        place(bind, bind.key)
+    end
 end
 
 local Bind = {}
@@ -68,10 +79,6 @@ function Bind:set_enabled(on)
         return
     end
     self.enabled = on
-    if self.handle then
-        self.handle:remove()
-        self.handle = nil
-    end
     make(self)
 end
 
@@ -112,9 +119,6 @@ function M.take(keys)
     for _, bind in ipairs(binds) do
         local id = M.id(bind.now)
         if before[id] or taken[id] then
-            if bind.handle then
-                bind.handle:remove()
-            end
             make(bind)
         end
     end
@@ -153,10 +157,7 @@ end
 function M.read()
     load()
     for _, bind in ipairs(binds) do
-        if (own[M.id(bind.key)] or bind.key) ~= bind.now then
-            if bind.handle then
-                bind.handle:remove()
-            end
+        if chosen(bind) ~= bind.now then
             make(bind)
         end
     end

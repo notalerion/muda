@@ -28,15 +28,27 @@ Scope {
     // The last 36, newest first
     readonly property var recent: Array.isArray(kept.values) ? kept.values.filter(r => Array.isArray(r) && typeof r[0] === "string") : []
 
+    // Those of the moment it opened: a click writes and the list stays where it is
+    property var offered: []
+    property int holders: 0
+
     function faces(list: var): var {
         return list.map(f => [f, "", ""]);
     }
 
+    // Each panel that shows them: load() when it comes, forget() when it goes
     function load(): void {
+        root.holders += 1;
+        if (root.holders > 1)
+            return;
+        root.offered = root.recent;
         data.path = Qt.resolvedUrl(`emoji/${root.languages.includes(root.language) ? root.language : "en"}.json`).toString().replace(/^file:\/\//, "");
     }
 
     function forget(): void {
+        root.holders = Math.max(0, root.holders - 1);
+        if (root.holders > 0)
+            return;
         root.emoji = [];
         root.symbols = [];
         data.path = "";
@@ -59,7 +71,7 @@ Scope {
     function lines(tab: string, query: string, columns: int): var {
         const groups = query.trim() !== "" ? [{ name: "", items: root.search(query) }]
             : tab === "kaomoji" ? root.kaomoji
-            : [...(tab === "emoji" && root.recent.length > 0 ? [{ name: "Recently used", items: root.recent }] : []), ...(tab === "symbols" ? root.symbols : root.emoji)];
+            : [...(tab === "emoji" && root.offered.length > 0 ? [{ name: "Recently used", items: root.offered }] : []), ...(tab === "symbols" ? root.symbols : root.emoji)];
         const out = [];
         for (const group of groups) {
             if (group.name)

@@ -24,6 +24,21 @@ HERE = pathlib.Path(__file__).resolve().parent
 TABLE = HERE / "programs.json"
 FAILED = pathlib.Path(os.environ.get("XDG_STATE_HOME") or pathlib.Path.home() / ".local/state") / "muda/first-start-failed.json"
 ENDS = {41: "system", 42: "programs"}
+ONE_LINE_SCRIPT = (
+    'export LC_ALL=C LANGUAGE=; '
+    'turn() { local n=0; while [[ -e /var/lib/pacman/db.lck ]]; do '
+    '  if /usr/bin/pgrep -x pacman >/dev/null; then n=0; else ((++n < 30)) || return 0; fi; '
+    '  [[ $said ]] || echo "Waiting: Muda is still installing its own parts"; said=1; /usr/bin/sleep 2; done; }; '
+    'pac() { local code; while turn; do code=0; /usr/bin/pacman "$@" || code=$?; '
+    '  ((code)) && [[ -e /var/lib/pacman/db.lck ]] && /usr/bin/pgrep -x pacman >/dev/null || return $code; done; }; '
+    'pac -Syu --noconfirm --noprogressbar || exit 41; '
+    'have=(); gone=(); '
+    'for p in "$@"; do '
+    '  if /usr/bin/pacman -Si -- "$p" >/dev/null 2>&1 || /usr/bin/pacman -Qi -- "$p" >/dev/null 2>&1; then have+=("$p"); else gone+=("$p"); fi; '
+    'done; '
+    '((${#have[@]} == 0)) || pac -S --needed --noconfirm --noprogressbar -- "${have[@]}" || exit 42; '
+    'if ((${#gone[@]})); then echo "Unavailable packages skipped: ${gone[*]}"; fi'
+)
 
 
 def ask(*argv):
@@ -90,22 +105,7 @@ def main(args):
         wanted = [p for p in args[1:] if p in ours]
         if len(wanted) != len(args) - 1:
             return say(ok=False, error="Not in the list")
-        script = (
-            'export LC_ALL=C LANGUAGE=; '
-            'turn() { local n=0; while [[ -e /var/lib/pacman/db.lck ]]; do '
-            '  if /usr/bin/pgrep -x pacman >/dev/null; then n=0; else ((++n < 30)) || return 0; fi; '
-            '  [[ $said ]] || echo "Waiting: Muda is still installing its own parts"; said=1; /usr/bin/sleep 2; done; }; '
-            'pac() { local code; while turn; do code=0; /usr/bin/pacman "$@" || code=$?; '
-            '  ((code)) && [[ -e /var/lib/pacman/db.lck ]] && /usr/bin/pgrep -x pacman >/dev/null || return $code; done; }; '
-            'pac -Syu --noconfirm --noprogressbar || exit 41; '
-            'have=(); gone=(); '
-            'for p in "$@"; do '
-            '  if /usr/bin/pacman -Si -- "$p" >/dev/null 2>&1 || /usr/bin/pacman -Qi -- "$p" >/dev/null 2>&1; then have+=("$p"); else gone+=("$p"); fi; '
-            'done; '
-            '((${#have[@]} == 0)) || pac -S --needed --noconfirm --noprogressbar -- "${have[@]}" || exit 42; '
-            'if ((${#gone[@]})); then echo "Unavailable packages skipped: ${gone[*]}"; fi'
-        )
-        run = subprocess.Popen(["pkexec", "/usr/bin/bash", "-c", script, "muda-programs", *wanted],
+        run = subprocess.Popen(["pkexec", "/usr/bin/bash", "-c", ONE_LINE_SCRIPT, "muda-programs", *wanted],
                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         last, lines, skipped = "", [], False
         for line in run.stdout:
@@ -125,4 +125,5 @@ def main(args):
     sys.exit(__doc__)
 
 
-main(sys.argv[1:])
+if __name__ == "__main__":
+    main(sys.argv[1:])

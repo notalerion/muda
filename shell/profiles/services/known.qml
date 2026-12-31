@@ -10,6 +10,7 @@ import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Io
 import Caelestia.I18n
+import Caelestia.Scheme
 import Caelestia.Services
 import qs.services
 import "displays.js" as Screens
@@ -208,11 +209,8 @@ Scope {
         },
         {
             key: "bar", type: "boolean", usual: true,
-            now: s => !root.taskbar.get("hiddenScreens").includes(s.name),
-            put: (s, value) => {
-                const others = root.taskbar.get("hiddenScreens").filter(n => n !== s.name);
-                root.taskbar.set("hiddenScreens", value ? others : [...others, s.name]);
-            },
+            now: s => root.taskbar.showsOn(s.name),
+            put: (s, value) => root.taskbar.setShownOn(s.name, value),
             fact: value => value ? "" : Tr.tr("No taskbar")
         },
         {
@@ -294,7 +292,7 @@ Scope {
     }
 
     Connections {
-        target: root.wallpaper
+        target: Wallpapers
 
         function onScreenWallpapersChanged(): void {
             root.learnAll("wallpaper");
@@ -526,7 +524,8 @@ Scope {
     readonly property var now: Tables.gather(root.parts.map(p => [p.key, p.now()]).filter(([, value]) => value !== undefined && value !== ""))
 
     // Those that make sense on this computer
-    readonly property var placeParts: root.parts.filter(p => p.key in root.now || root.places.some(q => p.key in (q.set ?? {})))
+    readonly property string placeKeys: root.parts.filter(p => p.key in root.now || root.places.some(q => p.key in (q.set ?? {}))).map(p => p.key).join(" ")
+    readonly property var placeParts: root.parts.filter(p => root.placeKeys.split(" ").includes(p.key))
 
     // A file from another computer can hold anything
     function fits(part: var, value: var): bool {
@@ -636,6 +635,18 @@ Scope {
             root.devices = Tables.devicesOf(all);
             root.sendInput();
         });
+    }
+
+    function inputFacts(device: var): var {
+        const own = root.inputOf(device.name);
+        const usual = root.inputs.values;
+        return {
+            own,
+            differs: Object.keys(own).length > 0,
+            pointer: device.kind !== "keyboard",
+            speed: own.speed ?? usual.speed ?? 0,
+            natural: own.natural ?? Boolean(usual[device.kind === "touchpad" ? "touchpadNatural" : "naturalScroll"])
+        };
     }
 
     function inputOf(name: string): var {

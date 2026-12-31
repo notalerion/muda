@@ -21,9 +21,8 @@ QtObject {
 
     readonly property var screen: Quickshell.screens.find(s => s.name === root.screenName) ?? null
     readonly property bool upright: root.screen !== null && root.screen.height > root.screen.width
-    readonly property string target: root.onlyHere ? root.screenName : ""
     readonly property string live: root.open ? root.wallpaper.forScreen(root.screenName) : ""
-    readonly property bool hasOwn: root.open && root.wallpaper.screenWallpapers !== null && root.wallpaper.hasScreenOverride(root.screenName)
+    readonly property bool hasOwn: root.open && root.wallpaper.hasScreenOverride(root.screenName)
     readonly property var groups: root.open ? root.wallpaper.groups : []
     readonly property var found: root.open ? root.wallpaper.find(root.query, root.group, root.shape) : []
     readonly property bool narrowed: root.query.trim() !== "" || root.group !== "" || root.shape !== ""
@@ -37,6 +36,12 @@ QtObject {
         if (root.open && root.upright && !root.tried)
             root.onlyHere = true;
     }
+    onOnlyHereChanged: {
+        if (!root.tried)
+            return;
+        root.wallpaper.reset();
+        root.choose(root.index);
+    }
     onQueryChanged: root.index = 0
     onGroupChanged: root.index = 0
     onShapeChanged: root.index = 0
@@ -44,7 +49,7 @@ QtObject {
 
     function entryOf(path: string): var {
         const name = path.slice(path.lastIndexOf("/") + 1);
-        return { id: path, path, name, baseName: name.replace(/\.[^.]+$/, "") || name, category: "", orientation: root.upright ? "portrait" : "landscape", isImage: true };
+        return { id: path, path, name, baseName: name.replace(/\.[^.]+$/, "") || name, category: "", isImage: true };
     }
 
     function begin(screenName: string): void {
@@ -70,12 +75,19 @@ QtObject {
         return rows;
     }
 
+    function wear(commit: bool): void {
+        if (root.onlyHere)
+            root.wallpaper.setWallpaper(root.current.path, root.screenName, commit);
+        else
+            root.wallpaper.wearEverywhere(root.current.path, commit);
+    }
+
     function choose(index: int): void {
         if (root.entries.length === 0)
             return;
         root.index = Math.max(0, Math.min(root.entries.length - 1, index));
         root.tried = true;
-        root.wallpaper.setWallpaper(root.current.path, root.target, false);
+        root.wear(false);
         root.stepped();
     }
 
@@ -88,7 +100,7 @@ QtObject {
 
     function random(): void {
         const all = root.entries.filter(e => !e.offered);
-        const tall = root.upright && root.onlyHere ? all.filter(e => e.orientation === "portrait") : [];
+        const tall = root.upright && root.onlyHere ? all.filter(e => root.wallpaper.shapeOf(e.path) === "portrait") : [];
         const from = tall.length > 0 ? tall : all;
         if (from.length > 0)
             root.choose(root.entries.indexOf(from[Math.floor(Math.random() * from.length)]));
@@ -96,7 +108,7 @@ QtObject {
 
     function take(): void {
         if (root.current)
-            root.wallpaper.setWallpaper(root.current.path, root.target, true);
+            root.wear(true);
         else
             root.wallpaper.commit();
         root.tried = false;
@@ -114,9 +126,11 @@ QtObject {
     }
 
     function dropOwn(): void {
+        if (root.tried)
+            root.wallpaper.reset();
+        root.tried = false;
         root.wallpaper.clearScreen(root.screenName, true);
         root.onlyHere = false;
-        root.tried = false;
     }
 
     function press(key: int, columns: int, cursorAtStart: bool, cursorAtEnd: bool): bool {

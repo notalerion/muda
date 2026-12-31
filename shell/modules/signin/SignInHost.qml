@@ -4,7 +4,6 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Caelestia.Scheme
-import qs.components.filedialog
 import qs.modules.nexus
 import qs.services
 
@@ -61,28 +60,6 @@ Scope {
                     }
                 }
             }
-        }
-    }
-
-    FileDialog {
-        id: picker
-
-        title: NetworkSignIn.picking?.title ?? ""
-        nameFilters: NetworkSignIn.picking?.filters ?? []
-        onAccepted: path => {
-            const done = NetworkSignIn.picking?.done;
-            NetworkSignIn.picking = null;
-            done?.(path);
-        }
-        onRejected: NetworkSignIn.picking = null
-    }
-
-    Connections {
-        target: NetworkSignIn
-
-        function onPickingChanged(): void {
-            if (NetworkSignIn.picking)
-                picker.open();
         }
     }
 }

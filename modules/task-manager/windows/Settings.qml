@@ -32,8 +32,8 @@ Item {
                 width: parent.width
                 height: 68
                 radius: 4
-                color: root.ui.dark ? "#2b2b2b" : "#fbfbfb"
-                border.color: root.ui.dark ? "#1d1d1d" : "#e5e5e5"
+                color: root.ui.shades.card
+                border.color: root.ui.look.line
 
                 Column {
                     x: 16
@@ -61,7 +61,7 @@ Item {
                     width: 150
                     height: 32
                     radius: 4
-                    color: root.ui.dark ? (boxMouse.containsMouse ? "#3a3a3a" : "#343434") : (boxMouse.containsMouse ? "#f6f6f6" : "#fefefe")
+                    color: boxMouse.containsMouse ? root.ui.shades.boxHover : root.ui.shades.box
                     border.color: root.ui.stroke
 
                     Words {

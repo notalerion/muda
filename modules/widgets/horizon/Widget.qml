@@ -43,6 +43,6 @@ Column {
         strong: false
         px: 20
         tone: root.tone
-        text: `${root.w.locale.toString(now.date, "d MMMM yyyy").toUpperCase()}   -  ${Qt.formatTime(now.date, root.w.settings.twelve ? "h:mm AP" : "HH:mm")}  -`
+        text: `${root.w.locale.toString(now.date, "d MMMM yyyy").toUpperCase()}   -  ${Qt.formatTime(now.date, root.w.twelve ? "h:mm AP" : "HH:mm")}  -`
     }
 }

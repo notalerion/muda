@@ -374,11 +374,7 @@ PanelView {
                             value: root.audio.muted ? 0 : root.audio.volume
                             sign: true
                             box: true
-                            onMoved: v => {
-                                if (root.audio.muted)
-                                    root.audio.toggleMute();
-                                root.audio.setVolume(v);
-                            }
+                            onMoved: v => root.audio.setVolume(v)
                             onSignTapped: root.audio.toggleMute()
                             onMenu: root.show("sound")
                         }
@@ -528,9 +524,9 @@ PanelView {
                         spacing: 10
                         boundsBehavior: Flickable.StopAtBounds
                         keyNavigationEnabled: false
-                        model: ScriptModel {
+                        model: KeyedRows {
                             objectProp: "id"
-                            values: root.visible ? root.notes : []
+                            rows: root.visible ? root.notes : []
                         }
                         delegate: NoteCard {
                             required property var modelData

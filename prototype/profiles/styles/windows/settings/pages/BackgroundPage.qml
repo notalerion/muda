@@ -16,7 +16,10 @@ Page {
     readonly property int columns: root.narrow ? 3 : 5
 
     function put(path: string): void {
-        root.wall.setWallpaper(path, root.screen);
+        if (root.screen !== "")
+            root.wall.setWallpaper(path, root.screen);
+        else
+            root.wall.wearEverywhere(path);
     }
 
     Card {

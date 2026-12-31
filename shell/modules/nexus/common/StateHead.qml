@@ -10,7 +10,7 @@ import Caelestia.Scheme
 import qs.components
 import qs.components.controls
 
-ConnectedRect {
+KitRow {
     id: root
 
     property string icon
@@ -20,20 +20,11 @@ ConnectedRect {
     property real level: -1
     property bool bad: false
     property var actions: [] // [{ text, main, off, run }]
-    readonly property bool useKit: kitLoader.used
 
     first: true
     last: true
-    useKitChrome: root.useKit
-    Layout.fillWidth: true
-    implicitHeight: root.useKit ? kitLoader.implicitHeight : plain.implicitHeight + Tokens.padding.largeIncreased * 2
-
-    KitLoader {
-        id: kitLoader
-
-        row: root
-        name: "StateHead"
-    }
+    kitName: "StateHead"
+    plainHeight: plain.implicitHeight + Tokens.padding.largeIncreased * 2
 
     ColumnLayout {
         id: plain

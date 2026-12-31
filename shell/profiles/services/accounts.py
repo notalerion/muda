@@ -117,7 +117,13 @@ def users():
     paths = {*call(ROOT, "ListCachedUsers")[0], call(ROOT, "FindUserById", "x", str(os.getuid()))[0]}
     here = signed_in() or set()
     out = []
-    for p in map(facts, paths):
+    for path in paths:
+        try:
+            p = facts(path)
+        except OSError as e:
+            if "Object does not exist" not in str(e):
+                raise
+            continue
         if p.get("SystemAccount"):
             continue
         uid = int(p["Uid"])
@@ -128,19 +134,30 @@ def users():
     return sorted(out, key=lambda u: (u["name"]))
 
 
-def other(uid):
-    """An account that may be changed: not the one in use."""
-    found = next((u for u in users() if u["uid"] == int(uid)), None)
+def other(uid, may_lose_admin):
+    """An account that may be changed: not the one in use, and never the last administrator."""
+    people = users()
+    found = next((u for u in people if u["uid"] == int(uid)), None)
     if not found:
         raise OSError("This account does not exist")
     if found["uid"] == os.getuid():
         raise OSError("This account is in use")
+    if may_lose_admin and not any(u["admin"] and not u["locked"] and u is not found for u in people):
+        raise OSError("This is the last administrator")
     return found
 
 
-def keeps_an_administrator(uid):
-    if not any(u["admin"] and not u["locked"] and u["uid"] != uid for u in users()):
-        raise OSError("This is the last administrator")
+def remove(uid, delete):
+    user = other(uid, True)
+    here = signed_in()
+    if here is None:
+        raise OSError("It is not known whether this person is signed in")
+    if user["uid"] in here:
+        raise OSError("This person is signed in. Sign them out first")
+    if delete:
+        own_home(user["uid"])
+    call(ROOT, "DeleteUser", "xb", str(user["uid"]), "true" if delete else "false")
+    return {"ok": True}
 
 
 def own_home(uid):
@@ -555,22 +572,9 @@ def main(args):
         case ["picture", file]:
             return picture(file)
         case ["type", uid, ("admin" | "standard") as kind]:
-            user = other(uid)
-            if kind == "standard":
-                keeps_an_administrator(user["uid"])
-            return change(user["uid"], "SetAccountType", "i", "1" if kind == "admin" else "0")
+            return change(other(uid, kind == "standard")["uid"], "SetAccountType", "i", "1" if kind == "admin" else "0")
         case ["remove", uid, ("keep" | "delete") as files]:
-            user = other(uid)
-            keeps_an_administrator(user["uid"])
-            here = signed_in()
-            if here is None:
-                raise OSError("It is not known whether this person is signed in")
-            if user["uid"] in here:
-                raise OSError("This person is signed in. Sign them out first")
-            if files == "delete":
-                own_home(user["uid"])
-            call(ROOT, "DeleteUser", "xb", str(user["uid"]), "true" if files == "delete" else "false")
-            return {"ok": True}
+            return remove(uid, files == "delete")
         case ["login", ("on" | "off") as how]:
             return login(how == "on")
         case ["finger", ("add" | "remove") as what, name]:

@@ -17,7 +17,7 @@ QtObject {
         { text: Tr.tr("Until I turn it off"), value: 0 }
     ]
     readonly property var awakeNow: !root.power.awake ? -1 : root.power.awakeByHand && !root.power.awakeUntil ? 0 : null
-    readonly property string awakeEnd: root.power.awakeUntil > 0 ? Tr.tr("Until %1").arg(new Date(root.power.awakeUntil).toLocaleTimeString(Qt.locale(), Locale.ShortFormat)) : ""
+    readonly property string awakeEnd: root.power.awakeUntil > 0 ? Tr.tr("Until %1").arg(root.power.clock?.time(new Date(root.power.awakeUntil)) ?? "") : ""
     readonly property string awakeText: root.awakeEnd || Tr.tr("While %1 runs").arg(root.power.awakeProgram)
     readonly property var floor: [10, 15, 20, 30, 50].map(n => ({ text: `${n}%`, value: n }))
     readonly property var programs: root.power.openPrograms.filter(n => !root.power.awakePrograms.includes(n)).map(n => ({ text: n, value: n }))
@@ -53,6 +53,10 @@ QtObject {
         ...(root.power.canHibernate ? [{ text: Tr.tr("Hibernate"), value: "hibernate" }] : []),
         { text: Tr.tr("Shut down"), value: "shutdown" }
     ]
+
+    function actionText(action: string): string {
+        return action === "sleep" ? Tr.tr("Sleep") : Tr.tr("Hibernate");
+    }
 
     function addProgram(name: string): void {
         root.power.setAwake("programs", [...root.power.awakePrograms, name].join(","));

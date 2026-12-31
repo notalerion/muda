@@ -18,47 +18,22 @@ Login {
     readonly property color ink: "#e0e3e8"
     readonly property color dim: "#c1c7ce"
     readonly property color accent: "#96cdf8"
-    property bool typingName: false
+    readonly property var powerSigns: ({ sleep: "bedtime", restart: "restart_alt", off: "power_settings_new" })
 
     function px(size: real): real {
         return Math.round(size * root.unit);
-    }
-
-    function choose(index: int, name: string): void {
-        if (name !== root.currentUser)
-            password.text = root.errorText = "";
-        root.typingName = false;
-        root.userIdx = index;
-        root.currentUser = name;
-        password.forceActiveFocus();
-    }
-
-    function stepUser(step: int): void {
-        const next = root.userIdx + step;
-        if (!root.typingName && next >= 0 && next < root.users.count)
-            root.choose(next, root.userNameAt(next));
-    }
-
-    function typeName(): void {
-        root.typingName = true;
-        root.currentUser = password.text = root.errorText = "";
-        name.forceActiveFocus();
     }
 
     onLoginRefused: {
         password.text = "";
         password.forceActiveFocus();
     }
-
-    Component.onCompleted: {
-        root.chooseFirstUser();
-        for (let i = 0; i < root.users.count; i++) {
-            if (root.userNameAt(i) === root.currentUser)
-                root.userIdx = i;
-        }
-        root.typingName = root.users.count === 0;
+    onAccountChosen: {
+        password.text = "";
         (root.typingName && root.currentUser === "" ? name : password).forceActiveFocus();
     }
+
+    Component.onCompleted: root.begin()
 
     component Words: Text {
         color: root.dim
@@ -233,7 +208,7 @@ Login {
                 id: picture
 
                 anchors.fill: parent
-                source: root.avatarOverride !== "" ? root.resolvedAvatar : root.currentUser !== "" && !root.typingName ? `file:///var/lib/AccountsService/icons/${encodeURIComponent(root.currentUser)}` : ""
+                source: root.avatarOverride !== "" ? root.resolvedAvatar : root.typingName ? "" : root.pictureOf(root.currentUser)
                 sourceSize: Qt.size(512, 512)
                 visible: status === Image.Ready
                 fillMode: Image.PreserveAspectCrop
@@ -277,7 +252,7 @@ Login {
                 activeFocusOnTab: false
                 chosen: person.name === root.currentUser
                 label: person.realName || person.name
-                onUsed: root.choose(person.index, person.name)
+                onUsed: root.choose(person.index)
             }
         }
 
@@ -319,7 +294,7 @@ Login {
                 passwordCharacter: "\u25cf"
                 font.letterSpacing: text === "" ? 0 : root.px(3)
                 activeFocusOnTab: true
-                readOnly: root.busy || root.loggedIn
+                readOnly: root.working
                 maximumLength: 500
                 Accessible.name: root.tr("Password")
                 onTextEdited: root.errorText = ""
@@ -331,7 +306,7 @@ Login {
             Words {
                 anchors.centerIn: parent
                 visible: password.text === ""
-                text: root.busy || root.loggedIn ? root.tr("Signing in...") : root.tr("Password")
+                text: root.working ? root.tr("Signing in...") : root.tr("Password")
             }
             Rectangle {
                 anchors.right: parent.right
@@ -372,7 +347,7 @@ Login {
     Flow {
         id: below
 
-        readonly property real whole: children.reduce((sum, item) => sum + (item.visible ? item.implicitWidth + spacing : 0), -spacing)
+        readonly property real whole: children.reduce((sum, item) => sum + (item.visible && item.implicitWidth > 0 ? item.implicitWidth + spacing : 0), -spacing)
 
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
@@ -381,17 +356,15 @@ Login {
         spacing: root.px(8)
 
         Pill {
-            visible: root.users.count > 0 && root.userModelRef?.containsAllUsers === false
+            visible: root.hidesAccounts
             icon: "person_add"
             label: root.tr("Someone else")
-            onUsed: root.typingName ? root.choose(root.userIdx, root.userNameAt(root.userIdx)) : root.typeName()
+            onUsed: root.askName()
         }
         Pill {
-            readonly property var one: root.keyboardRef?.layouts?.[root.keyboardRef.currentLayout] ?? null
-
-            visible: one !== null
+            visible: root.keyboardLayout !== null
             icon: "keyboard"
-            label: one?.longName || root.kbShortName
+            label: root.kbLongName
             onUsed: root.cycleKeyboardLayout()
         }
         Pill {
@@ -401,23 +374,18 @@ Login {
             Accessible.name: `${root.tr("Session")}: ${label}`
             onUsed: root.sessionIdx = (root.sessionIdx + 1) % root.sessions.count
         }
-        Pill {
-            visible: Boolean(root.sddmRef?.canSuspend)
-            icon: "bedtime"
-            label: root.tr("Sleep")
-            onUsed: root.sddmRef.suspend()
-        }
-        Pill {
-            visible: Boolean(root.sddmRef?.canReboot)
-            icon: "restart_alt"
-            label: root.tr("Restart")
-            onUsed: root.sddmRef.reboot()
-        }
-        Pill {
-            visible: Boolean(root.sddmRef?.canPowerOff)
-            icon: "power_settings_new"
-            label: root.tr("Shut down")
-            onUsed: root.sddmRef.powerOff()
+        Repeater {
+            model: root.powers(["sleep", "restart", "off"])
+
+            Pill {
+                id: power
+
+                required property var modelData
+
+                icon: root.powerSigns[power.modelData.id]
+                label: power.modelData.text
+                onUsed: power.modelData.run()
+            }
         }
     }
 }

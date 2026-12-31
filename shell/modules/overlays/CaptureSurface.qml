@@ -1,7 +1,6 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtQuick.Effects
 import Quickshell
 import Caelestia.Blobs
 import Caelestia.Components
@@ -211,35 +210,15 @@ Item {
         onClicked: submenuContent.picking = null
     }
 
-    Item {
+    BlobSheet {
+        id: sheet
+
         anchors.fill: parent
-        layer.enabled: true
-        layer.effect: MultiEffect {
-            shadowEnabled: true
-            blurMax: 15
-            shadowColor: Qt.alpha("black", 0.4)
-        }
-
-        BlobGroup {
-            id: group
-
-            smoothing: root.Tokens.rounding.extraLargeIncreased
-            color: Colours.palette.secondaryContainer
-
-            Behavior on color {
-                CAnim {}
-            }
-        }
-
-        BlobInvertedRect {
-            group: group
-            anchors.fill: parent
-        }
 
         BlobRect {
             id: toolbarBg
 
-            group: group
+            group: sheet.group
             anchors.horizontalCenter: parent.horizontalCenter
             y: root.toolbarY
 
@@ -263,7 +242,7 @@ Item {
         BlobRect {
             id: submenuBg
 
-            group: root.cState.annotating ? group : null
+            group: root.cState.annotating ? sheet.group : null
             anchors.horizontalCenter: parent.horizontalCenter
             y: {
                 const h = submenu.fullHeight;

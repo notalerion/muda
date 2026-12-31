@@ -5,6 +5,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
+import qs.pieces
 import "signs.js" as Signs
 
 Item {
@@ -19,7 +20,8 @@ Item {
     // Opens upwards: grows from its lower edge, with the buttons there
     property bool upwards: false
     // Row that is marked, counted over buttons and rows; -1 none
-    property int current: -1
+    property string currentId: ""
+    readonly property int current: root.placeOf(root.currentId)
     // Marked with the keyboard: draw the focus frame
     property bool keyboard: false
     // Row whose sub menu is open
@@ -31,6 +33,7 @@ Item {
     signal hovered(int index)
     signal clicked(int index)
 
+    readonly property var keyedRows: root.rows.map((r, i) => Object.assign({ key: r.sep ? `line ${root.rows.slice(0, i).filter(o => o.sep).length}` : r.id }, r))
     readonly property bool hasButtons: root.buttons.length > 0 && !root.classic
     readonly property int buttonCount: root.hasButtons ? root.buttons.length : 0
     readonly property int count: root.buttonCount + root.rows.length
@@ -49,6 +52,22 @@ Item {
     function enabledAt(index: int): bool {
         const r = root.entryAt(index);
         return Boolean(r) && !r.sep && r.enabled !== false;
+    }
+
+    function placeOf(id: string): int {
+        if (id === "")
+            return -1;
+        const button = root.hasButtons ? root.buttons.findIndex(b => b.id === id) : -1;
+        const row = root.rows.findIndex(r => r.id === id);
+        return button >= 0 || row < 0 ? button : root.buttonCount + row;
+    }
+
+    function idAt(index: int): string {
+        return index < 0 ? "" : root.entryAt(index)?.id ?? "";
+    }
+
+    function mark(index: int): void {
+        root.currentId = root.idAt(index);
     }
 
     function entryAt(index: int): var {
@@ -151,7 +170,10 @@ Item {
                     height: root.stripHeight
 
                     Repeater {
-                        model: root.hasButtons ? root.buttons : []
+                        model: KeyedRows {
+                            objectProp: "id"
+                            rows: root.hasButtons ? root.buttons : []
+                        }
 
                         Item {
                             id: button
@@ -243,7 +265,10 @@ Item {
                         Repeater {
                             id: rowRepeater
 
-                            model: root.rows
+                            model: KeyedRows {
+                                objectProp: "key"
+                                rows: root.keyedRows
+                            }
 
                             Item {
                                 id: row

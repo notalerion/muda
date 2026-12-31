@@ -30,7 +30,7 @@ PageBase {
     readonly property bool valid: /^20\d\d-\d\d-\d\d$/.test(root.day) && /^([01]\d|2[0-3]):[0-5]\d$/.test(root.hour) && Qt.formatDate(root.byHand, "yyyy-MM-dd") === root.day
 
     function timeText(date: date): string {
-        return root.barClock.includes("hours12") ? root.options.timeText(date, false) : date.toLocaleTimeString(Tr.locale, Locale.ShortFormat);
+        return SettingsKit.services?.clock.time(date) ?? "";
     }
 
     title: Tr.tr("Date & time")

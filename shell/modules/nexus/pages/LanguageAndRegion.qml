@@ -50,7 +50,7 @@ PageBase {
                 enabled: !root.making
                 icon: "translate"
                 label: Tr.tr("Language")
-                subtext: Tr.tr("The desktop changes at once, programs after signing in again")
+                subtext: root.lang?.chosenText ?? ""
                 choices: root.lang?.readyLanguages ?? []
                 value: root.lang?.locale.LANG ?? ""
                 fallbackText: root.lang?.languageName(root.lang.locale.LANG ?? "C") ?? ""
@@ -63,12 +63,13 @@ PageBase {
                 enabled: !root.making
                 icon: "add"
                 label: Tr.tr("Add a language")
-                subtext: root.making ? Tr.tr("Setting up the language. This can take a minute...") : Tr.tr("It is set up for programs and becomes the language of the desktop")
+                subtext: root.making ? Tr.tr("Setting up the language. This can take a minute...") : root.lang?.addedText ?? ""
                 choices: root.lang?.moreLanguages ?? []
                 onPicked: value => root.lang.speak(value)
             }
 
             ChoiceRow {
+                visible: (root.lang?.translated ?? false) || !root.can
                 label: Tr.tr("Language of the desktop")
                 subtext: root.can ? Tr.tr("Where it should be another one than that of programs") : Tr.tr("That of programs needs the language service of systemd, which does not answer")
                 choices: SettingsData.languages

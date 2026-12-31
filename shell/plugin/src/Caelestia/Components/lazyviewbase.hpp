@@ -7,12 +7,13 @@
 #include <qqmlintegration.h>
 #include <qquickitem.h>
 #include <qrect.h>
-#include <qset.h>
 #include <qvariant.h>
 #include <qvector.h>
 
 #include <functional>
 #include <utility>
+
+#include "lazysums.hpp"
 
 namespace caelestia::shell::components {
 
@@ -71,7 +72,6 @@ class LazyViewBase : public QQuickItem {
     // Layout: layoutHeight is the final extent, contentHeight includes delegates animating out
     Q_PROPERTY(qreal layoutHeight READ layoutHeight NOTIFY layoutHeightChanged)
     Q_PROPERTY(qreal contentHeight READ contentHeight NOTIFY contentHeightChanged)
-    Q_PROPERTY(qreal contentY READ contentY WRITE setContentY NOTIFY contentYChanged)
 
     // Viewport & Lazy Loading
     Q_PROPERTY(QRectF viewport READ viewport WRITE setViewport NOTIFY viewportChanged)
@@ -109,9 +109,6 @@ public:
     // Layout
     [[nodiscard]] qreal layoutHeight() const;
     [[nodiscard]] qreal contentHeight() const;
-
-    [[nodiscard]] qreal contentY() const;
-    void setContentY(qreal contentY);
 
     // Viewport
     [[nodiscard]] QRectF viewport() const;
@@ -153,7 +150,6 @@ signals:
     void delegateChanged();
     void layoutHeightChanged();
     void contentHeightChanged();
-    void contentYChanged();
     void viewportChanged();
     void useCustomViewportChanged();
     void cacheBufferChanged();
@@ -184,13 +180,7 @@ protected:
 
     // --- Subclass hooks ---
 
-    // Recomputes item tops, spans and the layout/content heights.
     virtual void relayout() = 0;
-
-    // Vertical spans searched for the visible range (list items, grid rows)
-    [[nodiscard]] virtual int spanCount() const = 0;
-    [[nodiscard]] virtual qreal spanTop(int span) const = 0;
-    [[nodiscard]] virtual qreal spanHeight(int span) const = 0;
     [[nodiscard]] virtual std::pair<int, int> itemsForSpans(int first, int last) const = 0;
 
     // Width given to a delegate on creation.
@@ -200,7 +190,6 @@ protected:
 
     // Initial geometry for a freshly created delegate.
     virtual void placeCreatedDelegate(DelegateEntry& entry) = 0;
-    // Moves a live delegate to its layout position; called every polish.
     virtual void positionDelegate(DelegateEntry& entry) = 0;
 
     // Called once a delegate is created and connected. Default measures it now.
@@ -222,7 +211,8 @@ protected:
 
     void setLayoutHeight(qreal height);
     void setContentHeight(qreal height);
-    // Lowest bottom edge among delegates still animating out, in content space
+    void setSpans(QVector<qreal> heights, qreal spacing);
+    // Lowest bottom edge among delegates still animating out
     [[nodiscard]] qreal dyingExtent() const;
 
     [[nodiscard]] qreal effectiveEstimatedHeight() const;
@@ -232,6 +222,7 @@ protected:
     [[nodiscard]] QRectF effectiveViewport() const;
     void applyMeasuredHeight(int index, qreal height);
     void scheduleRelayout();
+    void requestLayout();
 
     [[nodiscard]] int indexOfDelegate(QQuickItem* item) const;
 
@@ -244,8 +235,9 @@ protected:
     QAbstractItemModel* m_model = nullptr;
     QQmlComponent* m_delegate = nullptr;
 
-    qreal m_contentY = 0;
     QVector<ItemRecord> m_layout;
+    QVector<qreal> m_spanHeights;
+    sums::Stack m_spans;
     QHash<int, DelegateEntry> m_delegates;
     QHash<QQuickItem*, int> m_itemToIndex;
     QVector<DelegateEntry> m_dyingDelegates;
@@ -263,11 +255,12 @@ private:
     void adjustViewportIfAbove(int index, QQuickItem* item, qreal delta);
 
     // Layout
+    void layOut();
     [[nodiscard]] std::pair<int, int> computeVisibleRange() const;
 
     // Delegate lifecycle
     void syncDelegates();
-    [[nodiscard]] QList<int> delegatesOutsideViewport(const QSet<int>& keep, const QRectF& viewport) const;
+    [[nodiscard]] QList<int> delegatesOutsideViewport(int first, int last, const QRectF& viewport) const;
     [[nodiscard]] QList<int> missingDelegates(int first, int last) const;
     int destroyDelegates(const QList<int>& indices, int budget);
     int createDelegates(const QList<int>& indices, int budget);
@@ -306,6 +299,8 @@ private:
     int m_readyDelay = 0;
 
     bool m_relayoutPending = false;
+    bool m_layoutDirty = false;
+    bool m_placesDirty = false;
 
     QList<QMetaObject::Connection> m_modelConnections;
 };

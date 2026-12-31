@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Sizes, dates and kinds of files in the words of Windows
 import QtQuick
+import "../kit"
 
 QtObject {
     id: root
@@ -13,18 +14,8 @@ QtObject {
         return Number(n).toLocaleString(Qt.locale(), "f", 0);
     }
 
-    // Windows shows three digits and cuts the rest off: 1.23 MB, 12.3 MB, 123 MB
     function size(n: real): string {
-        if (n < 1024)
-            return root.tr("%1 bytes").arg(root.number(n));
-        let unit = -1;
-        while (n >= 1000 && unit < 4) {
-            n /= 1024;
-            unit++;
-        }
-        const digits = n >= 100 ? 0 : n >= 10 ? 1 : 2;
-        const cut = Math.floor(n * Math.pow(10, digits)) / Math.pow(10, digits);
-        return `${cut.toLocaleString(Qt.locale(), "f", digits)} ${["KB", "MB", "GB", "TB", "PB"][unit]}`;
+        return n < 1024 ? root.tr("%1 bytes").arg(root.number(n)) : Size.words(n);
     }
 
     function wholeSize(n: real): string {

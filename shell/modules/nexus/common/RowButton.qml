@@ -5,35 +5,24 @@ import QtQuick.Layouts
 import Caelestia.Config
 import Caelestia.Scheme
 import qs.components
-import qs.modules.nexus
 
-ConnectedRect {
+KitRow {
     id: root
 
     property alias icon: iconLabel.text
-    property alias text: label.text
-    property alias subtext: subLabel.text
+    property alias text: words.text
+    property alias subtext: words.subtext
     property string trailingIcon
     property alias disabled: stateLayer.disabled
 
     readonly property alias iconLabel: iconLabel
-    readonly property alias label: label
-    readonly property alias subLabel: subLabel
-
-    readonly property bool useKit: kitLoader.used
+    readonly property alias label: words.label
+    readonly property alias subLabel: words.subLabel
 
     signal clicked(event: MouseEvent)
 
-    useKitChrome: root.useKit
-    Layout.fillWidth: true
-    implicitHeight: root.useKit ? kitLoader.implicitHeight : (row.implicitHeight + Tokens.padding.medium * 2)
-
-    KitLoader {
-        id: kitLoader
-
-        row: root
-        name: "RowButton"
-    }
+    kitName: "RowButton"
+    plainHeight: row.implicitHeight + Tokens.padding.medium * 2
 
     StateLayer {
         id: stateLayer
@@ -66,33 +55,8 @@ ConnectedRect {
             fill: 1
         }
 
-        Column {
-            id: column
-
-            Layout.fillWidth: true
-            spacing: 0
-
-            StyledText {
-                id: label
-
-                anchors.left: parent.left
-                anchors.right: parent.right
-
-                font: Tokens.font.body.small
-                elide: Text.ElideRight
-            }
-
-            StyledText {
-                id: subLabel
-
-                anchors.left: parent.left
-                anchors.right: parent.right
-
-                visible: text
-                color: Colours.palette.onSurfaceVariant
-                font: Tokens.font.label.small
-                elide: Text.ElideRight
-            }
+        RowWords {
+            id: words
         }
 
         Loader {

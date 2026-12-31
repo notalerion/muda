@@ -15,6 +15,7 @@ import json
 import os
 import re
 import resource
+import secrets
 import shutil
 import signal
 import stat
@@ -612,7 +613,8 @@ def safe(items, folder):
 
 
 def tame(folder):
-    """Links that lead out of the folder go away, and everything can be opened and deleted by its owner"""
+    """Links that lead out of the folder go away, and everything can be opened and deleted by its owner. Its name must be one that
+    nobody can guess: ../NAME/x leads into it now, and after it has moved to a file of the user"""
     root, cut = os.path.realpath(folder), 0
     for at, folders, files in os.walk(folder):
         for name in folders + files:
@@ -642,8 +644,6 @@ def unpack_into(job, file, made, secret, share, only=None):
         else:
             command = ["7z", "x", "-spd", "-bsp1", "-y", f"-o{made}", "--", str(link), *([only] if only else [])]
             job.run(command, secret=secret, lines=percent(share))
-    if tame(made):
-        job.problems.append("Links that lead out of the folder were left out")
 
 
 def unpack(job, ask):
@@ -654,15 +654,22 @@ def unpack(job, ask):
         stem = name[:len(name) - len(hooks.ending(name))] or name
         target = Path(file).parent
         with Bench(target) as bench:
-            made = bench.path / "out"
+            made = bench.path / secrets.token_hex(16)
             made.mkdir()
             unpack_into(job, file, made, secret, share)
+            cut = tame(made)
             inside = list(made.iterdir())
             if not inside:
                 raise Wrong("It is empty")
             # One thing in it does not need a folder of its own; a hidden one gets it, or a .zshenv would lie in the home folder unseen
             alone = len(inside) == 1 and not inside[0].name.startswith(".")
-            return place(inside[0], target, inside[0].name) if alone else place(made, target, stem)
+            if alone and inside[0].is_symlink():
+                raise Wrong("There is only a link in it")
+            thing = inside[0].rename(made / secrets.token_hex(16)) if alone else made
+            cut += tame(thing) if alone else 0
+            if cut:
+                job.problems.append("Links that lead out of the folder were left out")
+            return place(thing, target, inside[0].name if alone else stem)
     job.each(ask["files"], work, 2)
 
 
@@ -680,6 +687,7 @@ def one(job, ask):
     place_for_it.mkdir(mode=0o700, parents=True, exist_ok=True)
     with Bench(place_for_it) as bench:
         unpack_into(job, ask["files"][0], bench.path, secret, lambda _share: None, only=ask["item"])
+        tame(bench.path)
         path = bench.path / ask["item"]
         if not path.is_file():
             raise Wrong("It is not in the archive")

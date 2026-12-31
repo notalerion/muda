@@ -18,5 +18,6 @@ ListRow 1.0 ListRow.qml
 WindowActs 1.0 WindowActs.qml
 TitleBar 1.0 TitleBar.qml
 Find 1.0 Find.js
+Size 1.0 Size.js
 FaceWindow 1.0 FaceWindow.qml
 Zoomed 1.0 Zoomed.qml

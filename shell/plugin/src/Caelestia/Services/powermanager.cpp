@@ -194,6 +194,17 @@ void PowerManager::setDelaySleep(bool on) {
     emit delaySleepChanged();
 }
 
+bool PowerManager::locked() const {
+    return m_screenSaver->GetActive();
+}
+
+void PowerManager::setLocked(bool on) {
+    if (locked() == on)
+        return;
+    m_screenSaver->setActive(on);
+    emit lockedChanged();
+}
+
 ScreenSaverServer::ScreenSaverServer(QObject* parent)
     : QObject(parent) {
     auto bus = QDBusConnection::sessionBus();
@@ -205,8 +216,8 @@ ScreenSaverServer::ScreenSaverServer(QObject* parent)
         qCInfo(lcPower) << "org.freedesktop.ScreenSaver is offered by another program";
         return;
     }
-    bus.registerObject(u"/org/freedesktop/ScreenSaver"_s, this, QDBusConnection::ExportScriptableSlots);
-    bus.registerObject(u"/ScreenSaver"_s, this, QDBusConnection::ExportScriptableSlots);
+    bus.registerObject(u"/org/freedesktop/ScreenSaver"_s, this, QDBusConnection::ExportScriptableSlots | QDBusConnection::ExportScriptableSignals);
+    bus.registerObject(u"/ScreenSaver"_s, this, QDBusConnection::ExportScriptableSlots | QDBusConnection::ExportScriptableSignals);
 
     auto* watcher = new QDBusServiceWatcher(this);
     watcher->setObjectName(u"clients"_s);
@@ -238,6 +249,17 @@ void ScreenSaverServer::UnInhibit(uint cookie) {
         return;
     m_entries.erase(it);
     emit inhibitorsChanged();
+}
+
+bool ScreenSaverServer::GetActive() const {
+    return m_active;
+}
+
+void ScreenSaverServer::setActive(bool on) {
+    if (m_active == on)
+        return;
+    m_active = on;
+    emit ActiveChanged(on);
 }
 
 void ScreenSaverServer::drop(const QString& client) {

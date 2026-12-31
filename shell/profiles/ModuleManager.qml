@@ -11,24 +11,23 @@ import "services"
 Scope {
     id: root
 
+    // () => ({ styles: [worn, the one it extends], mode, tokens }), as it is at that moment
+    required property var worn
     property var modules: []
     property var notices: []
     property var pendingSettings: ({})
 
-    function dressed(args: var, profileName: var, modeName: var, tokens: var): var {
-        const options = [["--profile", profileName], ["--mode", modeName], ["--tokens-json", tokens && typeof tokens === "object" ? JSON.stringify(tokens) : ""]];
-        return args.concat(...options.filter(([, value]) => value).map(([name, value]) => [name, String(value)]));
-    }
-
-    function refresh(profileName: var, modeName: var): void {
-        engine.call(dressed(["list", "--json"], profileName, modeName), said => {
+    function refresh(): void {
+        engine.call(["list", "--json"], said => {
             root.modules = said.modules ?? root.modules;
             root.notices = said.notices ?? root.notices;
         });
     }
 
-    function change(args: var, profileName: var, modeName: var, tokens: var): void {
-        engine.call(dressed(args, profileName, modeName, tokens), said => {
+    function change(args: var, worn: var): void {
+        const [style, fallback] = worn.styles;
+        const options = [["--profile", style], ["--fallback", fallback], ["--mode", worn.mode], ["--tokens-json", JSON.stringify(worn.tokens)]];
+        engine.call(args.concat(...options.filter(([, value]) => value)), said => {
             if (!said.ok && !said.needsConsent) {
                 const failed = said.error ? [{ module: args[1], error: said.error }] : (said.results ?? []).filter(r => !r.ok && !r.needsConsent);
                 failed.forEach(r => console.warn(`[modules] ${args[0]} of ${r.module} failed: ${r.error}`));
@@ -37,23 +36,23 @@ Scope {
         });
     }
 
-    function setEnabled(name: string, enabled: bool, consentGranted: bool, profileName: var, modeName: var, tokens: var): void {
-        change([enabled ? "enable" : "disable", name, "--json", ...(enabled && consentGranted ? ["--consent"] : [])], profileName, modeName, tokens);
+    function setEnabled(name: string, enabled: bool, consentGranted: bool): void {
+        change([enabled ? "enable" : "disable", name, "--json", ...(enabled && consentGranted ? ["--consent"] : [])], root.worn());
     }
 
     // Debounced 300 ms so rapid slider movement runs apply only once the slider rests.
-    function setSetting(name: string, key: string, value: var, profileOverride: string, profileName: var, modeName: var, tokens: var): void {
+    function setSetting(name: string, key: string, value: var, profileOverride: string): void {
         const args = ["set-setting", name, key, JSON.stringify(value), "--json", ...(profileOverride ? ["--profile-override", profileOverride] : [])];
-        pendingSettings = Object.assign({}, pendingSettings, { [`${name}::${profileOverride}::${key}`]: () => change(args, profileName, modeName, tokens) });
+        pendingSettings = Object.assign({}, pendingSettings, { [`${name}::${profileOverride}::${key}`]: () => change(args, root.worn()) });
         settled.restart();
     }
 
-    function reapplyAll(profileName: var, modeName: var, tokens: var): void {
-        change(["reapply", "--json"], profileName, modeName, tokens);
+    function reapplyAll(): void {
+        change(["reapply", "--json"], root.worn());
     }
 
-    function startup(profileName: var, modeName: var, tokens: var): void {
-        change(["startup", "--json"], profileName, modeName, tokens);
+    function startPlain(): void {
+        change(["startup", "--json"], Object.assign(root.worn(), { styles: [] }));
     }
 
     Timer {

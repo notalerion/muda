@@ -129,7 +129,7 @@ Column {
                 Accessible.name: Tr.tr(wall.modelData.name)
                 onClicked: {
                     if (!wall.picked && !wall.coming)
-                        page.walls.wearBrought(wall.modelData.path);
+                        page.walls.setWallpaper(wall.modelData.path);
                 }
 
                 ClippingRectangle {

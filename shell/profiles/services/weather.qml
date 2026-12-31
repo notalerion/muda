@@ -40,6 +40,26 @@ QtObject {
     readonly property real windSpeed: root.active ? Weather.windSpeed : 0
     readonly property string sunrise: root.active ? Weather.sunrise : ""
     readonly property string sunset: root.active ? Weather.sunset : ""
+    // Minutes of the day, -1: not known
+    readonly property int rises: root.active ? root.minuteOf(Weather.cc?.sunrise) : -1
+    readonly property int sets: root.active ? root.minuteOf(Weather.cc?.sunset) : -1
+
+    function minuteOf(moment: var): int {
+        const time = /(\d+):(\d+)$/.exec(String(moment ?? ""));
+        return time ? Number(time[1]) * 60 + Number(time[2]) : -1;
+    }
+
+    // 0 at sunrise, 1 at sunset, below and above it is night. NaN: not known
+    function daylight(date: date): real {
+        return root.rises >= 0 && root.sets > root.rises ? (date.getHours() * 60 + date.getMinutes() - root.rises) / (root.sets - root.rises) : NaN;
+    }
+
+    // "9°C" as "9°" where there is little room, "" when it is not known
+    function degrees(text: string): string {
+        const value = parseInt(text);
+        return isNaN(value) ? "" : `${value}°`;
+    }
+
     // The next hours
     readonly property var hours: root.active ? (Weather.hourlyForecast ?? []).slice(0, 8).map(h => ({
         hour: Number(h.hour),

@@ -586,7 +586,7 @@ class Custom(base.Install):
         old = base.table_bytes(disk["path"], disk["size"], disk["sector"])
         (base.WORK / f"table-{disk['serial'].replace('/', '_')}").write_bytes(b"".join(b for _, b in old))
         self.guard.closed = [p for p in self.guard.closed if p not in [q["path"] for q in disk["partitions"]]]
-        self.erase(disk, old, f"Begun, but not finished: {self.now}.", "label: gpt\n")
+        self.erase(disk, f"Begun, but not finished: {self.now}.", "label: gpt\n")
         if self.table(disk).get("partitions") or any(pathlib.Path("/sys/class/block", pathlib.Path(disk["path"]).name).glob("*/partition")):
             raise Refused("The disk is not empty after the step")
 

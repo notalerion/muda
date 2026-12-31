@@ -1,0 +1,32 @@
+{
+  "style": "windows",
+  "explorer": true,
+  "disk": "disk",
+  "used": "#26a0da",
+  "full": "#da2626",
+  "markDark": 0.14,
+  "markLight": 0.12,
+  "menu": {
+    "pictures": true,
+    "font": 14,
+    "margin": 3,
+    "radius": 8,
+    "plateRadius": 4,
+    "buttonRadius": 4,
+    "row": 32,
+    "dark": {
+      "pane": "#2c2c2c",
+      "border": "#59000000",
+      "line": "#15ffffff",
+      "plate": "#0fffffff",
+      "hint": "#c5ffffff"
+    },
+    "light": {
+      "pane": "#f9f9f9",
+      "border": "#24000000",
+      "line": "#0f000000",
+      "plate": "#09000000",
+      "hint": "#9e000000"
+    }
+  }
+}

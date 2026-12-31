@@ -71,6 +71,7 @@ UpdatesService 1.0 updates.qml
 SearchService 1.0 search.qml
 PagesService 1.0 pages.qml
 CareService 1.0 care.qml
+CareWords 1.0 CareWords.qml
 DiagnosticsService 1.0 diagnostics.qml
 WidgetsService 1.0 widgets.qml
 OpenAgainService 1.0 openAgain.qml
@@ -80,3 +81,5 @@ TerminalService 1.0 terminal.qml
 SoundsService 1.0 sounds.qml
 SwitcherService 1.0 switcher.qml
 OverviewService 1.0 overview.qml
+MoveInService 1.0 moveIn.qml
+MoveInFile 1.0 MoveInFile.qml

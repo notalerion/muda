@@ -11,9 +11,7 @@ Page {
     readonly property var desk: root.sys?.desk ?? null
     readonly property bool on: Boolean(root.desk?.deskEnabled)
     readonly property bool twin: Boolean(root.desk?.twin)
-    readonly property var peers: root.desk?.peers ?? []
     readonly property var computers: root.desk?.computers ?? []
-    readonly property var gone: root.twin && root.on ? root.peers.filter(p => !p.connected) : []
     property var leaving: null
     property var holding: null
 
@@ -101,7 +99,7 @@ Page {
         page: root
         width: root.width
         topPadding: 4
-        text: [root.tr("Running"), root.tr("Stopped"), root.tr("TwinDesk is not built yet")].includes(root.desk?.statusMessage) ? "" : (root.desk?.statusMessage ?? "")
+        text: root.desk?.trouble ?? ""
     }
 
     LinkRow {
@@ -217,11 +215,11 @@ Page {
             anchors.horizontalCenter: parent.horizontalCenter
             y: root.computers.length > 0 ? parent.height - 30 : (parent.height - height) / 2
             soft: true
-            text: root.computers.length > 1 ? "" : root.twin && !root.on ? root.tr("Turn on shared desk to arrange your computers") : root.computers.length === 1 ? root.tr("No other computers yet") : root.desk?.old ? "" : root.tr("Waiting for TwinDesk")
+            text: root.desk?.mapText ?? ""
         }
     }
     Repeater {
-        model: root.gone
+        model: root.desk?.gone ?? []
 
         LinkRow {
             id: goneRow

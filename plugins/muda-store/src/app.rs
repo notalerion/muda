@@ -4,6 +4,7 @@ use crate::{
     aur,
     catalog::{Catalog, Entry, PICTURES, categories, card},
     local::Local,
+    source::Source,
     util::{self, Fault, ask, fault},
 };
 use serde_json::{Map, Value, json};
@@ -24,21 +25,21 @@ pub fn short(version: &str) -> String {
 pub fn sources(cat: &Catalog, l: &Local, e: &Entry, d_flat: &str) -> Vec<Value> {
     let here = l.of(e);
     let best = here.as_ref().map_or_else(|| l.best(e), |h| h.0);
-    let one = |source: &str, name: &str, id: &str, version: &str, size: u64, verified: bool| {
+    let one = |source: Source, name: &str, id: &str, version: &str, size: u64, verified: bool| {
         let there = here.as_ref().filter(|h| h.0 == source);
         let (id, version, size) = there.map_or((id.to_string(), version.to_string(), size), |h| (h.1.clone(), short(&h.2.version), h.2.size));
-        json!({"source": source, "name": name, "id": id, "version": version, "size": size, "installed": there.is_some(), "best": source == best, "verified": verified, "unsafe": source == "aur"})
+        json!({"source": source, "name": name, "id": id, "version": version, "size": size, "installed": there.is_some(), "best": source == best, "verified": verified, "unsafe": source == Source::Aur})
     };
     let mut all = Vec::new();
     if let Some(p) = e.pkgs.iter().find_map(|p| cat.package(p)) {
-        all.push(one("system", "The system", &p.name, &short(&p.version), p.size, true));
+        all.push(one(Source::System, "The system", &p.name, &short(&p.version), p.size, true));
     }
     if !e.flat.is_empty() {
-        all.push(one("flathub", "Flathub", &e.flat, d_flat, 0, e.verified));
+        all.push(one(Source::Flathub, "Flathub", &e.flat, d_flat, 0, e.verified));
     }
     let made = if e.aur.is_empty() { l.foreign.get(&e.key).cloned().unwrap_or_default() } else { e.aur.clone() };
     if !made.is_empty() {
-        all.push(one("aur", "Made by other users", &made, "", 0, false));
+        all.push(one(Source::Aur, "Made by other users", &made, "", 0, false));
     }
     all
 }
@@ -51,9 +52,9 @@ pub fn page(cat: &Catalog, l: &Local, e: &Entry, info: Option<&aur::Info>) -> Va
     let mut said = card(e, state, source);
     let p = e.pkgs.iter().find_map(|p| cat.package(p));
     let offered = match source {
-        "system" => p.map(|p| p.version.clone()).unwrap_or_default(),
-        "flathub" => d.flat_version.clone(),
-        "aur" => info.map(|i| i.version.clone()).unwrap_or_default(),
+        Source::System => p.map(|p| p.version.clone()).unwrap_or_default(),
+        Source::Flathub => d.flat_version.clone(),
+        Source::Aur => info.map(|i| i.version.clone()).unwrap_or_default(),
         _ => String::new(),
     };
     let version = here.as_ref().map_or(offered, |h| h.2.version.clone());
@@ -64,12 +65,12 @@ pub fn page(cat: &Catalog, l: &Local, e: &Entry, info: Option<&aur::Info>) -> Va
     let more = json!({
         "about": if d.about.is_empty() { e.summary.clone() } else { d.about }, "developer": d.developer, "licence": licence.replace("LicenseRef-", ""), "free": !closed,
         "homepage": e.homepage, "version": short(&version), "newVersion": short(&newer), "released": d.news.first().map_or(0, |n| n.at),
-        "download": if source == "system" { p.map_or(0, |p| p.download) } else { 0 },
-        "size": here.as_ref().map_or_else(|| if source == "system" { p.map_or(0, |p| p.size) } else { 0 }, |h| h.2.size),
+        "download": if source == Source::System { p.map_or(0, |p| p.download) } else { 0 },
+        "size": here.as_ref().map_or_else(|| if source == Source::System { p.map_or(0, |p| p.size) } else { 0 }, |h| h.2.size),
         "categories": categories(e), "open": here.is_some() && e.app, "keep": here.as_ref().is_some_and(|h| l.stays(h.0, &h.1, &h.2)),
-        "sandbox": source == "flathub", "pictures": pictures,
+        "sandbox": source == Source::Flathub, "pictures": pictures,
         "news": d.news.iter().filter(|n| !n.text.is_empty()).map(|n| json!(n)).collect::<Vec<_>>(),
-        "permissions": [], "sources": sources(cat, l, e, &d.flat_version), "aur": if source == "aur" { info.map_or(Value::Null, aur::Info::page) } else { Value::Null },
+        "permissions": [], "sources": sources(cat, l, e, &d.flat_version), "aur": if source == Source::Aur { info.map_or(Value::Null, aur::Info::page) } else { Value::Null },
     });
     if let (Value::Object(a), Value::Object(b)) = (&mut said, more) {
         a.extend(b);

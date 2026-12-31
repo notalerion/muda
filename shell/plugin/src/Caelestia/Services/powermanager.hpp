@@ -35,6 +35,7 @@ class PowerManager : public QObject {
     Q_PROPERTY(bool handleButtons READ handleButtons WRITE setHandleButtons NOTIFY handleButtonsChanged)
     // logind waits for us (at most 5 s) before it sleeps while this is true
     Q_PROPERTY(bool delaySleep READ delaySleep WRITE setDelaySleep NOTIFY delaySleepChanged)
+    Q_PROPERTY(bool locked READ locked WRITE setLocked NOTIFY lockedChanged)
 
 public:
     explicit PowerManager(QObject* parent = nullptr);
@@ -44,6 +45,8 @@ public:
     void setHandleButtons(bool on);
     [[nodiscard]] bool delaySleep() const;
     void setDelaySleep(bool on);
+    [[nodiscard]] bool locked() const;
+    void setLocked(bool on);
 
     // Swap may have come or gone since the last look
     Q_INVOKABLE void refresh();
@@ -54,6 +57,7 @@ signals:
     void inhibitorsChanged();
     void handleButtonsChanged();
     void delaySleepChanged();
+    void lockedChanged();
 
 private slots:
     void handleLoginChanged(const QString& iface, const QVariantMap& changed, const QStringList& invalidated);
@@ -88,13 +92,16 @@ public:
     explicit ScreenSaverServer(QObject* parent = nullptr);
 
     [[nodiscard]] QVariantList inhibitors() const;
+    void setActive(bool on);
 
 public slots:
     Q_SCRIPTABLE uint Inhibit(const QString& application, const QString& reason);
     Q_SCRIPTABLE void UnInhibit(uint cookie);
+    Q_SCRIPTABLE bool GetActive() const;
 
 signals:
     void inhibitorsChanged();
+    Q_SCRIPTABLE void ActiveChanged(bool active);
 
 private:
     struct Entry {
@@ -107,6 +114,7 @@ private:
 
     QHash<uint, Entry> m_entries;
     uint m_last = 0;
+    bool m_active = false;
 };
 
 } // namespace caelestia::shell::services

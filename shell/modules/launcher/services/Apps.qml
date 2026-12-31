@@ -33,8 +33,12 @@ Singleton {
         const kind = typed.startsWith(prefix) && typed[prefix.length + 1] === " " ? typed[prefix.length] : "";
         const field = root.fields[kind] ?? "name";
         const words = root.fields[kind] ? typed.slice(prefix.length + 2) : typed;
-        const found = Find.likest(root.list, words, field === "name" ? a => a.name : a => `${a[field]} ${a.name}`).map(a => a.entry);
-        return kind === "t" ? found.filter(a => a.runInTerminal) : found;
+        const found = Find.likest(root.list, words, field === "name" ? a => a.name : a => `${a[field]} ${a.name}`);
+        const said = words.trim().toLowerCase();
+        const rest = kind === "" && said !== "" ? root.list.filter(a => !found.includes(a)) : [];
+        const described = found.length === 0 ? Find.find(rest, said, a => `${a.id} ${a.genericName}`) : rest.filter(a => `${a.id} ${a.genericName}`.toLowerCase().includes(said));
+        const entries = [...found, ...described].map(a => a.entry);
+        return kind === "t" ? entries.filter(a => a.runInTerminal) : entries;
     }
 
     AppDb {

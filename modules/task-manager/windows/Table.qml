@@ -110,7 +110,7 @@ Item {
 
             width: list.width
             height: 28
-            color: item.key === root.selected ? (root.ui.dark ? "#2f3b46" : "#dfe8f5") : rowMouse.containsMouse ? root.ui.hover : "transparent"
+            color: item.key === root.selected ? root.ui.shades.chosen : rowMouse.containsMouse ? root.ui.hover : "transparent"
 
             Image {
                 visible: row.item.icon !== undefined

@@ -55,6 +55,7 @@ sys.path.insert(0, str(MODULES))
 import hooks  # noqa: E402
 
 MAX_DESKTOP_FILE_BYTES = 65536
+ARCHIVE_TMP, COPY_TMP = ".muda-archive-", ".muda-copy-"
 WEB_ADDRESS = re.compile(r"https?://[^\s\x00-\x1f\x7f\"<>\\\\]+")
 APP_ID = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.+-]*\.desktop")
 QUIET = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
@@ -387,8 +388,10 @@ def _trash_list() -> tuple[int, str] | None:
 
 def cmd_trash_info() -> dict[str, Any]:
     found = _trash_list()
+    if found is None and not Path("/usr/lib/gvfsd-trash").exists():
+        return {"ok": False, "missing": "gvfs", "error": "The Recycle Bin needs the package gvfs. Press here to find it in the Store"}
     if found is None:
-        return {"ok": False, "error": "The Recycle Bin cannot be read (is gvfs installed?)"}
+        return {"ok": False, "error": "The Recycle Bin cannot be read"}
     if found[0] == 0:
         return {"ok": False, "error": "The Recycle Bin is empty"}
     return {"ok": True, "count": found[0], "token": found[1]}
@@ -525,14 +528,26 @@ def _special(directory: str, names: list[str]) -> set[str]:
 
 
 def _copy(src: str, dst: Path) -> None:
+    """Whole or not at all: it gets its name when it is complete."""
     if os.path.islink(src):
-        os.symlink(os.readlink(src), dst)
-    elif os.path.isdir(src):
-        shutil.copytree(src, dst, symlinks=True, ignore=_special)
+        return os.symlink(os.readlink(src), dst)
+    is_dir = os.path.isdir(src)
+    if is_dir:
+        part = tempfile.mkdtemp(prefix=COPY_TMP, dir=dst.parent)
     else:
-        with open(src, "rb"), open(dst, "xb"):
-            pass
-        shutil.copy2(src, dst)
+        fd, part = tempfile.mkstemp(prefix=COPY_TMP, dir=dst.parent)
+        os.close(fd)
+    try:
+        if is_dir:
+            shutil.copytree(src, part, symlinks=True, ignore=_special, dirs_exist_ok=True)
+        else:
+            shutil.copy2(src, part)
+        hooks.move(part, dst)
+    finally:
+        if is_dir:
+            shutil.rmtree(part, ignore_errors=True)
+        elif os.path.lexists(part):
+            os.unlink(part)
 
 
 def _bring(sources: list[str], action: str, folder: Path) -> dict[str, Any]:
@@ -627,9 +642,6 @@ def cmd_drop(action: str, folder: str, *sources: str) -> dict[str, Any]:
     }
 
 
-ARCHIVE_TMP = ".muda-archive-"
-
-
 def _regular_files(item: Path) -> list[Path]:
     """The item and everything in it; links to folders, pipes and devices are left out.
 
@@ -641,7 +653,7 @@ def _regular_files(item: Path) -> list[Path]:
         dirs[:] = [d for d in dirs if not os.path.islink(os.path.join(folder, d))]
         out += [Path(folder, n) for n in dirs]
         out += [Path(folder, n) for n in files
-                if not n.startswith(ARCHIVE_TMP) and os.path.isfile(os.path.join(folder, n))]
+                if not n.startswith((ARCHIVE_TMP, COPY_TMP)) and os.path.isfile(os.path.join(folder, n))]
     return out
 
 

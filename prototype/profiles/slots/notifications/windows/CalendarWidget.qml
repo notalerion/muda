@@ -15,30 +15,25 @@ BodyRectangle {
 
     // 0 days, 1 months, 2 years: the title zooms out, a choice zooms in again
     property int level: 0
-    readonly property date today: root.services?.clock?.date ?? new Date()
-    property int shownYear: calendarView.focusedDate.getFullYear()
+    property int shownYear: calendarView.focused.year
     readonly property int decade: Math.floor(root.shownYear / 10) * 10
 
     function resetToToday(): void {
         root.level = 0;
-        const t = root.today;
-        const now = calendarView.focusedDate;
-        const diff = (t.getFullYear() - now.getFullYear()) * 12 + t.getMonth() - now.getMonth();
-        if (diff !== 0)
-            calendarView.scrollMonthsAndSnap(diff);
-        root.shownYear = t.getFullYear();
+        calendarView.show(calendarView.present.year, calendarView.present.month);
+        root.shownYear = calendarView.present.year;
     }
 
     function step(by: int): void {
         if (root.level === 0)
-            calendarView.scrollMonthsAndSnap(by);
+            calendarView.turn(by);
         else
             root.shownYear += by * (root.level === 1 ? 1 : 10);
     }
 
     function zoomOut(): void {
         if (root.level === 0)
-            root.shownYear = calendarView.focusedDate.getFullYear();
+            root.shownYear = calendarView.focused.year;
         root.level = Math.min(2, root.level + 1);
     }
 
@@ -48,8 +43,7 @@ BodyRectangle {
             root.level = 1;
             return;
         }
-        const now = calendarView.focusedDate;
-        calendarView.scrollMonthsAndSnap((year - now.getFullYear()) * 12 + month - now.getMonth());
+        calendarView.show(year, month);
         root.level = 0;
     }
 
@@ -130,7 +124,6 @@ BodyRectangle {
                 buttonSize: 44
                 buttonSpacing: (daysPage.width - 7 * buttonSize) / 6
                 buttonVerticalSpacing: 1
-                delegate: DayButton {}
             }
         }
     }
@@ -171,7 +164,7 @@ BodyRectangle {
                 implicitWidth: bigCells.cell
                 implicitHeight: bigCells.cell
                 radius: height / 2
-                checked: bigCell.year === root.today.getFullYear() && (root.level === 2 || bigCell.month === root.today.getMonth())
+                checked: bigCell.year === calendarView.present.year && (root.level === 2 || bigCell.month === calendarView.present.month)
                 onClicked: root.pick(bigCell.year, bigCell.month)
 
                 contentItem: Item {
@@ -183,28 +176,6 @@ BodyRectangle {
                         opacity: bigCell.outside && !bigCell.checked ? 0.5 : 1
                     }
                 }
-            }
-        }
-    }
-
-    component DayButton: WButton {
-        id: dayButton
-
-        required property var model
-        required property int index
-
-        checked: Boolean(dayButton.model.today)
-        enabled: hovered || checked || dayButton.model.month === calendarView.focusedMonth
-        implicitWidth: calendarView.buttonSize
-        implicitHeight: calendarView.buttonSize
-        radius: height / 2
-
-        contentItem: Item {
-            WText {
-                anchors.centerIn: parent
-                text: String(dayButton.model.day)
-                font.pixelSize: Looks.font.pixelSize.large
-                color: dayButton.fgColor
             }
         }
     }
@@ -226,7 +197,7 @@ BodyRectangle {
                     anchors.leftMargin: 9
                     horizontalAlignment: Text.AlignLeft
                     verticalAlignment: Text.AlignVCenter
-                    text: root.level === 0 ? root.locale.toString(calendarView.focusedDate, "MMMM yyyy") : root.level === 1 ? String(root.shownYear) : `${root.decade} - ${root.decade + 9}`
+                    text: root.level === 0 ? root.locale.toString(calendarView.focused.date, "MMMM yyyy") : root.level === 1 ? String(root.shownYear) : `${root.decade} - ${root.decade + 9}`
                     font.pixelSize: Looks.font.pixelSize.large
                     font.weight: Looks.font.weight.strong
                 }

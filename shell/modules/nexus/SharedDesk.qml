@@ -57,6 +57,9 @@ Singleton {
     property var ways: []
     readonly property bool arranging: moves > 0
     property string statusMessage: ""
+    readonly property string trouble: [Tr.tr("Running"), Tr.tr("Stopped"), Tr.tr("TwinDesk is not built yet")].includes(statusMessage) ? "" : statusMessage
+    readonly property var gone: twin && deskEnabled ? peers.filter(p => !p.connected) : []
+    readonly property string mapText: computers.length > 1 ? "" : twin && !deskEnabled ? Tr.tr("Turn on shared desk to arrange your computers") : computers.length === 1 ? Tr.tr("No other computers yet") : old ? "" : Tr.tr("Waiting for TwinDesk")
     readonly property bool busy: changes > 0
 
     property int holders: 0

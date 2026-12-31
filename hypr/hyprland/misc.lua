@@ -6,6 +6,7 @@ hl.config({
         animate_mouse_windowdragging = false,
 
         disable_hyprland_logo        = true,
+        disable_splash_rendering     = true,
         disable_xdg_env_checks       = true, -- env.lua names KDE too, for the wallet
         force_default_wallpaper      = 0,
 

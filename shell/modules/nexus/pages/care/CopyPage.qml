@@ -19,8 +19,6 @@ PageBase {
 
     onShownChanged: root.rows = 100
 
-    readonly property bool atTop: root.shown?.path === root.care?.backup.home || root.shown?.path === "/"
-
     title: Tr.tr("Get files back")
     isSubPage: true
     Component.onCompleted: root.care?.loadCopies()
@@ -47,13 +45,8 @@ PageBase {
             RowButton {
                 visible: root.shown !== null
                 icon: "arrow_upward"
-                text: root.atTop ? Tr.tr("All copies") : Tr.tr("Folder above")
-                onClicked: {
-                    if (root.atTop)
-                        root.care.shown = null;
-                    else
-                        root.care.browse(root.shown.copy, root.shown.path.replace(/\/[^/]+$/, "") || "/");
-                }
+                text: root.care?.atTop ? Tr.tr("All copies") : Tr.tr("Folder above")
+                onClicked: root.care.goUp()
             }
 
             Repeater {
@@ -64,8 +57,8 @@ PageBase {
 
                     icon: "history"
                     text: root.care.when(modelData.time)
-                    subtext: Tr.tr("%1 files, %2").arg(modelData.files).arg(root.care.size(modelData.size))
-                    onClicked: root.care.browse(modelData.id, modelData.folders.length === 1 ? modelData.folders[0] : root.care.backup.home)
+                    subtext: root.care.copyFacts(modelData)
+                    onClicked: root.care.openCopy(modelData)
                 }
             }
 
@@ -77,14 +70,10 @@ PageBase {
 
                     icon: modelData.folder ? "folder" : "draft"
                     text: modelData.name
-                    subtext: modelData.folder ? "" : `${root.care.size(modelData.size)} · ${root.care.when(modelData.time)}`
+                    subtext: root.care.entryFacts(modelData)
                     onClicked: {
-                        if (modelData.folder) {
-                            root.care.browse(root.shown.copy, modelData.path);
-                        } else {
-                            root.care.versions(modelData.path);
+                        if (root.care.openEntry(modelData))
                             root.nState.openSubPage("care/VersionsPage.qml");
-                        }
                     }
                 }
             }
