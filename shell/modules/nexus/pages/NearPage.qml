@@ -123,7 +123,7 @@ PageBase {
 
         ToggleRow {
             text: Tr.tr("In the menu of files")
-            subtext: Tr.tr("“Send nearby” by right click in the file manager")
+            subtext: Tr.tr("“Send to…” by right click in the file manager")
             checked: Boolean(root.near?.menu)
             onToggled: root.near.setMenu(checked)
         }

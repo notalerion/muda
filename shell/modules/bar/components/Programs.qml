@@ -1,0 +1,81 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The programs that run on this screen; off as Caelestia comes (Settings > Panels > Taskbar).
+// New: looked at Tray.qml beside this and Tasks.qml of the style windows
+pragma ComponentBehavior: Bound
+
+import QtQuick
+import Quickshell
+import Quickshell.Widgets
+import Caelestia.Config
+import Caelestia.Scheme
+import qs.components
+import qs.modules.nexus
+import qs.utils
+
+StyledRect {
+    id: root
+
+    required property string screenName
+    readonly property var taskbar: SettingsKit.services?.taskbar ?? null
+    readonly property var programs: root.taskbar?.programsOn(root.screenName) ?? []
+    readonly property alias layout: layout
+
+    visible: root.programs.length > 0
+    implicitWidth: Tokens.sizes.bar.innerWidth
+    implicitHeight: visible ? layout.implicitHeight + Tokens.padding.medium * 2 : 0
+    color: Colours.tPalette.surfaceContainer
+    radius: Tokens.rounding.full
+
+    Column {
+        id: layout
+
+        anchors.centerIn: parent
+        spacing: Tokens.spacing.small
+
+        Repeater {
+            model: ScriptModel {
+                values: root.programs.slice(0, 8).map(p => p.key)
+            }
+
+            Item {
+                id: sign
+
+                required property string modelData
+                readonly property var program: root.programs.find(p => p.key === sign.modelData) ?? null
+
+                implicitWidth: Tokens.sizes.bar.innerWidth
+                implicitHeight: icon.implicitSize + Tokens.padding.extraSmall
+
+                IconImage {
+                    id: icon
+
+                    anchors.centerIn: parent
+                    asynchronous: String(source).startsWith("file:") // image://icon/ only in the main thread: QIcon
+                    implicitSize: Math.round(Tokens.sizes.bar.innerWidth * 0.55)
+                    source: Icons.getAppIcon(sign.program?.appId ?? "", "image-missing")
+                    opacity: sign.program?.windows.every(w => w.isMinimized) ? 0.4 : 1
+                }
+
+                StyledRect {
+                    anchors.left: parent.left
+                    anchors.leftMargin: 1
+                    anchors.verticalCenter: parent.verticalCenter
+                    implicitWidth: 3
+                    implicitHeight: sign.program?.active ? icon.implicitSize * 0.7 : 4
+                    radius: 2
+                    color: sign.program?.active ? Colours.palette.primary : Colours.palette.outline
+
+                    Behavior on implicitHeight {
+                        Anim {}
+                    }
+                }
+
+                MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.taskbar.openProgram(sign.program)
+                }
+            }
+        }
+    }
+}

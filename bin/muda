@@ -5,6 +5,7 @@
 #                         --beside: a session of its own; ~/.config/hypr and the look of your programs stay
 #   muda update [--channel stable|dev] [--yes] [--look]   --look: only what is new, as JSON
 #   muda rollback           use the release before this one
+#   muda version            the version that is installed
 #   muda doctor             what is installed, what is missing, what does not fit
 #   muda doctor --computer [--json]   what works on this computer, part by part; changes nothing
 #   muda uninstall [--yes]
@@ -30,7 +31,7 @@
 #   muda shell safe|retry   start it with less (Super+Shift+Escape), or with everything again
 #   muda start-file         print what install writes to ~/.config/hypr/hyprland.lua
 #   muda facts              what is installed and whether it fits, as JSON
-#   muda rebuild            build the current release again for the updated system
+#   muda rebuild [whole]    build the current release again for the updated system; whole: take nothing over, compile all
 #   muda build-system DIR   build this tree for all users: DIR/releases/ID, DIR/current (os/iso/setup)
 #   muda renew --root COMMIT   the copy for root in /usr/lib/muda, from the published repository (muda-update)
 #   muda finish --root      what the installation could not do without internet (muda-finish.service)
@@ -55,6 +56,9 @@ keep=3 # current and the two before it
 # A Quickshell only for Muda, for a computer whose own is another one (docs/LTS.md)
 [[ ! -x $share/quickshell/bin/qs ]] || export PATH=$share/quickshell/bin:$PATH
 need_gb=6
+version_tags='v[0-9]*.[0-9]*.[0-9]*'
+whole='' # set: nothing compiled is taken over from another release
+parts=${MUDA_PARTS:-} # a folder of releases of another computer or trial, only read: compiled parts may come from there too
 system=${MUDA_SYSTEM:-/usr/lib/muda} # there on a computer that was installed with Muda
 mended=/var/lib/muda-update/mended # modules/updates/system/muda-update
 
@@ -156,16 +160,76 @@ LIST
     fi
 }
 
+# Compiled parts (shell/plugin, each of plugins/*) go from release to release for as long as nothing they are made of changes.
+# build/parts/NAME: all of that; build/parts/NAME.sum: the files of the part. Written when the part is whole
+made_of() { # release part
+    local -a of=("$2" tools/build)
+    [[ $2 != shell/plugin ]] || of+=(shell/CMakeLists.txt shell/scripts)
+    git -C "$1" rev-parse --verify -q HEAD >/dev/null && git -C "$1" rev-parse "${of[@]/#/HEAD:}" 2>/dev/null || return 1
+    built_for "$1"
+    g++ --version | head -n1
+    rustc --version
+}
+
+keep_part() { # release part; its files, a line each, come in
+    local at=$1/build/parts/${2//\//_} key
+    key=$(made_of "$1" "$2") || return 0
+    mkdir -p "${at%/*}"
+    (cd "$1" && xargs -r -d '\n' sha256sum --) >"$at.sum" && [[ -s $at.sum ]] && echo "$key" >"$at" || rm -f "$at"
+}
+
+# Copies, so the release it comes from can go. True only when each file arrived whole and finds its libraries here
+take_part() { # release part
+    local name=${2//\//_} key from
+    [[ ! $whole ]] && key=$(made_of "$1" "$2") || return 1
+    for from in "${1%/*}"/*/ ${parts:+"$parts"/*/}; do
+        from=$(realpath "$from")
+        [[ $from != "$1" ]] && is_ok "$from" && [[ $(cat "$from/build/parts/$name" 2>/dev/null) == "$key" ]] || continue
+        if (
+            set -o pipefail
+            cd "$from" && cut -c67- "build/parts/$name.sum" | xargs -d '\n' cp -d --preserve=mode,timestamps --reflink=auto --parents -t "$1" -- &&
+                cd "$1" && sha256sum --quiet -c "$from/build/parts/$name.sum" &&
+                [[ ! $(cut -c67- "$from/build/parts/$name.sum" | LC_ALL=C LANGUAGE= xargs -d '\n' ldd 2>/dev/null | grep 'not found') ]]
+        ); then
+            mkdir -p "$1/build/parts"
+            cp "$from/build/parts/$name"{.sum,} "$1/build/parts/"
+            echo "$2 is the one of ${from##*/}"
+            return
+        fi
+        (cd "$1" && cut -c67- "$from/build/parts/$name.sum" | xargs -d '\n' rm -f --) || true
+    done
+    return 1
+}
+
 # Everything of a release that is compiled. Says on 3 what it goes on without
 compile() { # release
-    local plugin
-    nice "$1/tools/build/build.sh" || return 1
+    local plugin part mark=$1/build/part.mark
+    local -a make
+    if ! grep -q -- '--qml)' "$1/tools/build/build.sh"; then # a release from before
+        nice "$1/tools/build/build.sh" || return 1
+        find "$1/build/prefix" -name '*.so*' -type f -exec strip -g {} + || true
+    elif take_part "$1" shell/plugin; then
+        nice "$1/tools/build/build.sh" --qml || return 1
+    else
+        nice "$1/tools/build/build.sh" --shell || return 1
+        find "$1/build/prefix" -name '*.so*' -type f -exec strip -g {} + || true
+        (cd "$1" && find build/prefix \( -path build/prefix/etc -o -path build/prefix/lib/qt6/qml-local \) -prune -o ! -type d -print) |
+            keep_part "$1" shell/plugin
+    fi
     for plugin in "$1"/plugins/*/; do
-        if [[ -e $plugin/build.sh ]]; then set -- "$1" bash "$plugin/build.sh"; else set -- "$1" make -C "$plugin"; fi
-        nice "${@:2}" || say "optional plugin $(basename "$plugin") does not build here, going on without it" >&3
+        part=plugins/$(basename "$plugin")
+        ! take_part "$1" "$part" || continue
+        if [[ -e $plugin/build.sh ]]; then make=(bash "$plugin/build.sh"); else make=(make -C "$plugin"); fi
+        touch "$mark"
+        if nice "${make[@]}"; then
+            (cd "$1" && find build/plugins "$part" -type f -newer "$mark") | keep_part "$1" "$part"
+        elif [[ $part == plugins/muda-core ]]; then
+            return 1 # the shell needs it
+        else
+            say "optional plugin ${part#*/} does not build here, going on without it" >&3
+        fi
     done
-    find "$1/build/prefix" -name '*.so*' -type f -exec strip -g {} + || true
-    rm -rf "$1/build/obj" "$1/build/tmp"
+    rm -rf "$1/build/obj" "$1/build/tmp" "$mark"
     helpers "$1"
 }
 
@@ -175,7 +239,7 @@ build() { # commit
     log=$(lacking)
     [[ ! $log ]] || die "these are needed first, nothing changed:"$'\n'"$log"
     now=$(versions)
-    dir=$releases/$(name_of "$commit" "$now")
+    dir=$releases/$(name_of "$commit" "$now$whole")
     built=$dir
     if is_ok "$dir"; then
         say "already built: ${dir##*/}"
@@ -217,6 +281,7 @@ build() { # commit
     fi
     sync -f "$dir" # a power cut must not leave a release that is "ok" with empty files
     touch "$dir/build/ok"
+    sync "$dir/build/ok" "$dir/build"
 }
 
 # The tree this file is in, as committed, built for all users of a system that is being made. No sandbox runs there.
@@ -481,7 +546,7 @@ signed() { # commit; prints yes, no or none
     local signers tag
     signers=$(current)/tools/allowed_signers || true
     [[ -r $signers ]] || { echo none; return; }
-    tag=$(git -C "$share/repo" describe --exact-match --tags "$1" 2>/dev/null) || tag=''
+    tag=$(git -C "$share/repo" describe --exact-match --tags --match "$version_tags" "$1" 2>/dev/null) || tag=''
     if git -C "$share/repo" -c gpg.ssh.allowedSignersFile="$signers" -c gpg.format=ssh verify-commit "$1" 2>/dev/null ||
         { [[ $tag ]] && git -C "$share/repo" -c gpg.ssh.allowedSignersFile="$signers" -c gpg.format=ssh verify-tag "$tag" 2>/dev/null; }; then
         echo yes
@@ -495,7 +560,22 @@ newer() { # installed commit, wanted commit
     git -C "$share/repo" merge-base --is-ancestor "$1" "$2" 2>/dev/null
 }
 
-version_of() { git -C "$share/repo" describe --tags --always "$1" 2>/dev/null || echo "${1:0:10}"; }
+# The page of the project, which nothing here reads. A diff that fails says no, and then it is an update
+only_page() { # installed commit, wanted commit
+    git -C "$share/repo" diff-tree -r --quiet "$1" "$2" -- . ':!README.md' ':!pictures' ':!docs' 2>/dev/null
+}
+
+version_of() {
+    local repo
+    for repo in "$share/repo" "$tree"; do ! git -C "$repo" describe --tags --match "$version_tags" "$1" 2>/dev/null || return 0; done
+    echo "${1:0:10}"
+}
+
+version() {
+    local found
+    found=$(version_of "$(commit_of "$(current || echo "$tree")")")
+    echo "${found#v}"
+}
 
 # What `muda update` would bring, without building anything
 look() {
@@ -504,6 +584,7 @@ look() {
     lock
     fetch
     old=$(commit_of "$old")
+    ! newer "$old" "$wanted" || ! only_page "$old" "$wanted" || wanted=$old
     notes=$(git -C "$share/repo" log --no-decorate --no-merges --format=%s -n 60 "$old..$wanted" 2>/dev/null) || notes=''
     jq -cn --arg from "$(version_of "$old")" --arg to "$(version_of "$wanted")" --arg notes "$notes" --arg channel "$channel" --arg signed "$(signed "$wanted")" \
         --argjson at "$(git -C "$share/repo" log -1 --format=%ct "$wanted")" --argjson new "$([[ $old != "$wanted" ]] && newer "$old" "$wanted" && echo true || echo false)" \
@@ -535,6 +616,7 @@ update() { # both install and update
         return
     fi
     [[ $(signed "$wanted") != no ]] || die "the new release is not signed by who made this one, nothing changed"
+    [[ ! $old ]] || ! only_page "$(commit_of "$old")" "$wanted" || wanted=$(commit_of "$old")
     if [[ $old && $(commit_of "$old") != "$wanted" ]]; then
         say "changes:"
         git -C "$share/repo" log --oneline --no-decorate -n 20 "$(commit_of "$old")..$wanted" 2>/dev/null | sed 's/^/  /' || true
@@ -668,7 +750,7 @@ uninstall() {
         [[ ! $yes ]] || rm -f "$command_link"
     fi
     if [[ -x $tree/modules/near/menu && $("$tree/modules/near/menu" status 2>/dev/null || true) == on ]]; then
-        echo "  remove \"Send nearby\" from the menu of the file manager"
+        echo "  remove \"Send to…\" from the menu of the file manager"
         [[ ! $yes ]] || "$tree/modules/near/menu" off >/dev/null || true
     fi
     # By name: other things may live there too, such as private icons
@@ -922,7 +1004,9 @@ start_shell() { # release; true once it shows
     dir=$(shell_dir "$r")
     ((level < 3)) || dir=$r/shell/rescue
     mkdir -p "$state" || true
-    : 2>/dev/null >"$log" || log=$runtime/muda-shell.log # the disk is full
+    # The next start is often the first moment after a death: what the shell said last says why
+    [[ ! -s $log ]] || (umask 077; tail -n 100 "$log" >"$state/.shell-before.new" && mv "$state/.shell-before.new" "$state/shell-before.log") 2>/dev/null || true
+    (umask 077; : >"$log" && chmod 600 "$log") 2>/dev/null || log=$runtime/muda-shell.log # the disk is full
     # The colour library writes the files of fifteen other programs unless this file says no: they are the user's
     if [[ ! -e $config/caelestia/config.json ]]; then
         mkdir -p "$config/caelestia"
@@ -951,7 +1035,7 @@ start_shell() { # release; true once it shows
         export MUDA_SAFE=$level
         ((level < 2)) || export MUDA_PROFILE=none
         exec setsid "$tree/bin/muda" shell run "$dir" "$wanted"
-    ) >"$log" 2>&1 </dev/null &
+    ) >>"$log" 2>&1 </dev/null &
     for _ in {1..150}; do
         sleep 0.1
         [[ $pid ]] || pid=$(cat "$runtime/muda-shell.pid" 2>/dev/null) || continue
@@ -1233,7 +1317,7 @@ awake() {
     [[ $what =~ ^(off|status|while|screen|lid)$ ]] || jq -e .awake <<<"$answer" >/dev/null
 }
 
-usage() { sed -n '4,16s/^# *//p' "${BASH_SOURCE[0]}"; }
+usage() { sed -n '4,17s/^# *//p' "${BASH_SOURCE[0]}"; }
 
 action=${1:-help}
 (($# == 0)) || shift
@@ -1249,7 +1333,11 @@ case $action in
         [[ ${1:-} != --computer ]] || exec python3 -B "$tree/modules/diagnostics/computer.py" "${@:2}"
         doctor
         ;;
-    rollback | rebuild | session | ended | facts) "$action" ;;
+    rebuild)
+        [[ ! ${1:-} ]] || { [[ $1 == whole ]] || die "rebuild or rebuild whole"; whole=$(date +%s); }
+        rebuild
+        ;;
+    rollback | session | ended | facts | version) "$action" ;;
     build-system) build_system "${1:?build-system needs a folder}" ;;
     renew) [[ ${1:-} == --root ]] || die "renew --root COMMIT; muda-update does it by itself"; renew "${2:-}" ;;
     finish) [[ ${1:-} == --root ]] || die "finish --root; muda-finish.service does it by itself"; exec python3 -I "$tree/modules/updates/system/muda-finish" ;;

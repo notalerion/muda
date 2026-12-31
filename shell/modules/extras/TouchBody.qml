@@ -93,8 +93,7 @@ Column {
                 width: root.width - 102
                 title: swipe.modelData.title
                 options: root.names
-                value: root.touch.swipes[swipe.modelData.id] ?? ""
-                empty: Tr.tr("As the desktop has it")
+                value: root.touch.swipes[swipe.modelData.id] ?? "none"
                 onPicked: id => root.touch.setSwipe(swipe.modelData.id, id)
             }
         }

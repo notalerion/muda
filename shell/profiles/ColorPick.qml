@@ -55,7 +55,7 @@ Variants {
             captureSource: win.modelData
             live: false
             onHasContentChanged: {
-                if (!hasContent || win.shot)
+                if (!hasContent || win.shot || picture.status === Image.Ready)
                     return;
                 // As many pixels as the screen has, the right way round on a turned one
                 let w = sourceSize.width;
@@ -146,7 +146,13 @@ Variants {
                     width: sourceSize.width * win.cell
                     height: sourceSize.height * win.cell
                     smooth: false
-                    onStatusChanged: reader.requestPaint()
+                    onStatusChanged: {
+                        if (status === Image.Ready && win.shot) {
+                            win.shot.destroy();
+                            win.shot = null;
+                        }
+                        reader.requestPaint();
+                    }
                 }
 
                 Rectangle {

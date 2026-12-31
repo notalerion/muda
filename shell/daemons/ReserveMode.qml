@@ -4,13 +4,12 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Quickshell.Bluetooth
-import Quickshell.Hyprland
 import Quickshell.Io
-import Quickshell.Services.UPower
 import Caelestia.I18n
 import qs.services
 
-// The least a computer can do, while it lives from the backup power (services/Reserve.qml), and back.
+// The least a computer can do, while it lives from the backup power (services/Reserve.qml), and back. On top of the
+// energy saver (SaverMode.qml), which has the power profile, the rate of the screen and the effects.
 // Each thing is written down before it is changed, so also a shell that starts anew can undo it. It is
 // undone only where it still is as we set it: what the user changed meanwhile stays.
 // Lights of modules/devices, updates and widgets wait by themselves: they are told in profiles/Services.qml.
@@ -20,7 +19,6 @@ Scope {
 
     readonly property bool wanted: Reserve.on
     readonly property int dim: 15 // percent
-    readonly property var effects: ["animations:enabled", "decoration:shadow:enabled", "decoration:blur:enabled"]
     readonly property string helper: "/usr/local/lib/muda/muda-low"
 
     property bool ready: false
@@ -55,11 +53,6 @@ Scope {
             root.note({});
         Quickshell.execDetached(["sh", "-c", '[ ! -x "$1" ] || exec pkexec "$1" on', "sh", root.helper]);
 
-        if (Power.hasProfiles && PowerProfiles.profile !== PowerProfile.PowerSaver) {
-            root.note({ profile: PowerProfiles.profile });
-            PowerProfiles.profile = PowerProfile.PowerSaver;
-        }
-
         // Keyboard, mouse and headphones hang on it; also what does not say what it is
         const adapter = Bluetooth.defaultAdapter;
         if (adapter?.enabled && !Bluetooth.devices.values.some(d => d.connected && !/^(phone|computer)/.test(d.icon))) {
@@ -68,84 +61,27 @@ Scope {
         }
 
         lights.look();
-        root.calm();
         root.tell();
-    }
-
-    // Effects and rate of the screen: the compositor forgets them when it reads its settings again
-    function calm(): void {
-        Hypr.extras.batchRequest([...root.effects.map(name => `j/getoption ${name}`), "j/monitors"], (...said) => {
-            if (!root.wanted)
-                return;
-            const before = Object.assign({}, Reserve.before?.effects);
-            root.effects.forEach((name, i) => {
-                const now = root.valueOf(said[i]);
-                if (now === true)
-                    before[name] = true;
-            });
-            const m = [...(said[root.effects.length] ?? [])].find(m => root.isPanel(m.name) && !m.disabled);
-            const rate = root.slowest(m);
-            const part = { effects: before };
-            if (rate)
-                part.rate = { name: m.name, size: `${m.width}x${m.height}`, was: m.refreshRate, set: rate };
-            root.note(part);
-            const off = {};
-            for (const name of Object.keys(before))
-                off[name] = false;
-            Hypr.extras.applyOptions(off);
-            if (rate)
-                root.setRate(m, rate);
-            root.tell();
-        });
-    }
-
-    function valueOf(said: var): var {
-        return said?.bool ?? (said?.int !== undefined ? said.int !== 0 : null);
     }
 
     function isPanel(name: string): bool {
         return /^(eDP|LVDS|DSI)/.test(name);
     }
 
-    // The rate nearest to 60 Hz of the same size, when that is less than now
-    function slowest(m: var): real {
-        const rates = [...(m?.availableModes ?? [])].map(t => /^(\d+)x(\d+)@([\d.]+)/.exec(t)).filter(r => r && Number(r[1]) === m.width && Number(r[2]) === m.height && Number(r[3]) >= 47).map(r => Number(r[3]));
-        rates.sort((a, b) => Math.abs(a - 60) - Math.abs(b - 60));
-        return rates.length > 0 && rates[0] < m.refreshRate - 1 ? rates[0] : 0;
-    }
-
-    function setRate(m: var, rate: real): void {
-        Hypr.extras.message(`eval hl.monitor({ output = ${Hypr.luaString(m.name)}, mode = ${Hypr.luaString(`${m.width}x${m.height}@${Number(rate).toFixed(3)}`)}, position = ${Hypr.luaString(`${m.x}x${m.y}`)}, scale = ${m.scale}, transform = ${m.transform} })`);
-        refresh.restart();
-    }
-
     function undo(): void {
         const before = Reserve.before;
         Quickshell.execDetached(["sh", "-c", '[ ! -x "$1" ] || exec pkexec "$1" off', "sh", root.helper]);
 
-        if (before.profile !== undefined && Power.hasProfiles && PowerProfiles.profile === PowerProfile.PowerSaver)
-            PowerProfiles.profile = before.profile;
         if (before.bluetooth && Bluetooth.defaultAdapter)
             Bluetooth.defaultAdapter.enabled = true;
         if (before.wifi)
             Nmcli.enableWifi(true, null);
         lights.restore(before.lights ?? []);
 
-        Hypr.extras.batchRequest([...root.effects.map(name => `j/getoption ${name}`), "j/monitors"], (...said) => {
-            const on = {};
-            root.effects.forEach((name, i) => {
-                if (before.effects?.[name] && root.valueOf(said[i]) === false)
-                    on[name] = true;
-            });
-            Hypr.extras.applyOptions(on);
-            const m = [...(said[root.effects.length] ?? [])].find(m => m.name === before.rate?.name);
-            if (m && `${m.width}x${m.height}` === before.rate.size && Math.abs(m.refreshRate - before.rate.set) < 0.5)
-                root.setRate(m, before.rate.was);
-            // Everything is back: from here a new start has nothing to undo
-            Reserve.save({ before: null });
-            Reserve.saving = [];
-            Reserve.wifiOff = false;
-        });
+        // Everything is back: from here a new start has nothing to undo
+        Reserve.save({ before: null });
+        Reserve.saving = [];
+        Reserve.wifiOff = false;
     }
 
     // For the small panel
@@ -154,8 +90,8 @@ Scope {
         const out = [];
         if (before.lights?.some(l => l.kind === "backlight"))
             out.push(Tr.tr("Screen at %1%").arg(root.dim));
-        if (before.rate)
-            out.push(Tr.tr("%1 Hz").arg(Math.round(before.rate.set)));
+        if (Saver.before?.rate)
+            out.push(Tr.tr("%1 Hz").arg(Math.round(Saver.before.rate.set)));
         if (before.lights?.some(l => l.kind === "leds"))
             out.push(Tr.tr("Keyboard light off"));
         if (Power.hasProfiles)
@@ -182,39 +118,12 @@ Scope {
     }
 
     Connections {
-        target: Hypr
+        target: Saver
 
-        function onConfigReloaded(): void {
+        function onBeforeChanged(): void {
             if (root.wanted && root.ready)
-                again.restart();
+                root.tell();
         }
-    }
-
-    Connections {
-        target: root.wanted && root.ready ? Hyprland : null
-
-        function onRawEvent(event: HyprlandEvent): void {
-            if (event.name === "monitoradded")
-                again.restart();
-        }
-    }
-
-    // After displays.qml has put the screens as the user wants them
-    Timer {
-        id: again
-
-        interval: 2500
-        onTriggered: {
-            if (root.wanted)
-                root.calm();
-        }
-    }
-
-    Timer {
-        id: refresh
-
-        interval: 800
-        onTriggered: Hyprland.refreshMonitors()
     }
 
     // Screen and lights of the keyboard, in the numbers of the kernel, so that they come back exactly

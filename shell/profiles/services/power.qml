@@ -40,6 +40,9 @@ QtObject {
             return "balanced";
         }
     }
+    // Energy saver (services/Saver.qml): more than the power mode. Below this many percent by itself; 0 never, 100 without the charger
+    readonly property bool hasSaver: Saver.available
+    readonly property bool saver: Saver.on
     readonly property int saverBelow: Power.saverBelow
 
     // Seconds (0 never): dim, screenOff, lock, sleep, hibernate. Actions: powerButton,
@@ -98,6 +101,10 @@ QtObject {
             PowerProfiles.profile = PowerProfile.Performance;
         else
             PowerProfiles.profile = PowerProfile.Balanced;
+    }
+
+    function setSaver(on) {
+        Saver.set(on);
     }
 
     function setSaverBelow(percent) {

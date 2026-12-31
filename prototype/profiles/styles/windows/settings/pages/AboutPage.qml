@@ -6,6 +6,8 @@ import QtQuick
 Page {
     id: root
 
+    Component.onCompleted: root.sys?.readSoftware()
+
     DeviceHeader { page: root }
 
     Specs {

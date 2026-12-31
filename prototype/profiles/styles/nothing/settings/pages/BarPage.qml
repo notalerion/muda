@@ -234,6 +234,11 @@ Column {
         title: root.tr("Clock and parts")
 
         Switch {
+            key: "programs"
+            title: root.tr("Running programs")
+            sub: root.tr("Point at one to see its windows")
+        }
+        Switch {
             key: "seconds"
             title: root.tr("Seconds")
             sub: root.tr("Uses more power")

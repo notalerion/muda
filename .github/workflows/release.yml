@@ -1,0 +1,174 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# From: https://github.com/ublue-os/main (the room on the runner)
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Which part of the number goes up
+        type: choice
+        options: [patch, minor, major]
+        default: patch
+      number:
+        description: Or an exact number, like 1.2.3
+        type: string
+      visible:
+        description: Everybody sees it at once (otherwise it stays a draft)
+        type: boolean
+        default: false
+  push:
+    branches: [stable, ci]
+
+concurrency:
+  group: release-${{ github.ref_name == 'ci' && 'trial' || 'real' }}
+  cancel-in-progress: ${{ github.ref_name == 'ci' }}
+
+permissions: {}
+
+jobs:
+  image:
+    # A push to stable makes a release once the repository variable RELEASE_ON_STABLE is "yes"
+    if: github.event_name == 'workflow_dispatch' || github.ref_name == 'ci' || vars.RELEASE_ON_STABLE == 'yes'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.number.outputs.version }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+
+      - name: Number
+        id: number
+        env:
+          WANTED: ${{ inputs.number || inputs.bump || 'patch' }}
+        run: |
+          git remote set-url origin "https://github.com/$GITHUB_REPOSITORY.git"
+          version=$(os/iso/release number "$WANTED")
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+          echo "Muda $version from ${GITHUB_SHA:0:10}" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Room on the disk
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/share/swift /usr/local/lib/android /usr/local/.ghcup /opt/ghc /opt/hostedtoolcache /opt/microsoft /opt/google /usr/local/share/powershell /usr/local/share/chromium
+          sudo docker system prune -af >/dev/null
+          df -h /
+
+      - name: What was compiled before
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/iso/cache
+          key: compiled-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: compiled-
+
+      - name: Wallpapers kept from before
+        id: wallpapers
+        if: hashFiles('modules/wallpapers/list.json') != ''
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/wallpapers
+          key: wallpapers-${{ hashFiles('modules/wallpapers/list.json') }}
+
+      - name: Wallpapers from their release
+        if: hashFiles('modules/wallpapers/list.json') != '' && steps.wallpapers.outputs.cache-hit != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download wallpapers --repo "$GITHUB_REPOSITORY" --dir build/wallpapers --skip-existing
+
+      - name: Image
+        env:
+          MUDA_VERSION: ${{ steps.number.outputs.version }}
+          MEMORY: 14g
+          TRIAL: ${{ github.ref_name == 'ci' && 'trial' || '' }}
+        run: |
+          CPUS=$(nproc) os/iso/build release $TRIAL
+          df -h /
+
+      - name: Keep what was compiled
+        if: always() && steps.number.outcome == 'success'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/iso/cache
+          key: compiled-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Parts, sums and notes
+        env:
+          VERSION: ${{ steps.number.outputs.version }}
+        run: |
+          os/iso/release pack "$VERSION" "build/iso/muda-$VERSION-x86_64.iso" out
+          ls -l out
+          cat out/notes.md >>"$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: out
+          compression-level: 0
+          retention-days: 2
+          if-no-files-found: error
+
+  publish:
+    needs: image
+    if: github.ref_name != 'ci'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: bash
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.image.outputs.version }}
+      RELEASES: repos/${{ github.repository }}/releases
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: out
+
+      - name: Draft with all files
+        id: draft
+        run: |
+          cd out
+          sha256sum -c ./parts-of-*.sha256
+          id=$(jq -n --arg tag "v$VERSION" --arg sha "$GITHUB_SHA" --arg name "Muda $VERSION" --rawfile body notes.md \
+              '{tag_name: $tag, target_commitish: $sha, name: $name, body: $body, draft: true}' |
+              gh api "$RELEASES" --input - --jq .id)
+          echo "id=$id" >>"$GITHUB_OUTPUT"
+          rm notes.md
+          for file in *; do
+              curl -fsS --retry 3 -H "Authorization: Bearer $GH_TOKEN" -H 'Content-Type: application/octet-stream' \
+                  -T "$file" -X POST "https://uploads.github.com/$RELEASES/$id/assets?name=$file" >/dev/null
+          done
+          sha256sum -- * | sort >"$RUNNER_TEMP/here"
+          gh api "$RELEASES/$id" --jq '.assets[] | "\(.digest | ltrimstr("sha256:"))  \(.name)"' | sort >"$RUNNER_TEMP/there"
+          diff "$RUNNER_TEMP/here" "$RUNNER_TEMP/there"
+
+      - name: Take an unfinished draft away
+        if: (failure() || cancelled()) && steps.draft.outputs.id
+        env:
+          ID: ${{ steps.draft.outputs.id }}
+        run: gh api -X DELETE "$RELEASES/$ID"
+
+      - name: Drafts of the same number from before
+        env:
+          ID: ${{ steps.draft.outputs.id }}
+        run: |
+          gh api --paginate "$RELEASES" --jq '.[] | select(.draft and .tag_name == "v" + env.VERSION and .id != (env.ID | tonumber)) | .id' |
+              while read -r old; do gh api -X DELETE "$RELEASES/$old"; done
+
+      - name: Visible
+        if: inputs.visible
+        env:
+          ID: ${{ steps.draft.outputs.id }}
+        run: gh api -X PATCH "$RELEASES/$ID" -F draft=false -f make_latest=true --jq .html_url | tee -a "$GITHUB_STEP_SUMMARY"

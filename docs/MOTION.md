@@ -18,5 +18,6 @@ Not found in these recordings, so not measured: quick settings, notification cen
 - The panel is mapped away from its place, nearly transparent, so everything is loaded and drawn. It starts after the first picture was shown (`frameSwapped`), or after 250 ms if none comes.
 - A late picture counts for at most 34 ms, so a slow start does not swallow the way.
 - `open()` and `close()` halfway turn round from the place it has.
+- `follow(at)` after `open()`: the fingers on the touchpad move it (docs/SLOTS.md, Swipes); `settle()` runs the rest of the way, `close()` goes back.
 - `solid`: no fade, for panels that come from behind the taskbar or the edge of the screen.
 - Speed (Settings, Accessibility): calm 1.5, normal 1, quick 0.7; animations off is 0: the panel stays in its place and only fades. It is Caelestia's `appearance.anim.durations.scale`, given to the parts as `services.system.motionScale` and to Hyprland with `set_speed` in `hypr/hyprland/animations.lua`.

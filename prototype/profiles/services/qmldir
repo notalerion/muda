@@ -57,6 +57,7 @@ FanCurve 1.0 FanCurve.qml
 SecurityService 1.0 security.qml
 NearService 1.0 near.qml
 FirstStartService 1.0 firstStart.qml
+WhatsNewService 1.0 whatsNew.qml
 UpdatesService 1.0 updates.qml
 SearchService 1.0 search.qml
 CareService 1.0 care.qml
@@ -65,3 +66,4 @@ WidgetsService 1.0 widgets.qml
 OpenAgainService 1.0 openAgain.qml
 TouchService 1.0 touch.qml
 GamesService 1.0 games.qml
+SoundsService 1.0 sounds.qml

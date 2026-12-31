@@ -3,7 +3,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 
-// How the desktop does and what went wrong. Everything stays on this computer
+// How the desktop does and what went wrong.
 Column {
     id: root
 
@@ -77,8 +77,46 @@ Column {
         Toggle {
             kit: root.kit
             enabled: Boolean(root.diag?.available)
+            title: root.diag?.aloneTitle ?? ""
+            sub: root.diag?.aloneText ?? ""
+            on: Boolean(root.diag?.sendsAlone)
+            onMoved: v => root.diag.setSendsAlone(v)
+        }
+        Repeater {
+            model: root.diag?.sentAlone ?? []
+
+            Column {
+                id: gone
+
+                required property var modelData
+                readonly property bool open: root.opened === gone.modelData.id
+
+                width: parent?.width ?? 0
+
+                Line {
+                    kit: root.kit
+                    clickable: true
+                    title: root.tr("See what was sent")
+                    sub: `${gone.modelData.id}  ·  ${root.diag.aloneState(gone.modelData)}`
+                    onClicked: root.opened = gone.open ? "" : gone.modelData.id
+                }
+                Words {
+                    kit: root.kit
+                    visible: gone.open
+                    text: gone.modelData.body
+                }
+            }
+        }
+    }
+
+    Group {
+        kit: root.kit
+
+        Toggle {
+            kit: root.kit
+            enabled: Boolean(root.diag?.available)
             title: root.tr("Remember errors and performance")
-            sub: root.diag?.available === false ? root.tr("The module diagnostics is not here.") : root.tr("For 30 days, on this computer only. Nothing is sent to anybody")
+            sub: root.diag?.available === false ? root.tr("The module diagnostics is not here.") : root.tr("For 30 days, on this computer")
             on: Boolean(root.diag?.on)
             onMoved: v => root.diag.setOn(v)
         }

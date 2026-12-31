@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// What the computer does, asked only while `live`. All parts from 0 to 1
+// What the computer does, asked only while `live`, all of it at one moment: each change draws the whole desktop anew. All parts from 0 to 1
 import QtQuick
 
 QtObject {
@@ -9,13 +9,43 @@ QtObject {
     property bool live: false
     property bool graphs: false // graphics and network too
     property bool holding: false
-    readonly property real cpu: root.part(root.system?.cpuPercent)
-    readonly property real memory: root.part(root.system?.memPercent)
-    readonly property real disk: root.part(root.system?.storagePercent)
-    readonly property real gpu: root.part(root.system?.gpuPercent)
+    readonly property int every: 3530
+    property real cpu: 0
+    property real memory: 0
+    property real disk: 0
+    property real gpu: 0
+    property real used: 0
+    property real cpuTemp: 0
+    property real gpuTemp: 0
+
+    signal looked()
+
+    readonly property Timer clock: Timer {
+        running: root.live
+        interval: 1200
+        repeat: true
+        onRunningChanged: interval = 1200
+        onTriggered: {
+            root.look();
+            const left = root.every - Date.now() % root.every;
+            interval = left < 200 ? left + root.every : left;
+        }
+    }
+
+    function look(): void {
+        const s = root.system;
+        root.cpu = root.part(s?.cpuPercent);
+        root.memory = root.part(s?.memPercent);
+        root.disk = root.part(s?.storagePercent);
+        root.gpu = root.part(s?.gpuPercent);
+        root.used = s?.memUsed ?? 0;
+        root.cpuTemp = Math.round(s?.cpuTemp ?? 0);
+        root.gpuTemp = Math.round(s?.gpuTemp ?? 0);
+        root.looked();
+    }
 
     function part(value: var): real {
-        return Math.max(0, Math.min(1, Number(value) || 0));
+        return Math.round(Math.max(0, Math.min(1, Number(value) || 0)) * 100) / 100;
     }
 
     function hold(on: bool): void {
@@ -25,6 +55,8 @@ QtObject {
         root.system?.setStatsActive(on);
         if (root.graphs)
             root.system?.setGraphsActive(on);
+        if (on)
+            root.look();
     }
 
     function speed(bytes: real): string {

@@ -16,6 +16,7 @@ import qs.modules.nexus.common
 PageBase {
     id: root
 
+    readonly property var sounds: SettingsKit.services?.sounds ?? null
     readonly property var sound: SettingsKit.services?.sound ?? null
 
     title: Tr.tr("App volumes")
@@ -97,15 +98,34 @@ PageBase {
         }
 
         SectionHeader {
-            visible: events.visible
             text: Tr.tr("System")
+        }
+
+        ToggleRow {
+            first: true
+            text: Tr.tr("Play system sounds")
+            subtext: Tr.tr("Silent in do not disturb, in full screen and while a program uses the microphone")
+            checked: root.sounds?.on ?? false
+            onToggled: root.sounds.setOn(checked)
+        }
+
+        Repeater {
+            model: root.sounds?.on ? root.sounds.events.length : 0
+
+            ToggleRow {
+                required property int index
+                readonly property var event: root.sounds.events[index]
+
+                text: event.text
+                checked: event.on
+                onToggled: root.sounds.setEvent(event.id, checked)
+            }
         }
 
         SliderRow {
             id: events
 
             visible: Boolean(root.sound?.events)
-            first: true
             icon: "notifications"
             label: Tr.tr("System sounds")
             valueLabel: Strings.percentOne(value)

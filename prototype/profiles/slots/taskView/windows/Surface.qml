@@ -113,6 +113,11 @@ PanelWindow {
                 root.panelActive = false;
             }
         }
+
+        function onEvent(topic: string, screenName: string, payload: var): void {
+            if (topic === "taskView.follow" && screenName === root.screenName)
+                (panelLoader.item as TaskViewContent)?.underFingers(payload);
+        }
     }
 
     Connections {

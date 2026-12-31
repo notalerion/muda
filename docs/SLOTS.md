@@ -43,6 +43,9 @@ A slot is a folder under `slots/<slot>/`. Adding a slot or implementation adds f
 ## Accent colour
 `services.accent` holds one accent per style, kept in `STATE/accents.json`: `value`, `shipped`, `changed`, `automatic`, `recent`, `onBars`, `onFrames`; `pick("#rrggbb")`, `setAutomatic(on)` (from the wallpaper), `setOnBars(on)`, `setOnFrames(on)`, `reset()`. The engine puts it over the tokens of the profile (`accent`, `accentBars`, `accentFrames`) and gives the parts on screen new `tokens` at once: use `root.tokens.accent` in bindings, never copy it. A new style only lists its colours as `accentColors` in `styles/<style>/settings/Kit.qml` and shows them on its page. In Caelestia's own look the colour is what its palette is made from. From a terminal: `profile setAccent "#rrggbb"`, `auto` or `""` (shipped).
 
+## Swipes of the touchpad
+`tokens.swipes` of a profile gives its set: `{ "3up": "taskview", "3side": "programs", "4side": "desktops", ... }`, names `3` to `5` with `up`, `down`, `side`, values `none`, `desktops`, `programs` (these two sideways) or an `id` of `services.touch.actions`. What is missing stays as Caelestia has it, what the person chose in Settings wins. `services.touch.swipes` is what holds. A part of `taskView` that wants to stay under the fingers hears `taskView.follow` on the bus with `{ at: 0..1 }` and then `{ settle: true }` or a normal close; one that does not listen opens and closes as always.
+
 ## Room in the wallpaper
 `services.wallpaper.roomsByScreen[screen.name]` is an `Item` in the window of the wallpaper, as large as the bars leave free, under every window and widget. A part that lies on the desktop makes it the `parent` of its content instead of opening a full-screen window (some 30 to 40 MB each). It asks for the keyboard with `property int keyboard` (`WlrKeyboardFocus`) on that content. Without a wallpaper window it is `undefined`: then open a window of your own, as `slots/desktop/windows/Surface.qml` does.
 

@@ -8,6 +8,7 @@ import Quickshell
 import Quickshell.Wayland
 import "../../../styles/nothing"
 import "../../../styles/nothing/glyph"
+import "../../taskView/nothing"
 import "../menu.js" as Menu
 
 // qmllint disable uncreatable-type
@@ -35,7 +36,7 @@ PanelWindow {
     readonly property int reservedSize: root.shown ? Math.ceil((root.thickness + root.margin) * stage.s) : 1
     readonly property bool shown: !(root.options?.get("hiddenScreens") ?? []).includes(root.screenNameKey)
 
-    readonly property var look: root.options?.lookFor(root.screenNameKey, root.launcherOpen ? "launcher" : root.taskViewOpen ? "taskView" : "", root.powerProfile === "power-saver") ?? null
+    readonly property var look: root.options?.lookFor(root.screenNameKey, root.launcherOpen ? "launcher" : root.taskViewOpen ? "taskView" : "", root.services?.power?.saver || root.powerProfile === "power-saver") ?? null
     readonly property bool plainLook: !root.look || root.look.look === "normal" || root.look.look === "acrylic"
     readonly property bool styleDark: String(root.tokens?.mode ?? "dark") !== "light"
     readonly property bool dark: root.options?.darkOn(root.screenNameKey, root.look, root.styleDark) ?? root.styleDark
@@ -206,7 +207,10 @@ PanelWindow {
     readonly property var presses: ({
         widgets: () => root.toggle("widgets"),
         record: () => root.services.capture.stopMark(),
-        eject: () => root.services.session.openSettings("storage"),
+        eject: sign => {
+            const at = sign.mapToItem(pill, 0, 0);
+            barMenu.open(pill, root.vert ? pill.width + 6 : at.x, root.vert ? at.y : pill.height + 6, root.driveRows());
+        },
         layout: () => root.toggle("layouts"),
         network: () => root.toggle("quickSettings"),
         bluetooth: () => root.toggle("quickSettings"),
@@ -216,7 +220,86 @@ PanelWindow {
         mode: () => root.setMode((root.mode + 1) % root.modes.length),
         power: () => root.toggle("power")
     })
+    readonly property var tips: ({
+        widgets: () => root.tr("Widgets"),
+        record: () => `${root.tr("Stop recording")} · ${root.services.capture.marksText}`,
+        awake: () => root.services.power.awakeLeft ? `${root.tr("Stays awake")} · ${root.services.power.awakeLeft}` : root.tr("Stays awake"),
+        eject: () => root.services.devices.drives.map(d => d.name).join(" · "),
+        clipboard: () => root.tr(root.services.clipboard.paused ? "Clipboard history (paused)" : "Clipboard history"),
+        layout: () => root.services.layouts.active?.name ?? root.tr("Keyboard layout"),
+        network: () => {
+            const net = root.services.network;
+            const name = net.type === "ethernet" ? root.tr("Ethernet") : net.ssid || root.tr("Wi-Fi");
+            return root.netConnected && net.online !== false ? name : `${root.netConnected ? name : root.tr("Network")} · ${net.internetText}`;
+        },
+        bluetooth: () => {
+            const near = root.services.bluetooth;
+            const names = near.enabled ? near.devices.filter(d => d.connected).map(d => d.name) : [];
+            return names.length > 0 ? names.join(" · ") : `${root.tr("Bluetooth")} · ${root.tr(near.enabled ? "Not connected" : "Off")}`;
+        },
+        sound: () => root.audioMuted ? root.tr("Muted") : `${root.tr("Volume")} · ${Math.round(root.services.audio.volume * 100)}%`,
+        notes: () => {
+            const count = Number(root.services.notifications.count ?? 0);
+            const said = count === 0 ? root.tr("No notifications") : count === 1 ? root.tr("1 notification") : root.tr("%1 notifications").arg(count);
+            return root.services.notifications.dnd ? `${said} · ${root.tr("Do not disturb")}` : said;
+        },
+        battery: () => root.backup ? `${root.tr("Backup power")} · ${root.reserve.leftText}` : "",
+        power: () => root.tr("Power")
+    })
     property string under: ""
+    property point tipAt
+    property bool tipOn: false
+    readonly property string tipText: {
+        const tell = root.tipOn && !root.hidden[root.under] ? root.tips[root.under] : null;
+        return tell ? tell() : "";
+    }
+
+    onUnderChanged: {
+        root.tipOn = false;
+        if (root.under !== "")
+            tipSoon.restart();
+        else
+            tipSoon.stop();
+    }
+
+    function hideTip(): void {
+        tipSoon.stop();
+        root.tipOn = false;
+    }
+
+    Timer { id: tipSoon; interval: 500; onTriggered: root.tipOn = !barMenu.active }
+
+    function driveRows(): var {
+        const dev = root.services.devices;
+        const tr = root.services.i18n.tr;
+        return [].concat(...dev.drives.map((d, i) => [
+            ...(i > 0 ? [{ type: "separator" }] : []),
+            ...d.volumes.map(v => ({ text: `${tr("Open %1").arg(dev.title(v, d))}  ${dev.size(v)}`, action: () => dev.open(v.device) })),
+            { text: dev.ejecting === d.id ? tr("Do not take it out yet") : tr("Eject %1").arg(d.name), action: () => dev.eject(d.id) }
+        ]));
+    }
+
+    readonly property var programs: root.shown && root.options?.get("programs") ? root.options.programsOn(root.screenNameKey) : []
+    property string programKey: ""
+    property string programShown: ""
+    property bool programCard: false
+    property point programAt
+    readonly property bool programHot: root.programCard || root.programKey !== ""
+    readonly property var programOpen: root.programs.find(p => p.key === root.programShown) ?? null
+
+    function pointProgram(key: string, at: point): void {
+        root.programKey = key;
+        root.programAt = at;
+        if (root.programShown !== "")
+            root.programShown = key;
+        else if (root.options.get("previews"))
+            programSoon.restart();
+    }
+
+    onProgramHotChanged: root.programHot ? programLate.stop() : programLate.restart()
+
+    Timer { id: programSoon; interval: root.options?.get("previewDelay") ?? 400; onTriggered: root.programShown = root.programKey }
+    Timer { id: programLate; interval: 300; onTriggered: root.programShown = "" }
 
     SystemClock {
         id: secondClock
@@ -264,6 +347,8 @@ PanelWindow {
         function onSlotOpenChanged(slot: string, screenName: string, isOpen: bool): void {
             if (screenName !== "" && screenName !== root.screenNameKey)
                 return;
+            if (isOpen)
+                root.hideTip();
             if (slot === "taskView")
                 root.taskViewOpen = isOpen;
             else if (slot === "launcher")
@@ -309,6 +394,7 @@ PanelWindow {
 
                 pal: colours
                 side: root.vert ? "left" : "top"
+                onActiveChanged: root.hideTip()
             }
 
             Item {
@@ -367,11 +453,87 @@ PanelWindow {
                 }
             }
 
-            Item {
+            Pile {
+                id: progs
+
+                readonly property real room: root.vert ? clk.y - ws.y - ws.height - 48 : clk.x - ws.x - ws.width - 48
+                readonly property int fit: Math.max(0, Math.floor((progs.room + progs.spacing) / (26 + progs.spacing)))
+                readonly property bool crowded: root.programs.length > progs.fit
+                readonly property var shownKeys: root.programs.slice(0, progs.crowded ? Math.max(0, progs.fit - 1) : progs.fit).map(p => p.key)
+
                 x: root.vert ? (parent.width - width) / 2 : ws.x + ws.width + 24
                 y: root.vert ? ws.y + ws.height + 24 : (parent.height - height) / 2
+                spacing: 14
+
+                Repeater {
+                    model: ScriptModel { values: progs.shownKeys }
+
+                    Item {
+                        id: prog
+
+                        required property string modelData
+                        readonly property var program: root.programs.find(p => p.key === prog.modelData) ?? null
+
+                        width: 26
+                        height: 26
+
+                        AppSign {
+                            anchors.centerIn: parent
+                            width: 22
+                            height: 22
+                            names: [prog.program?.appId ?? ""]
+                            role: String(root.services?.apps?.identity?.(prog.program?.appId ?? "")?.role ?? "")
+                            opacity: prog.program?.windows.every(w => w.isMinimized) ? 0.4 : 1
+                        }
+                        Grid {
+                            x: root.vert ? -11 : (parent.width - width) / 2
+                            y: root.vert ? (parent.height - height) / 2 : parent.height + 7
+                            columns: root.vert ? 1 : 3
+                            spacing: 3
+
+                            Repeater {
+                                model: Math.min(3, prog.program?.windows.length ?? 0)
+
+                                Rectangle { width: 4; height: 4; radius: 2; color: prog.program?.active ? colours.fg : colours.mute }
+                            }
+                        }
+                        HoverHandler {
+                            margin: 6
+                            cursorShape: Qt.PointingHandCursor
+                            onHoveredChanged: {
+                                if (hovered)
+                                    root.pointProgram(prog.modelData, prog.mapToItem(pill, prog.width / 2, prog.height / 2));
+                                else if (root.programKey === prog.modelData)
+                                    root.programKey = "";
+                            }
+                        }
+                        TapHandler {
+                            margin: 6
+                            onTapped: {
+                                programSoon.stop();
+                                root.programShown = "";
+                                root.options.openProgram(prog.program);
+                            }
+                        }
+                    }
+                }
+                Icon {
+                    visible: progs.crowded && progs.fit > 0
+                    text: "\u{F01D8}"
+                    color: colours.grey
+                    HoverHandler { cursorShape: Qt.PointingHandCursor }
+                    TapHandler { onTapped: root.toggle("taskView") }
+                }
+            }
+
+            Item {
+                readonly property real start: root.programs.length > 0 ? 24 : 0
+
+                x: root.vert ? (parent.width - width) / 2 : progs.x + progs.width + start
+                y: root.vert ? progs.y + progs.height + start : (parent.height - height) / 2
                 width: root.vert ? 20 : Math.max(0, clk.x - 24 - x)
                 height: root.vert ? Math.max(0, clk.y - 24 - y) : 20
+                visible: (root.vert ? height : width) > 90
                 clip: true
 
                 Lb {
@@ -447,18 +609,20 @@ PanelWindow {
                         TapHandler {
                             margin: 10
                             onTapped: {
+                                root.hideTip();
                                 const press = root.presses[sign.modelData];
                                 if (press)
-                                    press();
+                                    press(sign);
                             }
                         }
                         HoverHandler {
                             margin: 10
                             cursorShape: Qt.PointingHandCursor
                             onHoveredChanged: {
-                                if (hovered)
+                                if (hovered) {
+                                    root.tipAt = sign.mapToItem(pill, sign.width / 2, sign.height / 2);
                                     root.under = sign.modelData;
-                                else if (root.under === sign.modelData)
+                                } else if (root.under === sign.modelData)
                                     root.under = "";
                                 const slot = root.opens[sign.modelData];
                                 if (slot)
@@ -504,7 +668,7 @@ PanelWindow {
         Icon {
             text: root.audioMuted ? "\u{F075F}" : "\u{F057E}"
             color: colours.fg
-            Notch { onNotch: d => root.services.audio.setVolume(Math.max(0, Math.min(1, root.services.audio.volume + d * 0.05))) }
+            Notch { anchors.margins: -10; onNotch: d => root.services.audio.setVolume(root.services.audio.volume + d * 0.05) }
             TapHandler { acceptedButtons: Qt.MiddleButton; onTapped: root.services.audio.toggleMute() }
         }
     }
@@ -652,6 +816,146 @@ PanelWindow {
                 }
             }
         }
+    }
+
+    // qmllint disable uncreatable-type
+    PopupWindow {
+        // qmllint enable uncreatable-type
+        visible: root.tipText !== ""
+        color: "transparent"
+        implicitWidth: Math.ceil(tipCard.width * stage.s)
+        implicitHeight: Math.ceil(tipCard.height * stage.s)
+        mask: Region {}
+        anchor {
+            // qmllint disable incompatible-type
+            item: pill
+            rect: root.vert ? Qt.rect(pill.width + 8, root.tipAt.y, 1, 1) : Qt.rect(root.tipAt.x, pill.height + 8, 1, 1)
+            edges: Edges.Top | Edges.Left
+            gravity: root.vert ? Edges.Right : Edges.Bottom
+            adjustment: PopupAdjustment.Slide
+            // qmllint enable incompatible-type
+        }
+
+        Stage {
+            screen: root.screen
+
+            Rectangle {
+                id: tipCard
+
+                width: tipLabel.width + 28
+                height: 34
+                radius: Theme.corner(17)
+                color: Theme.surf("bar")
+                border { width: 1; color: Theme.rim("bar") }
+
+                Lb {
+                    id: tipLabel
+
+                    anchors.centerIn: parent
+                    width: Math.min(implicitWidth, 420)
+                    elide: Text.ElideRight
+                    text: root.tipText
+                    color: Theme.fg
+                    px: 11
+                }
+            }
+        }
+    }
+
+    // qmllint disable uncreatable-type
+    PopupWindow {
+        // qmllint enable uncreatable-type
+        id: windowsPop
+
+        property real t: root.programOpen ? 1 : 0
+        property var program: null
+        Behavior on t { enabled: Theme.moving; NumberAnimation { duration: Theme.t; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.glide } }
+        visible: t > 0
+        onVisibleChanged: {
+            if (!visible)
+                root.programCard = false;
+        }
+        anchor {
+            // qmllint disable incompatible-type
+            item: pill
+            rect: root.vert ? Qt.rect(pill.width + 14, root.programAt.y, 1, 1) : Qt.rect(root.programAt.x, pill.height + 14, 1, 1)
+            edges: Edges.Top | Edges.Left
+            gravity: root.vert ? Edges.Right : Edges.Bottom
+            adjustment: PopupAdjustment.Slide
+            // qmllint enable incompatible-type
+        }
+        implicitWidth: Math.ceil(windowsCard.implicitWidth * stage.s) || 1
+        implicitHeight: Math.ceil(windowsCard.implicitHeight * stage.s) || 1
+        color: "transparent"
+
+        Connections {
+            target: root
+
+            function onProgramOpenChanged(): void {
+                if (root.programOpen)
+                    windowsPop.program = root.programOpen;
+                else
+                    root.programShown = "";
+            }
+        }
+
+        Stage {
+            screen: root.screen
+
+            Loader {
+                id: windowsCard
+
+                active: windowsPop.visible
+                sourceComponent: Rectangle {
+                    implicitWidth: cards.width + 24
+                    implicitHeight: cards.height + 24
+                    radius: Theme.corner(36)
+                    color: Theme.surf("bar")
+                    border { width: 1; color: Theme.rim("bar") }
+                    opacity: windowsPop.t
+                    transform: Translate { x: root.vert ? -16 * (1 - windowsPop.t) : 0; y: root.vert ? 0 : -16 * (1 - windowsPop.t) }
+                    HoverHandler { onHoveredChanged: root.programCard = hovered }
+
+                    Grid {
+                        id: cards
+
+                        readonly property var all: windowsPop.program?.windows ?? []
+
+                        x: 12
+                        y: 12
+                        spacing: 8
+                        columns: Math.max(1, Math.min(cards.all.length, Math.floor((stage.width - 160) / 258)))
+
+                        Repeater {
+                            model: ScriptModel { values: cards.all.map(w => w.address) }
+
+                            TaskViewWindow {
+                                id: card
+
+                                required property string modelData
+
+                                services: root.services
+                                theme: cardTheme
+                                toplevel: cards.all.find(w => w.address === card.modelData) ?? null
+                                previewSize: Qt.size(248, 140)
+                                selected: Boolean(card.toplevel?.activated)
+                                onActivateRequested: {
+                                    root.options.openWindow(card.toplevel);
+                                    root.programShown = "";
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    GlyphTheme {
+        id: cardTheme
+
+        tokens: root.tokens
+        services: root.services
     }
 
     property point popAt

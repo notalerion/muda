@@ -60,6 +60,7 @@ restic
 rclone
 gocryptfs
 qpdf
+poppler
 mat2
 libvips
 qrencode

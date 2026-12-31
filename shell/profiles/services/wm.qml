@@ -7,6 +7,8 @@ QtObject {
     id: root
 
     property bool active: false
+    property bool listed: false // the windows are asked for without a style too
+    readonly property bool lists: root.active || root.listed
     property var appsHost: null
     readonly property bool liveWindows: Hypr.liveWindows
     // How the compositor blurs behind the bar: "on", "low" (also behind very clear parts) or "off". See hypr/profiles/windows.lua
@@ -132,7 +134,7 @@ QtObject {
     property bool _topQueued: false
 
     function _scheduleToplevels(): void {
-        if (!root.active || root._topQueued)
+        if (!root.lists || root._topQueued)
             return;
         root._topQueued = true;
         Qt.callLater(root._rebuildToplevels);
@@ -150,7 +152,7 @@ QtObject {
 
     function _rebuildToplevels(): void {
         root._topQueued = false;
-        if (!root.active) {
+        if (!root.lists) {
             if (root.toplevels.length > 0)
                 root.toplevels = [];
             return;
@@ -202,7 +204,7 @@ QtObject {
     }
 
     readonly property Connections _hyprWatch: Connections {
-        target: root.active ? Hypr : null
+        target: root.lists ? Hypr : null
 
         function onWindowFactsChanged(): void {
             root._scheduleToplevels();
@@ -213,7 +215,7 @@ QtObject {
     }
 
     readonly property Connections _appsWatch: Connections {
-        target: root.active ? root.appsHost : null
+        target: root.lists ? root.appsHost : null
         ignoreUnknownSignals: true
 
         function onIdentityRevisionChanged(): void {
@@ -222,7 +224,7 @@ QtObject {
     }
 
     readonly property Instantiator _topWatch: Instantiator {
-        model: root.active ? Hypr.toplevels : []
+        model: root.lists ? Hypr.toplevels : []
         onObjectAdded: root._scheduleToplevels()
         onObjectRemoved: root._scheduleToplevels()
 

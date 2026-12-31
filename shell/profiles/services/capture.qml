@@ -47,10 +47,15 @@ Scope {
 
             property rect area
             property bool edit: false
+            property bool card: false
 
             running: true
             stdout: SplitParser {
-                onRead: file => root.taken(file, proc.area, proc.edit)
+                onRead: file => {
+                    root.pictured();
+                    if (proc.card)
+                        root.taken(file, proc.area, proc.edit);
+                }
             }
             onExited: proc.destroy() // qmllint disable signal-handler-parameters
         }
@@ -59,6 +64,8 @@ Scope {
     // Parts that show a picture themselves and can edit it, while they can: `taken` tells them, no notification comes
     property int cardHolders: 0
     signal taken(file: string, area: rect, edit: bool)
+    // A picture was saved, with or without such a part
+    signal pictured
 
     function copyPicture(file) {
         snipProc.createObject(root, { command: ["python3", root._snip, "copy", file] });
@@ -73,6 +80,7 @@ Scope {
         snipProc.createObject(root, {
             area: Qt.rect(x, y, w, h),
             edit: Boolean(edit),
+            card,
             command: ["python3", root._snip, "image", geom, ...(card ? ["--card"] : []), ...(edit ? ["--edit"] : []), ...(points?.length > 2 ? ["--shape", JSON.stringify(points)] : [])]
         });
     }

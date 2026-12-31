@@ -10,6 +10,9 @@ Rectangle {
     property var page: null
     property string path: ""
     property bool selected: false
+    property string name: ""
+    property bool away: false
+    readonly property bool coming: root.wall?.coming.includes(root.path) ?? false
 
     signal clicked
 
@@ -20,7 +23,7 @@ Rectangle {
     border.color: (root.selected ? root.page?.kit?.accent : root.page?.kit?.mutedFg) ?? "#4cc2ff"
 
     readonly property var wall: root.page?.services?.wallpaper ?? null
-    readonly property string still: root.wall?.stillOf?.(root.path) ?? root.path
+    readonly property string still: root.wall?.thumbOf?.(root.path) ?? root.path
 
     Image {
         anchors.fill: parent
@@ -37,6 +40,30 @@ Rectangle {
         active: area.containsMouse && Boolean(root.wall?.isFilm?.(root.path))
         sourceComponent: root.wall?.film ?? null
         onLoaded: item.source = root.path
+    }
+    Rectangle {
+        anchors.left: parent.left
+        anchors.bottom: parent.bottom
+        anchors.margins: 8
+        visible: root.away || area.containsMouse && root.name !== ""
+        width: Math.min(tag.implicitWidth + 12, parent.width - 16)
+        height: 22
+        radius: 4
+        color: "#b0000000"
+
+        Text {
+            id: tag
+
+            anchors.fill: parent
+            anchors.leftMargin: 6
+            anchors.rightMargin: 6
+            verticalAlignment: Text.AlignVCenter
+            elide: Text.ElideRight
+            textFormat: Text.PlainText
+            color: "#ffffff"
+            font.pixelSize: 12
+            text: root.coming ? root.page.tr("Downloading…") : root.away ? `↓ ${root.name}` : root.name
+        }
     }
     Tap {
         id: area

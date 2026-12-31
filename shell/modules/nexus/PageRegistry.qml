@@ -151,7 +151,7 @@ QtObject {
             id: "power",
             label: Tr.tr("Power"),
             icon: "coffee",
-            description: Tr.tr("Keep awake: how long, screen, lid, battery"),
+            description: Tr.tr("Energy saver, keep awake: how long, screen, lid, battery"),
             words: Tr.tr("sleep suspend charge limit"),
             category: "system"
         },

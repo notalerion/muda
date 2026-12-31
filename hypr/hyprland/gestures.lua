@@ -1,6 +1,3 @@
-local vars = require("variables")
-local fn   = require("utils.functions")
-
 hl.config({
     gestures = {
         workspace_swipe_distance                 = 700,
@@ -12,21 +9,6 @@ hl.config({
     },
 })
 
-hl.gesture({ fingers = vars.workspaceSwipeFingers, direction = "horizontal", action = "workspace" })
-hl.gesture({ fingers = vars.gestureFingers, direction = "up", action = "special", workspace_name = "special" })
-hl.gesture({
-    fingers   = vars.gestureFingers,
-    direction = "down",
-    action    = fn.toggle("specialws"),
-})
-hl.gesture({
-    fingers   = vars.gestureFingersMore,
-    direction = "down",
-    action    = function()
-        hl.exec_cmd(vars.sleepGestureCmd)
-    end,
-})
-
--- What the user chose in Settings, over input.lua and the gestures above
+-- What the user chose in Settings, over input.lua. The swipes themselves, those of the authors too: touch.lua
 require("hyprland.input_kept").load()
 require("hyprland.touch").apply()

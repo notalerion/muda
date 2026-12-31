@@ -24,6 +24,7 @@ Item {
     property ShaderEffectSource currentCapture: capture1
     property Item transitionFrom: null
     property real transitionProgress: 1
+    readonly property bool arrived: live.ready && live.source === root.source
 
     onSourceChanged: {
         transitionAnim.stop();

@@ -32,6 +32,8 @@ Scope {
         if (root.lastPercentage >= 0 && !Reserve.on) {
             for (const level of root.warnLevels) {
                 if (p <= level.level && root.lastPercentage > level.level) {
+                    if (level.level <= 10 || level.critical)
+                        Sounds.happened("battery");
                     // A style of its own does not show these, with backup power nobody does: it says itself when it begins.
                     // And the joke of Caelestia at 10 % hides that it is serious
                     if (Look.kit || Reserve.enabled || String(level.title).includes("Did you see the previous message?")) {
@@ -52,6 +54,7 @@ Scope {
             if (!UPower.displayDevice.ready)
                 return;
 
+            Sounds.happened(UPower.onBattery ? "unplugged" : "plugged");
             if (UPower.onBattery) {
                 if (GlobalConfig.utilities.toasts.chargingChanged)
                     Toaster.toast(Tr.tr("Charger unplugged"), Tr.tr("Battery is discharging"), "power_off");

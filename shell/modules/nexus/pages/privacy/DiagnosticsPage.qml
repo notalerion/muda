@@ -11,7 +11,7 @@ import qs.components
 import qs.modules.nexus
 import qs.modules.nexus.common
 
-// How the desktop does and what went wrong. Everything stays on this computer
+// How the desktop does and what went wrong
 PageBase {
     id: root
 
@@ -89,6 +89,51 @@ PageBase {
         }
 
         SectionHeader {
+            text: Tr.tr("Reports that go by themselves")
+        }
+
+        ToggleRow {
+            first: true
+            last: (root.diag?.sentAlone.length ?? 0) === 0
+            enabled: Boolean(root.diag?.available)
+            text: root.diag?.aloneTitle ?? ""
+            checked: Boolean(root.diag?.sendsAlone)
+            onToggled: root.diag.setSendsAlone(checked)
+        }
+        NoteText {
+            text: root.diag?.aloneText ?? ""
+        }
+
+        Repeater {
+            model: root.diag?.sentAlone ?? []
+
+            ColumnLayout {
+                id: gone
+
+                required property var modelData
+                required property int index
+                readonly property bool open: root.opened === gone.modelData.id
+
+                Layout.fillWidth: true
+                spacing: Tokens.spacing.extraSmall / 2
+
+                RowButton {
+                    last: gone.index === root.diag.sentAlone.length - 1
+                    icon: "outgoing_mail"
+                    text: Tr.tr("See what was sent")
+                    subtext: `${gone.modelData.id}  ·  ${root.diag.aloneState(gone.modelData)}`
+                    trailingIcon: gone.open ? "expand_less" : "expand_more"
+                    onClicked: root.opened = gone.open ? "" : gone.modelData.id
+                }
+                NoteText {
+                    visible: gone.open
+                    text: gone.modelData.body
+                    textFormat: Text.PlainText
+                }
+            }
+        }
+
+        SectionHeader {
             text: Tr.tr("Errors and performance")
         }
 
@@ -96,7 +141,7 @@ PageBase {
             first: true
             enabled: Boolean(root.diag?.available)
             text: Tr.tr("Remember errors and performance")
-            subtext: root.diag?.available === false ? Tr.tr("The module diagnostics is not here.") : Tr.tr("For 30 days, on this computer only. Nothing is sent to anybody")
+            subtext: root.diag?.available === false ? Tr.tr("The module diagnostics is not here.") : Tr.tr("For 30 days, on this computer")
             checked: Boolean(root.diag?.on)
             onToggled: root.diag.setOn(checked)
         }

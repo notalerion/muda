@@ -74,16 +74,34 @@ Item {
     Tool { id: key }
     Tool { id: hardware }
     Tool { id: log }
+    Tool { id: alone; program: ["python3", "-B", Qt.resolvedUrl("../../modules/diagnostics/reports.py").toString().replace("file://", "")] }
     Tool { id: computer; program: ["python3", "-B", Qt.resolvedUrl("../../modules/diagnostics/computer.py").toString().replace("file://", "")] }
 
     function gather(): void {
         app.report = "";
         const disks = [...app.disks, ...app.now].reduce((all, d) => all.concat(d.serial, d.partitions.map(p => p.label)), []);
         const names = [app.name, app.wifi, app.timezone, ...app.networks.map(n => n.name), ...disks];
-        log.start(["log"], "", told => computer.start(["fault"], JSON.stringify({ log: told.log ?? "", names }), made => {
+        log.start(["log"], "", told => { root.tellByItself(told.fault ?? { step: "unknown" }); computer.start(["fault"], JSON.stringify({ log: told.log ?? "", names }), made => {
             app.report = made.text ?? "";
             app.reportSaid = made.text ? "" : T.tr(made.error ?? made.why);
-        }));
+        }); });
+    }
+
+    function tellByItself(fault: var): void {
+        if (app.reports)
+            alone.start(["failed"], JSON.stringify(fault), said => app.told = said.id ? said : null);
+    }
+
+    readonly property bool reachable: Networking.connectivity === NetworkConnectivity.Full
+    onReachableChanged: root.sendWaiting()
+
+    function sendWaiting(): void {
+        if (root.reachable && app.reports && app.told && !app.told.sent)
+            alone.start(["go"], "", said => {
+                const gone = (said.sent ?? []).find(r => r.id === app.told?.id);
+                if (gone)
+                    app.told = { id: gone.id, sent: true, body: gone.body };
+            });
     }
 
     Process {
@@ -120,6 +138,7 @@ Item {
 
     Component.onCompleted: {
         root.read();
+        alone.start(["read"], "", told => app.reports = told.send === true);
         computer.start(["list"], "", () => {});
         key.start(["key"], "", told => app.recovery = told.key ?? "");
         hardware.start(["hardware"], "", told => app.pc = told.name ? told : null);
@@ -142,6 +161,7 @@ Item {
         onRetry: root.read()
         onInstall: {
             root.working = true;
+            alone.start(["switch", app.reports ? "on" : "off"], "", () => {});
             run.ended = false;
             run.command = [...root.tool, "run", "-", "--image", root.image];
             // The first line is the plan, the second one the passwords

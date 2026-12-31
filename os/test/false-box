@@ -1,0 +1,40 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+# New: ntfy itself is in no package of ours, and http.server of Python is all that is needed.
+"""The box of the reports for a virtual machine, so that no try lands in the public one: os/test/false-box FOLDER [PORT]
+Runs inside the machine, as root. Each report becomes FOLDER/NUMBER.json, the bytes as they came. Before the installer or the
+desktop sends anything, ~/.config/muda/diagnostics.json of that user has to say { "address": "https://localhost:PORT/box" }"""
+import http.server
+import pathlib
+import re
+import shutil
+import ssl
+import subprocess
+import sys
+
+if len(sys.argv) < 2:
+    sys.exit(__doc__)
+FOLDER, PORT = pathlib.Path(sys.argv[1]), int(sys.argv[2]) if len(sys.argv) > 2 else 8443
+
+
+class Box(http.server.BaseHTTPRequestHandler):
+    def do_POST(self):
+        body = self.rfile.read(min(int(self.headers.get("Content-Length", 0)), 1 << 16))
+        number = re.search(r"[0-9a-f]{8}", self.headers.get("Title", ""))
+        (FOLDER / f"{number[0] if number else 'unknown'}.json").write_bytes(body)
+        self.send_response(200)
+        self.end_headers()
+
+
+FOLDER.mkdir(parents=True, exist_ok=True)
+key, certificate = FOLDER / "key.pem", FOLDER / "certificate.pem"
+if not certificate.exists():
+    subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "30", "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost",
+                    "-keyout", key, "-out", certificate], check=True, capture_output=True)
+if "--no-trust" not in sys.argv and shutil.which("trust"):
+    subprocess.run(["trust", "anchor", str(certificate)], check=True)
+server = http.server.HTTPServer(("127.0.0.1", PORT), Box)
+context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+context.load_cert_chain(certificate, key)
+server.socket = context.wrap_socket(server.socket, server_side=True)
+server.serve_forever()

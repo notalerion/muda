@@ -12,6 +12,7 @@ Page {
     readonly property var streams: root.audio?.streams ?? []
 
     readonly property var sound: root.services?.sound ?? null
+    readonly property var sounds: root.services?.sounds ?? null
     property var held: null
 
     onSoundChanged: {
@@ -52,6 +53,32 @@ Page {
         enabled: root.outputs.length > 0
         level: root.audio?.volume ?? 0
         onMoved: v => root.audio.setVolume(v)
+    }
+
+    Heading {
+        page: root
+        text: root.tr("System sounds")
+    }
+    SwitchRow {
+        page: root
+        icon: "notifications"
+        title: root.tr("Play system sounds")
+        sub: root.tr("Silent in do not disturb, in full screen and while a program uses the microphone")
+        on: Boolean(root.sounds?.on)
+        onMoved: v => root.sounds.setOn(v)
+    }
+    Repeater {
+        model: root.sounds?.on ? root.sounds.events.length : 0
+
+        SwitchRow {
+            required property int index
+            readonly property var event: root.sounds.events[index]
+
+            page: root
+            title: event.text
+            on: event.on
+            onMoved: v => root.sounds.setEvent(event.id, v)
+        }
     }
 
     Heading {

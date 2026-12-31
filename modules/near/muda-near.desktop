@@ -8,8 +8,8 @@ Actions=mudaNear;
 TryExec=muda
 
 [Desktop Action mudaNear]
-Name=Send nearby
-Name[es]=Enviar a un dispositivo cercano
-Name[pt]=Enviar para um dispositivo próximo
+Name=Send to…
+Name[es]=Enviar a…
+Name[pt]=Enviar para…
 Icon=document-send
 Exec=muda near %F

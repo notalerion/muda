@@ -128,6 +128,21 @@ Item {
         }
 
         Popout {
+            name: "drives"
+            sourceComponent: Drives {
+                popouts: root.popouts
+            }
+        }
+
+        Popout {
+            name: root.popouts.currentName.startsWith("program-") ? root.popouts.currentName : "program-"
+            sourceComponent: ProgramWindows {
+                popouts: root.popouts
+                program: SettingsKit.services?.taskbar?.programsOn(root.popouts.screenName).find(p => `program-${p.key}` === root.popouts.currentName) ?? null
+            }
+        }
+
+        Popout {
             name: "phone"
             sourceComponent: Phone {
                 popouts: root.popouts

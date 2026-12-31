@@ -12,6 +12,7 @@ message, a log or a file. Kinds of failure are words; the texts are in NetworkSi
 import base64
 import json
 import os
+import pwd
 import re
 import shutil
 import signal
@@ -659,6 +660,70 @@ def do_share(req):
     text = f"WIFI:T:{'WPA' if sec else 'nopass'};S:{clean(w.get_ssid().get_data().decode(errors='replace'))};" + (f"P:{clean(word)};" if word else "") + ("H:true;" if w.props.hidden else "") + ";"
     r = subprocess.run(["qrencode", "-t", "ASCII", "-m", "2", "-o", "-"], input=text, capture_output=True, text=True, timeout=5)
     return {"kind": "" if r.returncode == 0 else "other", "rows": ["".join("1" if c == "#" else "0" for c in line[::2]) for line in r.stdout.splitlines()]}
+
+
+def saved_networks(client):
+    for con in client.get_connections():
+        w = con.get_setting_wireless()
+        if w and w.get_ssid() and w.props.mode != "ap":
+            yield con, w.get_ssid().get_data()
+
+
+def do_keep(_req):
+    """{}: the saved Wi-Fi with its passwords, for the file that goes to another computer. NetworkManager may ask who is there."""
+    client = NM.Client.new(None)
+    nets, left = [], []
+    for con, ssid in saved_networks(client):
+        name, sec = ssid.decode(errors="replace"), con.get_setting_wireless_security()
+        key = (sec.props.key_mgmt or "") if sec else "none"
+        word = ""
+        if con.get_setting_802_1x() or key not in ("none", "owe", "wpa-psk", "sae") or (sec and key == "none"):
+            left.append(name)
+            continue
+        if key in ("wpa-psk", "sae"):
+            try:
+                secrets = wait_for(lambda *a, c=con: c.get_secrets_async("802-11-wireless-security", *a), con.get_secrets_finish)
+                word = secrets.unpack().get("802-11-wireless-security", {}).get("psk", "")
+            except GLib.Error:
+                pass
+            if not word:
+                left.append(name)
+                continue
+        nets.append({"ssid": base64.b64encode(ssid).decode(), "name": name, "key": key, "psk": word, "hidden": bool(con.get_setting_wireless().props.hidden)})
+    return {"kind": "", "nets": nets, "left": left}
+
+
+def do_bring(req):
+    """{ nets: as do_keep gives them }: saved for this user alone. One of the same name that is here stays as it is."""
+    client = NM.Client.new(None)
+    here = {ssid for _, ssid in saved_networks(client)}
+    told = []
+    for net in req["nets"]:
+        ssid = base64.b64decode(net["ssid"], validate=True)
+        name = ssid.decode(errors="replace")
+        if not 1 <= len(ssid) <= 32 or net["key"] not in ("none", "owe", "wpa-psk", "sae"):
+            told.append({"name": name, "state": "failed"})
+            continue
+        if ssid in here:
+            told.append({"name": name, "state": "there"})
+            continue
+        con = connection("802-11-wireless", name)
+        own = con.get_setting_connection()
+        own.props.autoconnect = True
+        own.add_permission("user", pwd.getpwuid(os.getuid()).pw_name, None)
+        con.add_setting(NM.SettingWireless(ssid=GLib.Bytes.new(ssid), hidden=bool(net.get("hidden"))))
+        if net["key"] != "none":
+            sec = NM.SettingWirelessSecurity(key_mgmt=net["key"])
+            if net["psk"]:
+                sec.props.psk = net["psk"]
+            con.add_setting(sec)
+        try:
+            wait_for(lambda *a, c=con: client.add_connection_async(c, True, *a), client.add_connection_finish)
+            here.add(ssid)
+            told.append({"name": name, "state": "came"})
+        except GLib.Error:
+            told.append({"name": name, "state": "failed"})
+    return {"kind": "", "nets": told}
 
 
 def do_import(req):

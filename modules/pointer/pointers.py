@@ -38,10 +38,11 @@ LINES_SUM = {
     "Bibata-Original-Ice": "71bda135b2c83f519ce7d1a8574c8562f9aa4d9cad551d823539830e9f2407c4",
     "Bibata-Original-Classic": "31802b21b71ced916a63e16b3857a624bd8d32d42a114187799e575f66c2a213",
 }
-NAMES = {SMOOTH: "Windows 11", "Bibata-Modern-Ice": "Round, white", "Bibata-Modern-Classic": "Round, black", "Bibata-Modern-Amber": "Round, amber",
+BROUGHT = ("Muda-Fluent", "Muda-Dots")  # in own/, made by make.py: there without a network
+NAMES = {SMOOTH: "Windows 11", "Muda-Fluent": "Fluent, blue ring", "Muda-Dots": "Dots, black", "Bibata-Modern-Ice": "Round, white", "Bibata-Modern-Classic": "Round, black", "Bibata-Modern-Amber": "Round, amber",
          "Bibata-Original-Ice": "Sharp, white", "Bibata-Original-Classic": "Sharp, black", "Muda-Windows-Private": "Windows 11, small pixels",
          "breeze_cursors": "Breeze, black", "Breeze_Light": "Breeze, white", "WhiteSur-cursors": "WhiteSur"}
-OWN = {"windows": ([SMOOTH, "Bibata-Modern-Ice"], 32), "nothing": (["Bibata-Modern-Classic"], 24), "": (["Bibata-Modern-Ice"], 24)}
+OWN = {"windows": ([SMOOTH, "Muda-Fluent", "Bibata-Modern-Ice"], 32), "nothing": (["Muda-Dots", "Bibata-Modern-Classic"], 24), "": (["Bibata-Modern-Ice"], 24)}
 LAST = ["breeze_cursors", "Adwaita"]  # without a network
 
 
@@ -208,8 +209,17 @@ def sharpen(theme, folder):
         print(f"{theme}: {e}", file=sys.stderr)
 
 
+def unfold(packed, folder):
+    import tarfile
+    try:
+        with tarfile.open(fileobj=packed) as tar:
+            tar.extractall(folder, filter="data")
+    except tarfile.TarError as e:
+        raise ValueError(str(e)) from e
+
+
 def unpack(url, right, folder):
-    import http.client, tarfile, urllib.request  # only when something is fetched: `list` and `wear` run at every start
+    import http.client, urllib.request  # only when something is fetched: `list` and `wear` run at every start
     try:
         with urllib.request.urlopen(url, timeout=30) as answer:
             packed = answer.read(20_000_000)
@@ -217,11 +227,7 @@ def unpack(url, right, folder):
         raise ValueError(str(e)) from e
     if hashlib.sha256(packed).hexdigest() != right:
         raise ValueError("not the file it should be")
-    try:
-        with tarfile.open(fileobj=io.BytesIO(packed)) as tar:
-            tar.extractall(folder, filter="data")
-    except tarfile.TarError as e:
-        raise ValueError(str(e)) from e
+    unfold(io.BytesIO(packed), folder)
 
 
 def find(theme):
@@ -241,6 +247,9 @@ def get(theme):
             if theme == SMOOTH and PRIVATE.is_dir():
                 smooth(new)
                 (new / "index.theme").write_text("[Icon Theme]\nName=Windows 11\nComment=Made on this computer from its own Windows files\n")
+            elif theme in BROUGHT:
+                with open(HERE / "own" / f"{theme}.tar.xz", "rb") as packed:
+                    unfold(packed, temp)
             elif theme in FETCH:
                 unpack(URL % theme, FETCH[theme], temp)
             else:
@@ -338,14 +347,14 @@ def keep(data):
 
 def everything(style):
     mine, size = chosen(style)
-    ids = [SMOOTH] * (PRIVATE.is_dir() or bool(find(SMOOTH))) + list(FETCH)
+    ids = [SMOOTH] * (PRIVATE.is_dir() or bool(find(SMOOTH))) + [*BROUGHT, *FETCH]
     for root in ROOTS:
         for folder in sorted(root.glob("*/cursors")):
             if folder.parent.name not in ids and folder.parent.name not in ("default", "Muda-Windows-Private-dark"):
                 ids.append(folder.parent.name)
     now = mine or next((t for t in own(style)[0] if find(t)), stored().get("pointerTheme", ""))
     return {"style": style, "theme": now, "size": size, "changed": style in (stored().get("pointers") or {}),
-            "all": [{"id": i, "name": NAMES.get(i, i.replace("-", " ").replace("_", " ")), "picture": shown(i), "here": bool(find(i))} for i in ids]}
+            "all": [{"id": i, "name": NAMES.get(i, i.replace("-", " ").replace("_", " ")), "picture": shown(i), "here": i in BROUGHT or bool(find(i))} for i in ids]}
 
 
 def main():

@@ -41,6 +41,8 @@ pipewire-alsa
 pipewire-jack
 pipewire-pulse
 wireplumber
+sound-theme-freedesktop
+ocean-sound-theme
 rtkit
 power-profiles-daemon
 upower

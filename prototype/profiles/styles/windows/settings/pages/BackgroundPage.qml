@@ -110,6 +110,16 @@ Page {
         onPressed: root.services.widgets.engine.adjusting = true
     }
 
+    ButtonRow {
+        page: root
+        visible: (root.wall?.offered.length ?? 0) > 0
+        icon: "wallpaper"
+        title: root.wall?.trouble ? root.tr("The wallpaper could not be downloaded") : root.tr("Wallpapers of Muda")
+        sub: root.wall?.trouble ? root.tr("Check the connection and choose it again") : root.tr("A click downloads one and puts it on. All of them: %1 MB").arg(Math.ceil((root.wall?.offeredSize ?? 0) / 1e6))
+        button: root.wall?.coming.length > 0 ? root.tr("Downloading…") : root.tr("Download all")
+        ready: root.wall?.coming.length === 0
+        onPressed: root.wall.fetchAll()
+    }
     Label {
         page: root
         visible: root.pictures.length === 0
@@ -152,6 +162,8 @@ Page {
                         page: root
                         width: (grid.width - grid.spacing * (root.columns - 1)) / root.columns
                         path: tile.modelData.path
+                        name: tile.modelData.offered || tile.modelData.preview ? root.tr(tile.modelData.name) : ""
+                        away: tile.modelData.offered === true
                         selected: tile.modelData.path === root.now
                         onClicked: root.put(tile.modelData.path)
                     }

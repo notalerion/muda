@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Errors and numbers of the desktop, kept on this computer only. modules/diagnostics/diagnostics.py does the work: one short
+// Errors and numbers of the desktop, kept on this computer. modules/diagnostics/diagnostics.py does the work: one short
 // run every five minutes; this has the clock, the words and lines for the pages, the last things done in the shell, and
 // what the user reports (its window is shell/modules/feedback).
 // Same file in shell/profiles/services and prototype/profiles/services.
@@ -16,6 +16,9 @@ Scope {
     property string style: ""
     // Only the real shell writes things down
     property bool collects: false
+    property var firstStart: null
+    property bool locked: false
+    property var occupied: () => false
 
     readonly property string folder: `${String(Quickshell.env("MUDA_MODULES_ROOT") || "") || Quickshell.shellPath("../modules")}/diagnostics`
     // False when the module is not there
@@ -48,6 +51,7 @@ Scope {
     }
 
     function load(): void {
+        root.loadAlone();
         helper.call(["read"], said => {
             root.available = said.ok;
             if (!said.ok)
@@ -61,6 +65,86 @@ Scope {
             root.reports = said.reports;
             root.canSend = said.canSend;
         }, null);
+    }
+
+    // What goes by itself (reports.py). Nothing does before toldAlone: a person has seen the sentence with the switch
+    readonly property string aloneTitle: root.tr("Report what breaks")
+    readonly property string aloneText: root.tr("Which part of Muda failed, the model of this computer, its graphics card and Wi-Fi chip. No names, no files, nothing you wrote. It goes by itself to a public box at ntfy.sh that anybody can read, and that service sees your internet address.")
+    property bool sendsAlone: false
+    property bool toldAlone: true
+    property var sentAlone: []
+    property int waitingAlone: 0
+    property bool telling: false
+    property bool offered: false
+    readonly property bool mustTell: root.collects && root.available && root.on && !root.toldAlone && root.firstStart?.read === true && root.firstStart.stored.wanted !== true && !root.firstStart.open
+
+    property bool aloneWriting: false
+    property var aloneWanted: null
+
+    function hearAlone(said: var): void {
+        if (!said.ok || root.aloneWriting || root.aloneWanted !== null)
+            return;
+        root.sendsAlone = said.send;
+        root.toldAlone = said.told;
+        root.sentAlone = said.sent;
+        root.waitingAlone = said.waiting;
+    }
+
+    function loadAlone(): void {
+        alone.call(["read"], root.hearAlone, null);
+    }
+
+    function setSendsAlone(on: bool): void {
+        root.sendsAlone = on;
+        root.toldAlone = true;
+        root.aloneWanted = on;
+        root.writeAlone();
+    }
+
+    function writeAlone(): void {
+        if (root.aloneWriting)
+            return;
+        const on = root.aloneWanted;
+        root.aloneWanted = null;
+        root.aloneWriting = true;
+        alone.call(["switch", on ? "on" : "off"], said => {
+            root.aloneWriting = false;
+            if (root.aloneWanted !== null)
+                root.writeAlone();
+            else if (said.ok)
+                root.hearAlone(said);
+            else
+                root.loadAlone();
+        }, null);
+    }
+
+    function heardAlone(): void {
+        root.telling = false;
+        if (!root.toldAlone)
+            alone.call(["told"], root.hearAlone, null);
+    }
+
+    function aloneState(report: var): string {
+        return root.tr("Sent %1").arg(root.when(report.sent));
+    }
+
+    HelperProcess {
+        id: alone
+
+        script: `file://${root.folder}/reports.py`
+    }
+
+    Timer {
+        interval: 30000
+        repeat: true
+        running: root.mustTell && !root.offered && !root.locked
+        onTriggered: {
+            if (root.occupied())
+                return;
+            root.offered = true;
+            root.loadAlone();
+            root.telling = true;
+        }
     }
 
     function setOn(on: bool): void {
@@ -268,6 +352,10 @@ Scope {
             return root.tr("Graphics card: %1").arg(error.what);
         if (error.k === "module")
             return root.tr("Module %1 does not work").arg(error.what);
+        if (error.k === "update")
+            return root.tr("The update stopped at %1").arg(error.what);
+        if (error.k === "unit")
+            return root.tr("The service %1 failed").arg(error.what);
         return error.what;
     }
 
@@ -354,9 +442,12 @@ Scope {
         printErrors: false
         onLoaded: {
             try {
-                root.on = JSON.parse(text()).on !== false;
+                const kept = JSON.parse(text());
+                root.on = kept.on !== false;
+                root.toldAlone = kept.told === true;
             } catch (e) {}
         }
+        onLoadFailed: root.toldAlone = false
     }
 
     // The only clock. The first run comes a minute after the start, when that is over

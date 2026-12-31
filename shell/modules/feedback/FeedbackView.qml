@@ -203,8 +203,8 @@ Item {
                 width: parent.width
                 toggle: true
                 chosen: root.recent
-                title: Tr.tr("Add what Muda noted in the last 10 minutes")
-                sub: Tr.tr("Errors, which panels were open, versions. No names, titles, files or networks")
+                title: Tr.tr("Add what Muda noted lately")
+                sub: Tr.tr("The last 10 minutes, the last errors of the shell, versions. No names, titles, files or networks")
                 onClicked: root.recent = !root.recent
             }
             LookRow {

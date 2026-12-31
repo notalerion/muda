@@ -26,6 +26,31 @@ PageBase {
 
         SectionHeader {
             first: true
+            visible: Power.hasBattery
+            text: Tr.tr("Energy saver")
+        }
+
+        ToggleRow {
+            first: true
+            visible: Power.hasBattery
+            text: Tr.tr("Energy saver")
+            subtext: Tr.tr("60 Hz, no blur and shadows, short animations, less power")
+            checked: Saver.on
+            onToggled: Saver.set(checked)
+        }
+
+        ChoiceRow {
+            last: true
+            visible: Power.hasBattery
+            label: Tr.tr("Turns on by itself")
+            fallbackText: Tr.tr("Below %1%").arg(Power.saverBelow)
+            value: Power.saverBelow
+            choices: [{ text: Tr.tr("Never"), value: 0 }, ...[10, 20, 30, 40, 50].map(n => ({ text: Tr.tr("Below %1%").arg(n), value: n })), { text: Tr.tr("When unplugged"), value: 100 }]
+            onPicked: value => Power.setSaverBelow(value)
+        }
+
+        SectionHeader {
+            first: !Power.hasBattery
             text: Tr.tr("Keep awake")
         }
 

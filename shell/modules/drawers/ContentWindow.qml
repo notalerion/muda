@@ -13,6 +13,7 @@ import qs.components
 import qs.components.containers
 import qs.components.effects
 import qs.services
+import qs.modules.nexus
 import qs.modules.bar
 
 StyledWindow {
@@ -42,7 +43,7 @@ StyledWindow {
     property color surfaceColour: Colours.tPalette.surface
 
     readonly property int dragMaskPadding: {
-        if (focusGrab.active || panels.popouts.isDetached)
+        if (focusGrab.active || panels.popouts.isDetached || SettingsKit.services?.files?.view("").showIcons)
             return 0;
 
         if (specialWs || monitor?.activeWorkspace?.toplevels.values.length > 0)

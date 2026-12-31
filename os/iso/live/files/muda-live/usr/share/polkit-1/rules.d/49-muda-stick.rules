@@ -1,0 +1,5 @@
+// A device of Ventoy belongs to no seat, so udisks asks for an administrator, whom the live system has not. Only this one: the stick that Muda was started from
+polkit.addRule(function (action, subject) {
+    if (subject.user === "live" && subject.active && /^org\.freedesktop\.udisks2\.filesystem-mount(-other-seat)?$/.test(action.id) && action.lookup("device") === "/dev/mapper/VentoyPart")
+        return polkit.Result.YES;
+});

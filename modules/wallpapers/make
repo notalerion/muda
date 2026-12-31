@@ -1,0 +1,86 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+# New: looked at tools/pieces and modules/pointer (both only fetch); ImageMagick and ffmpeg do the work.
+# Makes the files of the release "wallpapers" from the pictures they come from: modules/wallpapers/make FOLDER [OUT]
+# Reads list.json (from, group, name), writes OUT (build/wallpapers) and the file, size and sum of each into list.json.
+import concurrent.futures
+import hashlib
+import json
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+import tarfile
+
+here = pathlib.Path(__file__).resolve().parent
+SUN = [f"{hour}{shape}" for hour in ("day", "dusk", "night", "special") for shape in ("", "-tall")]
+FILMS = (".mp4", ".webm")
+
+
+def run(*command):
+    subprocess.run([str(c) for c in command], check=True, stdin=subprocess.DEVNULL)
+
+
+def picture(source, target):
+    """a PNG as webp, JPEG and film as they are: writing them again only loses"""
+    if source.suffix != ".png":
+        shutil.copyfile(source, target)
+    else:
+        run("magick", f"{source}[0]", "-strip", "-define", "webp:method=6", "-define", "webp:use-sharp-yuv=1", "-quality", "93", target)
+
+
+def preview(source, target):
+    size = "320x200"
+    if source.suffix in FILMS:
+        still = target.with_suffix(".png")
+        run("ffmpeg", "-v", "error", "-y", "-ss", "3", "-i", source, "-frames:v", "1", still)
+        source = still
+    run("magick", f"{source}[0]", "-resize", f"{size}^", "-gravity", "center", "-extent", size, "-strip", "-quality", "72", target)
+    target.with_suffix(".png").unlink(missing_ok=True)
+
+
+def fact(path):
+    with path.open("rb") as f:
+        return {"file": path.name, "size": path.stat().st_size, "sum": hashlib.file_digest(f, "sha256").hexdigest()}
+
+
+def one(entry, folder, out):
+    source = folder / entry["from"]
+    slug = re.sub(r"[^a-z0-9]+", "-", entry["name"].lower().replace("'", "")).strip("-")
+    kind = ".webp" if source.suffix == ".png" else source.suffix
+    sun = re.fullmatch(r"(.*-sun)-day", source.stem)
+    pairs = [(source.with_name(f"{sun[1]}-{s}{kind}"), out / f"{slug}-sun-{s}{kind}") for s in SUN] if sun else [(source, out / f"{slug}{kind}")]
+    for a, b in pairs:
+        if not b.exists():
+            picture(a, b)
+    small = out / "previews" / f"{slug}.webp"
+    if not small.exists():
+        preview(source, small)
+    return {**{k: entry[k] for k in ("name", "group", "from", "image") if k in entry}, "preview": small.name, "files": [fact(b) for _, b in pairs]}
+
+
+def main():
+    folder = pathlib.Path(sys.argv[1])
+    out = pathlib.Path(sys.argv[2] if len(sys.argv) > 2 else here.parents[1] / "build/wallpapers")
+    (out / "previews").mkdir(parents=True, exist_ok=True)
+    listed = here / "list.json"
+    data = json.loads(listed.read_text())
+    with concurrent.futures.ThreadPoolExecutor(4) as pool:
+        data["wallpapers"] = list(pool.map(lambda e: one(e, folder, out), data["wallpapers"]))
+    with tarfile.open(out / "previews.tar", "w", format=tarfile.USTAR_FORMAT) as tar:
+        for e in data["wallpapers"]:
+            info = tar.gettarinfo(out / "previews" / e["preview"], e["preview"])
+            info.mtime = info.uid = info.gid = 0
+            info.uname = info.gname = ""
+            info.mode = 0o644
+            with (out / "previews" / e["preview"]).open("rb") as f:
+                tar.addfile(info, f)
+    data["previews"] = fact(out / "previews.tar")
+    text = json.dumps({**data, "wallpapers": []}, indent=1, ensure_ascii=False)
+    rows = ",\n".join("  " + json.dumps(e, ensure_ascii=False) for e in data["wallpapers"])
+    listed.write_text(text.replace('"wallpapers": []', f'"wallpapers": [\n{rows}\n ]') + "\n")
+    print(sum(f["size"] for e in data["wallpapers"] for f in e["files"]) + data["previews"]["size"], "bytes")
+
+
+main()

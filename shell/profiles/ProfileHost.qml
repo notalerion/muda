@@ -34,7 +34,7 @@ Scope {
     // For the settings app: list() again whenever listRevision changes
     readonly property alias listRevision: manager.listRevision
     readonly property string choiceFile: `${manager.userRoot}/profile`
-    property string pendingChoice: ""
+    property var pendingChoice: null // null: nobody has chosen, a style that fails is not a choice
 
     function list(): var {
         return manager.list();
@@ -48,11 +48,13 @@ Scope {
         if (JSON.parse(result).ok)
             saveChoice();
         else
-            pendingChoice = "";
+            pendingChoice = null;
         return result;
     }
 
     function saveChoice(): void {
+        if (pendingChoice === null)
+            return;
         const works = manager.currentProfile === pendingChoice && (pendingChoice === "" || manager.switchState === "ready");
         if (works && String(choiceStore.text()).trim() !== pendingChoice)
             choiceStore.setText(`${pendingChoice}\n`);
@@ -86,8 +88,7 @@ Scope {
                     root.hasDeferredOutside = false;
                     root.applyOutside(nextName, nextFallback);
                 }
-                if (root.pendingChoice !== "")
-                    root.saveChoice();
+                root.saveChoice();
             } else if (manager.switchState === "idle" && !manager.active) {
                 root.readySlotNames = [];
                 root.hasDeferredOutside = false;
@@ -444,7 +445,19 @@ Scope {
         tokens: manager.active ? manager.currentSpec?.tokens ?? null : null
     }
 
+    DesktopHost {
+        services: shellServices
+        bus: shellBus
+        plain: !manager.active && manager.switchState === "idle"
+    }
+
     SmallTools {
+        services: shellServices
+        bus: shellBus
+        provides: slot => manager.active && manager.providesSlot(slot)
+    }
+
+    Follow {
         services: shellServices
         bus: shellBus
         provides: slot => manager.active && manager.providesSlot(slot)
@@ -521,6 +534,14 @@ Scope {
         id: moduleManager
     }
 
+    Curtain {
+        id: curtain
+
+        finished: !["staging", "committing"].includes(manager.switchState) && shellServices.setups.dressed && shellServices.wallpaper.awaited.length === 0
+        locked: shellServices.session.locked
+        motion: shellServices.system.motionScale
+    }
+
     ProfileManager {
         id: manager
 
@@ -546,6 +567,7 @@ Scope {
 
         onRoomChanged: Hypr.roomChanged()
         onProfileUnloaded: {
+            root.saveChoice();
             root.readySlotNames = [];
             root.hasDeferredOutside = false;
             SysInfo.style = ["default"];
@@ -690,5 +712,6 @@ Scope {
                 root.enqueueThemeTask({ action: "reset" });
             shellColours.restart();
         }
+        manager.curtain = curtain;
     }
 }

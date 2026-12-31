@@ -52,6 +52,9 @@ Stage {
     }
 
     function name(path: string): string {
+        const brought = root.service.collection.find(c => c.path === path);
+        if (brought)
+            return root.tr(brought.name) + (!brought.offered ? "" : root.service.coming.includes(path) ? ` · ${root.tr("downloading")}` : ` · ↓ ${Math.ceil(brought.size / 1e6)} MB`);
         return path === root.own ? root.tr("nothing") : path.slice(path.lastIndexOf("/") + 1).replace(/\.[^.]+$/, "");
     }
 
@@ -238,6 +241,12 @@ Stage {
             color: Theme.fg
         }
         Lb {
+            visible: root.service.trouble
+            topPadding: 14
+            text: root.tr("The wallpaper could not be downloaded")
+            color: Theme.accent
+        }
+        Lb {
             visible: root.service.entries.length === 0
             topPadding: 14
             width: Math.min(700, root.width - 300)
@@ -328,6 +337,12 @@ Stage {
                 onTapped: root.shape = root.next(root.shapes, root.shape, 1)
             }
             Chip {
+                visible: root.service.offered.length > 0
+                text: root.service.coming.length > 0 ? root.tr("downloading") : `${root.tr("get all")} · ${Math.ceil(root.service.offeredSize / 1e6)} MB`
+                on: root.service.coming.length > 0
+                onTapped: root.service.fetchAll()
+            }
+            Chip {
                 visible: !root.dimmable
                 text: root.tr("move picture")
                 onTapped: root.movePicture()
@@ -372,7 +387,7 @@ Stage {
                 anchors.fill: parent
                 active: thumb.visible && thumb.path !== root.own
                 sourceComponent: Art {
-                    url: Theme.url(root.service.stillOf(thumb.path))
+                    url: Theme.url(root.service.thumbOf(thumb.path))
                     step: 6
                     thumbSize: Qt.size(190, 190)
                 }

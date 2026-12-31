@@ -19,6 +19,8 @@ Scope {
 
     // While screens are duplicated or off (projecting), nothing here can be changed
     property bool free: true
+    // { name, size, was, set }: the energy saver holds this screen at `set` for a while; kept is what it was
+    property var slowed: null
 
     // [{ name, key, model, width, height, rate, x, y, scale, transform, modes }], width and height as the panel has them
     readonly property var list: {
@@ -319,6 +321,11 @@ Scope {
         }), first));
     }
 
+    function ownRate(s: var): real {
+        const held = root.slowed;
+        return held && held.name === s.name && held.size === `${s.width}x${s.height}` && Math.abs(s.rate - held.set) < 0.5 ? held.was : s.rate;
+    }
+
     function keep(): void {
         if (!root.asking)
             return;
@@ -326,7 +333,7 @@ Scope {
         const screens = Object.assign({}, root.stored.screens);
         const here = {};
         for (const s of root.list)
-            here[s.key] = { width: s.width, height: s.height, rate: s.rate, x: s.x, y: s.y, scale: s.scale, transform: s.transform };
+            here[s.key] = { width: s.width, height: s.height, rate: root.ownRate(s), x: s.x, y: s.y, scale: s.scale, transform: s.transform };
         const sets = Object.assign({}, root.stored.sets);
         sets[root.setKey] = Object.assign({}, sets[root.setKey], { screens: here });
         const next = Object.assign({}, root.stored, { screens: Object.assign(screens, here), sets });

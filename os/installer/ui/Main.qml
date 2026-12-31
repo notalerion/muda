@@ -261,7 +261,7 @@ Item {
 
     // The plan for "muda-install check" and "run". No password is in it
     function order(): var {
-        const about = { format: 1, ownPassword: root.locked && root.ownPassword, name: root.name.trim(), language: root.language, keyboard: root.keyboard, timezone: root.timezone, choices: root.choices };
+        const about = { format: 1, ownPassword: root.locked && root.ownPassword, name: root.name.trim(), language: root.language, keyboard: root.keyboard, timezone: root.timezone, choices: root.choices, reports: root.reports };
         const id = d => ({ serial: d.serial, size: d.size, table: d.table });
         if (root.job) {
             const { steps, mounts, erase } = root.job;
@@ -338,6 +338,8 @@ Item {
     // Try Muda first: the window goes away, the icon on the desktop brings it back
     signal leave
     onLeave: root.Window.window?.close()
+    property bool reports
+    property var told: null
     property string report
     property string reportSaid
     property var sticks: []
@@ -386,6 +388,7 @@ Item {
         root.doing = "verify";
         root.later = [];
         root.reportSaid = "";
+        root.told = null;
         root.at = "disk";
     }
 
@@ -434,7 +437,7 @@ Item {
                 look(child);
         };
         root.starting = true;
-        if (content.item && !["key", "fault"].includes(root.at))
+        if (content.item && !["key", "fault", "hardware"].includes(root.at))
             look(content.item);
         (stops.find(s => s.chosen) ?? stops[0] ?? (root.wrong ? root : next)).forceActiveFocus();
         Qt.callLater(() => root.starting = false);
@@ -999,6 +1002,13 @@ Item {
                 visible: !root.pc?.known
                 text: T.tr("A computer that is not in the list works too, with the general drivers. It can be added later with one small file.")
                 color: "#a5a5aa"
+            }
+            Choice {
+                many: true
+                title: T.tr("Tell Muda by itself whether it worked")
+                text: T.tr("The step that failed, the model of this PC, its graphics card and Wi-Fi chip. No names, no files. It goes to a public box at ntfy.sh that anybody can read, and that service sees your internet address.")
+                chosen: root.reports
+                onPicked: root.reports = !root.reports
             }
         }
     }
@@ -1593,6 +1603,28 @@ Item {
                 fixed: true
                 title: T.tr("Your disks")
                 text: T.tr(root.fault.changes)
+            }
+            Choice {
+                fixed: true
+                visible: Boolean(root.told?.id)
+                title: root.told?.sent ? T.tr("The report was sent, number %1", root.told.id) : T.tr("The report goes out as soon as there is internet, number %1", root.told?.id ?? "")
+
+                Small {
+                    y: 8
+                    text: T.tr(sentBytes.visible ? "Hide it" : root.told?.sent ? "See what was sent" : "See what will be sent")
+                    onClicked: sentBytes.visible = !sentBytes.visible
+                }
+                Words {
+                    id: sentBytes
+
+                    y: 56
+                    visible: false
+                    width: parent.width
+                    text: root.told?.body ?? ""
+                    textFormat: Text.PlainText
+                    color: "#a5a5aa"
+                    font.pixelSize: 14
+                }
             }
             HandOut {
                 width: parent.width

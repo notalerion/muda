@@ -238,7 +238,7 @@ Item {
                     required property var modelData
 
                     name: modelData.name
-                    sub: Tr.tr("Your phone")
+                    sub: ({ smartphone: Tr.tr("Your phone"), tablet: Tr.tr("Your tablet"), tv: Tr.tr("Your TV") })[icon] ?? Tr.tr("Your computer")
                     icon: root.near.iconOf(modelData.type)
                     enabled: root.near.files.length > 0
                     onChosen: {

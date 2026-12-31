@@ -132,7 +132,7 @@ class GeneralPower : public settings::ObjectNode {
 
     // 0: times of an own idle.timeouts list are still to be taken over
     CONFIG_PROPERTY(int, version, 0)
-    CONFIG_PROPERTY(int, saverBelow, 20)
+    CONFIG_PROPERTY(int, saverBelow, 30)
     CONFIG_SUBOBJECT(GeneralPowerAc, ac)
     CONFIG_SUBOBJECT(GeneralPowerBattery, battery)
 };

@@ -13,8 +13,9 @@ Dot.Plate {
     readonly property color ink: root.w.look.fg
     readonly property var system: root.w.services.system
     readonly property int columns: 34
-    readonly property real heat: root.system?.gpuTemp > 0 ? root.system.gpuTemp : root.system?.cpuTemp ?? 0
+    readonly property real heat: stats.gpuTemp || stats.cpuTemp
     property var past: []
+    property var fresh: []
 
     span: 3
 
@@ -24,13 +25,17 @@ Dot.Plate {
         system: root.system
         live: root.w.live
         graphs: true
+        onLooked: {
+            root.past = [...root.past, ...root.fresh].slice(-root.columns);
+            root.fresh = [];
+        }
     }
 
     Timer {
         running: root.w.live
         interval: 60000 / root.columns
         repeat: true
-        onTriggered: root.past = [...root.past, stats.cpu].slice(-root.columns)
+        onTriggered: root.fresh.push(stats.part(root.system?.cpuPercent))
     }
 
     component Stat: Column {
@@ -64,10 +69,10 @@ Dot.Plate {
         }
         Stat {
             label: root.w.tr("mem")
-            value: ((root.system?.memUsed ?? 0) / 1073741824).toFixed(1) + "G"
+            value: (stats.used / 1073741824).toFixed(1) + "G"
         }
         Stat {
-            label: root.system?.gpuTemp > 0 ? root.w.tr("gpu") : root.w.tr("heat")
+            label: stats.gpuTemp > 0 ? root.w.tr("gpu") : root.w.tr("heat")
             value: root.heat > 0 ? Math.round(root.heat) + "°" : "--"
         }
         Stat {

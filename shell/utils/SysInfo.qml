@@ -51,6 +51,21 @@ Singleton {
         }
     }
 
+    property string mudaVersion
+
+    function readMudaVersion(): void {
+        versionReader.running = true;
+    }
+
+    Process {
+        id: versionReader
+
+        command: [`${Quickshell.env("MUDA_MODULES_ROOT") || Quickshell.shellPath("../modules")}/../bin/muda`, "version"]
+        stdout: StdioCollector {
+            onStreamFinished: root.mudaVersion = text.trim()
+        }
+    }
+
     property string uptime
     // Uptime trimmed to its two largest components
     property string uptimeShort

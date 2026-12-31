@@ -8,7 +8,7 @@ live system of the USB, which has the file /run/muda-live.
   muda-install check PLAN.json              { ok, erased, stays, muda } in sentences, or { ok: false, why }
   muda-install steps FILE                   the advanced way: what a list of steps would do (PLAN.md, advanced.py)
   muda-install room SERIAL ID               how far a partition can be resized
-  muda-install log                          the log of the last run: { log }
+  muda-install log                          the log of the last run, and what broke by place and tool: { log, fault }
   muda-install hardware                     this computer in words: { name, laptop, known, parts: [{ name, what, how }] }
   muda-install key                          a new recovery key; the window shows it and has it confirmed
   muda-install run PLAN.json --image FILE   does it. FILE is a squashfs of the system, with FILE.sha512 (or airootfs.sha512) beside it
@@ -21,6 +21,7 @@ plan.json. "disk" is { serial, size, table } copied from "disks", sizes are byte
     "lock": "all" | "second" | "none", "ownPassword": false,
     "name": "Alex", "user": "alex", "host": "muda",                   user and host may be left out
     "language": "en_US.UTF-8", "keyboard": "us" or "us:intl", "timezone": "UTC", "choices": ["code"] }
+"reports": true: the new system tells how the installation went, when the user has seen there that it does.
 The plan of the advanced way ("mode": "custom") is in PLAN.md.
 PLAN.json and FILE of "steps" can be "-": then it is the first line of stdin, and the passwords come after it.
 stdin of "run", one JSON object: { "password": ..., "disk": the disk's own password, "recovery": the key }
@@ -50,6 +51,7 @@ import subprocess
 import sys
 import threading
 import time
+import traceback
 import unicodedata
 import uuid
 import zlib
@@ -61,6 +63,7 @@ OS, REPO = HERE.parent, HERE.parent.parent
 LIVE = pathlib.Path("/run/muda-live")
 WORK = pathlib.Path("/run/muda-install")
 COMPUTER = pathlib.Path("/home/live/.local/state/muda/diagnostics/computer.json")
+UNSENT = pathlib.Path("/home/live/.local/state/muda/reports/waiting")
 ROOT, DATA, LOOK = WORK / "root", WORK / "data", WORK / "look"
 MIB, GIB = 1 << 20, 1 << 30
 EFI_SIZE, BOOT_SIZE, SMALLEST = GIB, 4 * GIB, 60 * 10**9
@@ -76,6 +79,7 @@ ENV = {"PATH": "/usr/local/sbin:/usr/local/bin:/usr/bin:/usr/sbin:/bin", "LC_ALL
 
 class Refused(Exception):
     """It stops here; the text is for the owner of the computer"""
+    program, code = None, None
 
 
 def say(event, **more):
@@ -99,8 +103,19 @@ def run(*cmd, send=None, ok=(0,), fds=()):
     if done.returncode not in ok:
         note(f"ended with {done.returncode}\n{out[-4000:]}")
         said = [line for line in (err or out).splitlines() if line.strip() and "dmesg(1)" not in line]
-        raise Refused(f"{cmd[0]} did not work: {said[-1].strip() if said else done.returncode}")
+        problem = Refused(f"{cmd[0]} did not work: {said[-1].strip() if said else done.returncode}")
+        problem.program, problem.code = next((os.path.basename(c) for c in cmd if os.path.basename(c) not in ("arch-chroot", "chroot", "env") and not c.startswith("-") and c != str(ROOT)), None), done.returncode % 256
+        raise problem
     return out
+
+
+def keep_fault(problem, step, mode, minutes):
+    """For the report that goes by itself: places in our own files, the tool and its number, never a text"""
+    own = {str(HERE / name): f"os/installer/{name}" for name in ("muda-install", "advanced.py")}
+    place = [f"{own[os.path.realpath(f.filename)]}:{f.lineno}" for f in traceback.extract_tb(problem.__traceback__) if os.path.realpath(f.filename) in own]
+    fault = {"step": step, "place": place[-6:], "program": getattr(problem, "program", None), "code": getattr(problem, "code", None), "error": type(problem).__name__, "mode": mode, "minutes": minutes}
+    with contextlib.suppress(OSError):
+        (WORK / "fault.json").write_text(json.dumps(fault))
 
 
 @contextlib.contextmanager
@@ -445,7 +460,7 @@ def read_plan(path):
 def check(plan, found):
     """Everything a plan can be wrong about, against the disks as they are now. Gives { system, second, efi, ... }"""
     custom = isinstance(plan.get("system"), dict) and plan["system"].get("mode") == "custom"
-    known = {"format", "system", "second", "erase", "lock", "ownPassword", "name", "user", "host", "language", "keyboard", "timezone", "choices"} | ({"steps", "mounts", "disks", "copy"} if custom else set())
+    known = {"format", "system", "second", "erase", "lock", "ownPassword", "name", "user", "host", "language", "keyboard", "timezone", "choices", "reports"} | ({"steps", "mounts", "disks", "copy"} if custom else set())
     if extra := set(plan) - known:
         raise Refused(f"The plan says something unknown: {', '.join(sorted(extra))}")
     can_start()
@@ -610,12 +625,15 @@ class Install:
         self.efi_added = []
         self.graphics = False  # the driver of the graphics card is fetched now
         self.fetching = ["lists"]  # what was fetched at the last looks
+        self.most = 0  # bytes: a file that broke off is thrown away, the number shown never goes back
         self.entries_before = None
+        self.began, self.doing = time.monotonic(), "verify"
         self.keys, self.on_demand, self.finished = {}, [], []  # key files; units that open a locked disk later; steps done
 
     def step(self, name, text, percent):
         if self.guard:
             self.guard.look()
+        self.doing = name
         note(f"== {text}")
         say("step", id=name, text=text, percent=percent)
 
@@ -955,7 +973,8 @@ class Install:
                 size += (ROOT / file[1:]).stat().st_size
         self.fetching.append("" if not name else "lists" if name.endswith(".db") else "driver" if self.graphics else "programs")
         what = next(filter(None, reversed(self.fetching[-4:])), "")  # between two files nothing is fetched for a moment
-        say("fetch", what=what, size=size, minutes=max(0, math.ceil(left / 60)), percent=min(84, 60 + int(24 * (1 - left / FETCH_TIME))))
+        self.most = max(self.most, size)
+        say("fetch", what=what, size=self.most, minutes=max(0, math.ceil(left / 60)), percent=min(84, 60 + int(24 * (1 - left / FETCH_TIME))))
 
     def drivers(self):
         needs = json.loads(run("python3", "-I", REPO / "modules/devices/devices.py", "needs"))
@@ -1166,6 +1185,19 @@ class Install:
             if COMPUTER.stat().st_size < 1 << 20:
                 self.write("var/lib/muda/computer.json", COMPUTER.read_bytes(), 0o644)
 
+    def minutes(self):
+        return round((time.monotonic() - self.began) / 60)
+
+    def how_it_went(self):
+        """What the desktop tells once, when the user has seen that it does (modules/diagnostics/reports.py)"""
+        wanted = self.job["plan"].get("reports") is True
+        missing = [name for name, there in (("programs", self.later["packages"]), ("choices", self.later["choices"]), ("graphics driver", self.later.get("chwd"))) if there]
+        self.write("var/lib/muda/install.json", json.dumps({"format": 1, "send": wanted, **({"minutes": self.minutes(), "missing": missing, "mode": self.job["mode"]} if wanted else {})}))
+        for path in sorted(UNSENT.glob("*.json"))[:5] if wanted else []:
+            with contextlib.suppress(OSError):
+                if re.fullmatch(r"[0-9a-f]{8}\.json", path.name) and not path.is_symlink() and path.stat().st_size <= 3600:
+                    self.write(f"var/lib/muda/reports/{path.name}", path.read_bytes(), 0o644)
+
     def leave(self):
         """Closes everything that is open in the new system"""
         for pid in filter(str.isdigit, os.listdir("/proc")):  # pacman leaves gpg-agent behind
@@ -1237,6 +1269,7 @@ class Install:
             (ROOT / "etc/resolv.conf").symlink_to(self.resolv)
         self.write("var/log/muda-install.log", (WORK / "log").read_bytes(), 0o600)
         self.computer_list()
+        self.how_it_went()
         self.restore_point()
         self.guard.look()
         os.sync()
@@ -1254,6 +1287,7 @@ class Install:
                 signal.signal(name, signal.SIG_IGN)
             text = str(problem) if isinstance(problem, Refused) else "It was stopped" if isinstance(problem, KeyboardInterrupt) else f"Something unexpected happened: {type(problem).__name__}: {problem}"
             note(f"ERROR {text}")
+            keep_fault(problem, self.doing, self.job["mode"], self.minutes())
             try:
                 self.remove_entry_of_this_run()
             except Exception as second:
@@ -1351,7 +1385,8 @@ def main(args):
             print(json.dumps({"key": "-".join("".join(secrets.choice(letters) for _ in range(8)) for _ in range(8))}))
         elif args == ["log"]:
             log = WORK / "log"
-            print(json.dumps({"log": log.read_text(encoding="utf-8", errors="replace") if log.is_file() else ""}, ensure_ascii=False))
+            fault = WORK / "fault.json"
+            print(json.dumps({"log": log.read_text(encoding="utf-8", errors="replace") if log.is_file() else "", "fault": json.loads(fault.read_text()) if fault.is_file() else {"step": "unknown"}}, ensure_ascii=False))
         elif args == ["hardware"]:
             print(json.dumps(hardware(), ensure_ascii=False))
         elif args == ["disks"]:
@@ -1382,7 +1417,7 @@ def main(args):
                     raise Refused("It is already running") from None
                 for name in (signal.SIGTERM, signal.SIGHUP):
                     signal.signal(name, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
-                for old in (WORK / "log", *WORK.glob("table-*")):
+                for old in (WORK / "log", WORK / "fault.json", *WORK.glob("table-*")):
                     old.unlink(missing_ok=True)
                 private()
                 for folder in (ROOT, DATA):
@@ -1397,6 +1432,7 @@ def main(args):
         return 0
     except Refused as problem:
         if args[:1] == ["run"]:
+            keep_fault(problem, "plan", None, 0)
             say("error", text=str(problem), changed=False, changes="Nothing was changed. All disks are as they were.", log=str(WORK / "log"))
         else:
             print(json.dumps({"ok": False, "why": str(problem)}, ensure_ascii=False))

@@ -96,12 +96,14 @@ Right click on the desktop, "Edit desktop widgets" (or `ipc call widgets arrange
 the size; the small bar changes the ground (Card, Glass, Clear). "Layouts" has whole desktops ready: they are the list
 `layouts` in `engine/Engine.qml`, `[widget, size, x, y, ground, zoom]`; x and y up to 1 are a share of the room, above
 that pixels, below 0 from the other side. With `stage` they are pixels of a screen of that size and grow with the real one;
-`upright` is the list for an upright screen. A style names the one it begins with: `desktopWidgets` in the tokens of its profile.
+`upright` is the list for an upright screen. A style names the one it begins with: `desktopWidgets` in the tokens of its profile,
+or `firstWidgets` for one that only somebody new to Muda gets.
 
 A film as wallpaper: put it in the folder of the wallpapers. It stops while windows cover it.
 
 Which part of the wallpaper a screen shows: "Wallpaper" in "Edit desktop widgets", "Adjust" in Settings, or the call
 `widgets adjustWallpaper`. Kept for each screen and picture (`shell/services/WallpaperFit.qml`), drawn by `FittedVisual.qml`.
+Without a choice an upright screen shows what matters in the picture (`shell/services/wallpaperfocus.py`), any other the middle.
 
 ## `w`
 

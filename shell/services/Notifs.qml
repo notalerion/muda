@@ -125,7 +125,15 @@ Singleton {
     readonly property int sameFor: 10
     property var lately: ({})
 
+    // Quiet ones: who plays a sound of their own, the unimportant, progress and what replaces itself
+    function sounds(notif: Notification): bool {
+        const hints = notif.hints;
+        return !hints["suppress-sound"] && notif.urgency !== NotificationUrgency.Low && hints["value"] === undefined && hints["x-canonical-private-synchronous"] === undefined;
+    }
+
     function receive(notif: Notification): void {
+        if (root.sounds(notif))
+            Sounds.happened("notice");
         // The store asks the message itself whether it may outlive the session ("transient", a word QML keeps for itself):
         // one that is right already goes there as it is
         if (notif["transient"]) {

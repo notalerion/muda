@@ -117,6 +117,7 @@ Item {
 
         refreshZOrder();
     }
+    Component.onDestruction: frozenCoverage?.destroy()
     onClientsChanged: refreshClientProps()
 
     Connections {

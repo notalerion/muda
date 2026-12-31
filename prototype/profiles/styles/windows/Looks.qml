@@ -36,7 +36,7 @@ Singleton {
 
     property string iconsPath: Qt.resolvedUrl("icons").toString().replace(/\/$/, "")
     property bool dark: {
-        const m = root.services?.profile?.mode ?? root.tokens?.mode ?? "dark";
+        const m = (root.tokens?.plain ? root.tokens.mode : undefined) ?? root.services?.profile?.mode ?? root.tokens?.mode ?? "dark";
         return m !== "light";
     }
     readonly property color accentBase: root.tokens?.accent ?? "#0078D4"
@@ -58,7 +58,7 @@ Singleton {
     readonly property color accentBase1: Qt.hsla(Math.max(0, root.accentBase.hslHue), root.accentBase.hslSaturation, Math.min(root.accentBase.hslLightness, 0.28), 1)
     property bool transparencyEnabled: root.tokens?.transparency !== undefined ? Boolean(root.tokens.transparency) : true
     readonly property bool batterySaver: Boolean(root.tokens?.batterySaver)
-        || (root.services?.power?.hasBattery === true && String(root.services.power.profile ?? "") === "power-saver")
+        || (root.services?.power?.hasBattery === true && (root.services.power.saver || String(root.services.power.profile ?? "") === "power-saver"))
     readonly property bool effectiveTransparency: root.transparencyEnabled && !root.batterySaver
         && Boolean(root.services?.system?.transparencyEffects ?? true)
 

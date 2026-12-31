@@ -5,6 +5,7 @@ import Caelestia.Services
 import qs.services
 import qs.utils
 import qs.modules.background
+import qs.modules.drives
 import qs.modules.extras
 import qs.modules.feedback
 import qs.modules.firststart
@@ -13,6 +14,7 @@ import qs.modules.near
 import qs.modules.reserve
 import qs.modules.updating
 import qs.modules.signin
+import qs.modules.whatsnew
 import qs.profiles
 import qs.daemons
 
@@ -108,6 +110,8 @@ Scope {
     NearHost {}
     FeedbackHost {}
     UpdateHost {}
+    WhatsNewHost {}
+    DriveHost {}
     ReserveHost {}
 
     // Daemons
@@ -120,5 +124,6 @@ Scope {
     IdleInhibit {}
     IdleMonitors {}
     PowerControl {}
+    SaverMode {}
     ReserveMode {}
 }

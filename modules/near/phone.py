@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Phones, through kdeconnectd (KDE Connect) on D-Bus. Never starts it by itself: only `start` does.
 
-  phone.py watch                     the state as one JSON line, again after every change
+  phone.py watch                     the state as one JSON line, again after every change; and what has arrived:
+                                     { came: { name, files, path, folder } }
   phone.py start | stop
   phone.py pair|accept|refuse|unpair|ring|clipboard ID
   phone.py share ID PATH|LINK...     phone.py text ID            (the text on stdin)
@@ -192,6 +193,18 @@ def state(bus):
     return s
 
 
+def arrival(address):
+    """The path of a file that has just been written; "" for a link. The other side can send any address as a link,
+    also one of a file that has been here for long."""
+    if not address.startswith("file:///"):
+        return ""
+    try:
+        path = GLib.filename_from_uri(address)[0]
+        return path if os.path.isfile(path) and abs(time.time() - os.stat(path).st_ctime) < 60 else ""
+    except (OSError, GLib.Error):
+        return ""
+
+
 def careful(bus, who):
     """A phone that was paired just now: what lets it act on this computer is off until the user wants it."""
     for plugin, on in ALLOWED.items():
@@ -227,7 +240,26 @@ def watch(bus):
         if not waiting:
             waiting = GLib.timeout_add(200, tell)
 
+    came, closing = {}, {}
+
+    def arrived(_bus, _sender, path, _interface, _signal, args):
+        found = arrival(args.unpack()[0])
+        if not found:
+            return
+        came.setdefault(path, []).append(found)
+        if path in closing:
+            GLib.source_remove(closing.pop(path))
+        closing[path] = GLib.timeout_add(1000, told, path)
+
+    def told(path):
+        closing.pop(path)
+        files = came.pop(path)
+        name = bus.all(path.removesuffix("/share"), DEVICE).get("name", "")
+        say(came={"name": str(name), "files": len(files), "path": files[0], "folder": os.path.dirname(files[0])})
+        return GLib.SOURCE_REMOVE
+
     bus.bus.signal_subscribe(NAME, None, None, None, None, Gio.DBusSignalFlags.NONE, changed)
+    bus.bus.signal_subscribe(NAME, f"{DEVICE}.share", "shareReceived", None, None, Gio.DBusSignalFlags.NONE, arrived)
     Gio.bus_watch_name_on_connection(bus.bus, NAME, Gio.BusNameWatcherFlags.NONE, changed, changed)
     tell()
     loop = GLib.MainLoop()

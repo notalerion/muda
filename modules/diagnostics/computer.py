@@ -446,13 +446,18 @@ def play():
     return {}
 
 
+def ventoy_twin(part):
+    """Ventoy keeps the partition of its images busy and gives it this second name, the only one that can be mounted: ventoy_iso_part_dm_cmd in its ventoy-hook-lib.sh"""
+    return next((held for held in part.get("children", []) if held["name"] == "VentoyPart"), part)
+
+
 def partitions():
     """Asks what udev knows; no disk is read"""
     asked = json.loads(d.run("lsblk", "-J", "-b", "-o", "NAME,PATH,TRAN,FSTYPE,LABEL,SIZE,MOUNTPOINTS,RO") or "{}")
     for disk in asked.get("blockdevices", []):
         inside = [disk, *disk.get("children", [])]
         if disk.get("tran") == "usb" and not any(part["fstype"] == "iso9660" for part in inside):
-            yield from (part for part in inside if part["fstype"] in STICK_FORMATS and not part["ro"])
+            yield from (part for part in map(ventoy_twin, inside) if part["fstype"] in STICK_FORMATS and not part["ro"] and part["label"] != "VTOYEFI")
 
 
 def sticks():

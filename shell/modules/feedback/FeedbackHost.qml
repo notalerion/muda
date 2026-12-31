@@ -49,6 +49,10 @@ Scope {
         }
     }
 
+    ReportsCard {
+        diag: root.diag
+    }
+
     Variants {
         model: Quickshell.screens
 

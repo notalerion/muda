@@ -100,7 +100,7 @@ Stage {
         captureSource: root.screen
         live: false
         onHasContentChanged: {
-            if (!hasContent || picture.grabbed)
+            if (!hasContent || picture.grabbed || picture.status === Image.Ready)
                 return;
             const turned = (sourceSize.width > sourceSize.height) !== (width > height);
             const size = turned ? Qt.size(sourceSize.height, sourceSize.width) : sourceSize;
@@ -251,7 +251,13 @@ Stage {
                 height: sourceSize.height * loupe.zoom
                 x: (6 - loupe.px) * loupe.zoom
                 y: (6 - loupe.py) * loupe.zoom
-                onStatusChanged: picker.requestPaint()
+                onStatusChanged: {
+                    if (status === Image.Ready && grabbed) {
+                        grabbed.destroy();
+                        grabbed = null;
+                    }
+                    picker.requestPaint();
+                }
             }
         }
         Rectangle { x: 80; y: 80; width: 20; height: 20; radius: 10; color: "transparent"; border { width: 1.5; color: Theme.fg } }

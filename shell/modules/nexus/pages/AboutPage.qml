@@ -16,6 +16,7 @@ PageBase {
     readonly property int pluginCount: 0
 
     title: Tr.tr("About")
+    Component.onCompleted: SysInfo.readMudaVersion()
 
     ColumnLayout {
         anchors.horizontalCenter: parent.horizontalCenter
@@ -47,7 +48,7 @@ PageBase {
                 StyledText {
                     Layout.alignment: Qt.AlignHCenter
                     Layout.topMargin: Tokens.spacing.small
-                    text: "Muda"
+                    text: `Muda ${SysInfo.mudaVersion}`.trim()
                     font: Tokens.font.headline.builders.large.width(110).build()
                 }
 

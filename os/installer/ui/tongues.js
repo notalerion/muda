@@ -2,6 +2,13 @@
 
 // English: [Spanish, Portuguese, German]
 const words = {
+    "Tell Muda by itself whether it worked": ["Avisar a Muda automáticamente de si funcionó", "Avisar o Muda automaticamente se funcionou", "Muda von selbst sagen, ob es geklappt hat"],
+    "The step that failed, the model of this PC, its graphics card and Wi-Fi chip. No names, no files. It goes to a public box at ntfy.sh that anybody can read, and that service sees your internet address.": ["El paso que falló, el modelo de este PC, su tarjeta gráfica y su chip de Wi-Fi. Ni nombres ni archivos. Va a un buzón público en ntfy.sh que cualquiera puede leer, y ese servicio ve tu dirección de internet.", "O passo que falhou, o modelo deste PC, a placa gráfica e o chip de Wi-Fi. Sem nomes nem ficheiros. Vai para uma caixa pública em ntfy.sh que qualquer pessoa pode ler, e esse serviço vê o seu endereço de internet.", "Der Schritt, der nicht ging, das Modell dieses PCs, seine Grafikkarte und sein WLAN-Chip. Keine Namen, keine Dateien. Es geht an ein öffentliches Postfach bei ntfy.sh, das jeder lesen kann, und dieser Dienst sieht deine Internetadresse."],
+    "The report was sent, number %1": ["El informe se envió, número %1", "O relatório foi enviado, número %1", "Der Bericht wurde gesendet, Nummer %1"],
+    "The report goes out as soon as there is internet, number %1": ["El informe saldrá en cuanto haya internet, número %1", "O relatório sai assim que houver internet, número %1", "Der Bericht geht hinaus, sobald es Internet gibt, Nummer %1"],
+    "See what was sent": ["Ver lo que se envió", "Ver o que foi enviado", "Ansehen, was gesendet wurde"],
+    "See what will be sent": ["Ver lo que se enviará", "Ver o que será enviado", "Ansehen, was gesendet wird"],
+    "Hide it": ["Ocultarlo", "Ocultar", "Ausblenden"],
     "Not everything could be fetched": ["No se pudo descargar todo", "Não foi possível transferir tudo", "Nicht alles konnte geladen werden"],
     "The text below goes to a public box on the internet that forgets it after some hours. Nothing else is sent.": ["El texto de abajo va a un buzón público de internet que lo olvida tras unas horas. No se envía nada más.", "O texto abaixo vai para uma caixa pública na internet que o esquece após algumas horas. Nada mais é enviado.", "Der Text unten geht an ein öffentliches Postfach im Internet, das ihn nach einigen Stunden vergisst. Sonst wird nichts gesendet."],
     "What is saved or sent, without names and numbers of yours": ["Lo que se guarda o se envía, sin tus nombres ni números", "O que é guardado ou enviado, sem os seus nomes nem números", "Was gespeichert oder gesendet wird, ohne deine Namen und Nummern"],

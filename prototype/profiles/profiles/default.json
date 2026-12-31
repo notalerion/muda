@@ -2,6 +2,7 @@
   "name": "default",
   "mode": "dark",
   "tokens": {
+    "sounds": ["ocean"],
     "bg": "#181926",
     "surface": "#24273a",
     "fg": "#cad3f5",

@@ -1,0 +1,8 @@
+[Sound Theme]
+Name=Muda Dots
+Comment=Short electronic tones
+Inherits=freedesktop
+Directories=stereo
+
+[stereo]
+OutputProfile=stereo

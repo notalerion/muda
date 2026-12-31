@@ -69,8 +69,13 @@ Scope {
         return `${n > 0 && bytes < 10 ? bytes.toFixed(1) : Math.round(bytes)} ${units[n]}`;
     }
 
-    // "Send nearby" in the right-click menu of the file manager
+    // "Send to…" in the right-click menu of the file manager: there until the user takes it out
     property bool menu: false
+
+    onLoadedChanged: {
+        menuFile.command = [`${root.folder}/menu`, root.stored.menu === false ? "status" : "on"];
+        menuFile.running = true;
+    }
 
     function setMenu(on: bool): void {
         root.save({ menu: on });
@@ -81,8 +86,6 @@ Scope {
     Process {
         id: menuFile
 
-        command: [`${root.folder}/menu`, "status"]
-        running: true
         stdout: SplitParser {
             onRead: line => root.menu = line === "on"
         }
@@ -515,7 +518,12 @@ Scope {
         stdout: SplitParser {
             onRead: line => {
                 try {
-                    root.phones = JSON.parse(line);
+                    const said = JSON.parse(line);
+                    if (said.came) {
+                        arrived.show(said.came);
+                        return;
+                    }
+                    root.phones = said;
                 } catch (e) {
                     console.warn(`near: ${e}`);
                 }
@@ -624,7 +632,9 @@ Scope {
             arrived.words = "";
             arrived.path = said.files === 1 ? said.path : said.folder;
             const file = said.path.split("/").pop();
-            arrived.command = ["notify-send", "-a", root.tr("Nearby"), "-i", "folder-download", "-A", `show=${root.tr("Show in folder")}`, "--", root.safe(said.files === 1 ? root.tr("%1 has arrived").arg(file) : root.tr("%1 files have arrived").arg(said.files)), root.safe(root.tr("From %1").arg(said.name))];
+            // What starts a program is only shown in its folder
+            const opens = said.files === 1 && /\.(jpe?g|png|gif|webp|heic|avif|bmp|mp4|mkv|webm|mov|mp3|m4a|flac|ogg|opus|wav|pdf|txt|md|docx|xlsx|pptx|odt|ods|odp|epub)$/i.test(file);
+            arrived.command = ["notify-send", "-a", root.tr("Nearby"), "-i", "folder-download", ...(opens ? ["-A", `open=${root.tr("Open")}`] : []), "-A", `show=${root.tr("Show in folder")}`, "--", root.safe(said.files === 1 ? root.tr("%1 has arrived").arg(file) : root.tr("%1 files have arrived").arg(said.files)), root.safe(root.tr("From %1").arg(said.name))];
             arrived.running = true;
         }
 
@@ -639,6 +649,8 @@ Scope {
             onRead: line => {
                 if (line === "copy")
                     Quickshell.clipboardText = arrived.words;
+                else if (line === "open")
+                    Quickshell.execDetached([`${Quickshell.env("MUDA_MODULES_ROOT") || Quickshell.shellPath("../modules")}/files/open`, arrived.path]);
                 else if (line === "show")
                     Quickshell.execDetached([`${Quickshell.env("MUDA_MODULES_ROOT") || Quickshell.shellPath("../modules")}/files/open`, "--select", arrived.path]);
             }

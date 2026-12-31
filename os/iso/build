@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
-# The Muda system as an ISO for the USB: os/iso/build [release|trial] -> build/iso/muda-DATE-x86_64.iso
+# The Muda system as an ISO for the USB: os/iso/build [release|trial] [release|trial] -> build/iso/muda-DATE-x86_64.iso
 # "release" packs it as small as it gets, which takes minutes longer.
 # "trial" takes any commit. Without it the commit has to stand in the line of the public repository: an installed Muda
 # only goes to a commit that contains its own, so one from elsewhere would never get an update.
+# From outside: MUDA_VERSION (1.2.3, instead of the date), CPUS and MEMORY (how much of the computer it may take).
 # Runs archiso in a container that is thrown away. What was committed goes in, as a release of Muda.
 #   pacman.conf  where packages come from, here and on the installed system
 #   system/      files of the system; setup makes the rest, inside it
@@ -13,9 +14,10 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 
 if [[ ${1:-} != inside ]]; then
     root=$(cd "$here/../.." && pwd) out=${here%/os/iso}/build/iso
-    [[ ${1:-} =~ ^(release|trial|)$ ]] || { echo "build: release, trial or nothing, not '$1'" >&2; exit 2; }
+    [[ " $* " =~ ^(\ (release|trial))*\ +$ ]] || { echo "build: release, trial, both or nothing, not '$*'" >&2; exit 2; }
+    [[ ${MUDA_VERSION:-} =~ ^([0-9]+\.[0-9]+\.[0-9]+)?$ ]] || { echo "build: a version is 1.2.3, not '$MUDA_VERSION'" >&2; exit 2; }
     origin=$(git -C "$root" remote get-url origin) commit=$(git -C "$root" rev-parse HEAD)
-    if [[ ${1:-} != trial ]]; then
+    if [[ " $* " != *" trial "* ]]; then
         for branch in main stable; do
             public=$(GIT_TERMINAL_PROMPT=0 git -C "$root" -c credential.helper= fetch -q "$origin" "refs/heads/$branch" && git -C "$root" rev-parse FETCH_HEAD) ||
                 { echo "build: cannot read $branch of $origin" >&2; exit 1; }
@@ -27,10 +29,11 @@ if [[ ${1:-} != inside ]]; then
             fi
         done
     fi
-    mkdir -p "$out"/{pkg,cache}
-    exec nice docker run --rm --privileged --name muda-iso --cpuset-cpus "0-$(($(nproc) / 2 - 1))" --memory "${MEMORY:-12g}" \
-        -e RELEASE="$([[ ${1:-} != release ]] || echo 1)" -e OWNER="$(id -u):$(id -g)" -e ORIGIN="$origin" \
-        -v "$root:/repo:ro" -v "$out:/out" -v "$out/pkg:/var/cache/pacman/pkg" archlinux:latest bash /repo/os/iso/build inside
+    mkdir -p "$out"/{pkg,cache} "${here%/os/iso}/build/wallpapers"
+    arch=archlinux@sha256:375a401bb3c6376b37f40b6dfa25067db37ec78d0b7af67ae6315f43a0184a9d # pacman -Syu makes it current
+    exec nice docker run --rm --privileged --name muda-iso --cpuset-cpus "0-$((${CPUS:-$((($(nproc) + 1) / 2))} - 1))" --memory "${MEMORY:-12g}" \
+        -e RELEASE="$([[ " $* " != *" release "* ]] || echo 1)" -e MUDA_VERSION="${MUDA_VERSION:-}" -e OWNER="$(id -u):$(id -g)" -e ORIGIN="$origin" \
+        -v "$root:/repo:ro" -v "$(realpath "${here%/os/iso}/build/wallpapers"):/wallpapers:ro" -v "$out:/out" -v "$out/pkg:/var/cache/pacman/pkg" "$arch" bash /repo/os/iso/build inside
 fi
 
 work=/work profile=/profile system=/profile/airootfs
@@ -40,7 +43,7 @@ again() { for _ in 1 2 3; do "$@" && return; sleep 10; done; "$@"; } # mirrors h
 echo "== tools"
 pacman-key --init
 pacman-key --populate archlinux
-again pacman -Syu --noconfirm --needed archiso grub git
+again pacman -Syu --noconfirm --needed archiso grub git python
 key=882DCFE48E2051D48E2562ABF3B607488DB35A47 # CachyOS <admin@cachyos.org>
 again pacman-key --recv-keys "$key" --keyserver hkps://keyserver.ubuntu.com
 pacman-key --lsign-key "$key"
@@ -48,7 +51,7 @@ echo 'Server = https://mirror.cachyos.org/repo/$arch/$repo' >/etc/pacman.d/cachy
 
 git config --global --add safe.directory '*'
 mkdir /source
-git -C /repo archive HEAD os | tar -x -C /source # as committed: others may be in the middle of something
+git -C /repo archive HEAD os bin/muda modules/wallpapers | tar -x -C /source # as committed: others may be in the middle of something
 here=/source/os/iso
 
 echo "== profile"
@@ -74,8 +77,12 @@ ln -s /dev/null "$system/etc/pacman.d/hooks/90-mkinitcpio-install.hook"
 echo "== Muda, as committed"
 git clone -q --bare --depth 1 file:///repo "$system/root/muda.git" # mkarchiso drops the modes of files, git keeps them
 echo "$ORIGIN" >"$system/root/muda.git/origin"
+echo "$MUDA_VERSION" >"$system/root/muda.git/version"
 mkdir -p "$work/x86_64/airootfs/var/cache/muda" # the last build, what was compiled, downloads; left out of the image in profiledef.sh
 mount --bind /out/cache "$work/x86_64/airootfs/var/cache/muda"
+
+echo "== wallpapers"
+python3 -B /source/modules/wallpapers/get.py image /wallpapers "$system/usr/share/muda/wallpapers"
 
 echo "== image"
 mkarchiso -v -w "$work" -o "$work/out" "$profile"

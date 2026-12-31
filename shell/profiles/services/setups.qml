@@ -9,6 +9,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Caelestia.Config
 import Caelestia.Scheme
 
 Scope {
@@ -121,6 +122,8 @@ Scope {
     readonly property bool ready: (root.engine === null || root.engine.ready) && (root.access.pointers.length > 0 || root.patience === 0)
     property int patience: 12 // without an answer about pointers it goes on without them
 
+    property bool dressed: false // the new style has its widgets, taskbar and colours
+
     onStyleChanged: root.leave()
 
     function leave(): void {
@@ -129,6 +132,20 @@ Scope {
         calm.stop(); // that of a change just before would keep the things of the old style as those of the new one
         arrive.interval = 1200; // the style itself, its pointer and its wallpaper come first
         arrive.restart();
+        root.dressed = false;
+        Qt.callLater(root.dress); // when the change is through
+    }
+
+    // What waits for nobody. The wallpaper and the pointer follow with `arrive`
+    function dress(): void {
+        if (root.dressed || !root.engine?.ready && arrive.running)
+            return;
+        const setup = root.find(root.current);
+        if (setup)
+            root.bring(setup, ["widgets", "taskbar", "colours"]);
+        if (root.layout !== "" || !setup)
+            root.beginWidgets();
+        root.dressed = true;
     }
 
     Timer {
@@ -146,12 +163,11 @@ Scope {
                 arrive.restart();
                 return;
             }
+            root.dress();
             const setup = root.find(root.current);
-            if (setup) {
-                root.bring(setup);
-                if (root.layout !== "")
-                    root.beginWidgets();
-            } else if (!root.readOnly)
+            if (setup)
+                root.bring(setup, ["wallpaper", "pointer"]);
+            else if (!root.readOnly)
                 root.first();
             calm.restart();
         }
@@ -162,19 +178,19 @@ Scope {
         id: calm
 
         interval: 1800
-        onTriggered: root.settled = true
+        onTriggered: root.settled = !arrive.running // it starts this one anew
     }
 
     // Only what differs: at a normal start that is nothing
-    function bring(setup: var): void {
-        for (const part of setup.parts) {
+    function bring(setup: var, wanted: var): void {
+        for (const part of setup.parts.filter(p => wanted.includes(p))) {
             const value = setup.kept[part];
             if (value === undefined || value === null)
                 continue;
             const is = root.now(part);
             // "scheme" is known only to the default style
-            const wanted = part === "colours" && !root.plain ? { mode: value.mode, accent: value.accent } : value;
-            if (JSON.stringify(is) !== JSON.stringify(wanted))
+            const comparable = part === "colours" && !root.plain ? { mode: value.mode, accent: value.accent } : value;
+            if (JSON.stringify(is) !== JSON.stringify(comparable))
                 root.put(part, value);
         }
     }
@@ -200,6 +216,10 @@ Scope {
         if (gives) {
             const main = root.services.system?.firstDisplay;
             engine.lay(root.layout, Quickshell.screens.find(s => s.name === main) ?? Quickshell.screens[0], root.style);
+        }
+        if (root.plain && Wallpapers.newcomer && root.onDesktop(engine.items) === "[]") {
+            GlobalConfig.background.desktopClock.position = "top-left";
+            GlobalConfig.background.desktopClock.enabled = true;
         }
         root.write();
     }
@@ -280,7 +300,7 @@ Scope {
         root.settled = false;
         soon.stop();
         root.link(id, root.style);
-        root.bring(root.find(id));
+        root.bring(root.find(id), root.parts);
         calm.restart();
     }
 
@@ -343,6 +363,46 @@ Scope {
         if (root.settled && root.list.length > 1)
             root.wear(root.list[(root.list.findIndex(s => s.id === root.current) + 1) % root.list.length].id);
         return root.find(root.current)?.name ?? "";
+    }
+
+    // --- From another computer (moveIn.qml) ---
+
+    // Beside those that are here. Gives what takeOut() needs to put it back, or null when nothing can be changed now
+    function takeIn(list: var, worn: var): var {
+        if (root.readOnly || !root.settled)
+            return null;
+        root.keep();
+        const before = { worn: root.worn, brought: [] };
+        const ids = {};
+        for (const setup of list) {
+            let id = `${Date.now().toString(36)}m${before.brought.length}`;
+            while (root.find(id))
+                id += "x";
+            ids[setup.id] = id;
+            before.brought.push(id);
+            root.list = [...root.list, { id, name: root.freeName(setup.name), parts: [...setup.parts], kept: setup.kept }];
+        }
+        for (const style in worn)
+            if (style !== root.style)
+                root.worn = Object.assign({}, root.worn, { [style]: ids[worn[style]] });
+        root.write();
+        if (worn[root.style])
+            root.wear(ids[worn[root.style]]);
+        return before;
+    }
+
+    function takeOut(before: var): void {
+        const back = {};
+        for (const style in root.worn)
+            back[style] = before.brought.includes(root.worn[style]) ? before.worn[style] : root.worn[style];
+        if (back[root.style] !== root.current && root.find(back[root.style]))
+            root.wear(back[root.style]);
+        for (const style in back)
+            if (!root.find(back[style]))
+                delete back[style];
+        root.worn = back;
+        root.list = root.list.filter(s => !before.brought.includes(s.id) || s.id === root.current);
+        root.write();
     }
 
     // --- File ---

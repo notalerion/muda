@@ -11,6 +11,7 @@ A Qt style on top of Breeze, loaded only by the `launch` and `open` of `modules/
 - The root disk is "Local Disk (C:)" or "System", never its label; the label on the disk stays
 - Toolbars are loaded by the plugin (`MUDA_FILES_UI`); views and window size have folders of their own, so the user's own Dolphin keeps its settings
 - Properties: the window of `modules/twins`, for files of this computer
+- Space: shows the marked file (`modules/files/preview`, a process of its own in a sandbox); Space or Escape closes, the arrows go on. Without that program Space stays Dolphin's
 - Rows, column header and menus: quiet grey instead of accent blue
 
 Names in Portuguese, Brazilian Portuguese, Spanish and English; in other languages Dolphin's own stay. Deleting, renaming and pasting are always Dolphin's own actions, with its questions and undo.

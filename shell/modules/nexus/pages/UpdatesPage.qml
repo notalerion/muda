@@ -48,7 +48,7 @@ PageBase {
                     spacing: Tokens.spacing.large
 
                     MaterialIcon {
-                        text: ({ working: "sync", broken: "error", failed: "error", restart: "restart_alt", session: "logout", warning: "warning", waiting: "download", fine: "verified" })[root.level] ?? "update"
+                        text: ({ working: "sync", building: "sync", broken: "error", failed: "error", restart: "restart_alt", session: "logout", warning: "warning", waiting: "download", fine: "verified" })[root.level] ?? "update"
                         color: root.bad ? Colours.palette.error : Colours.palette.primary
                         fontStyle: Tokens.font.icon.extraLarge
                     }
@@ -317,6 +317,14 @@ PageBase {
         NoteText {
             text: (root.updates?.newMuda?.notes ?? []).slice(0, 12).map(n => "• " + n).join("\n")
             textFormat: Text.PlainText
+        }
+
+        RowButton {
+            visible: Boolean(SettingsKit.services?.whatsNew?.available)
+            icon: "auto_awesome"
+            text: Tr.tr("What is new")
+            subtext: Tr.tr("In this version of Muda")
+            onClicked: SettingsKit.services.whatsNew.show()
         }
 
         ToggleRow {

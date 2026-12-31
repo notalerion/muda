@@ -94,6 +94,11 @@ Scope {
                 root.panelActive = false;
             }
         }
+
+        function onEvent(topic: string, screenName: string, payload: var): void {
+            if (topic === "taskView.follow" && screenName === root.screenName)
+                (winLoader.item as TaskViewWindowHost)?.underFingers(payload);
+        }
     }
 
     Connections {
@@ -123,6 +128,10 @@ Scope {
 
         function requestOpen(): void {
             taskViewBody.open();
+        }
+
+        function underFingers(to: var): void {
+            taskViewBody.underFingers(to);
         }
 
         function requestClose(): void {

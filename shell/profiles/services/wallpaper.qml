@@ -36,7 +36,152 @@ QtObject {
             if (item)
                 out.push(item);
         }
-        return out;
+        return [...out, ...root.brought];
+    }
+
+    // The wallpapers that come with Muda (modules/wallpapers): in a folder of the system where the image brought them, else
+    // offered under the path "muda:PREVIEW" with a small picture. Putting one on fetches it into the folder of the user
+    readonly property string systemFolder: "/usr/share/muda/wallpapers"
+    readonly property string offer: "muda:"
+    readonly property string fetcher: Quickshell.shellPath("../modules/wallpapers/get.py")
+    readonly property var collection: {
+        const inSystem = new Set(root.wallpapersOf(systemList).map(w => w.files[0].sum));
+        return root.wallpapersOf(offeredList).map(w => {
+            const there = inSystem.has(w.files[0].sum);
+            const path = there ? `${root.systemFolder}/${w.group}/${w.files[0].file}` : root.offer + w.preview;
+            return { id: path, path, relativePath: `${w.group}/${w.name}`, name: w.name, baseName: w.name, category: w.group, orientation: "landscape",
+                isImage: !root.isFilm(w.files[0].file), offered: !there, preview: w.preview, size: w.files.reduce((sum, f) => sum + f.size, 0),
+                own: [`${w.group}/${w.files[0].file}`, w.from] };
+        });
+    }
+    // Without those the user has already in the own folder
+    readonly property var brought: {
+        const own = new Set(Array.from(Wallpapers.model.entries, e => e.relativePath));
+        return root.collection.filter(c => !c.offered || !c.own.some(p => own.has(p)));
+    }
+    readonly property var offered: root.brought.filter(e => e.offered)
+    readonly property real offeredSize: root.offered.reduce((sum, e) => sum + e.size, 0)
+    property list<string> coming: [] // paths that are being fetched
+    property bool trouble: false // the last one could not be fetched
+    property string previewFolder: systemList.text() ? `${root.systemFolder}/previews` : ""
+
+    function wallpapersOf(file: FileView): var {
+        try {
+            return JSON.parse(file.text() || "{}").wallpapers ?? [];
+        } catch (e) {
+            return [];
+        }
+    }
+
+    readonly property FileView _offeredList: FileView {
+        id: offeredList
+
+        path: Quickshell.shellPath("../modules/wallpapers/list.json")
+        blockLoading: true
+        printErrors: false
+    }
+    readonly property FileView _systemList: FileView {
+        id: systemList
+
+        path: `${root.systemFolder}/list.json`
+        blockLoading: true
+        printErrors: false
+    }
+
+    // The small picture of one that came with Muda, a still of any other
+    function thumbOf(path: string): string {
+        const one = root.collection.find(c => c.path === path);
+        if (!one)
+            return root.stillOf(path);
+        if (root.previewFolder === "")
+            Qt.callLater(root.askPreviews);
+        return root.previewFolder !== "" ? `${root.previewFolder}/${one.preview}` : "";
+    }
+
+    function askPreviews(): void {
+        if (!previewer.running && !previewer.asked)
+            previewer.running = previewer.asked = true;
+    }
+
+    readonly property Process _previewer: Process {
+        id: previewer
+
+        property bool asked: false
+
+        command: ["python3", "-B", root.fetcher, "previews", `${Paths.cache}/muda-wallpapers`]
+        stdout: SplitParser {
+            onRead: line => root.previewFolder = line
+        }
+    }
+
+    property var toFetch: [] // [{ path, screen, wear }]
+
+    function fetch(path: string, screenName: string, wear: bool): void {
+        root.trouble = false;
+        previewer.asked = false;
+        root.toFetch = [...root.toFetch.map(f => Object.assign({}, f, { wear: f.wear && !(wear && f.screen === screenName) })).filter(f => f.path !== path), { path, screen: screenName, wear }];
+        root.coming = [...root.coming.filter(p => p !== path), path];
+        if (getter.wanted && getter.wanted.screen === screenName && wear)
+            getter.wanted = Object.assign({}, getter.wanted, { wear: getter.wanted.path === path });
+        root.fetchNext();
+    }
+
+    // For the look without a profile: puts one of `brought` on, everywhere
+    function wearBrought(path: string): void {
+        if (path.startsWith(root.offer))
+            root.fetch(path, "", true);
+        else
+            Wallpapers.setWallpaper(path);
+    }
+
+    function fetchAll(): void {
+        for (const e of root.offered)
+            if (!root.coming.includes(e.path))
+                root.fetch(e.path, "", false);
+    }
+
+    function fetchNext(): void {
+        if (getter.running || root.toFetch.length === 0)
+            return;
+        const next = root.toFetch.find(f => f.wear) ?? root.toFetch[0];
+        root.toFetch = root.toFetch.filter(f => f !== next);
+        getter.wanted = next;
+        getter.got = null;
+        getter.command = ["python3", "-B", root.fetcher, "one", root.folder, next.path.slice(root.offer.length)];
+        getter.running = true;
+    }
+
+    readonly property Process _getter: Process {
+        id: getter
+
+        property var wanted: null
+        property var got: null
+
+        stdout: SplitParser {
+            onRead: line => getter.got = JSON.parse(line)
+        }
+        onExited: {
+            const wanted = getter.wanted, got = getter.got;
+            getter.wanted = null;
+            root.coming = root.coming.filter(p => p !== wanted.path);
+            if (got) {
+                if (got.folder)
+                    root.lookAgain();
+                if (wanted.wear)
+                    Wallpapers.setWallpaperForScreen(wanted.screen, got.path);
+            } else {
+                root.trouble = true;
+                root.toFetch = [];
+                root.coming = [];
+            }
+            root.fetchNext();
+        }
+    }
+
+    // It watches only what was there when it was told the place
+    function lookAgain(): void {
+        Wallpapers.model.path = "";
+        Wallpapers.model.path = LibConfig.wallpapersDir;
     }
 
     readonly property string folder: LibConfig.wallpapersDir
@@ -54,6 +199,13 @@ QtObject {
         else
             delete next[screenName];
         root.covers = next;
+    }
+
+    property list<string> awaited: [] // screens whose new picture is not loaded yet
+
+    function awaitPicture(screenName: string, coming: bool): void {
+        const others = root.awaited.filter(s => s !== screenName);
+        root.awaited = coming ? [...others, screenName] : others;
     }
 
     property var roomsByScreen: ({})
@@ -88,14 +240,11 @@ QtObject {
         running: [`${Paths.home}/Pictures`, Paths.pictures, Paths.location(StandardPaths.PicturesLocation)].some(p => path === `${p}/Wallpapers`)
         command: ["sh", "-c", '[ -d "$1" ] || { mkdir -p "$1" && echo made; }', "sh", path]
         stdout: SplitParser {
-            onRead: {
-                // It watches only what was there when it was told the place
-                Wallpapers.model.path = "";
-                Wallpapers.model.path = LibConfig.wallpapersDir;
-            }
+            onRead: root.lookAgain()
         }
     }
 
+    Component.onCompleted: root.syncBackendProfile()
     onActiveChanged: root.syncBackendProfile()
     onActiveProfileChanged: root.syncBackendProfile()
     onModeChanged: root.syncBackendProfile()
@@ -156,7 +305,12 @@ QtObject {
             if (item)
                 out.push(item);
         }
-        return out;
+        return [...out, ...root.searchBrought(q)];
+    }
+
+    function searchBrought(query: string): var {
+        const words = query.toLowerCase().split(/\s+/);
+        return root.brought.filter(c => words.every(w => c.relativePath.toLowerCase().includes(w)));
     }
 
     // The wallpaper of a screen (screenName) as it is seen there, and which part of it that is
@@ -176,6 +330,8 @@ QtObject {
 
     function stillOf(path: string): string {
         const p = String(path ?? "").replace(/^file:\/\//, "");
+        if (p.startsWith(root.offer))
+            return root.thumbOf(p);
         if (!root.isFilm(p))
             return p;
         const made = root.stills[p];
@@ -218,10 +374,15 @@ QtObject {
     }
 
     function fitOf(screenName: string, path: string): var {
-        return Shell.WallpaperFit.read(screenName, path);
+        return Shell.WallpaperFit.read(screenName, path) ?? root.autoFit(screenName, path);
     }
 
-    // null: the middle again
+    // What is shown while nobody has chosen; null: the middle
+    function autoFit(screenName: string, path: string): var {
+        return Shell.WallpaperFit.auto(screenName, path);
+    }
+
+    // null: as while nobody has chosen
     function setFit(screenName: string, path: string, fit: var): void {
         Shell.WallpaperFit.put(screenName, path, fit);
     }
@@ -243,6 +404,11 @@ QtObject {
         const p = String(path ?? "");
         const scr = String(screenName ?? "");
         const commitNow = doCommit !== false;
+        if (p.startsWith(root.offer)) {
+            if (commitNow)
+                root.fetch(p, scr, true);
+            return;
+        }
         if (scr !== "" && typeof Wallpapers.setWallpaperForScreen === "function")
             Wallpapers.setWallpaperForScreen(scr, p, commitNow);
         else
@@ -258,14 +424,11 @@ QtObject {
     }
 
     function setRandom(screenName: string, preferPortrait: bool, doCommit: var): void {
-        if (!root.active)
-            return;
-        const scr = String(screenName ?? "");
-        const commitNow = doCommit !== false;
-        if (scr !== "" && typeof Wallpapers.setRandomForScreen === "function")
-            Wallpapers.setRandomForScreen(scr, Boolean(preferPortrait), commitNow);
-        else
-            Wallpapers.setRandom(commitNow);
+        const all = root.entries.filter(e => !e.offered);
+        const upright = preferPortrait ? all.filter(e => e.orientation === "portrait") : [];
+        const pool = upright.length > 0 ? upright : all;
+        if (pool.length > 0)
+            root.setWallpaper(pool[Math.floor(Math.random() * pool.length)].path, screenName, doCommit);
     }
 
     function commit(): void {

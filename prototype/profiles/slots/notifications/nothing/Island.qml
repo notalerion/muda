@@ -64,7 +64,7 @@ PanelWindow {
     anchors.top: true
     margins.top: Theme.barAt === "top" ? Math.ceil(78 * root.s) : 0
     implicitWidth: Math.ceil(640 * root.s)
-    implicitHeight: Math.ceil((24 + root.most * 132) * root.s)
+    implicitHeight: Math.ceil((24 + root.most * 172) * root.s)
     mask: Region { item: col }
     WlrLayershell.namespace: "muda-proto-notifications-nothing"
     WlrLayershell.layer: WlrLayer.Overlay
@@ -138,6 +138,10 @@ PanelWindow {
         readonly property var latest: root.notes[drop.key] ?? null
         readonly property bool critical: Number(drop.note?.urgency ?? 1) === 2
         readonly property bool acts: Array.from(drop.note?.actions ?? []).some(a => a.identifier === "default")
+        readonly property var choices: {
+            const all = Array.from(drop.note?.actions ?? []).filter(a => a.text);
+            return all.some(a => a.identifier !== "default") ? all.slice(0, 3) : [];
+        }
 
         property real p: 0
         readonly property real fall: drop.phase(0, 0.3)
@@ -175,6 +179,19 @@ PanelWindow {
             clip: true
             color: Theme.surf("island")
             border { width: 1; color: drop.critical ? Theme.red : Theme.fg }
+
+            MouseArea {
+                anchors.fill: parent
+                acceptedButtons: Qt.LeftButton | Qt.RightButton
+                cursorShape: Qt.PointingHandCursor
+                enabled: !drop.leaving
+                onClicked: mouse => {
+                    const service = root.services.notifications;
+                    if (mouse.button === Qt.LeftButton && drop.acts)
+                        service.invokeAction(drop.key, "default");
+                    service.dismissPopup(drop.key);
+                }
+            }
 
             Item {
                 anchors.centerIn: parent
@@ -244,6 +261,49 @@ PanelWindow {
                         font { family: Theme.ui; pixelSize: 14 }
                         color: Theme.grey
                     }
+
+                    Row {
+                        visible: drop.choices.length > 0
+                        topPadding: 10
+                        spacing: 8
+
+                        Repeater {
+                            model: drop.choices
+
+                            Rectangle {
+                                id: choice
+
+                                required property var modelData
+
+                                width: name.implicitWidth + 32
+                                height: 30
+                                radius: Theme.corner(15)
+                                color: press.containsMouse ? Theme.fg : "transparent"
+                                border { width: 1; color: Theme.grey }
+
+                                Lb {
+                                    id: name
+
+                                    anchors.centerIn: parent
+                                    text: choice.modelData.text
+                                    color: press.containsMouse ? Theme.bg : Theme.fg
+                                }
+
+                                MouseArea {
+                                    id: press
+
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    enabled: !drop.leaving
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: {
+                                        root.services.notifications.invokeAction(drop.key, choice.modelData.identifier);
+                                        root.services.notifications.dismissPopup(drop.key);
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
 
                 Rectangle {
@@ -255,19 +315,6 @@ PanelWindow {
                     height: 12
                     radius: 6
                     color: Theme.accent
-                }
-            }
-
-            MouseArea {
-                anchors.fill: parent
-                acceptedButtons: Qt.LeftButton | Qt.RightButton
-                cursorShape: Qt.PointingHandCursor
-                enabled: !drop.leaving
-                onClicked: mouse => {
-                    const service = root.services.notifications;
-                    if (mouse.button === Qt.LeftButton && drop.acts)
-                        service.invokeAction(drop.key, "default");
-                    service.dismissPopup(drop.key);
                 }
             }
         }

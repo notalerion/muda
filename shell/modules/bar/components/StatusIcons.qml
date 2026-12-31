@@ -175,6 +175,14 @@ StyledRect {
             colour: root.colour
         }
 
+        DriveStatus {
+            readonly property string name: "drives"
+
+            Layout.topMargin: root.firstPresent === -1 ? 0 : root.spacing
+            Layout.alignment: Qt.AlignHCenter
+            colour: root.colour
+        }
+
         PhoneStatus {
             readonly property string name: "phone"
 

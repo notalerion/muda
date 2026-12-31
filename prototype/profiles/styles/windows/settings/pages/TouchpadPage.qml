@@ -9,7 +9,7 @@ Page {
     readonly property var inputs: root.services?.inputs ?? null
     readonly property var v: root.inputs?.values ?? ({})
     readonly property bool there: (root.inputs?.touchpads.length ?? 0) > 0
-    readonly property var swipes: [{ text: root.tr("Switch desktops"), value: "desktops" }, { text: root.tr("Nothing"), value: "nothing" }]
+    readonly property var swipes: [{ text: root.tr("Switch programs"), value: "programs" }, { text: root.tr("Switch desktops"), value: "desktops" }, { text: root.tr("Nothing"), value: "nothing" }]
 
     Component.onCompleted: root.inputs?.look()
 

@@ -13,6 +13,7 @@ Scope {
 
     property var tr: text => text
     property bool open: false
+    property bool read: false
     // { version, wanted, done, step, answered }. wanted: by `muda install` on a new computer, or by the image.
     // answered: the pages the installer has asked already, by id; they are left out this one time
     property var stored: ({})
@@ -117,7 +118,9 @@ Scope {
             } catch (e) {}
             if (root.stored.wanted === true)
                 root.open = true;
+            root.read = true;
         }
+        onLoadFailed: root.read = true
     }
 
     IpcHandler {

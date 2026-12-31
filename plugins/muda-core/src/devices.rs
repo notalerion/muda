@@ -3,7 +3,8 @@
 //!
 //!   muda-core devices drives         JSON: { ok, drives: [{ id, name, usb, volumes: [{ device, label, fs, size, mount, locked }] }] }
 //!   muda-core devices mount DEVICE   mounts a file system for the user: { ok, path }
-//!   muda-core devices eject ID       unmounts all of a drive and switches it off: { ok, error }
+//!   muda-core devices unlock DEVICE  opens an encrypted drive, the password comes on stdin, and mounts it: { ok, path, wrong }
+//!   muda-core devices eject ID       unmounts all of a drive and switches it off: { ok, error, holders: [{ name, writes }] }
 //!   muda-core devices tree           JSON: { ok, computer, groups: [{ kind, devices: [{ name, driver, maker, place, bus }] }] }
 //!
 //! UDisks2 over D-Bus (busctl) and the udev database. It reads, mounts and unmounts; it never formats
@@ -13,22 +14,30 @@ use crate::util;
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
+use std::io::Read;
 use std::path::Path;
 use std::process::{Command, ExitCode};
 use std::time::Duration;
 
-const U: &str = "org.freedesktop.UDisks2";
+pub const U: &str = "org.freedesktop.UDisks2";
 const ROOT: &str = "/org/freedesktop/UDisks2";
-const SYSTEM: [&str; 7] = ["/", "/boot", "/boot/efi", "/efi", "/home", "/usr", "/var"];
+/// Where UDisks2 mounts for a user. What is mounted elsewhere belongs to the system or to somebody's own setup
+pub const OURS: [&str; 2] = ["/run/media/", "/media/"];
+/// A slow stick writes for a long time what a copy left in memory
+const WRITING: u64 = 3600;
 
-type Answer = Result<Value, String>;
+pub type Answer = Result<Value, String>;
 /// By path: the interfaces without their common beginning, and their properties
-type Objects = BTreeMap<String, Value>;
+pub type Objects = BTreeMap<String, Value>;
 
 fn bus(path: &str, interface: &str, method: &str, args: &[&str]) -> Answer {
+    bus_for(120, path, interface, method, args)
+}
+
+fn bus_for(seconds: u64, path: &str, interface: &str, method: &str, args: &[&str]) -> Answer {
     let mut ask = Command::new("busctl");
-    ask.args(["--json=short", "--system", "--timeout=120", "call", U, path, interface, method]).args(args);
-    let done = util::run(&mut ask, None, Duration::from_secs(150)).map_err(|e| e.to_string())?;
+    ask.args(["--json=short", "--system", &format!("--timeout={seconds}"), "call", U, path, interface, method]).args(args);
+    let done = util::run(&mut ask, None, Duration::from_secs(seconds + 30)).map_err(|e| e.to_string())?;
     if !done.status.success() {
         let said = util::text(done.stderr);
         let said = said.trim();
@@ -43,7 +52,7 @@ fn bus(path: &str, interface: &str, method: &str, args: &[&str]) -> Answer {
 }
 
 /// A path comes as numbers with a zero at the end
-fn text(value: &Value) -> String {
+pub fn text(value: &Value) -> String {
     match value {
         Value::Array(bytes) => {
             let bytes = bytes.iter().filter_map(|b| b.as_u64().map(|b| b as u8)).collect();
@@ -54,7 +63,7 @@ fn text(value: &Value) -> String {
     }
 }
 
-fn objects() -> Result<Objects, String> {
+pub fn objects() -> Result<Objects, String> {
     let mut found = bus(ROOT, "org.freedesktop.DBus.ObjectManager", "GetManagedObjects", &[])?;
     let Value::Object(all) = found[0].take() else { return Err("UDisks2 does not answer".into()) };
     let plain = |props: Value| match props {
@@ -71,11 +80,11 @@ fn objects() -> Result<Objects, String> {
         .collect())
 }
 
-fn yes(value: &Value) -> bool {
+pub fn yes(value: &Value) -> bool {
     value.as_bool() == Some(true)
 }
 
-fn mounts(block: &Value) -> Vec<String> {
+pub fn mounts(block: &Value) -> Vec<String> {
     block["Filesystem"]["MountPoints"].as_array().map(|all| all.iter().map(text).collect()).unwrap_or_default()
 }
 
@@ -90,7 +99,11 @@ fn drives(every: &Objects) -> Vec<Value> {
         let (mut volumes, mut system) = (Vec::new(), false);
         for (own, block) in every {
             let b = &block["Block"];
-            if b["Drive"].as_str() != Some(path) || yes(&b["HintIgnore"]) || (yes(&b["HintSystem"]) && !matches!(kind, "usb" | "sdio")) {
+            if b["Drive"].as_str() != Some(path) {
+                continue;
+            }
+            system |= yes(&b["HintSystem"]) || yes(&block["Swapspace"]["Active"]);
+            if yes(&b["HintIgnore"]) {
                 continue;
             }
             let mut locked = !block["Encrypted"].is_null();
@@ -103,7 +116,7 @@ fn drives(every: &Objects) -> Vec<Value> {
                 continue;
             }
             let mounts = mounts(block);
-            system |= mounts.iter().any(|m| SYSTEM.contains(&m.as_str()));
+            system |= mounts.iter().any(|m| !OURS.iter().any(|ours| m.starts_with(ours)));
             volumes.push(json!({"device": text(&b["PreferredDevice"]), "label": b["IdLabel"], "fs": b["IdType"], "size": b["Size"],
                                 "mount": mounts.first().map_or("", String::as_str), "locked": locked}));
         }
@@ -118,8 +131,55 @@ fn drives(every: &Objects) -> Vec<Value> {
     out
 }
 
-fn words(text: &str) -> String {
+pub fn words(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// The password goes through a pipe: the arguments of a program can be read by everybody
+fn unlock(device: &str, password: &[u8]) -> Answer {
+    let every = objects()?;
+    if !drives(&every).iter().any(|d| d["volumes"].as_array().is_some_and(|all| all.iter().any(|v| v["device"] == device && yes(&v["locked"])))) {
+        return Err("This drive is not there any more".into());
+    }
+    let own = every.iter().find(|(_, o)| text(&o["Block"]["PreferredDevice"]) == device).map(|(path, _)| path.clone()).unwrap_or_default();
+    let mut ask = Command::new("udisksctl");
+    ask.env("LC_ALL", "C").args(["unlock", "--block-device", device, "--key-file", "/dev/stdin"]);
+    let done = util::run(&mut ask, Some(password), Duration::from_secs(150)).map_err(|e| e.to_string())?;
+    if !done.status.success() {
+        let said = util::text(done.stderr);
+        let wrong = ["passphrase", "No key available", "Operation not permitted"].iter().any(|w| said.contains(w));
+        return Ok(json!({"ok": false, "wrong": wrong, "error": said.trim()}));
+    }
+    // What is inside is looked at only now, and that takes a moment
+    for _ in 0..50 {
+        let every = objects()?;
+        if let Some((path, _)) = every.iter().find(|(_, o)| o["Block"]["CryptoBackingDevice"] == own && o["Filesystem"].is_object()) {
+            let path = bus(path, &format!("{U}.Filesystem"), "Mount", &["a{sv}", "0"])?;
+            return Ok(json!({"ok": true, "path": path[0]}));
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    Err("There is no file system in it that can be opened".into())
+}
+
+/// The programs of this user with something open in a folder. Of others nothing can be seen
+fn holders(folder: &str) -> Vec<Value> {
+    let within = |at: &Path| at.starts_with(folder);
+    let link = |path: &Path| fs::read_link(path).is_ok_and(|to| within(&to));
+    let writable = |info: &Path| {
+        let flags = util::read(info).lines().find_map(|l| l.strip_prefix("flags:")).map(|f| u32::from_str_radix(f.trim(), 8).unwrap_or(0));
+        flags.unwrap_or(0) & 3 != 0
+    };
+    let mut found: BTreeMap<String, bool> = BTreeMap::new();
+    for process in util::sorted("/proc").into_iter().filter(|p| p.file_name().is_some_and(|n| n.to_string_lossy().bytes().all(|b| b.is_ascii_digit()))) {
+        let open: Vec<_> = util::sorted(process.join("fd")).into_iter().filter(|fd| link(fd)).collect();
+        let writes = open.iter().any(|fd| fd.file_name().is_some_and(|n| writable(&process.join("fdinfo").join(n))));
+        let mapped = || util::read(process.join("maps")).lines().any(|l| l.find('/').is_some_and(|at| within(Path::new(&l[at..]))));
+        if !open.is_empty() || link(&process.join("cwd")) || link(&process.join("root")) || mapped() {
+            *found.entry(util::read(process.join("comm")).trim().into()).or_default() |= writes;
+        }
+    }
+    found.into_iter().map(|(name, writes)| json!({"name": name, "writes": writes})).collect()
 }
 
 fn mount(device: &str) -> Answer {
@@ -140,12 +200,17 @@ fn eject(drive: &str) -> Answer {
     if !drives(&every).iter().any(|d| d["id"] == drive) {
         return Err("This drive is not there any more".into());
     }
-    let call = |path: &str, part: &str, method: &str| bus(path, &format!("{U}.{part}"), method, &["a{sv}", "0"]);
+    let call = |path: &str, part: &str, method: &str| bus_for(WRITING, path, &format!("{U}.{part}"), method, &["a{sv}", "0"]);
     for (path, parts) in every.iter().filter(|(_, parts)| parts["Block"].is_object()) {
         let own = &parts["Block"];
         let behind = own["CryptoBackingDevice"].as_str().and_then(|b| every.get(b)).map_or(own, |b| &b["Block"]);
-        if behind["Drive"] == drive && !mounts(parts).is_empty() {
-            call(path, "Filesystem", "Unmount")?;
+        if behind["Drive"] != drive {
+            continue;
+        }
+        for folder in mounts(parts) {
+            if let Err(error) = call(path, "Filesystem", "Unmount") {
+                return Ok(json!({"ok": false, "error": error, "holders": holders(&folder)}));
+            }
         }
     }
     for (path, parts) in &every {
@@ -321,9 +386,13 @@ pub fn main(args: &[String]) -> ExitCode {
     let said = match args[..] {
         ["drives"] => objects().map(|every| json!({"ok": true, "drives": drives(&every)})),
         ["mount", device] => mount(device),
+        ["unlock", device] => {
+            let mut password = Vec::new();
+            std::io::stdin().read_to_end(&mut password).map_err(|e| e.to_string()).and_then(|_| unlock(device, &password))
+        }
         ["eject", drive] => eject(drive),
         ["tree"] => tree(),
-        _ => Err("usage: muda-core devices drives | mount DEVICE | eject ID | tree".into()),
+        _ => Err("usage: muda-core devices drives | mount DEVICE | unlock DEVICE | eject ID | tree".into()),
     };
     println!("{}", said.unwrap_or_else(|error| json!({"ok": false, "error": error})));
     ExitCode::SUCCESS

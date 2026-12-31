@@ -1,0 +1,26 @@
+{
+  "number": 1,
+  "points": [
+    {
+      "icon": "update",
+      "title": "Updates of Muda get much faster",
+      "text": "The next one still takes its time. After that, only what changed is built.",
+      "button": "Open updates",
+      "open": "page:updates"
+    },
+    {
+      "icon": "volume_up",
+      "title": "Your computer has sounds now",
+      "text": "For notifications, the charger, drives and more, in each style its own. Turn off what you do not want to hear.",
+      "button": "Open sound",
+      "open": "page:audio"
+    },
+    {
+      "icon": "swipe",
+      "title": "Swipes on the touchpad go with the style",
+      "text": "In the styles windows and nothing, three fingers up show all windows and three fingers down the desktop.",
+      "button": "Open swipes",
+      "open": "page:touch"
+    }
+  ]
+}

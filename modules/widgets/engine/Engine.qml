@@ -15,8 +15,10 @@ Scope {
     // Colours of Caelestia's own look; null: the ones of the prototype
     property var palette: null
     property bool locked: false
-    // Backup power: nothing on the desktop moves or asks
+    // Energy saver: nothing on the desktop moves or asks; with glances for two seconds of each minute
     property bool still: false
+    property bool glances: false
+    property bool glance: false
 
     readonly property string home: Quickshell.env("HOME")
     readonly property string folder: Qt.resolvedUrl("..").toString().replace(/^file:\/\//, "").replace(/\/$/, "")
@@ -164,21 +166,35 @@ Scope {
     }
 
     // Ready-made desktops: widget, size, x, y, dress, zoom. A place up to 1 is a part of the free room, else pixels; less than
-    // 0 counts from the right
+    // 0 counts from the right. `upright` has the same widgets in the same order
     readonly property var layouts: [
-        { name: "Clock", items: [["bigclock", "medium", 0.5, 0.35, "bare", 2]] },
-        { name: "Corner", items: [["bigclock", "small", 40, 40, "bare", 1.5], ["weather", "small", 40, 272, "bare", 1], ["music", "small", 40, 430, "glass", 1]] },
-        { name: "Dashboard", items: [["bigclock", "small", -24, 24, "glass", 1], ["weather", "medium", -24, 182, "glass", 1], ["performance", "medium", -24, 498, "glass", 1], ["calendar", "medium", -336, 24, "glass", 1], ["todo", "medium", -336, 340, "glass", 1]] },
+        { name: "Clock", items: [["bigclock", "medium", 0.5, 0.35, "bare", 2]],
+          upright: { stage: [1080, 1920], items: [["bigclock", "medium", 0.5, 200, "bare", 2.6]] } },
+        { name: "Sky", items: [["bigclock", "small", -56, 48, "bare", 1.6]],
+          upright: { stage: [1080, 1920], items: [["bigclock", "small", 0.5, 60, "bare", 2]] } },
+        { name: "Corner", items: [["bigclock", "small", 40, 40, "bare", 1.5], ["weather", "small", 40, 272, "bare", 1], ["music", "small", 40, 430, "glass", 1]],
+          upright: { stage: [1080, 1920], items: [["bigclock", "small", 100, 60, "bare", 2], ["weather", "small", 100, 376, "bare", 1.5], ["music", "small", 100, 619, "glass", 1.5]] } },
+        { name: "Dashboard", items: [["bigclock", "small", -24, 24, "glass", 1], ["weather", "medium", -24, 182, "glass", 1], ["performance", "medium", -24, 498, "glass", 1], ["calendar", "medium", -336, 24, "glass", 1], ["todo", "medium", -336, 340, "glass", 1]],
+          upright: { stage: [1080, 1920], items: [["bigclock", "small", 0.5, 120, "glass", 1.8], ["weather", "medium", 108, 430, "glass", 1.4], ["performance", "medium", 108, 880, "glass", 1.4], ["calendar", "medium", -108, 430, "glass", 1.4], ["todo", "medium", -108, 880, "glass", 1.4]] } },
         // Free ones: the same in every style
-        { name: "Horizon", items: [["horizon", "", 0.5, 0.36, "bare", 1.2], ["bars", "", 0.5, 1, "bare", 1]] },
-        { name: "Elegance", items: [["elegance", "", 60, 60, "bare", 1.2], ["playing", "", 60, 1, "bare", 0.9], ["rings", "", -60, 1, "bare", 0.9]] },
-        { name: "Blocks", items: [["blockclock", "", 0.5, 0.08, "bare", 1], ["blockhud", "", 0.5, 1, "bare", 1], ["blockweather", "", -32, 32, "bare", 1], ["blockbars", "", -32, 216, "bare", 0.67], ["blockmusic", "", -32, 356, "bare", 0.67]] },
-        { name: "Night city", items: [["cyberclock", "", 48, 48, "bare", 1.2], ["cyberstats", "", -48, 48, "bare", 1], ["cybermusic", "", 48, -32, "bare", 1.1], ["cyberweather", "", -48, -32, "bare", 1]] },
-        { name: "Hextech", items: [["hexclock", "", 0.5, 0.1, "bare", 1.3], ["hexstats", "", -40, 1, "bare", 1.1], ["hexmusic", "", 40, 1, "bare", 1.1]] },
-        { name: "Undercity", items: [["undercity", "", 48, 48, "bare", 1.3], ["visualizer", "", 0.5, 1, "bare", 0.9]] },
-        { name: "Flip clock", items: [["flipclock", "", 0.5, 0.3, "bare", 1.5], ["visualizer", "", 0.5, 1, "bare", 0.9]] },
-        { name: "Reactor", items: [["reactor", "", -64, 0.4, "bare", 1.4], ["horizon", "", 64, 64, "bare", 0.8], ["playing", "", 64, -32, "bare", 0.8]] },
-        { name: "Phantom", items: [["phantom", "", 40, 40, "bare", 1.4], ["visualizer", "", 40, 1, "bare", 0.8]] },
+        { name: "Horizon", items: [["horizon", "", 0.5, 0.36, "bare", 1.2], ["bars", "", 0.5, 1, "bare", 1]],
+          upright: { stage: [1080, 1920], items: [["horizon", "", 0.5, 380, "bare", 1.1], ["bars", "", 0.5, 1560, "bare", 1.25]] } },
+        { name: "Elegance", items: [["elegance", "", 60, 60, "bare", 1.2], ["playing", "", 60, 1, "bare", 0.9], ["rings", "", -60, 1, "bare", 0.9]],
+          upright: { stage: [1080, 1920], items: [["elegance", "", 0.5, 180, "bare", 1.8], ["playing", "", 0.5, 1560, "bare", 1.2], ["rings", "", 0.5, 1230, "bare", 1.55]] } },
+        { name: "Blocks", items: [["blockclock", "", 0.5, 0.08, "bare", 1], ["blockhud", "", 0.5, 1, "bare", 1], ["blockweather", "", -32, 32, "bare", 1], ["blockbars", "", -32, 216, "bare", 0.67], ["blockmusic", "", -32, 356, "bare", 0.67]],
+          upright: { stage: [1080, 1920], items: [["blockclock", "", 0.5, 140, "bare", 1.5], ["blockhud", "", 0.5, 1580, "bare", 1.5], ["blockweather", "", 0.5, 480, "bare", 1.5], ["blockbars", "", 0.5, 1090, "bare", 1.5], ["blockmusic", "", 0.5, 1390, "bare", 1.5]] } },
+        { name: "Night city", items: [["cyberclock", "", 48, 48, "bare", 1.2], ["cyberstats", "", -48, 48, "bare", 1], ["cybermusic", "", 48, -32, "bare", 1.1], ["cyberweather", "", -48, -32, "bare", 1]],
+          upright: { stage: [1080, 1920], items: [["cyberclock", "", 0.5, 140, "bare", 2], ["cyberstats", "", -110, 500, "bare", 1.25], ["cybermusic", "", 0.5, 1540, "bare", 1.87], ["cyberweather", "", 110, 500, "bare", 1.25]] } },
+        { name: "Hextech", items: [["hexclock", "", 0.5, 0.1, "bare", 1.3], ["hexstats", "", -40, 1, "bare", 1.1], ["hexmusic", "", 40, 1, "bare", 1.1]],
+          upright: { stage: [1080, 1920], items: [["hexclock", "", 0.5, 140, "bare", 1.5], ["hexstats", "", 0.5, 1130, "bare", 1.9], ["hexmusic", "", 0.5, 1540, "bare", 1.6]] } },
+        { name: "Undercity", items: [["undercity", "", 48, 48, "bare", 1.3], ["visualizer", "", 0.5, 1, "bare", 0.9]],
+          upright: { stage: [1080, 1920], items: [["undercity", "", 0.5, 160, "bare", 1.65], ["visualizer", "", 0.5, 1480, "bare", 1.2]] } },
+        { name: "Flip clock", items: [["flipclock", "", 0.5, 0.3, "bare", 1.5], ["visualizer", "", 0.5, 1, "bare", 0.9]],
+          upright: { stage: [1080, 1920], items: [["flipclock", "", 0.5, 300, "bare", 2.2], ["visualizer", "", 0.5, 1480, "bare", 1.2]] } },
+        { name: "Reactor", items: [["reactor", "", -64, 0.4, "bare", 1.4], ["horizon", "", 64, 64, "bare", 0.8], ["playing", "", 64, -32, "bare", 0.8]],
+          upright: { stage: [1080, 1920], items: [["reactor", "", 0.5, 620, "bare", 2], ["horizon", "", 0.5, 160, "bare", 1.1], ["playing", "", 0.5, 1560, "bare", 1.4]] } },
+        { name: "Phantom", items: [["phantom", "", 40, 40, "bare", 1.4], ["visualizer", "", 40, 1, "bare", 0.8]],
+          upright: { stage: [1080, 1920], items: [["phantom", "", 0.5, 160, "bare", 2], ["visualizer", "", 0.5, 1480, "bare", 1.2]] } },
         // The home of glyph-rice, in pixels of a screen of the size in `stage`; larger or smaller with the screen
         { name: "Dots", stage: [1920, 1080], items: [["dotclock", "", 182, 150, "bare", 1], ["dothello", "", 188, 560, "bare", 1],
             ["dotweather", "", -560, 150, "bare", 1], ["dotdate", "", -320, 150, "bare", 1], ["dotring", "", -80, 150, "bare", 1],
@@ -189,7 +205,8 @@ Scope {
           upright: { stage: [1080, 1920], items: [["dotclock", "", 130, 150, "bare", 1], ["dothello", "", 136, 560, "bare", 1],
             ["dotweather", "", 136, 830, "bare", 1], ["dotdate", "", 376, 830, "bare", 1], ["dotring", "", 616, 830, "bare", 1],
             ["dotmusic", "", 136, 1070, "bare", 1], ["dotsystem", "", 136, 1310, "bare", 1]] } },
-        { name: "Retro", items: [["retrowindow", "", 0.5, 0.35, "bare", 1.5]] }
+        { name: "Retro", items: [["retrowindow", "", 0.5, 0.35, "bare", 1.5]],
+          upright: { stage: [1080, 1920], items: [["retrowindow", "", 0.5, 400, "bare", 2.5]] } }
     ]
 
     // Pixel art grows by whole pixels
@@ -214,8 +231,12 @@ Scope {
         const plan = root.planFor(layout, room);
         if (plan.stage) {
             const s = Math.min(room.width / plan.stage[0], room.height / plan.stage[1]);
-            return plan.items.map(([id, size, x, y, dress, zoom]) => ({ id, size, dress, zoom: zoom * s,
-                x: root.at(x * s, room.width, root.measure(id, size).width * zoom * s), y: root.at(y * s, room.height, root.measure(id, size).height * zoom * s) }));
+            const part = place => place > 0 && place <= 1 ? place : place * s;
+            return plan.items.map(([id, size, x, y, dress, zoom]) => {
+                const own = root.measure(id, size);
+                const z = root.info(id)?.grid ? root.fit(root.info(id), zoom * s) : zoom * s;
+                return { id, size, dress, zoom: z, x: root.at(part(x), room.width, own.width * z), y: root.at(part(y), room.height, own.height * z) };
+            });
         }
         return plan.items.map(([id, size, x, y, dress, zoom]) => {
             const own = root.measure(id, size);
@@ -225,7 +246,7 @@ Scope {
     }
 
     // `of`: the style that brought it by itself; the first setup of another style begins without it
-    function lay(name: string, screen: var, of: string): void {
+    function lay(name: string, screen: var, of: var): void {
         const layout = root.layouts.find(l => l.name === name);
         if (!layout || !screen)
             return;
@@ -233,7 +254,8 @@ Scope {
         root.spread(layout, Qt.size(screen.width, screen.height)).forEach((i, n) => root.addToDesktop(i.id, i.size, screen.name, Object.assign(i, { of, plan: [name, n] })));
     }
 
-    // --- Another size of the screen: `room` [width, height] a place was chosen for, `home` that place while it is another one ---
+    // --- Another size of the screen: `room` [width, height] a place was chosen for, `home` that place while it is another one,
+    // `places` { upright, wide } the last one chosen by hand on a screen of each shape ---
 
     readonly property var rooms: {
         const out = {};
@@ -247,6 +269,14 @@ Scope {
     onReadyChanged: turned.restart()
 
     Timer {
+        interval: root.glance ? 2000 : 58000
+        repeat: true
+        running: root.still && root.glances
+        onTriggered: root.glance = !root.glance
+        onRunningChanged: root.glance = false
+    }
+
+    Timer {
         id: turned
 
         interval: 200
@@ -256,6 +286,15 @@ Scope {
     function planned(plan: var, room: var): var {
         const layout = root.layouts.find(l => l.name === plan?.[0]);
         return layout ? root.spread(layout, Qt.size(room[0], room[1]))[plan[1]] ?? null : null;
+    }
+
+    function shape(room: var): string {
+        return room[1] > room[0] ? "upright" : "wide";
+    }
+
+    function scaled(place: var, room: var): var {
+        const s = Math.min(room[0] / place.room[0], room[1] / place.room[1]);
+        return { x: Math.round(place.x * s), y: Math.round(place.y * s), zoom: place.zoom * s };
     }
 
     function fitted(d: var, untouched: bool): var {
@@ -270,8 +309,10 @@ Scope {
         }
         if (home.room.join() === room.join())
             return Object.assign({}, d, home, { home: undefined });
-        const s = Math.min(room[0] / home.room[0], room[1] / home.room[1]);
-        const to = (untouched ? root.planned(d.plan, room) : null) ?? { x: Math.round(home.x * s), y: Math.round(home.y * s), zoom: home.zoom * s };
+        const own = d.places?.[root.shape(room)];
+        if (own)
+            return Object.assign({}, d, root.scaled(own, room), { room, home: own.room.join() === room.join() ? undefined : own });
+        const to = (untouched ? root.planned(d.plan, room) : null) ?? root.scaled(home, room);
         return Object.assign({}, d, { x: to.x, y: to.y, zoom: to.zoom, room, home });
     }
 
@@ -295,7 +336,12 @@ Scope {
     }
 
     function settled(desktop: var): var {
-        return Object.assign(desktop, { room: root.rooms[desktop.screen], home: undefined, plan: undefined });
+        const room = root.rooms[desktop.screen];
+        const places = Object.assign({}, desktop.places);
+        for (const place of [desktop.home, { x: desktop.x, y: desktop.y, zoom: desktop.zoom ?? 1, room }])
+            if (place?.room)
+                places[root.shape(place.room)] = place;
+        return Object.assign(desktop, { room, places, home: undefined, plan: undefined });
     }
 
     // On the desktop only: { x, y, dress, zoom, of }
@@ -316,6 +362,12 @@ Scope {
         if (!i?.desktop)
             return;
         const desktop = Object.assign({}, i.desktop, what);
+        if ("screen" in what) {
+            const room = root.rooms[what.screen];
+            const places = root.settled(Object.assign({}, i.desktop)).places;
+            const own = room ? places[root.shape(room)] : null;
+            Object.assign(desktop, { places, home: undefined }, own ? root.scaled(own, room) : {});
+        }
         if ("zoom" in what || "screen" in what)
             root.settleAll(i.desktop.screen);
         root.change(key, { desktop: "zoom" in what || "screen" in what ? root.settled(desktop) : desktop });

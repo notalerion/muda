@@ -27,6 +27,8 @@ class Wallpapers : public QObject {
     Q_PROPERTY(QString activeProfile READ activeProfile WRITE setActiveProfile NOTIFY activeProfileChanged)
     Q_PROPERTY(QVariantMap screenWallpapers READ screenWallpapers NOTIFY screenWallpapersChanged)
 
+    Q_PROPERTY(bool newcomer READ newcomer CONSTANT)
+
     Q_PROPERTY(QList<QColor> colours READ colours NOTIFY coloursChanged)
 
     Q_PROPERTY(caelestia::shell::models::FileSystemModel* model READ model CONSTANT)
@@ -45,6 +47,8 @@ public:
     void setActiveProfile(const QString& profile);
 
     [[nodiscard]] QVariantMap screenWallpapers() const;
+
+    [[nodiscard]] bool newcomer() const;
 
     [[nodiscard]] QList<QColor> colours() const;
     [[nodiscard]] const media::Analysis& analysis() const;
@@ -94,6 +98,7 @@ private:
 
     bool m_committed = true;
     bool m_storing = false;
+    bool m_newcomer = false;
     QString m_current;
     QString m_currentCommitted;
 
@@ -111,6 +116,7 @@ private:
 
     [[nodiscard]] static QString profileKey(const QString& profile);
     [[nodiscard]] static QString mudaWallpapersStatePath();
+    [[nodiscard]] static bool nothingYet();
 
     [[nodiscard]] QString styleDefault(const QString& key) const;
     [[nodiscard]] QString ownPicture(const QString& key) const;

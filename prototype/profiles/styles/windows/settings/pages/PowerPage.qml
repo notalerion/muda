@@ -268,11 +268,11 @@ Page {
 
     Expander {
         page: root
-        visible: root.battery && Boolean(root.power?.hasProfiles)
+        visible: root.battery
         icon: "battery_saver"
         title: root.tr("Energy saver")
         sub: root.tr("Reduce power consumption and increase battery life")
-        value: root.power?.profile === "power-saver" ? root.tr("On") : root.tr("Off")
+        value: root.power?.saver ? root.tr("On") : root.tr("Off")
 
         InnerCombo {
             page: root
@@ -282,7 +282,7 @@ Page {
             choices: [
                 { text: root.tr("Never"), value: 0 },
                 ...[10, 20, 30, 40, 50].map(n => ({ text: n + "%", value: n })),
-                { text: root.tr("Always"), value: 100 }
+                { text: root.tr("When unplugged"), value: 100 }
             ]
             onPicked: v => root.power.setSaverBelow(v)
         }

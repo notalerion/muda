@@ -7,6 +7,7 @@ import Caelestia.I18n
 import Caelestia.Models
 import Caelestia.Scheme
 import Caelestia.Services
+import Caelestia.State
 import qs.services as Live
 import qs.components.filedialog
 import qs.utils
@@ -77,6 +78,7 @@ Scope {
     readonly property alias inputs: inputsService
     readonly property alias storage: storageService
     readonly property alias sound: soundService
+    readonly property alias sounds: soundsService
     readonly property alias equaliser: equaliserService
     readonly property alias disks: disksService
     readonly property alias care: careService
@@ -91,6 +93,7 @@ Scope {
     readonly property alias setups: setupsService
     readonly property alias search: searchService
     readonly property alias firstStart: firstStartService
+    readonly property alias whatsNew: whatsNewService
     readonly property alias openAgain: openAgainService
     readonly property alias touch: touchService
     readonly property alias games: gamesService
@@ -192,6 +195,7 @@ Scope {
         id: wmService
 
         active: root.active
+        listed: taskbarService.get("programs")
         appsHost: appsService
         barBlur: taskbarService.blur
     }
@@ -227,6 +231,7 @@ Scope {
         id: displaysService
 
         free: systemService.displayMode === "extend"
+        slowed: Live.Saver.before?.rate ?? null
     }
 
     // Every style, also without a profile
@@ -234,6 +239,19 @@ Scope {
         id: firstStartService
 
         tr: Tr.tr
+    }
+
+    WhatsNewService {
+        id: whatsNewService
+
+        firstStart: firstStartService
+        locked: SessionManager.locked
+        occupied: () => notificationsService.dnd || Live.Notifs.hasFullscreen()
+        ways: ({
+                page: name => sessionService.openSettings(name),
+                program: role => sessionService.execApp(role),
+                report: () => diagnosticsService.ask()
+            })
     }
 
     OpenAgainService {
@@ -248,6 +266,8 @@ Scope {
 
     TouchService {
         id: touchService
+
+        usual: root.tokens?.swipes ?? ({})
     }
 
     GamesService {
@@ -337,6 +357,7 @@ Scope {
         displays: displaysService
         wm: wmService
         wallpaper: wallpaperService
+        apps: appsService
         onChanged: root.saveTaskbar()
     }
 
@@ -364,6 +385,7 @@ Scope {
         id: captureService
 
         styled: root.active
+        onPictured: soundsService.play("picture")
     }
 
     WeatherService {
@@ -375,8 +397,8 @@ Scope {
     FilesService {
         id: filesService
 
-        style: root.active ? profileService.name : ""
-        usual: root.tokens?.desktop ?? ({})
+        style: root.active ? profileService.name : "default"
+        usual: root.active ? root.tokens?.desktop ?? ({}) : { showIcons: false }
     }
 
     ClipboardService {
@@ -413,8 +435,28 @@ Scope {
         id: shortcutsService
     }
 
+    SoundsService {
+        id: soundsService
+
+        tr: Tr.tr
+        sets: root.tokens?.sounds ?? ["ocean"]
+        folder: Quickshell.shellPath("assets/sounds")
+        hasOutput: Boolean(Live.Audio.sink)
+        quiet: () => PersistentState.doNotDisturb || Live.Notifs.hasFullscreen() || privacyService.using.some(u => u.kind === "microphone")
+    }
+
+    Connections {
+        target: Live.Sounds
+
+        function onHappened(event: string): void {
+            soundsService.play(event);
+        }
+    }
+
     DevicesService {
         id: devicesService
+
+        onChanged: added => soundsService.play(added ? "added" : "removed")
 
         locked: SessionManager.locked
         tr: Tr.tr
@@ -427,6 +469,8 @@ Scope {
 
     InputsService {
         id: inputsService
+
+        swipes: touchService.swipes
     }
 
     DeviceKeysService {
@@ -469,7 +513,8 @@ Scope {
         services: root
         palette: Colours.palette
         locked: SessionManager.locked
-        still: Live.Reserve.on
+        still: Live.Saver.on
+        glances: !Live.Reserve.on
     }
 
     // Every style, also without a profile: what the user arranged, by name
@@ -478,7 +523,7 @@ Scope {
 
         services: root
         style: root.active ? profileService.name || "default" : "default"
-        layout: String(root.tokens?.desktopWidgets ?? "")
+        layout: String(root.tokens?.desktopWidgets ?? (Wallpapers.newcomer ? root.tokens?.firstWidgets : "") ?? "")
         tr: Tr.tr
         themes: () => styles.profiles
     }
@@ -514,6 +559,9 @@ Scope {
         tr: Tr.tr
         style: root.active ? profileService.name : "default"
         collects: true
+        firstStart: firstStartService
+        locked: SessionManager.locked
+        occupied: () => whatsNewService.open || whatsNewService.unseen || notificationsService.dnd || Live.Notifs.hasFullscreen()
     }
 
     SoundService {

@@ -25,6 +25,13 @@ BarButton {
         ? root.services.i18n.tr("Muted")
         : `${Math.round(Number(root.services.audio.volume ?? 0) * 100)}%`
 
+    readonly property string batteryLeft: {
+        const minutes = Math.round(Number(root.services.power.secondsLeft ?? 0) / 60);
+        if (root.services.power.charging)
+            return ` (${root.services.i18n.tr("Charging")})`;
+        return minutes > 0 ? ` · ${root.services.i18n.tr("%1 left").arg(root.services.power.shortTime(minutes))}` : "";
+    }
+
     // Backup power: { on, shortText, leftText, urgent, ending, togglePanel }, null without a battery
     readonly property var reserve: root.services.power.reserve ?? null
     readonly property bool backup: Boolean(root.reserve?.on)
@@ -98,7 +105,7 @@ BarButton {
                 onPressed: event => event.accepted = root.backup && event.button === Qt.LeftButton
                 onClicked: root.reserve.togglePanel(root.screenName, root.barAtBottom ? "bottom" : "top")
                 iconItem: Item {
-                    readonly property string glyph: Glyphs.battery(Number(root.services.power.batteryPercent ?? 0), Boolean(root.services.power.charging), String(root.services.power.profile) === "power-saver")
+                    readonly property string glyph: Glyphs.battery(Number(root.services.power.batteryPercent ?? 0), Boolean(root.services.power.charging), root.services.power.saver || String(root.services.power.profile) === "power-saver")
 
                     anchors.verticalCenter: parent?.verticalCenter
                     x: 2
@@ -191,6 +198,6 @@ BarButton {
     BarToolTip {
         barAtBottom: root.barAtBottom
         extraVisibleCondition: root.shouldShowTooltip && !contextMenu.active && batteryHoverArea.containsMouse && Boolean(root.services.power.hasBattery) && !root.reserve?.panel
-        text: root.backup ? `${root.services.i18n.tr("Backup power")}: ${root.reserve.leftText}` : `${root.services.i18n.tr("Battery")}: ${Math.round(Number(root.services.power.batteryPercent ?? 0))}%${root.services.power.charging ? " (" + root.services.i18n.tr("Charging") + ")" : ""}`
+        text: root.backup ? `${root.services.i18n.tr("Backup power")}: ${root.reserve.leftText}` : `${root.services.i18n.tr("Battery")}: ${Math.round(Number(root.services.power.batteryPercent ?? 0))}%${root.batteryLeft}`
     }
 }

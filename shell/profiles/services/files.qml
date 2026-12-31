@@ -357,6 +357,22 @@ Scope {
         root._enqueue("save-layout", ["save-layout", payload], null);
     }
 
+    // Known from the start, without the helper: whoever saves one choice saves all of them
+    property bool layoutRead: false
+
+    FileView {
+        path: `${Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state"}/muda/desktop-layout.json`
+        printErrors: false
+        onLoaded: {
+            try {
+                if (!root.layoutRead)
+                    root._applyLayout(JSON.parse(text()));
+            } catch (e) {}
+            root.layoutRead = true;
+        }
+        onLoadFailed: root.layoutRead = true
+    }
+
     function refresh(): void {
         root._enqueue("list", ["list"], null);
     }
@@ -535,6 +551,8 @@ Scope {
 
     // screen: key of the screen it was chosen on; counts only while each has its own view
     function setViewOption(key: string, value: var, screen = ""): void {
+        if (!root.layoutRead)
+            return;
         if (key === "iconSize" && ["small", "medium", "large"].includes(value))
             root._setView(screen, { iconSize: value });
         else if (key === "showIcons" && root.ownShowIcons)

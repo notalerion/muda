@@ -41,6 +41,8 @@ Item {
     readonly property string programsText: root.service.error || (root.service.installing ? root.service.progress || Tr.tr("Installing...") : root.service.installed ? Tr.tr("Installed") : "")
 
     function next(): void {
+        if (root.step.id === "privacy")
+            root.all.diagnostics.heardAlone();
         if (root.installs)
             root.service.install();
         root.go(1);
@@ -1027,6 +1029,7 @@ Item {
 
             spacing: 8
             Component.onCompleted: {
+                root.all.diagnostics.loadAlone();
                 page.privacy.loadRecent();
                 page.privacy.loadAccess();
             }
@@ -1057,12 +1060,19 @@ Item {
                     onClicked: page.set(modelData.id)
                 }
             }
+            LookRow {
+                width: parent.width
+                toggle: true
+                title: root.all.diagnostics.aloneTitle
+                chosen: root.all.diagnostics.sendsAlone
+                onClicked: root.all.diagnostics.setSendsAlone(!root.all.diagnostics.sendsAlone)
+            }
             LookText {
                 width: parent.width
                 topPadding: 8
                 soft: true
                 font.pixelSize: 12
-                text: Tr.tr("Muda itself sends nothing about you to anybody, whatever you choose.")
+                text: root.all.diagnostics.aloneText
             }
         }
     }

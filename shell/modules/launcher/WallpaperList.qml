@@ -6,6 +6,7 @@ import Caelestia.Config
 import Caelestia.Scheme
 import qs.components.controls
 import qs.modules.launcher.items
+import qs.modules.nexus
 import qs.modules.launcher.services
 
 PathView {
@@ -53,7 +54,7 @@ PathView {
 
         readonly property string search: root.search.text.split(" ").slice(1).join(" ")
 
-        values: WallpaperSearch.query(search)
+        values: [...WallpaperSearch.query(search), ...(SettingsKit.services?.wallpaper?.searchBrought(search) ?? []).filter(w => !w.offered)]
         onValuesChanged: {
             // A file that comes or goes leaves the choice where it is
             const kept = search === root.searched ? root.chosen : "";
@@ -63,7 +64,7 @@ PathView {
         }
     }
 
-    Component.onCompleted: currentIndex = Wallpapers.model.entries.findIndex(w => w.path === Wallpapers.currentCommitted)
+    Component.onCompleted: currentIndex = scriptModel.values.findIndex(w => w.path === Wallpapers.currentCommitted)
     Component.onDestruction: {
         Wallpapers.reset();
         Colours.reset();

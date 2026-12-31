@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick.Layouts
 import Caelestia.Config
 import Caelestia.I18n
+import qs.modules.nexus
 import qs.modules.nexus.common
 
 PageBase {
@@ -89,6 +90,15 @@ PageBase {
             text: Tr.tr("Clock")
             subtext: Tr.tr("Date, icon, background")
             onClicked: root.nState.openSubPage(11)
+        }
+
+        ToggleRow {
+            first: true
+            last: true
+            text: Tr.tr("Running programs")
+            subtext: Tr.tr("Show them in the bar; point at one to see its windows")
+            checked: Boolean(SettingsKit.services?.taskbar.get("programs"))
+            onToggled: SettingsKit.services.taskbar.set("programs", checked)
         }
 
         // Scroll actions

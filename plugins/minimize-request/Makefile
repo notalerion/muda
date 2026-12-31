@@ -1,7 +1,7 @@
 # Hyprland plugin: turn application minimize requests into window.minimize.
 # Build against the installed Hyprland headers with the matching C++ compiler.
 CXX      ?= g++
-CXXFLAGS += -shared -fPIC -fno-gnu-unique -O2 -g -std=c++26 -Wall -Wextra -Wno-unused-parameter
+CXXFLAGS += -shared -fPIC -fno-gnu-unique -O2 -g -ffile-prefix-map=$(CURDIR)=. -std=c++26 -Wall -Wextra -Wno-unused-parameter
 CXXFLAGS += $(shell pkg-config --cflags hyprland)
 OUT      := minimize-request.so
 STAMP    := minimize-request.built-for

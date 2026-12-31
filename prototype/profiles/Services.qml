@@ -55,6 +55,7 @@ Scope {
     readonly property alias inputs: inputsService
     readonly property alias storage: storageService
     readonly property alias sound: soundService
+    readonly property alias sounds: soundsService
     readonly property alias equaliser: equaliserService
     readonly property alias disks: disksService
     readonly property alias care: careService
@@ -84,7 +85,7 @@ Scope {
     SystemService { id: systemService }
     TrayService { id: trayService }
     DisplaysService { id: displaysService }
-    TaskbarService { id: taskbarService; displays: displaysService }
+    TaskbarService { id: taskbarService; displays: displaysService; wm: wmService; apps: appsService }
     PolkitService { id: polkitService }
     WallpaperService { id: wallpaperService; activeProfile: profileService.name }
     I18nService { id: i18nService }
@@ -122,6 +123,7 @@ Scope {
     CareService { id: careService; storage: storageService }
     DiagnosticsService { id: diagnosticsService; style: profileService.name }
     SoundService { id: soundService; audio: audioService }
+    SoundsService { id: soundsService }
     EqualiserService { id: equaliserService }
     GamepadsService { id: gamepadsService }
     KnownService { id: knownService; displays: displaysService; system: systemService; taskbar: taskbarService; wallpaper: wallpaperService; inputs: inputsService }

@@ -4,7 +4,7 @@
 |---|---|
 | `phone.py` | Speaks with kdeconnectd over D-Bus: state as JSON lines (`watch`), one command per call. Also webcam (scrcpy) and Bluetooth (obexd) |
 | `nearby.py` | LocalSend 2.2 with the standard library and `openssl`: finds, asks, receives, sends. Wishes on stdin, events on stdout |
-| `menu` | "Send nearby" in the menu of KDE's file manager: `on`, `off`, `status` |
+| `menu` | "Send to…" in the menu of KDE's file manager: `on` (until the user takes it out), `off`, `status` |
 | `profiles/services/near.qml` | Starts both only when needed; the styles draw |
 
 - `nearby.py` runs while this computer is visible or the window to send is open. Key, certificate and known devices: `~/.local/state/muda/near/`, readable by the user only.

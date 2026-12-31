@@ -165,7 +165,7 @@ Page {
         page: root
         icon: "folder_copy"
         title: root.tr("In the menu of files")
-        sub: root.tr("“Send nearby” by right click in File Explorer")
+        sub: root.tr("“Send to…” by right click in File Explorer")
         on: Boolean(root.near?.menu)
         onMoved: v => root.near.setMenu(v)
     }

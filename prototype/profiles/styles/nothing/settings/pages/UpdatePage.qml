@@ -70,7 +70,7 @@ Column {
 
             Text {
                 width: parent.width
-                text: root.updates?.running ? root.updates.progress >= 0 ? `${Math.round(root.updates.progress * 100)}%` : "..." : root.updates?.looking ? "..." : root.level === "restart" ? root.tr("Restart") : root.bad ? "!" : String(root.updates?.count ?? 0)
+                text: root.updates?.running ? root.updates.progress >= 0 ? `${Math.round(root.updates.progress * 100)}%` : "..." : root.updates?.looking || root.level === "building" ? "..." : root.level === "restart" ? root.tr("Restart") : root.bad ? "!" : String(root.updates?.count ?? 0)
                 color: (root.bad ? root.kit?.danger : root.kit?.fg) ?? "#f2f2f2"
                 font {
                     family: root.kit?.dotFont ?? "Doto"
@@ -399,6 +399,13 @@ Column {
         Words {
             kit: root.kit
             text: (root.updates?.newMuda?.notes ?? []).slice(0, 12).map(n => "• " + n).join("\n")
+        }
+        Line {
+            kit: root.kit
+            visible: Boolean(root.services?.whatsNew?.available)
+            title: root.tr("What is new")
+            sub: root.tr("In this version of Muda")
+            actions: [{ text: root.tr("Show"), run: () => root.services.whatsNew.show() }]
         }
         Toggle {
             kit: root.kit

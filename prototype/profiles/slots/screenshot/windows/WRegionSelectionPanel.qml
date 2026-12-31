@@ -176,7 +176,9 @@ Item {
         panelRoot.textArea = Qt.rect(x, y, w, h);
         const size = picture.sourceSize.width > 0 ? picture.sourceSize : Qt.size(picture.width, picture.height);
         picture.grabToImage(result => {
-            if (result.saveToFile(file))
+            const saved = result.saveToFile(file);
+            result.destroy();
+            if (saved)
                 cap.readText(file, x / panelRoot.width, y / panelRoot.height, w / panelRoot.width, h / panelRoot.height);
         }, size);
     }

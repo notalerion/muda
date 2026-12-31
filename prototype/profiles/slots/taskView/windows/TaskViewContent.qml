@@ -176,6 +176,13 @@ Rectangle {
         motion.close();
     }
 
+    function underFingers(to: var): void {
+        if (to.settle)
+            motion.settle();
+        else
+            motion.follow(to.at);
+    }
+
     function closeImmediately(): void {
         motion.reset();
         contentRoot.closeRequested();

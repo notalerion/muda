@@ -87,6 +87,7 @@ Item {
     PopoutState {
         id: popoutState
 
+        screenName: root.screen.name
         onDetachRequested: mode => root.detach(mode)
     }
 

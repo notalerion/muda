@@ -121,7 +121,7 @@ PageBase {
             last: true
             icon: "monitor_heart"
             text: Tr.tr("Diagnostics")
-            subtext: Tr.tr("Errors and performance, kept on this computer")
+            subtext: Tr.tr("Errors, performance and reports")
             onClicked: root.nState.openSubPage(4)
         }
 

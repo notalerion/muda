@@ -1,0 +1,8 @@
+[Sound Theme]
+Name=Muda Soft
+Comment=Soft tones
+Inherits=freedesktop
+Directories=stereo
+
+[stereo]
+OutputProfile=stereo

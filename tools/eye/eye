@@ -197,6 +197,7 @@ def look_faults(saw, tree, every, changed, **more):
 
 OF = ((r"prototype/profiles/(?:styles|slots/\w+)/(windows|nothing)/", None, "shell/profiles/ProfileHost.qml"),
       (r"assets/wallpapers/(windows|nothing)-", None, "shell/profiles/services/wallpaper.qml"),
+      (r"assets/wallpapers/field-", "default and windows", "shell/profiles/services/wallpaper.qml"),
       (r"share/caelestia/wallpaper\.webp", "default and windows", "shell/profiles/services/wallpaper.qml"),
       (r"/modules/bar/Bar\.qml", "default", "shell/profiles/ProfileHost.qml"),
       (r"/Muda-Nothing", "nothing", "shell/profiles/services/AppIcons.qml"),

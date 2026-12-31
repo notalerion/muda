@@ -7,6 +7,7 @@ import Caelestia.Config
 import qs.components
 import qs.services
 import qs.modules.look
+import qs.modules.nexus
 import qs.modules.bar.components
 import qs.modules.bar.popouts as BarPopouts
 import qs.modules.bar.components.workspaces
@@ -19,6 +20,7 @@ ColumnLayout {
     required property BarPopouts.Wrapper popouts
     required property bool fullscreen
     readonly property int vPadding: Tokens.padding.large
+    readonly property var programsEntry: ({ id: "programs", enabled: true })
 
     function closeTray(): void {
         if (!Config.bar.tray.compact)
@@ -51,6 +53,14 @@ ColumnLayout {
             if (icon?.name) {
                 popouts.currentName = icon.name;
                 popouts.currentCenter = Qt.binding(() => icon.mapToItem(root, 0, icon.implicitHeight / 2).y);
+                popouts.hasCurrent = true;
+            }
+        } else if (id === "programs") {
+            const signs = (ch.item as Programs).layout;
+            const sign = signs.childAt(signs.width / 2, mapToItem(signs, 0, y).y);
+            if (sign?.program) {
+                popouts.currentName = `program-${sign.modelData}`;
+                popouts.currentCenter = Qt.binding(() => sign.mapToItem(root, 0, sign.implicitHeight / 2).y);
                 popouts.hasCurrent = true;
             }
         } else if (id === "tray" && Config.bar.popouts.tray) {
@@ -161,7 +171,13 @@ ColumnLayout {
         id: repeater
 
         model: ScriptModel {
-            values: root.Config.bar.entries.values.filter(e => e.enabled)
+            values: {
+                const all = root.Config.bar.entries.values.filter(e => e.enabled);
+                if (!SettingsKit.services?.taskbar?.get("programs"))
+                    return all;
+                const at = all.findIndex(e => e.id === "workspaces");
+                return [...all.slice(0, at + 1), root.programsEntry, ...all.slice(at + 1)];
+            }
         }
 
         DelegateChooser {
@@ -188,6 +204,14 @@ ColumnLayout {
                         objectName: "taskbarWorkspaces"
                         screen: root.screen
                         fullscreen: root.fullscreen
+                    }
+                }
+            }
+            DelegateChoice {
+                roleValue: "programs"
+                delegate: EntryWrapper {
+                    Programs {
+                        screenName: root.screen.name
                     }
                 }
             }

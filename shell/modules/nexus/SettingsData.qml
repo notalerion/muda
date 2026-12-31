@@ -26,6 +26,10 @@ Singleton {
     readonly property string graphics: SysInfo.graphics
     readonly property bool showReal: SysInfo.showReal
 
+    function readSoftware(): void {
+        SysInfo.readMudaVersion();
+    }
+
     function setShowReal(on: bool): void {
         SysInfo.showReal = on;
     }
@@ -167,7 +171,7 @@ Singleton {
     readonly property string kernel: SysInfo.shownKernel
     readonly property string firmware: SysInfo.firmware
     readonly property string shellVersion: CUtils.version
-    readonly property var software: [["Caelestia", CUtils.version], ["Quickshell", CUtils.quickshellVersion], ["Qt", CUtils.qtVersion]]
+    readonly property var software: [["Muda", SysInfo.mudaVersion], ["Caelestia", CUtils.version], ["Quickshell", CUtils.quickshellVersion], ["Qt", CUtils.qtVersion]]
     readonly property string timeText: Time.format(Units.twelveHourClock ? "h:mm A" : "hh:mm")
     readonly property string dateText: Time.format("dddd, MMMM d")
     property string processor

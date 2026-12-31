@@ -23,7 +23,8 @@ StyledRect {
     readonly property var quickToggles: {
         const seenIds = new Set();
 
-        return Config.utilities.quickToggles.values.filter(item => {
+        const saver = Power.hasBattery ? [{ id: "saver", enabled: true }] : [];
+        return [...Config.utilities.quickToggles.values, ...saver].filter(item => {
             if (!item.enabled || seenIds.has(item.id))
                 return false;
 
@@ -130,6 +131,14 @@ StyledRect {
                         icon: "gamepad"
                         checked: RuntimeState.gameMode
                         onClicked: RuntimeState.gameMode = !RuntimeState.gameMode
+                    }
+                }
+                DelegateChoice {
+                    roleValue: "saver"
+                    delegate: Toggle {
+                        icon: "energy_savings_leaf"
+                        checked: Saver.on
+                        onClicked: Saver.set(!Saver.on)
                     }
                 }
                 DelegateChoice {

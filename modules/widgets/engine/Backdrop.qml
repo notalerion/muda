@@ -24,6 +24,7 @@ Variants {
         required property ShellScreen modelData
         property var draft: root.walls.fitOf(win.modelData.name, win.path) ?? ({ x: 0.5, y: 0.5, zoom: 1 })
         property bool changed: false
+        property bool chosen: true // false: back to what is shown without a choice
         readonly property var look: root.engine.look
         readonly property var picture: ground.item
         readonly property string path: win.picture?.source ?? ""
@@ -37,7 +38,14 @@ Variants {
         function change(x: real, y: real, zoom: real): void {
             const part = v => Math.max(0, Math.min(1, v));
             win.changed = true;
+            win.chosen = true;
             win.draft = { x: part(x), y: part(y), zoom: Math.max(1, Math.min(4, zoom)) };
+        }
+
+        function reset(): void {
+            const auto = root.walls.autoFit(win.modelData.name, win.path);
+            win.change(auto?.x ?? 0.5, auto?.y ?? 0.5, 1);
+            win.chosen = false;
         }
 
         // px, py: the point that stays where it is
@@ -69,8 +77,7 @@ Variants {
                 if (!win.changed || win.aspect <= 0)
                     return;
                 const d = win.draft;
-                const middle = d.x === 0.5 && d.y === 0.5 && d.zoom === 1;
-                root.walls.setFit(win.modelData.name, win.path, middle ? null : { x: d.x, y: d.y, zoom: d.zoom, aspect: win.aspect });
+                root.walls.setFit(win.modelData.name, win.path, !win.chosen ? null : { x: d.x, y: d.y, zoom: d.zoom, aspect: win.aspect });
             }
         }
 
@@ -117,7 +124,7 @@ Variants {
             }
             onPositionChanged: event => win.change(win.picture.spareX > 0 ? hand.start.x - (event.x - hand.from.x) / win.picture.spareX : 0.5, win.picture.spareY > 0 ? hand.start.y - (event.y - hand.from.y) / win.picture.spareY : 0.5, win.picture.zoom)
             onWheel: event => win.zoomAt(event.angleDelta.y > 0 ? 1.08 : 1 / 1.08, event.x, event.y)
-            onDoubleClicked: win.change(0.5, 0.5, 1)
+            onDoubleClicked: win.reset()
         }
 
         Item {
@@ -161,7 +168,7 @@ Variants {
                 Btn {
                     text: root.engine.tr("Reset")
                     flat: true
-                    onClicked: win.change(0.5, 0.5, 1)
+                    onClicked: win.reset()
                 }
 
                 Btn {

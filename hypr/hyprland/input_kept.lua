@@ -19,11 +19,6 @@ local function is_touchpad(name)
     return name:find("touchpad", 1, true) or name:find("trackpad", 1, true)
 end
 
-local swipes = {
-    desktops = function(fingers) hl.gesture({ fingers = fingers, direction = "horizontal", action = "workspace" }) end,
-    nothing = function() end,
-}
-
 function M.apply(text)
     local json = dofile(here .. "/../utils/json.lua")
     local ok, k = pcall(json.decode, text)
@@ -71,23 +66,8 @@ function M.apply(text)
         end
     end
 
-    -- Only when chosen: gestures.lua has its own
-    -- Which swipes there are now; a reload of the configuration starts anew
-    if not _G.MUDA_SWIPES then
-        local known, vars = pcall(require, "variables")
-        _G.MUDA_SWIPES = known and { [vars.workspaceSwipeFingers] = true } or {}
-    end
-    local set = _G.MUDA_SWIPES
-    for fingers, choice in pairs({ [3] = k.threeFingers, [4] = k.fourFingers }) do
-        if swipes[choice] then
-            -- Removing one that is not there is an error on the screen, also inside pcall
-            if set[fingers] then
-                pcall(hl.gesture, { fingers = fingers, direction = "horizontal", action = "unset" })
-            end
-            pcall(swipes[choice], fingers)
-            set[fingers] = choice == "desktops"
-        end
-    end
+    local there, touch = pcall(require, "hyprland.touch")
+    if there then touch.sideways({ ["3side"] = k.threeFingers, ["4side"] = k.fourFingers }) end
     return true
 end
 

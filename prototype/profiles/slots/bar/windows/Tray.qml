@@ -24,7 +24,7 @@ RowLayout {
                 { type: "separator" },
                 ...[].concat(...root.drives.map(d => [
                     { text: root.services.i18n.tr("Eject %1").arg(d.name), enabled: root.services.devices.ejecting === "", action: () => root.services.devices.eject(d.id) },
-                    ...d.volumes.map(v => ({ text: `-   ${root.services.devices.title(v, d)}`, enabled: false }))
+                    ...d.volumes.map(v => ({ text: `-   ${root.services.devices.title(v, d)}  ${root.services.devices.size(v)}`, enabled: false }))
                 ]))
             ]
         })

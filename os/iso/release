@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# New: looked at ublue-os/main and CachyOS/cachyos-live-iso; both give the image out whole, GitHub takes no file of 2 GiB.
+# What a release of Muda is made of (.github/workflows/release.yml), without the network:
+#   release number patch|minor|major|1.2.3   the next version, from the tags vX.Y.Z; the first one is 0.0.1
+#   release pack 1.2.3 IMAGE FOLDER          the image in parts, the sums and notes.md into FOLDER; takes IMAGE away
+set -euo pipefail
+form='(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)'
+part_size=2000M
+
+versions() { git tag --list 'v*' | sed -nE "s/^v($form)$/\1/p" | sort -V; }
+
+number() {
+    local last major minor patch
+    last=$(versions | tail -n 1)
+    IFS=. read -r major minor patch <<<"${last:-0.0.0}"
+    case $1 in
+        patch) echo "$major.$minor.$((patch + 1))" ;;
+        minor) [[ $last ]] && echo "$major.$((minor + 1)).0" || echo 0.0.1 ;;
+        major) [[ $last ]] && echo "$((major + 1)).0.0" || echo 0.0.1 ;;
+        *)
+            [[ $1 =~ ^$form$ ]] || { echo "release: patch, minor, major or a number like 1.2.3" >&2; exit 2; }
+            [[ $1 != "$last" && $(printf '%s\n' "${last:-0.0.0}" "$1" | sort -V | tail -n 1) == "$1" ]] || { echo "release: $1 does not come after $last" >&2; exit 2; }
+            echo "$1"
+            ;;
+    esac
+}
+
+news() { # the subjects of the commits, without the marks of our tickets
+    local last
+    last=$(versions | tail -n 1)
+    if [[ ! $last ]]; then
+        echo 'The first version of Muda as a whole system: one Hyprland desktop with three styles (Windows, Nothing and Caelestia), an installer that needs no internet, one password, and updates that can be taken back.'
+        return
+    fi
+    git log --no-merges --format=%s "v$last..HEAD" | grep -vE '^(Ticket|Goal|Merge) ' | sed -E 's/ *\([A-Z][0-9]+[^)]*\)$//; s/^/- /' | awk '!seen[$0]++ && ++count <= 60'
+}
+
+notes() { # folder, image, its parts
+    local folder=$1 image=$2
+    shift 2
+    cat <<END
+## What is new
+$(news)
+
+## Put the image together
+Download all files of this release into one folder and open a terminal there.
+- Linux: \`cat $image.part* > $image && sha256sum -c $image.sha256\`
+- Windows, Command Prompt: \`copy /b $(IFS=+; echo "$*") $image && certutil -hashfile $image SHA256\`, which has to show \`$(cut -d ' ' -f 1 "$folder/$image.sha256")\`
+
+## Write it to a stick
+Everything on the stick is erased; it needs 8 GB or more.
+- Windows: Rufus, in DD mode. Linux: ISO Image Writer.
+- With Ventoy: copy \`$image\` onto the stick, choose it and then "Boot in normal mode".
+
+Switch Secure Boot off and start from the stick. Muda needs a PC with UEFI (from about 2012 on). Before installing, open "Test this computer" from the stick and copy your files to another disk.
+END
+}
+
+pack() {
+    local version=$1 source=$2 folder=$3 image=muda-$1-x86_64.iso whole parts
+    [[ $version =~ ^$form$ && -f $source ]]
+    mkdir "$folder"
+    whole=$(sha256sum <"$source" | cut -d ' ' -f 1)
+    split -b "$part_size" -d -a 1 "$source" "$folder/$image.part"
+    [[ $(cat "$folder/$image".part? | sha256sum | cut -d ' ' -f 1) == "$whole" ]] || { echo "release: the parts together are not the image" >&2; exit 1; }
+    rm -f "$source"
+    echo "$whole  $image" >"$folder/$image.sha256"
+    mapfile -t parts < <(cd "$folder" && printf '%s\n' "$image".part?)
+    (cd "$folder" && sha256sum "${parts[@]}" >"parts-of-$image.sha256")
+    notes "$folder" "$image" "${parts[@]}" >"$folder/notes.md"
+}
+
+case ${1:-} in
+    number) number "${2:?}" ;;
+    pack) pack "${2:?}" "${3:?}" "${4:?}" ;;
+    *) sed -n '4,6s/^# *//p' "$0"; exit 2 ;;
+esac

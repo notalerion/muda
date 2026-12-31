@@ -4,7 +4,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Shapes
 
-// Diagnostics & feedback: how the desktop does and what went wrong. Everything stays on this computer
+// Diagnostics & feedback: how the desktop does and what went wrong.
 Page {
     id: root
 
@@ -82,9 +82,57 @@ Page {
     SwitchRow {
         page: root
         enabled: Boolean(root.diag?.available)
+        icon: "info"
+        title: root.diag?.aloneTitle ?? ""
+        on: Boolean(root.diag?.sendsAlone)
+        onMoved: v => root.diag.setSendsAlone(v)
+    }
+    Label {
+        page: root
+        x: 58
+        width: root.width - x - 16
+        wrapMode: Text.Wrap
+        soft: true
+        text: root.diag?.aloneText ?? ""
+    }
+    Repeater {
+        model: root.diag?.sentAlone ?? []
+
+        Expander {
+            id: gone
+
+            required property var modelData
+
+            page: root
+            icon: "history"
+            title: root.tr("See what was sent")
+            sub: `${gone.modelData.id}  ·  ${root.diag.aloneState(gone.modelData)}`
+
+            Item {
+                width: root.width
+                height: bytes.height + 28
+
+                Label {
+                    id: bytes
+
+                    page: root
+                    x: 58
+                    y: 12
+                    width: parent.width - x - 16
+                    wrapMode: Text.WrapAnywhere
+                    soft: true
+                    text: gone.modelData.body
+                }
+            }
+        }
+    }
+
+    SwitchRow {
+        page: root
+        enabled: Boolean(root.diag?.available)
         icon: "history"
         title: root.tr("Remember errors and performance")
-        sub: root.diag?.available === false ? root.tr("The module diagnostics is not here.") : root.tr("For 30 days, on this computer only. Nothing is sent to anybody")
+        sub: root.diag?.available === false ? root.tr("The module diagnostics is not here.") : root.tr("For 30 days, on this computer")
         on: Boolean(root.diag?.on)
         onMoved: v => root.diag.setOn(v)
     }

@@ -53,6 +53,7 @@ MODULE_ROOT = Path(__file__).resolve().parent
 EXPLORER_PLUGIN = next((p for p in (MODULE_ROOT / "muda-explorer.so",) if p.is_file()), MODULE_ROOT.parents[1] / "build" / "plugins" / "muda-explorer.so")
 REPO_ROOT = MODULE_ROOT.parent.parent
 TWIN = MODULE_ROOT.parent / "twins" / "open"
+PREVIEW = MODULE_ROOT / "preview"
 THEMES_PROFILES_DIR = REPO_ROOT / "themes" / "profiles"
 APPS_STYLES_DIR = REPO_ROOT / "modules" / "apps" / "styles"
 
@@ -1502,6 +1503,10 @@ def apply_style(
         if eff_style == "windows" and TWIN.is_file():
             shim = cfg_profile / "bin" / "muda-properties"
             atomic_write_text(shim, f'#!/usr/bin/env bash\nexec {shlex.quote(str(TWIN))} properties "$@"\n', executable=True)
+            written_files.add(shim)
+        if PREVIEW.is_file():
+            shim = cfg_profile / "bin" / "muda-preview"
+            atomic_write_text(shim, f'#!/usr/bin/env bash\nexec {shlex.quote(str(PREVIEW))}\n', executable=True)
             written_files.add(shim)
 
         # 5. Overlay kdeglobals + qtengine + monochrome fallback icons (nothing)

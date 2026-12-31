@@ -24,6 +24,7 @@ Scope {
     property var currentSpec: null
     property var stableSpec: null
     property var activeSlotNames: []
+    property var curtain: null // Curtain.qml, once the first style stands
     property string switchState: "idle"
     property string lastError: ""
     property int switchCount: 0
@@ -771,8 +772,12 @@ Scope {
     }
 
     function switchProfile(name) {
-        if (isPlain(name))
-            return JSON.stringify(unloadProfile());
+        if (isPlain(name)) {
+            if (root.curtain === null || (currentProfile === "" && !pendingTx) || isSessionLocked())
+                return JSON.stringify(unloadProfile());
+            root.curtain.raise(() => unloadProfile());
+            return JSON.stringify({ ok: true, profile: currentProfile, state: "staging", error: "" });
+        }
         return JSON.stringify(beginSwitch(name, false, null));
     }
 
@@ -822,6 +827,7 @@ Scope {
             profileName: name,
             spec: spec,
             isRollback: !!isRollback,
+            veiled: root.curtain !== null && !isRollback,
             components: ({}),
             hostedErrors: ({}),
             surfaces: { perMonitor: ({}), global: ({}) }
@@ -894,7 +900,13 @@ Scope {
             }
         }
 
-        stageAndCommit(txId);
+        if (tx.veiled)
+            root.curtain.raise(() => {
+                watchdogTimer.restart();
+                stageAndCommit(txId);
+            });
+        else
+            stageAndCommit(txId);
     }
 
     function instantiateSlot(slot, slotSpec, comp, screen) {

@@ -59,12 +59,29 @@ Variants {
             component: win
         }
 
-        // Our styles have a desktop of their own with a menu; here a right click edits the widgets
         MouseArea {
             anchors.fill: parent
-            enabled: !bgRoot.wallpaperOnly
+            enabled: !bgRoot.wallpaperOnly && !SettingsKit.services?.files?.view("").showIcons
             acceptedButtons: Qt.RightButton
-            onClicked: SettingsKit.services?.widgets?.engine?.arrange(true)
+            onClicked: mouse => {
+                menu.at = Qt.point(mouse.x, mouse.y);
+                if (menu.item)
+                    menu.item.open();
+                else
+                    menu.active = true;
+            }
+        }
+
+        LazyLoader {
+            id: menu
+
+            property point at
+
+            DesktopMenu {
+                screen: win.modelData
+                at: menu.at
+                onDone: Qt.callLater(() => menu.active = false)
+            }
         }
 
         Item {
@@ -81,6 +98,15 @@ Variants {
                 active: Config.background.wallpaperEnabled
 
                 sourceComponent: WallpaperImpl {
+                    id: picture
+
+                    function tell(): void {
+                        SettingsKit.services?.wallpaper?.awaitPicture(win.modelData.name, !picture.arrived);
+                    }
+
+                    onArrivedChanged: picture.tell()
+                    Component.onDestruction: SettingsKit.services?.wallpaper?.awaitPicture(win.modelData.name, false)
+
                     screenName: win.modelData.name
                     source: {
                         Wallpapers.current;
@@ -90,7 +116,7 @@ Variants {
                     }
                     playing: {
                         // A film takes far more than all the rest together
-                        if (SessionManager.locked || nobody.isIdle || Power.onBattery)
+                        if (SessionManager.locked || nobody.isIdle || Power.onBattery || Saver.on)
                             return false;
 
                         return !win.covered;

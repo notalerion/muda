@@ -20,7 +20,13 @@ Scope {
         })
     // What the user changed, and the names of the touchpads for the login: they may not be there yet then
     property var kept: ({})
-    readonly property var values: Object.assign({}, root.usual, root.kept)
+    readonly property var values: Object.assign({}, root.usual, root.sideways, root.kept)
+    // The swipes that hold, from touch.qml
+    property var swipes: ({})
+    readonly property var sideways: {
+        const said = name => root.swipes[name] === "none" ? "nothing" : root.swipes[name];
+        return { threeFingers: said("3side") ?? root.usual.threeFingers, fourFingers: said("4side") ?? root.usual.fourFingers };
+    }
 
     // What is plugged in: [names], known after look()
     property var mice: []

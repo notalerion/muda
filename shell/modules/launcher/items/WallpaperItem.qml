@@ -1,6 +1,5 @@
 import QtQuick
 import Caelestia.Config
-import Caelestia.Models
 import Caelestia.Multimedia
 import Caelestia.Scheme
 import Caelestia.State
@@ -10,7 +9,7 @@ import qs.components.effects
 Item {
     id: root
 
-    required property FileSystemEntry modelData
+    required property var modelData
     required property ScreenState screenState
 
     scale: 0.5

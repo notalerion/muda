@@ -3,6 +3,8 @@
   "extends": "default",
   "mode": "dark",
   "tokens": {
+    "swipes": { "3up": "taskview", "3down": "desktop", "3side": "programs", "4side": "desktops", "4up": "taskview", "4down": "desktop" },
+    "sounds": ["Muda-Windows-Private", "muda-soft"],
     "bg": "#202020",
     "surface": "#2d2d2d",
     "fg": "#f3f3f3",
@@ -10,6 +12,7 @@
     "accent": "#0078d4",
     "border": "#3a3a3a",
     "transparency": true,
+    "firstWidgets": "Sky",
     "fontFamily": "Selawik"
   },
   "slots": {

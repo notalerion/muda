@@ -29,6 +29,9 @@ chown -R root:root /usr/lib/muda
 ccache -z >/dev/null
 PATH=/usr/lib/ccache/bin:$PATH MUDA_BUILD_CACHE=/var/cache/muda muda/bin/muda build-system /usr/lib/muda
 ccache -s
+git -C /usr/lib/muda/current tag -l | xargs -r git -C /usr/lib/muda/current tag -d
+version=$(<muda.git/version)
+[[ ! $version ]] || git -C /usr/lib/muda/current tag "v$version"
 dir=$(realpath /usr/lib/muda/current) id=$(basename "$(realpath /usr/lib/muda/current)")
 if [[ ! -e /var/cache/muda/releases/$id ]]; then
     rm -rf /var/cache/muda/releases/*
@@ -67,7 +70,7 @@ bash win11/install.sh >/dev/null
 cp gtk/COPYING /usr/share/licenses/muda/Fluent-GPL-3.0
 cp win11/AUTHORS /usr/share/licenses/muda/Win11-icon-theme-AUTHORS
 # The pointers: Muda's own code fetches them and compares their sums
-XDG_DATA_HOME=/root/pointers PYTHONPATH=$dir/modules/pointer python3 -Bc 'import pointers, sys; sys.exit(not all([pointers.get(t) for t in pointers.FETCH]))'
+XDG_DATA_HOME=/root/pointers PYTHONPATH=$dir/modules/pointer python3 -Bc 'import pointers, sys; sys.exit(not all([pointers.get(t) for t in (*pointers.BROUGHT, *pointers.FETCH)]))'
 cp -r pointers/icons/. /usr/share/icons/
 
 echo "== first files of every user"

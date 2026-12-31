@@ -1,0 +1,178 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+# New: looked at KDEGlance and Quick Look (reading only), modules/twindesk/build for bubblewrap
+"""Shows the file that is marked in Files, in a small window of its own.
+
+  preview        paths come on standard input, each ended by a zero byte; the last one is shown. The end of input closes it
+
+This program only looks at name, size and date. What is in the file is read by preview.qml, in a sandbox without
+network, without D-Bus and without a place of the user to write to. It sees the folder of the file and nothing else of
+the user; of a folder that holds the home folder or the sockets of the session it sees the one file alone.
+"""
+
+import json
+import mimetypes
+import os
+import resource
+import select
+import shutil
+import stat
+import subprocess
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+MODULES = HERE.parent
+FONTS = MODULES.parent / "prototype/profiles/styles/nothing/fonts"
+RUNTIME = Path(os.environ["XDG_RUNTIME_DIR"])
+HOME = Path.home()
+STATE = Path(os.environ.get("XDG_STATE_HOME") or HOME / ".local/state")
+DATA = Path(os.environ.get("XDG_DATA_HOME") or HOME / ".local/share")
+CACHE = Path(os.environ.get("XDG_CACHE_HOME") or HOME / ".cache")
+TOLD = RUNTIME / "muda-preview"
+STYLES = ("windows", "nothing", "default")
+KINDS = {".mkv": "video/x-matroska", ".flac": "audio/flac", ".opus": "audio/ogg", ".m4a": "audio/mp4", ".webp": "image/webp",
+         ".avif": "image/avif", ".heic": "image/heif", ".jxl": "image/jxl", ".ts": "text/plain", ".eps": "text/plain"}
+FOLDER_LIMIT = 10000
+CARD = ("/dev/dri", "/dev/nvidia0", "/dev/nvidiactl", "/dev/nvidia-modeset", "/dev/nvidia-uvm")
+MEMORY_LIMIT = 4 << 30  # of each process that decodes; a normal film stays far below
+
+
+def look():
+    usual = RUNTIME / "hypr" / os.environ.get("HYPRLAND_INSTANCE_SIGNATURE", "") / "muda-profile.json"
+    try:
+        state = json.loads(Path(os.environ.get("MUDA_HYPR_PROFILE_STATE") or usual).read_text())
+    except (OSError, ValueError):
+        state = {}
+    style = next((s for s in (state.get("name"), state.get("fallback")) if s in STYLES), "default")
+    return {"style": style, "look": state.get("look") or {}}
+
+
+def kind_of(path):
+    return KINDS.get(os.path.splitext(path)[1].lower()) or mimetypes.guess_type(path)[0] or ""
+
+
+def entries(path):
+    try:
+        with os.scandir(path) as found:
+            return sum(1 for _, _ in zip(range(FOLDER_LIMIT), found))
+    except OSError:
+        return -1
+
+
+def facts(path):
+    said = {"name": os.path.basename(path) or path, "mime": kind_of(path), "size": -1, "changed": 0, "items": -1, "type": "gone"}
+    try:
+        info = os.stat(path)
+    except OSError:
+        return said
+    said.update(changed=info.st_mtime)
+    if stat.S_ISDIR(info.st_mode):
+        return said | {"type": "folder", "items": entries(path)}
+    if stat.S_ISREG(info.st_mode):
+        return said | {"type": "file", "size": info.st_size}
+    return said | {"type": "other"}
+
+
+def shared_part(target):
+    """What the sandbox may see: the folder of the file, or the file alone where the folder holds too much."""
+    folder = target.parent
+    if folder == HOME or folder in HOME.parents or folder in RUNTIME.parents or folder == RUNTIME or RUNTIME in folder.parents:
+        return target
+    return folder
+
+
+def tell(said):
+    TOLD.mkdir(mode=0o700, exist_ok=True)
+    fresh = TOLD / ".now"
+    fresh.write_text(json.dumps(said))
+    fresh.replace(TOLD / "now.json")
+
+
+def sandbox(shared, card):
+    wayland = RUNTIME / os.environ.get("WAYLAND_DISPLAY", "wayland-0")
+    inside = "/shown" if shared.is_dir() else f"/shown/{shared.name}"
+    icons = os.environ.get("MUDA_ICON_FONT") or DATA / "muda/private/windows-icons/fonts/SegoeIcons.ttf"
+    command = ["bwrap", "--unshare-user", "--unshare-all", "--disable-userns", "--die-with-parent", "--new-session",
+               "--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib", "/lib64",
+               "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--perms", "0700", "--dir", "/run/muda", "--dir", "/tmp/home"]
+    for path in ("/etc/fonts", "/etc/ld.so.cache", "/etc/localtime", "/etc/pipewire", "/etc/vulkan", "/var/cache/fontconfig",
+                 "/sys/dev/char", "/sys/devices", "/sys/bus/pci"):
+        command += ["--ro-bind-try", path, path]
+    for path in CARD if card else ():
+        command += ["--dev-bind-try", path, path]
+    if os.path.exists("/usr/bin/gs"):  # KDE's EPS reader would run PostScript with it
+        command += ["--ro-bind", "/dev/null", "/usr/bin/gs"]
+    for path in (HERE, MODULES / "twins/kit", MODULES / "services", FONTS):
+        command += ["--ro-bind-try", str(path), str(path)]
+    command += ["--ro-bind-try", str(RUNTIME / "pipewire-0"), "/run/muda/pipewire-0", "--ro-bind", str(wayland), "/run/muda/wayland-0",
+                "--ro-bind-try", str(DATA / "fonts"), "/tmp/home/.local/share/fonts",
+                "--ro-bind-try", str(icons), "/tmp/icons.ttf",
+                "--ro-bind-try", str(CACHE / "fontconfig"), "/tmp/home/.cache/fontconfig",
+                "--ro-bind-try", str(STATE / "caelestia/scheme.json"), "/tmp/home/.local/state/caelestia/scheme.json",
+                "--ro-bind", str(TOLD), "/told", "--ro-bind", str(shared), inside]
+    themes = [str(DATA), *(d for d in os.environ.get("XDG_DATA_DIRS", "").split(":") if d and not d.startswith("/usr/"))]
+    for number, place in enumerate(themes):
+        command += ["--ro-bind-try", f"{place}/icons", f"/themes/{number}/icons"]
+    env = {"XDG_DATA_DIRS": ":".join([*(f"/themes/{n}" for n in range(len(themes))), "/usr/local/share", "/usr/share"]), "PATH": "/usr/bin", "HOME": "/tmp/home", "XDG_RUNTIME_DIR": "/run/muda", "WAYLAND_DISPLAY": "wayland-0", "QT_QPA_PLATFORM": "wayland",
+           "QT_QUICK_CONTROLS_STYLE": "Basic", "MUDA_ICON_FONT": "/tmp/icons.ttf" if os.path.exists(icons) else ""}
+    env |= {k: v for k, v in os.environ.items() if k in ("LANG", "LANGUAGE", "LC_ALL", "LC_MESSAGES", "LC_TIME", "LC_NUMERIC", "TZ", "QS_ICON_THEME",
+                                                         "LIBGL_ALWAYS_SOFTWARE", "QT_SCALE_FACTOR")}
+    if not card:  # an empty window with the graphics card takes longer to start than a photo without it
+        env["QT_QUICK_BACKEND"] = "software"
+    command.append("--clearenv")
+    for key, value in env.items():
+        command += ["--setenv", key, value]
+    return [*command, "--", "qs", "-p", str(HERE / "preview.qml")]
+
+
+def limit_memory():
+    resource.setrlimit(resource.RLIMIT_DATA, (MEMORY_LIMIT, MEMORY_LIMIT))
+
+
+def end(viewer):
+    if viewer and viewer.poll() is None:
+        viewer.terminate()
+        viewer.wait()
+
+
+def show(path, viewer, shared, card):
+    """Returns the viewer in use, what it may see and whether it has the graphics card, which only a film needs."""
+    said = facts(path)
+    target = Path(os.path.realpath(path))
+    film = said["type"] == "file" and said["mime"].startswith("video/")
+    wanted = shared_part(target) if said["type"] == "file" else shared or HERE
+    tell(look() | said | {"file": f"/shown/{target.name}" if said["type"] == "file" else ""})
+    if viewer and viewer.poll() is None and wanted == shared and (card or not film):
+        return viewer, shared, card
+    end(viewer)
+    viewer = subprocess.Popen(sandbox(wanted, film), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, preexec_fn=limit_memory)
+    return viewer, wanted, film
+
+
+def main():
+    if len(sys.argv) > 1 or not shutil.which("bwrap") or not shutil.which("qs"):
+        print(__doc__, file=sys.stderr)
+        return 2
+    viewer = shared = None
+    card = False
+    rest = b""
+    try:
+        while True:
+            closed = os.pidfd_open(viewer.pid) if viewer else -1
+            ready = select.select([0, closed] if viewer else [0], [], [])[0]
+            if viewer:
+                os.close(closed)
+            if closed in ready:
+                return 0
+            piece = os.read(0, 65536)
+            if not piece:
+                return 0
+            *paths, rest = (rest + piece).split(b"\0")
+            if paths and paths[-1].startswith(b"/"):
+                viewer, shared, card = show(os.fsdecode(paths[-1]), viewer, shared, card)
+    finally:
+        end(viewer)
+
+
+sys.exit(main())

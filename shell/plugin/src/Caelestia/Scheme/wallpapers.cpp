@@ -12,6 +12,8 @@
 #include <qscreen.h>
 #include <qstandardpaths.h>
 
+#include <algorithm>
+
 #include <caelestia/config/config.hpp>
 #include <caelestia/wallpaper/wallpaper.hpp>
 
@@ -63,7 +65,11 @@ Wallpapers::Wallpapers(QObject* parent)
 
     connect(&m_watcher, &utils::FileWatcher::changed, this, &Wallpapers::loadState);
 
-    loadMudaState();
+    m_newcomer = nothingYet();
+    if (m_newcomer)
+        saveMudaState();
+    else
+        loadMudaState();
     loadState();
 
     const auto key = profileKey(m_activeProfile);
@@ -102,6 +108,18 @@ QString Wallpapers::mudaWallpapersStatePath() {
     return stateBase + u"/muda/wallpapers.json"_s;
 }
 
+bool Wallpapers::nothingYet() {
+    auto user = qEnvironmentVariable("MUDA_USER_DIR").trimmed();
+    if (user.isEmpty())
+        user = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + u"/muda"_s;
+    const auto state = QFileInfo(mudaWallpapersStatePath()).absolutePath();
+    const QStringList kept{ mudaWallpapersStatePath(), wallpaper::statePath(), state + u"/widgets.json"_s,
+        user + u"/setups.json"_s };
+    return std::ranges::none_of(kept, [](const QString& path) {
+        return QFileInfo::exists(path);
+    });
+}
+
 void Wallpapers::loadMudaState() {
     QFile file(mudaWallpapersStatePath());
     if (!file.exists() || !file.open(QIODevice::ReadOnly))
@@ -113,6 +131,7 @@ void Wallpapers::loadMudaState() {
         return;
 
     const auto rootObj = doc.object();
+    m_newcomer = rootObj.value(u"newcomer"_s).toBool();
     const auto profilesObj = rootObj.value(u"profiles"_s).toObject();
     m_profilesState.clear();
 
@@ -171,6 +190,8 @@ void Wallpapers::saveMudaState() const {
 
     QJsonObject rootObj;
     rootObj.insert(u"version"_s, 2);
+    if (m_newcomer)
+        rootObj.insert(u"newcomer"_s, true);
     rootObj.insert(u"profiles"_s, profilesObj);
 
     QSaveFile saveFile(path);
@@ -198,7 +219,11 @@ QString Wallpapers::styleDefault(const QString& key) const {
 
 QString Wallpapers::ownPicture(const QString& key) const {
     const auto styled = styleDefault(key);
-    return styled.isEmpty() ? wallpaper::defaultWallpaper() : styled;
+    if (!styled.isEmpty())
+        return styled;
+    const QString landscape = m_styleDir + u"/field-landscape.webp"_s;
+    return m_newcomer && !m_styleDir.isEmpty() && QFileInfo::exists(landscape) ? landscape
+                                                                               : wallpaper::defaultWallpaper();
 }
 
 QString Wallpapers::stylePicture() const {
@@ -222,7 +247,7 @@ void Wallpapers::setStyleDefaults(const QString& dir, const QString& mode) {
 
     // The picture of a style follows light and dark, one the user picked does not
     const auto next = stylePicture();
-    if (isStyleDefault(m_currentCommitted) && next != m_currentCommitted)
+    if (isShippedPicture(m_currentCommitted) && next != m_currentCommitted)
         showCommitted(next);
 }
 
@@ -329,6 +354,10 @@ QVariantMap Wallpapers::screenWallpapers() const {
     for (auto it = m_screenWallpapers.cbegin(); it != m_screenWallpapers.cend(); ++it)
         out.insert(it.key(), it.value());
     return out;
+}
+
+bool Wallpapers::newcomer() const {
+    return m_newcomer;
 }
 
 QList<QColor> Wallpapers::colours() const {

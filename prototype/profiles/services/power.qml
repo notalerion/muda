@@ -10,7 +10,9 @@ QtObject {
     property bool hasProfiles: true
     property bool hasPerformanceProfile: false
     property string profile: "balanced"
-    property int saverBelow: 20
+    property bool hasSaver: true
+    property bool saver: false
+    property int saverBelow: 30
     // Backup power (services/Reserve.qml): this stands in for it
     property QtObject reserve: QtObject {
         property bool on: false
@@ -85,6 +87,10 @@ QtObject {
 
     function setProfile(nextProfile) {
         profile = String(nextProfile ?? "balanced");
+    }
+
+    function setSaver(on) {
+        root.saver = on;
     }
 
     function setSaverBelow(percent) {

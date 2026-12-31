@@ -123,6 +123,7 @@ QtObject {
             return "";
         const aliases = ({
             add: "plus",
+            swipe: "touchpad",
             bluetooth_searching: "bluetooth",
             construction: "build",
             delete_forever: "delete",

@@ -28,6 +28,7 @@ Item {
     readonly property string address: String(winCard.toplevel?.address ?? "")
     readonly property string title: String(winCard.toplevel?.title ?? "")
     readonly property string appId: String(winCard.toplevel?.appId ?? "")
+    readonly property string role: String(winCard.services?.apps?.identity?.(winCard.appId)?.role ?? "")
     readonly property bool isMinimized: Boolean(winCard.toplevel?.isMinimized)
     readonly property bool isFloating: Boolean(winCard.toplevel?.floating)
     readonly property bool isPinned: Boolean(winCard.toplevel?.pinned)
@@ -114,6 +115,7 @@ Item {
                         width: 21
                         height: 21
                         names: [winCard.appId]
+                        role: winCard.role
                         active: winCard.panelVisible
                     }
                 }
@@ -223,6 +225,7 @@ Item {
                         AppSign {
                             anchors.horizontalCenter: parent.horizontalCenter
                             names: [winCard.appId]
+                            role: winCard.role
                             active: winCard.panelVisible
                         }
 

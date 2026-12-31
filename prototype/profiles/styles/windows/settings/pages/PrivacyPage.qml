@@ -57,7 +57,7 @@ Page {
         visible: Boolean(root.services?.diagnostics)
         icon: "error"
         title: root.tr("Diagnostics & feedback")
-        sub: root.tr("Errors and performance, kept on this computer")
+        sub: root.tr("Errors, performance and reports")
         onOpened: root.go(1096, -1)
     }
     LinkRow {

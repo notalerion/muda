@@ -21,6 +21,9 @@ PageBase {
     title: Tr.tr("Wallpapers")
     isSubPage: true
 
+    readonly property var service: SettingsKit.services?.wallpaper ?? null
+    readonly property var groups: [...new Set((root.service?.brought ?? []).map(w => w.category))]
+
     ColumnLayout {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.top: parent.top
@@ -99,22 +102,22 @@ PageBase {
         WallItem {
             imgHeight: Math.round(width * 0.3)
             radius: SettingsKit.active ? Look.radius : Tokens.rounding.extraLarge
-            source: Wallpapers.defaultWallpaper()
+            source: Wallpapers.stylePicture()
             text: Tr.tr("Featured wallpaper")
             fillLabel: false
             onClicked: {
-                Wallpapers.setWallpaper(Wallpapers.defaultWallpaper());
+                Wallpapers.setWallpaper(Wallpapers.stylePicture());
                 root.nState.closeSubPage();
             }
         }
 
         SectionHeader {
-            visible: SettingsKit.active
+            visible: SettingsKit.active && (localWalls.count > 0 || root.groups.length === 0)
             text: Tr.tr("Local wallpapers")
         }
 
         StyledText {
-            visible: !SettingsKit.active
+            visible: !SettingsKit.active && (localWalls.count > 0 || root.groups.length === 0)
             Layout.topMargin: Tokens.spacing.large
             text: Tr.tr("Local wallpapers")
             font: Tokens.font.title.small
@@ -192,7 +195,7 @@ PageBase {
             Layout.fillWidth: true
 
             asynchronous: true
-            active: localWalls.count === 0
+            active: localWalls.count === 0 && root.groups.length === 0
             visible: active
 
             sourceComponent: StyledRect {
@@ -218,6 +221,57 @@ PageBase {
                         text: Tr.tr("No local wallpapers found")
                         color: Colours.palette.onSurfaceVariant
                         font: Tokens.font.title.small
+                    }
+                }
+            }
+        }
+
+        RowButton {
+            Layout.topMargin: Tokens.spacing.large
+            visible: (root.service?.offered.length ?? 0) > 0
+            first: true
+            last: true
+            icon: "download"
+            text: root.service?.coming.length > 0 ? Tr.tr("Downloading…") : Tr.tr("Download all")
+            subtext: root.service?.trouble ? Tr.tr("The wallpaper could not be downloaded") : Tr.tr("A click downloads one and puts it on. All of them: %1 MB").arg(Math.ceil((root.service?.offeredSize ?? 0) / 1e6))
+            disabled: root.service?.coming.length > 0
+            onClicked: root.service.fetchAll()
+        }
+
+        Repeater {
+            model: root.groups
+
+            ColumnLayout {
+                id: group
+
+                required property string modelData
+
+                Layout.fillWidth: true
+                Layout.topMargin: Tokens.spacing.large
+                spacing: Tokens.spacing.medium
+
+                StyledText {
+                    text: Tr.tr(group.modelData)
+                    font: Tokens.font.title.small
+                }
+                GridLayout {
+                    Layout.fillWidth: true
+                    columns: Config.nexus.wallpapersPerRow
+                    uniformCellWidths: true
+                    rowSpacing: Tokens.spacing.medium
+                    columnSpacing: Tokens.spacing.large
+
+                    Repeater {
+                        model: root.service.brought.filter(w => w.category === group.modelData)
+
+                        WallItem {
+                            required property var modelData
+
+                            radius: SettingsKit.active ? Look.radius : Tokens.rounding.largeIncreased
+                            source: root.service.thumbOf(modelData.path)
+                            text: root.service.coming.includes(modelData.path) ? Tr.tr("Downloading…") : `${modelData.offered ? "↓ " : ""}${Tr.tr(modelData.name)}`
+                            onClicked: root.service.wearBrought(modelData.path)
+                        }
                     }
                 }
             }

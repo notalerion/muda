@@ -15,7 +15,7 @@ Item {
         root.height; // turning the screen can change the picture
         return DayNight.pick(Wallpapers.wallpaperForScreen(root.screenName), root.height > root.width);
     }
-    property var fit: WallpaperFit.read(root.screenName, root.source)
+    property var fit: WallpaperFit.shown(root.screenName, root.source)
     property alias playing: visual.playing
     property alias unloadDelay: visual.unloadDelay
     property alias animate: visual.animate
@@ -31,6 +31,14 @@ Item {
     readonly property real spareY: root.fillHeight * root.zoom - root.height
 
     clip: true
+
+    function find(): void {
+        WallpaperFit.find(root.screenName, root.source);
+    }
+
+    onSourceChanged: Qt.callLater(root.find)
+    onScreenNameChanged: Qt.callLater(root.find)
+    onHeightChanged: Qt.callLater(root.find) // the screen was turned
 
     Visual {
         id: visual

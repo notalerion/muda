@@ -5,6 +5,7 @@
 //!   muda-core openers            programs that are new and open a known type (openers.rs)
 //!   muda-core clipboard ...      history of the clipboard (clipboard.rs)
 //!   muda-core devices ...      drives that can be taken out, the device page (devices.rs)
+//!   muda-core movein             the things of another computer or disk (movein/)
 //!   muda-core recent [COUNT]     files opened last (recent.rs)
 //!   muda-core sizes ...        what folders take on the disk (sizes.rs)
 //!   muda-core task-monitor ...   numbers of the Task Manager (monitor/)
@@ -15,6 +16,7 @@ mod desktop;
 mod devices;
 mod icons;
 mod monitor;
+mod movein;
 mod openers;
 mod recent;
 mod sizes;
@@ -32,11 +34,12 @@ fn main() -> ExitCode {
         Some("clipboard") => clipboard::main(rest),
         Some("recent") => recent::main(rest),
         Some("devices") => devices::main(rest),
+        Some("movein") => movein::main(rest),
         Some("sizes") => sizes::main(std::env::args_os().skip(2)),
         Some("task-monitor") => monitor::main(rest),
         Some("watch") => watch::main(),
         _ => {
-            eprintln!("usage: muda-core app-icons | openers | clipboard | recent | devices | sizes | task-monitor | watch ...");
+            eprintln!("usage: muda-core app-icons | openers | clipboard | recent | devices | movein | sizes | task-monitor | watch ...");
             ExitCode::from(2)
         }
     }

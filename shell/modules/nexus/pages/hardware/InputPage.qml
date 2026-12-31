@@ -15,7 +15,7 @@ PageBase {
 
     readonly property var inputs: SettingsKit.services?.inputs ?? null
     readonly property var v: root.inputs?.values ?? ({})
-    readonly property var swipes: [{ text: Tr.tr("Switch workspaces"), value: "desktops" }, { text: Tr.tr("Nothing"), value: "nothing" }]
+    readonly property var swipes: [{ text: Tr.tr("Switch programs"), value: "programs" }, { text: Tr.tr("Switch workspaces"), value: "desktops" }, { text: Tr.tr("Nothing"), value: "nothing" }]
     readonly property var ways: [{ text: Tr.tr("Normal"), value: false }, { text: Tr.tr("Reversed"), value: true }]
 
     title: Tr.tr("Mouse, touchpad, keyboard and pen")

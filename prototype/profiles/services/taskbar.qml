@@ -29,6 +29,7 @@ QtObject {
             clipboard: true, // the clipboard button, in every style
             system: true,
             bell: true,
+            programs: false, // the programs that run, in a bar that has no buttons for them of its own
             corner: true,
             locked: false, // buttons cannot be dragged
             startPicture: "windows",
@@ -127,7 +128,7 @@ QtObject {
             look: ["line"].concat(...root.states.map(s => [`look.${s}`, `color.${s}`, `strength.${s}`])),
             shape: ["shape", "barAt", "height", "iconSize", "spacing", "radius", "margin"],
             place: ["place", "alignment", "allScreens", "hiddenScreens", "appsOn", "mainScreen", "autoHide", "autoHideMaximised"],
-            parts: ["search", "start", "taskView", "widgets", "weather", "clipboard", "system", "bell", "corner", "startPicture", "startFile", "startAll", "leftOrder", "rightOrder"],
+            parts: ["search", "start", "taskView", "widgets", "weather", "clipboard", "system", "bell", "corner", "programs", "startPicture", "startFile", "startAll", "leftOrder", "rightOrder"],
             buttons: ["locked", "combine", "combineOther", "badges", "plate", "plateStrength", "plateSystem", "indicator", "indicatorColor", "previews", "previewDelay", "wheel", "middleClick"],
             deck: ["deck", "deckHover"],
             wall: ["wallLook", "wallPitch", "wallBright"],
@@ -137,6 +138,7 @@ QtObject {
     // From Services.qml
     property var wm: null
     property var wallpaper: null
+    property var apps: null
 
     // The service that knows the main screen (displays.qml). The tray and all apps are there
     property var displays: null
@@ -220,6 +222,34 @@ QtObject {
     function windowsOn(screenName: string): var {
         const desk = root.wm?.activeWorkspaceFor?.(screenName);
         return (root.wm?.toplevels ?? []).filter(t => t && !t.isMinimized && t.monitor === screenName && (desk === undefined || t.workspaceId === desk));
+    }
+
+    // The programs that run on this screen, in the order they came: [{ key, appId, name, windows, active }]
+    function programsOn(screenName: string): var {
+        const all = [];
+        for (const w of (root.wm?.toplevels ?? []).filter(t => t && t.monitor === screenName)) {
+            const appId = root.apps?.desktopId?.(w.appId) || w.appId || w.title;
+            const key = String(appId).toLowerCase();
+            let own = all.find(p => p.key === key);
+            if (!own)
+                all.push(own = { key, appId: w.appId, name: w.displayName || w.appId || w.title, windows: [], active: false });
+            own.windows.push(w);
+            own.active = own.active || w.activated;
+        }
+        return all;
+    }
+
+    // A press on a program: its window, or the one after that in use
+    function openProgram(program: var): void {
+        const all = program?.windows ?? [];
+        root.openWindow(all[(all.findIndex(w => w.activated) + 1) % all.length]);
+    }
+
+    function openWindow(w: var): void {
+        if (w?.isMinimized)
+            root.wm.restoreWindow(w.address);
+        else if (w)
+            root.wm.focusWindow(w.address);
     }
 
     function maximisedOn(screenName: string): bool {

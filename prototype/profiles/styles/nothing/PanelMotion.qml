@@ -11,7 +11,7 @@ Item {
     property real progress: 0
     property real fade: 0
     property bool shown: false
-    readonly property bool running: root.waiting || ticker.running
+    readonly property bool running: root.waiting || root.held || ticker.running
 
     property int enterTime: Motion.panelIn
     property int exitTime: Motion.panelOut
@@ -19,6 +19,8 @@ Item {
     // Comes from behind the taskbar and goes back there: solid all the way, as Windows does it
     property bool solid: false
 
+    // Under the fingers (shell/profiles/Follow.qml)
+    property bool held: false
     property bool waiting: false
     property real fromProgress: 0
     property real fromFade: 0
@@ -45,6 +47,7 @@ Item {
         if (!root.shown)
             return;
         root.shown = false;
+        root.held = false;
         if (root.waiting) {
             root.waiting = false;
             root.finish();
@@ -53,9 +56,28 @@ Item {
         }
     }
 
+    // Between open() and settle() the hand moves it. Closed meanwhile by something else, it does not come back
+    function follow(at: real): void {
+        if (!root.shown)
+            return;
+        ticker.stop();
+        root.waiting = false;
+        root.held = true;
+        root.progress = Motion.off ? 1 : at;
+        root.fade = at;
+    }
+
+    function settle(): void {
+        if (!root.shown)
+            return;
+        root.held = false;
+        root.run(root.enterTime);
+    }
+
     // Away at once, without a word
     function reset(): void {
         ticker.stop();
+        root.held = false;
         root.waiting = false;
         root.shown = false;
         root.progress = 0;

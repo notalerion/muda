@@ -177,7 +177,7 @@ Column {
             choices: [
                 { text: root.tr("Never"), value: 0 },
                 ...[10, 20, 30, 40, 50].map(n => ({ text: n + "%", value: n })),
-                { text: root.tr("Always"), value: 100 }
+                { text: root.tr("When unplugged"), value: 100 }
             ]
             onPicked: v => root.power.setSaverBelow(v)
         }

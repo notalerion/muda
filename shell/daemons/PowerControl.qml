@@ -2,7 +2,6 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
-import Quickshell.Services.UPower
 import Quickshell.Wayland
 import Caelestia.Config
 import Caelestia.Services
@@ -10,7 +9,7 @@ import Caelestia.State
 import qs.components.misc
 import qs.services
 
-// Buttons, lid, battery saver, and the way into sleep and back
+// Buttons, lid, and the way into sleep and back
 Scope {
     id: root
 
@@ -140,27 +139,5 @@ Scope {
         id: justWoke
 
         interval: 3000
-    }
-
-    // Battery saver below N %: goes back by itself, unless changed by hand meanwhile
-
-    readonly property bool known: Power.hasProfiles && Power.hasBattery
-    readonly property bool low: Power.onBattery && Power.saverBelow > 0 && Power.percent <= Power.saverBelow
-
-    onKnownChanged: saver()
-    onLowChanged: saver()
-
-    function saver(): void {
-        if (!known)
-            return;
-        const before = RuntimeState.profileBeforeSaver;
-        if (low && PowerProfiles.profile !== PowerProfile.PowerSaver) {
-            RuntimeState.profileBeforeSaver = PowerProfiles.profile;
-            PowerProfiles.profile = PowerProfile.PowerSaver;
-        } else if (!low && before >= 0) {
-            if (PowerProfiles.profile === PowerProfile.PowerSaver)
-                PowerProfiles.profile = before;
-            RuntimeState.profileBeforeSaver = -1;
-        }
     }
 }

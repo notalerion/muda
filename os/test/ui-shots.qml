@@ -40,6 +40,8 @@ Window {
         recovery: "cbdefghi-jklnrtuv-bdfhjlru-cegiknvt-tvrnlkji-hgfedbcu-nrtbcdgk-ijuvfelh"
         percent: 64
         doing: "copy"
+        reports: true
+        told: ({ id: "1e7c60fa", sent: true, body: "{}" })
         fault: ({ text: "The USB is damaged. Make it again", changed: false, changes: "Nothing was changed. All disks are as they were." })
         pc: ({ name: "ASUS ROG Strix G15 (G513)", laptop: true, known: true, swap: 16, parts: [{ name: "Graphics", what: "AMD Radeon 680M, NVIDIA GeForce RTX 3050", how: "The right driver is installed, or comes with the internet" }, { name: "Network", what: "MediaTek MT7922", how: "Works already" }, { name: "Special keys", what: "19 keys", how: "They do what is printed on them" }] })
         onVerify: verdict = { ok: true }

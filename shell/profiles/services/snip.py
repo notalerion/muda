@@ -3,7 +3,7 @@
 # Pictures and text from the screen. Nothing leaves this computer.
 #   snip.py image "X,Y WxH" [--edit] [--card] [--shape JSON]   saves, copies and shows a note; the shape is a
 #                                                     list of points inside the area, the rest is clear
-#                                                     --card: no note and no editor, it prints the path
+#                                                     It prints the path. --card: no note and no editor
 #   snip.py copy PICTURE                              into the clipboard
 #   snip.py text PICTURE X Y W H                      parts 0-1 of the picture; prints the lines found
 #                                                     as JSON and deletes the picture
@@ -127,8 +127,8 @@ def image(area, edit, shape, card):
         os.close(copy_w)
         copy_w = -1
 
+        print(file, flush=True)
         if card:
-            print(file, flush=True)
             copy_proc.wait()
             return
 

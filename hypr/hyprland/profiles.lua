@@ -6,6 +6,7 @@
 
 local json       = require("utils.json")
 local animations = require("hyprland.animations")
+local decoration = require("hyprland.decoration")
 local keymap     = require("hyprland.keymap")
 
 local DEFAULT_PROFILE = "default"
@@ -575,14 +576,18 @@ local function apply(name, fallback, look)
     local prev_file     = active.resolved_file
     local prev_spec     = active.spec
 
-    undo_active()
-
-    local ok, err = pcall(apply_spec, resolved_file, spec_or_err, next_look)
-    if not ok then
+    local ok, err = decoration.with_full_effects(function()
         undo_active()
-        if prev_spec then
-            pcall(apply_spec, prev_file, prev_spec, prev_look)
+        local done, why = pcall(apply_spec, resolved_file, spec_or_err, next_look)
+        if not done then
+            undo_active()
+            if prev_spec then
+                pcall(apply_spec, prev_file, prev_spec, prev_look)
+            end
         end
+        return done, why
+    end)
+    if not ok then
         active.name     = prev_name
         active.fallback = prev_fallback
         active.look     = prev_look

@@ -57,6 +57,7 @@ PanelWindow {
         const file = root.shot.replace(/\.png$/, "") + ` ${Qt.formatTime(new Date(), "HHmmss")}.png`;
         canvas.grabToImage(result => {
             root.failed = !result.saveToFile(file);
+            result.destroy();
             if (root.failed)
                 return;
             root.services.capture.copyPicture(file);

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Errors and numbers of the desktop, kept on this computer. Only `feedback send` goes to the network: one report, to the one
-address, when the user presses Send. The address is BOX, a public box of ntfy.sh that forgets after some hours, or "address" in
+"""Errors and numbers of the desktop, kept on this computer. Two ways lead to the network, both to the one address: `feedback send`,
+one report when the user presses Send, and reports.py, what may go by itself. The address is BOX, a public box of ntfy.sh that forgets after some hours, or "address" in
 diagnostics.json (https; "" sends nowhere). `inbox` fetches what others sent to the box.
 
   diagnostics.py sample [STYLE]   one short run, every 5 minutes, from services/diagnostics.qml: new errors, one line of numbers
@@ -355,7 +355,30 @@ def modules(state):
     return [record("module", time.time(), m["name"], detail=scrub(m["reason"])) for m in found if m["state"] == "broken" or (m["appliedSource"] and m["state"] != "on")]
 
 
-SOURCES = [shell_logs, crashes, gpu, safe_mode, modules]
+def updates(state):
+    """The updates of the user and what the installer left for the first network"""
+    out = []
+    for name, path in (("run", STATE / "updates" / "run.json"), ("finish", Path("/run/muda/finish.json"))):
+        told = load(path, {})
+        mark = f"{told.get('id', '')} {told.get('error', '')}"
+        if told.get("state") != "failed" or told.get("error") in ("offline", "locked", "busy", "battery", "cancelled") or state.setdefault("updates", {}).get(name) == mark:
+            continue
+        state["updates"][name] = mark
+        step = "finish" if name == "finish" else next((s.get("name", "") for s in told.get("steps", []) if s.get("state") == "failed"), "")
+        out.append(record("update", told.get("ended") or time.time(), step, detail=re.sub(r"[^a-z]", "", str(told.get("error")))))
+    return out
+
+
+def units(state):
+    """Our own services that ended with a fault"""
+    ask = ("list-units", "--state=failed", "--plain", "--no-legend", "--no-pager", "muda-*")
+    failed = sorted({line.split()[0] for line in (run("systemctl", "--user", *ask) + run("systemctl", *ask)).splitlines() if line.startswith("muda-")})
+    new = [name for name in failed if name not in state.get("units", [])]
+    state["units"] = failed
+    return [record("unit", time.time(), name) for name in new]
+
+
+SOURCES = [shell_logs, crashes, gpu, safe_mode, modules, updates, units]
 
 
 # --- Numbers ---
@@ -433,6 +456,7 @@ def collect(style=None, keep=True):
         if keep:
             store(records)
         write(STORE / "state.json", state)
+    return records
 
 
 def records():
@@ -488,7 +512,7 @@ def documents():
 
 
 def title(e):
-    return {"crash": "{} crashed", "safe": "Started in safe mode {}", "gpu": "Graphics card: {}", "module": "Module {} does not work"}.get(e["k"], "{}").format(e["what"])
+    return {"crash": "{} crashed", "safe": "Started in safe mode {}", "gpu": "Graphics card: {}", "module": "Module {} does not work", "update": "The update stopped at {}", "unit": "The service {} failed"}.get(e["k"], "{}").format(e["what"])
 
 
 def as_text(errors):
@@ -590,6 +614,32 @@ def private_write(path, text):
     os.replace(new, path)
 
 
+SPOKE = re.compile(r"(?i)error|fatal|abort|assert|signal|killed|terminated|invalid|fail|cannot|could not|not found")
+
+
+def last_words(path, room=12000):
+    """What the shell and its libraries complained of at the end of a log, the newest last. What only informs may name anything: it stays here"""
+    try:
+        with open(path, "rb") as file:
+            ended = os.fstat(file.fileno())
+            file.seek(max(0, ended.st_size - 256 * 1024))
+            lines = re.sub(r"\x1b\[[\d;]*m", "", file.read().decode(errors="replace")).splitlines()[-100:]
+    except OSError:
+        return None
+    told = []
+    for line in lines:
+        parts = LINE.match(line)
+        level, topic, text = parts.groups()[1:] if parts else ("", "", line)
+        if level == "INFO" or not level and (re.match(r"\s*DEBUG\b", line) or not SPOKE.search(line)):
+            continue
+        if CLOSED.search(topic) or CLOSED.match(text):
+            text = text.split(":")[0] if ":" in text else "…"
+        told.append(" ".join(part for part in (level, topic, scrub(text)) if part))
+    while told and sum(len(line.encode()) + 8 for line in told) > room:
+        told.pop(0)
+    return {"until": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(ended.st_mtime)), "lines": told}
+
+
 def draft(asked):
     more, trail = private(), load(TRAIL, [])
     body = {"format": 1, "number": os.urandom(4).hex(), "made": time.strftime("%Y-%m-%d %H:%M"), "kind": KINDS.get(asked.get("kind"), KINDS["broken"]),
@@ -598,6 +648,8 @@ def draft(asked):
     body["computer"] = clean(known_facts if asked.get("recent") else {k: known_facts[k] for k in ("Version", "Style")}, more)
     if asked.get("recent"):
         body["last ten minutes"] = clean(noted(), more)
+        logs = {"the shell now": last_words(STATE / "shell.log"), "the shell before": last_words(STATE / "shell-before.log")}
+        body["last complaints"] = clean({name: said for name, said in logs.items() if said}, more)
     if asked.get("picture") and PICTURE.is_file():
         import base64
         body["picture"] = base64.b64encode(PICTURE.read_bytes()).decode()
@@ -640,7 +692,7 @@ def send(kept):
         return talk(address(), kept["body"].encode(), {"Content-Type": "application/json; charset=utf-8"})
     parts = pieces(shown(kept["body"])["shown"])
     if len(parts) > PARTS:
-        raise OSError(0, "The report is too long: leave out the last ten minutes")
+        raise OSError(0, "The report is too long: leave out what Muda noted")
     for number, part in enumerate(parts, 1):
         talk(address(), part.encode(), {"Title": f"Muda {kept['id']} {number}/{len(parts)}"})
     if picture := json.loads(kept["body"]).get("picture"):
@@ -649,8 +701,9 @@ def send(kept):
     return None
 
 
-def talk(url, data=None, headers=None, limit=1 << 23):
-    import urllib.request  # here and not above: `sample` runs every five minutes
+def talk(url, data=None, headers=None, limit=1 << 23, patience=30):
+    import http.client  # here and not above: `sample` runs every five minutes
+    import urllib.request
 
     class Stay(urllib.request.HTTPRedirectHandler):
         """One address only: not where it points to"""
@@ -660,13 +713,13 @@ def talk(url, data=None, headers=None, limit=1 << 23):
 
     ask = urllib.request.Request(url, data, {"User-Agent": "muda", **(headers or {})}, method="GET" if data is None else "POST")
     try:
-        with urllib.request.build_opener(Stay).open(ask, timeout=30) as got:
+        with urllib.request.build_opener(Stay).open(ask, timeout=patience) as got:
             if got.status >= 300:
                 raise OSError(0, f"The other side said {got.status}")
             return got.read(limit)
     except urllib.error.HTTPError as error:
         raise OSError(0, f"The other side said {error.code}") from None
-    except urllib.error.URLError:
+    except (urllib.error.URLError, TimeoutError, http.client.HTTPException):
         raise OSError(0, "The other side cannot be reached") from None
 
 
@@ -674,11 +727,15 @@ def inbox():
     """What lies in the box, kept here. Anybody can write into it: only whole reports of our form are taken, as text"""
     if not address().startswith("https://ntfy.sh/"):
         raise OSError(0, "Only the box at ntfy.sh can be read")
+    import reports as by_itself
     found, pictures = {}, {}
     for line in talk(f"{address()}/json?poll=1&since=all").decode(errors="replace").splitlines():
         with contextlib.suppress(ValueError, AttributeError, TypeError):
             message = json.loads(line)
-            title = re.fullmatch(r"Muda ([0-9a-f]{8}) (?:(\d{1,2})/(\d{1,2})|picture)", message.get("title") or "")
+            title = re.fullmatch(r"Muda ([0-9a-f]{8}) (?:(\d{1,2})/(\d{1,2})|picture|auto)", message.get("title") or "")
+            if title and title[0].endswith("auto"):
+                by_itself.take_in(title[1], message["message"], min(time.time(), int(message["time"])))
+                continue
             if title and title[2]:
                 found.setdefault(title[1], {})[int(title[2]), int(title[3])] = message["message"]
             elif title and (file := message.get("attachment")) and file["url"].startswith("https://ntfy.sh/file/") and file.get("size", 0) < 1 << 23:
@@ -697,6 +754,10 @@ def inbox():
                 data = talk(pictures[ident])
                 if data.startswith(b"\xff\xd8"):
                     image.write_bytes(data)
+    return kept_inbox()
+
+
+def kept_inbox():
     return sorted(INBOX.glob("*.json"), key=lambda path: path.stat().st_mtime, reverse=True)
 
 
@@ -755,14 +816,20 @@ def main(argv):
     answer = {"ok": True}
     if action == "sample":
         if switched_on():
-            collect(argv[1] if len(argv) > 1 else "")
+            import reports as by_itself
+            by_itself.sample(collect(argv[1] if len(argv) > 1 else ""))
         last = INBOX / ".last"
         if load(CONFIG, {}).get("collect") and (not last.exists() or time.time() - last.stat().st_mtime > 3600):
             with contextlib.suppress(OSError):
                 inbox()
                 last.touch()
     elif action == "inbox":
-        print(inbox_text(inbox()))
+        import reports as by_itself
+        try:
+            told = inbox_text(inbox())
+        except OSError as problem:
+            told = f"The box cannot be read now ({problem.strerror}). These came before:\n{inbox_text(kept_inbox())}"
+        print(f"Written by people\n{told}\n\nBy themselves\n{by_itself.grouped_text()}")
         return 0
     elif action == "read":
         errors, samples, starts = gathered()

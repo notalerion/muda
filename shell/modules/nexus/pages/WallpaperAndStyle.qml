@@ -171,6 +171,16 @@ PageBase {
         ToggleRow {
             Layout.topMargin: Tokens.spacing.extraSmall / 2 - parent.spacing
 
+            visible: !SettingsKit.active
+            text: Tr.tr("Icons on the desktop")
+            subtext: Tr.tr("Files of the folder Desktop, with a menu of their own")
+            checked: SettingsKit.services?.files?.view("").showIcons ?? false
+            onToggled: SettingsKit.services.files.setViewOption("showIcons", checked)
+        }
+
+        ToggleRow {
+            Layout.topMargin: Tokens.spacing.extraSmall / 2 - parent.spacing
+
             text: Tr.tr("Transparency")
             // TRANSLATORS: %1/%2 = opacity values from 0 to 1 for the base surface and layered surfaces
             subtext: Tr.tr("Base %1, layers %2").arg(Tokens.transparency.base).arg(Tokens.transparency.layers)

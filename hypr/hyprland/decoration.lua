@@ -150,9 +150,21 @@ local function set_reduced_effects(on)
     sync()
 end
 
+-- A style keeps the values it finds and gives them back when it goes: that must not be the reduced ones
+local function with_full_effects(change)
+    local held = _G.MUDA_REDUCED_EFFECTS
+    if held == nil then return change() end
+    set_reduced_effects(nil)
+    local out = table.pack(pcall(change))
+    set_reduced_effects(held)
+    if not out[1] then error(out[2], 0) end
+    return table.unpack(out, 2, out.n)
+end
+
 sync_base()
 
 return {
+    with_full_effects   = with_full_effects,
     is_reduced_effects  = is_reduced_effects,
     set_reduced_effects = set_reduced_effects,
     on_change           = on_change,

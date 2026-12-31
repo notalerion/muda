@@ -79,7 +79,8 @@ PanelWindow {
                     baseName: bname !== "" ? bname : fname,
                     category: String(e.category ?? ""),
                     orientation: String(e.orientation ?? "landscape"),
-                    isImage: e.isImage !== false
+                    isImage: e.isImage !== false,
+                    offered: e.offered === true
                 });
             }
         }
@@ -156,7 +157,7 @@ PanelWindow {
     }
 
     function still(path: string): string {
-        return root.fileUrl(root.services?.wallpaper?.stillOf?.(path) ?? path);
+        return root.fileUrl(root.services?.wallpaper?.thumbOf?.(path) ?? path);
     }
 
     function fileUrl(path: string): string {
@@ -851,7 +852,8 @@ PanelWindow {
                                         }
                                         textFormat: Text.PlainText
                                         elide: Text.ElideRight
-                                        text: String(winThumb.modelData.baseName ?? "")
+                                        text: root.services?.wallpaper?.coming?.includes(winThumb.modelData.path) ? root.tr("Downloading…")
+                                            : `${winThumb.modelData.offered ? "↓ " : ""}${winThumb.modelData.baseName ?? ""}`
                                         font {
                                             family: Looks.font.family.ui
                                             pixelSize: 12

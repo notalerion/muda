@@ -54,7 +54,7 @@ See the desktop through every window, choose how much, and the shape of windows 
 ## A wallpaper that follows the sun
 ![The same city by day, at sunset, at night and in the last light](pictures/wallpaper.jpg)
 
-Eight loops, day, dusk, night and last light, wide and upright: [download them](https://github.com/notalerion/muda/releases/tag/wallpapers) into `~/Pictures/Wallpapers` and choose any of them, Muda shows the one of the hour. Fan art of the world of Arcane, not from its makers. The city is drawn by `modules/wallpapers/arcane-city`. Your own can do the same: name them `NAME-sun-day.mp4`, `NAME-sun-night.mp4` and so on.
+Eight loops, day, dusk, night and last light, wide and upright: choose "Follows the sun" among the wallpapers of Muda, a click brings all of them and Muda shows the one of the hour. Fan art of the world of Arcane, not from its makers. The city is drawn by `modules/wallpapers/arcane-city`. Your own can do the same: name them `NAME-sun-day.mp4`, `NAME-sun-night.mp4` and so on.
 
 ## The whole system, on a USB stick
 ![The installer, the start menu, the first start and the sign-in](pictures/system.jpg)

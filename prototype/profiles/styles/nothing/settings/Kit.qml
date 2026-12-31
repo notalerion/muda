@@ -197,6 +197,7 @@ QtObject {
             minus: "minus",
             monitor: "monitor",
             mouse: "mouse",
+            swipe: "mouse",
             music_note: "music_note",
             music_off: "music_off",
             no_sound: "volume_off",

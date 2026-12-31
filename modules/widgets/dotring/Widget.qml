@@ -18,7 +18,7 @@ Dot.Plate {
         battery: { part: (root.power?.batteryPercent ?? 0) / 100, label: root.power?.charging ? root.w.tr("charging") : root.w.tr("battery") },
         cpu: { part: stats.cpu, label: root.w.tr("cpu %") },
         memory: { part: stats.memory, label: root.w.tr("ram %") },
-        gpu: { part: stats.gpu, label: root.system?.gpuTemp > 0 ? root.w.tr("gpu · %1°").arg(Math.round(root.system.gpuTemp)) : root.w.tr("gpu %") },
+        gpu: { part: stats.gpu, label: stats.gpuTemp > 0 ? root.w.tr("gpu · %1°").arg(Math.round(stats.gpuTemp)) : root.w.tr("gpu %") },
         disk: { part: stats.disk, label: root.w.tr("disk %") }
     })[root.what]
 

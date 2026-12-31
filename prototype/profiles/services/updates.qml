@@ -38,6 +38,9 @@ Scope {
     property var rest: ({})
     readonly property bool looking: helper.running === "look"
     readonly property bool busy: root.running || helper.busy || slow.busy
+    readonly property bool buildsMuda: slow.running === "muda" || root.running && run.step === "muda"
+    property int buildMinutes: 0
+    readonly property string buildTime: root.buildMinutes > 0 ? root.tr("%1 min so far").arg(root.buildMinutes) : ""
     property string error: ""
     // [{ kind, name, text }] of the last check of Muda; null: not looked
     property var broken: null
@@ -66,8 +69,8 @@ Scope {
         { key: "flatpak", title: root.tr("Flatpak"), items: root.flatpak }
     ].filter(g => g.items.length > 0)
 
-    // One of: working, broken, failed, restart, session, warning, waiting, fine, unknown, none
-    readonly property string level: !root.available || root.ready && !tools.pacman ? "none" : root.running ? "working" : (root.broken ?? []).length > 0 ? "broken"
+    // One of: working, building, broken, failed, restart, session, warning, waiting, fine, unknown, none
+    readonly property string level: !root.available || root.ready && !tools.pacman ? "none" : root.running ? "working" : root.buildsMuda ? "building" : (root.broken ?? []).length > 0 ? "broken"
         : run.state === "failed" && !root.seen ? "failed" : restart.need === "restart" ? "restart" : root.warnings.length > 0 && root.count > 0 ? "warning"
         : root.count > 0 ? "waiting" : restart.need === "session" ? "session" : root.looked ? "fine" : "unknown"
     // The failure was read
@@ -76,6 +79,7 @@ Scope {
     readonly property string headline: ({
             none: root.tr("Updates come with your system"),
             working: ({ undo: root.tr("Going back"), back: root.tr("Going back"), point: root.tr("Making a restore point"), rest: root.tr("Installing the rest") })[run.kind] ?? root.tr("Updating"),
+            building: root.tr("Updating Muda"),
             broken: root.tr("Something of the desktop does not load"),
             failed: root.tr("That did not work"),
             restart: root.tr("Restart needed"),
@@ -89,7 +93,9 @@ Scope {
     readonly property string sentence: {
         switch (root.level) {
         case "working":
-            return [root.stepText, root.amountText, root.run.name ?? ""].filter(Boolean).join(" · ");
+            return [root.stepText, root.buildsMuda ? root.buildTime : "", root.amountText, root.run.name ?? ""].filter(Boolean).join(" · ");
+        case "building":
+            return [root.tr("Building and checking the new version. This takes some minutes"), root.buildTime].filter(Boolean).join(" · ");
         case "broken":
             return root.broken.map(b => root.brokenText(b)).slice(0, 4).join(" ");
         case "failed":
@@ -523,9 +529,26 @@ Scope {
                 if (root.settings.every > 0 && root.count > 0 && root.count !== before || root.warnings.length > 0)
                     notice.tell(root.headline, root.sentence, root.tr("Show"), "show");
                 if (root.settings.autoMuda && root.newMuda && root.newMuda.signed !== "no" && !said.low)
-                    root.askSlow(["muda"], () => notice.tell(root.tr("Muda was updated"), root.tr("The new version is used after the next sign in. You can go back to the one before."), root.tr("Show"), "show"));
+                    root.askSlow(["muda"], () => notice.tellNewMuda());
             }, null);
         }, null);
+    }
+
+    Timer {
+        property real since: 0
+
+        function count(): void {
+            root.buildMinutes = Math.floor((Date.now() - since) / 60000);
+        }
+
+        interval: 20000
+        repeat: true
+        running: root.buildsMuda
+        onRunningChanged: {
+            since = root.running && root.run.at > 0 ? root.run.at * 1000 : Date.now();
+            count();
+        }
+        onTriggered: count()
     }
 
     Timer {
@@ -586,7 +609,11 @@ Scope {
         // The desktop started again in the middle of it
         if (working && root.stateBefore === "")
             root.showing = true;
-        if (root.stateBefore === "working" && root.run.state && !working && !root.showing)
+        const ended = root.stateBefore === "working" && root.run.state && !working;
+        const newMuda = root.run.state === "done" && (root.run.steps ?? []).some(s => s.name === "muda" && s.state === "done");
+        if (ended && newMuda)
+            notice.tellNewMuda();
+        else if (ended && !root.showing)
             notice.tell(root.run.state === "done" ? root.tr("The update is done") : root.tr("That did not work"), "", root.tr("Show"), "show");
         if (root.run.state)
             root.stateBefore = root.run.state;
@@ -651,6 +678,10 @@ Scope {
             running = false;
             command = ["notify-send", "-a", root.tr("Updates"), "-i", "system-software-update", ...(action ? ["-A", `${name}=${action}`] : []), "--", title, text.replace(/&/g, "&amp;").replace(/</g, "&lt;")];
             running = true;
+        }
+
+        function tellNewMuda(): void {
+            tell(root.tr("Muda was updated"), root.tr("The new version is used after the next sign in. You can go back to the one before."), root.tr("Show"), "show");
         }
 
         stdout: StdioCollector {

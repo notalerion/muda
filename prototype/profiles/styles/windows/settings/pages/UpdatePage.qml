@@ -248,6 +248,14 @@ Page {
     }
     LinkRow {
         page: root
+        visible: Boolean(root.services?.whatsNew?.available)
+        icon: "info"
+        title: root.tr("What is new")
+        sub: root.tr("In this version of Muda")
+        onOpened: root.services.whatsNew.show()
+    }
+    LinkRow {
+        page: root
         icon: "history"
         title: root.tr("Update history")
         onOpened: root.go(1110, -1)

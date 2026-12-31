@@ -131,7 +131,7 @@ Scope {
     readonly property bool gameMode: root.active ? RuntimeState.gameMode : false
 
     readonly property bool transparencyEffects: GlobalConfig.appearance.transparency.blurEnabled
-    readonly property real motionScale: GlobalConfig.appearance.anim.durations.scale
+    readonly property real motionScale: Saver.motion
 
     function toggleIdleInhibit() {
         Power.keepAwake(Power.awake ? -1 : 0);

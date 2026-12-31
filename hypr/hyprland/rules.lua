@@ -226,6 +226,7 @@ end
 ---- Layer rules ----
 ---------------------
 
+hl.layer_rule({ match = { namespace = "muda-curtain" }, no_anim = true })                             -- Still picture over a change of style
 hl.layer_rule({ match = { namespace = "muda-color-picker" }, animation = "fade" })                 -- Colour picker out animation
 hl.layer_rule({ match = { namespace = "logout_dialog" }, animation = "fade" })              -- wlogout
 hl.layer_rule({ match = { namespace = "selection" }, animation = "fade" })                  -- slurp

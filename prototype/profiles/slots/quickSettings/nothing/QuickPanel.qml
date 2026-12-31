@@ -63,6 +63,7 @@ PanelWindow {
         { id: "mic", icon: root.audio.micMuted ? "\u{F036D}" : "\u{F036C}", name: root.tr("mic"), on: !root.audio.micMuted, there: true },
         { id: "rec", icon: "\u{F044A}", name: root.capture?.recording ? root.capture.recordTime : root.tr("record"), on: root.recording, there: String(root.capture?.recorder ?? "") !== "", box: true },
         { id: "vpn", icon: "\u{F0483}", name: root.tr("vpn"), on: root.vpnOn, there: true, box: true },
+        { id: "saver", icon: "\u{F12A2}", name: root.tr("saver"), on: Boolean(root.power.saver), there: Boolean(root.power.hasSaver) && root.power.hasBattery },
         { id: "dark", icon: "\u{F050E}", name: root.tr("dark"), on: !Theme.light, there: true }
     ].filter(tile => tile.there)
 
@@ -97,6 +98,8 @@ PanelWindow {
             return s.system.toggleIdleInhibit();
         case "mic":
             return s.audio.toggleMicMute();
+        case "saver":
+            return s.power.setSaver(!s.power.saver);
         case "dark":
             return s.profile.setMode(Theme.light ? "dark" : "light");
         case "rec":
