@@ -206,6 +206,10 @@ local function fit(win)
     end
 end
 
+function M.placed(win)
+    last[win.address], forced[win.address] = win.monitor.name, nil
+end
+
 function M.gather()
     local here = {}
     for _, win in ipairs(hl.get_windows() or {}) do

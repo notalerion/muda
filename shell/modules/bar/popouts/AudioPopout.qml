@@ -3,14 +3,18 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import Quickshell
 import Quickshell.Services.Pipewire
+import Quickshell.Widgets
 import Caelestia.Config
 import Caelestia.I18n
 import Caelestia.Scheme
 import qs.components
+import qs.components.containers
 import qs.components.controls
 import qs.modules.nexus
 import qs.services
+import qs.utils
 
 Item {
     id: root
@@ -105,6 +109,92 @@ Item {
 
                 value: Audio.volume
                 onInteraction: value => Audio.setVolume(value)
+            }
+        }
+
+        StyledText {
+            Layout.topMargin: Tokens.spacing.medium
+            visible: apps.visible
+            text: Tr.tr("App volumes")
+            font: Tokens.font.body.builders.medium.weight(Font.Medium).build()
+        }
+
+        StyledFlickable {
+            id: apps
+
+            readonly property real row: Tokens.padding.medium * 3 + Tokens.spacing.large + Tokens.spacing.small
+
+            Layout.fillWidth: true
+            implicitHeight: Math.min(Screen.height < 1000 ? 3 : 5, players.count) * apps.row
+            visible: players.count > 0
+            contentHeight: players.count * apps.row
+            interactive: contentHeight > height
+            clip: true
+
+            StyledScrollBar.vertical: StyledScrollBar {
+                flickable: apps
+            }
+
+            Column {
+                width: apps.width - (apps.interactive ? Tokens.padding.medium : 0)
+
+                Repeater {
+                    id: players
+
+                    model: ScriptModel {
+                        values: [...Audio.players]
+                    }
+
+                    RowLayout {
+                        id: player
+
+                        required property PwNode modelData
+                        readonly property bool muted: Audio.getStreamMuted(player.modelData)
+
+                        width: parent.width
+                        height: apps.row
+                        spacing: Tokens.spacing.medium
+
+                        IconImage {
+                            asynchronous: String(source).startsWith("file:")
+                            implicitSize: Tokens.padding.medium * 3
+                            source: Icons.getAppIcon(Audio.getStreamIcon(player.modelData), "application-x-executable")
+                            opacity: player.muted ? 0.4 : 1
+                        }
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 0
+
+                            StyledText {
+                                Layout.fillWidth: true
+                                text: Audio.getStreamName(player.modelData)
+                                textFormat: Text.PlainText
+                                elide: Text.ElideRight
+                            }
+
+                            CustomMouseArea {
+                                Layout.fillWidth: true
+                                implicitHeight: Tokens.padding.medium * 2
+
+                                onWheel: event => Audio.setStreamVolume(player.modelData, Audio.getStreamVolume(player.modelData) + Math.sign(event.angleDelta.y) * GlobalConfig.services.audioIncrement)
+
+                                StyledSlider {
+                                    anchors.fill: parent
+                                    opacity: player.muted ? 0.4 : 1
+                                    value: Audio.getStreamVolume(player.modelData)
+                                    onInteraction: value => Audio.setStreamVolume(player.modelData, value)
+                                }
+                            }
+                        }
+
+                        IconButton {
+                            type: IconButton.Text
+                            icon: Icons.getVolumeIcon(Audio.getStreamVolume(player.modelData), player.muted)
+                            onClicked: Audio.setStreamMuted(player.modelData, !player.muted)
+                        }
+                    }
+                }
             }
         }
 

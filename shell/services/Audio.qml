@@ -17,6 +17,7 @@ Singleton {
     property list<PwNode> sinks: []
     property list<PwNode> sources: []
     property list<PwNode> streams: []
+    readonly property list<PwNode> players: root.streams.filter(n => n.type === PwNodeType.AudioOutStream)
     // The equaliser's own nodes, which are no device and no program: [{ name, id }]
     property var filters: []
 
@@ -105,6 +106,11 @@ Singleton {
             return Tr.trCtx("Unknown", "unknown audio stream");
         // Try application name first, then description, then name
         return stream.properties["application.name"] || stream.description || stream.name || Tr.trCtx("Unknown application", "unknown application audio stream");
+    }
+
+    function getStreamIcon(stream: PwNode): string {
+        const p = stream?.properties ?? {};
+        return p["application.icon-name"] || p["application.process.binary"] || p["application.name"] || stream?.name || "";
     }
 
     function _sameNodeList(a: var, b: var): bool {

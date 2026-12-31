@@ -33,6 +33,8 @@ QtObject {
     readonly property var streams: root.active ? Audio.streams.map(n => ({
         id: String(n.id ?? ""),
         name: Audio.getStreamName(n),
+        iconName: Audio.getStreamIcon(n),
+        plays: Audio.players.includes(n),
         volume: Audio.getStreamVolume(n),
         muted: Audio.getStreamMuted(n)
     })) : []

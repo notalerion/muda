@@ -1060,19 +1060,33 @@ Item {
                     onClicked: page.set(modelData.id)
                 }
             }
-            LookRow {
+            Loader {
                 width: parent.width
-                toggle: true
-                title: root.all.diagnostics.aloneTitle
-                chosen: root.all.diagnostics.sendsAlone
-                onClicked: root.all.diagnostics.setSendsAlone(!root.all.diagnostics.sendsAlone)
-            }
-            LookText {
-                width: parent.width
-                topPadding: 8
-                soft: true
-                font.pixelSize: 12
-                text: root.all.diagnostics.aloneText
+                active: root.all.diagnostics.aloneKnown
+                sourceComponent: Column {
+                    spacing: 8
+
+                    LookRow {
+                        width: parent.width
+                        toggle: true
+                        title: root.all.diagnostics.aloneTitle
+                        chosen: root.all.diagnostics.sendsAlone
+                        onClicked: root.all.diagnostics.setSendsAlone(!root.all.diagnostics.sendsAlone)
+                    }
+                    LookText {
+                        width: parent.width
+                        topPadding: 8
+                        soft: true
+                        font.pixelSize: 12
+                        text: root.all.diagnostics.aloneText
+                    }
+                    LookText {
+                        width: parent.width
+                        visible: root.all.diagnostics.aloneLost
+                        font.pixelSize: 12
+                        text: root.all.diagnostics.message
+                    }
+                }
             }
         }
     }

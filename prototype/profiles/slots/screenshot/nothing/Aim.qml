@@ -23,6 +23,7 @@ Stage {
     property int mode: root.capture?.startWithVideo ? 3 : 0
     property int delay: 0
     property bool markup: false
+    property bool letters: false // copy the text in it, not the picture
     property rect drag: Qt.rect(0, 0, 0, 0)
     readonly property real mx: area.mouseX
     readonly property real my: area.mouseY
@@ -57,12 +58,22 @@ Stage {
         return Qt.rect(left / root.s, top / root.s, (Math.min(root.screen.width, x + w) - left) / root.s, (Math.min(root.screen.height, y + h) - top) / root.s);
     }
 
+    function setMarkup(on: bool): void {
+        root.markup = on;
+        root.letters = root.letters && !on;
+    }
+
+    function setLetters(on: bool): void {
+        root.letters = on;
+        root.markup = root.markup && !on;
+    }
+
     function fire(): void {
         const r = root.sel.width > 2 && root.sel.height > 2 ? root.sel : root.whole;
         const x = Math.round(root.screen.x + r.x * root.s), y = Math.round(root.screen.y + r.y * root.s);
         const w = Math.round(r.width * root.s), h = Math.round(r.height * root.s);
-        const capture = root.capture, sound = capture.sound, markup = root.markup;
-        root.fired(root.delays[root.delay], root.recording ? () => capture.recordArea(x, y, w, h, sound) : () => capture.screenshotArea(x, y, w, h, markup));
+        const capture = root.capture, sound = capture.sound, markup = root.markup, letters = root.letters;
+        root.fired(root.delays[root.delay], root.recording ? () => capture.recordArea(x, y, w, h, sound) : letters ? () => capture.copyTextArea(x, y, w, h) : () => capture.screenshotArea(x, y, w, h, markup));
     }
 
     focus: true
@@ -85,7 +96,7 @@ Stage {
         else if (event.key === Qt.Key_T)
             root.delay = (root.delay + 1) % 3;
         else if (event.key === Qt.Key_E && !root.recording)
-            root.markup = !root.markup;
+            root.setMarkup(!root.markup);
         else if (event.key === Qt.Key_S && root.recording)
             root.capture.set("sound", !root.capture.sound);
         else
@@ -343,7 +354,13 @@ Stage {
                 visible: !root.recording
                 text: root.tr("markup")
                 on: root.markup
-                onTapped: root.markup = !root.markup
+                onTapped: root.setMarkup(!root.markup)
+            }
+            Chip {
+                visible: !root.recording && root.capture?.canReadText === true
+                text: root.tr("copy text")
+                on: root.letters
+                onTapped: root.setLetters(!root.letters)
             }
             Chip {
                 visible: root.recording

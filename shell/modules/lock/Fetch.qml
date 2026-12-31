@@ -15,6 +15,8 @@ import qs.utils
 StyledRect {
     id: root
 
+    Component.onCompleted: SysInfo.identityWanted = true
+
     required property real rootHeight
     readonly property int cBoxSize: Tokens.font.body.medium.pointSize * 2
 

@@ -1,0 +1,64 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# New: the image that a run made, started and installed in a machine on the runner (os/iso/walk). It writes nothing.
+name: Walk
+
+on:
+  workflow_call:
+  workflow_dispatch:
+    inputs:
+      run:
+        description: The number of the run whose image is tried
+        type: string
+        required: true
+
+permissions: {}
+
+jobs:
+  walk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      actions: read
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Room on the disk
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet
+          df -h /
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: build/iso/parts
+          run-id: ${{ inputs.run || github.run_id }}
+          github-token: ${{ github.token }}
+
+      - name: The image out of its parts
+        working-directory: build/iso/parts
+        run: |
+          sha256sum -c ./parts-of-*.sha256
+          whole=$(ls ./muda-*.iso.sha256)
+          image=$(basename "$whole" .sha256)
+          cat "$image".part* >"$image"
+          sha256sum -c "$whole"
+          rm "$image".part*
+          mv "$image" ../walk.iso
+          echo "::notice title=sum::$(cat "$whole")"
+
+      - name: Live desktop, installation without network, first start
+        run: os/iso/walk build/iso/walk.iso walked
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: walk
+          path: walked
+          retention-days: 14
+          if-no-files-found: warn

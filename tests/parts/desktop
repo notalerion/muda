@@ -64,6 +64,7 @@ import subprocess
 import sys
 
 helper = sys.argv[1]
+core = str(pathlib.Path(helper).parents[1] / "build/plugins/muda-core")
 work = pathlib.Path(sys.argv[2])
 
 unit_desk = work / "unit-desktop"
@@ -80,7 +81,7 @@ env["XDG_DATA_HOME"] = str(unit_data)
 
 def run_helper(*args, expect_ok=True):
     p = subprocess.run(
-        ["python3", helper, *args],
+        [core, "desktop-files"] if args == ("list",) else ["python3", helper, *args],
         env=env,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -171,7 +172,7 @@ disabled_env["HOME"] = str(fake_home)
 disabled_env["XDG_CONFIG_HOME"] = str(fake_home / ".config")
 disabled_env["MUDA_DESKTOP_STATE_FILE"] = str(work / "disabled-state.json")
 disabled_env["XDG_DATA_HOME"] = str(work / "disabled-data")
-p_dis = subprocess.run(["python3", helper, "list"], env=disabled_env, stdout=subprocess.PIPE, text=True, check=False)
+p_dis = subprocess.run([core, "desktop-files"], env=disabled_env, stdout=subprocess.PIPE, text=True, check=False)
 dis_data = json.loads(p_dis.stdout)
 assert dis_data.get("ok") and dis_data.get("disabled") is True, f"expected disabled desktop: {dis_data}"
 assert len(dis_data["entries"]) == 1 and dis_data["entries"][0]["isRecycleBin"], f"HOME files leaked: {dis_data}"

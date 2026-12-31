@@ -17,6 +17,7 @@ LazyLoader {
     property bool annotate
     property rect region
     property bool open
+    property bool canReadText
     property real contentOpacity: open ? 1 : 0
 
     signal saved(path: string)
@@ -24,7 +25,9 @@ LazyLoader {
     signal failed
     signal unsupported
     signal cancelled
+    signal textWanted(path: string)
 
+    onTextWanted: open = false
     onSaved: open = false
     onCopied: open = false
     onFailed: open = false
@@ -50,6 +53,7 @@ LazyLoader {
             selection.end: Qt.point(root.region.x + root.region.width, root.region.y + root.region.height)
             Component.onCompleted: open = Qt.binding(() => root.open)
 
+            selection.canReadText: root.canReadText
             onCancelled: root.cancelled()
         }
 
@@ -62,7 +66,7 @@ LazyLoader {
             document.textPadding: TokenConfig.appearance.padding.small
             document.radius: TokenConfig.appearance.rounding.small
 
-            onSaved: path => root.saved(path)
+            onSaved: path => scope.cState.selection.readText ? root.textWanted(path) : root.saved(path)
             onCopied: path => root.copied(path)
             onSaveFailed: root.failed()
             onCopyFailed: root.failed()

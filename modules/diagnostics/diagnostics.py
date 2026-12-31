@@ -285,15 +285,26 @@ def ours(exe, line):
     return name == "Hyprland" and line != "" and "--verify-config" not in line and (not config or config[1].startswith((SHARE, HOME + "/.config/hypr")))
 
 
+def crash_before(entry):
+    """Quickshell starts itself again without its arguments and names the crash it comes from; its window that shows the crash has a DUMP_FD too"""
+    said = entry.get("COREDUMP_ENVIRON") or ""
+    names = dict(re.findall(r"^__QUICKSHELL_CRASH_(DUMP_PID|DUMP_FD)=(\d+)$", bytes(said).decode(errors="replace") if isinstance(said, list) else str(said), re.M))
+    return None if "DUMP_FD" in names else names.get("DUMP_PID")
+
+
 def crashes(state):
-    out, known = [], state.setdefault("pids", [])
-    fields = "COREDUMP_EXE,COREDUMP_CMDLINE,COREDUMP_PID,COREDUMP_SIGNAL_NAME,MESSAGE"
+    out, known, shells = [], state.setdefault("pids", []), state.setdefault("shells", {})
+    fields = "COREDUMP_EXE,COREDUMP_CMDLINE,COREDUMP_PID,COREDUMP_SIGNAL_NAME,COREDUMP_ENVIRON,MESSAGE"
     for entry in journal(state, "crash", f"--output-fields={fields}", "MESSAGE_ID=fc2e22bc6ee647b6b90729ab34a250b1"):
         exe, line, pid = (str(entry.get(f"COREDUMP_{part}") or "") for part in ("EXE", "CMDLINE", "PID"))
         twice = pid in known
         known.append(pid)
+        if os.path.basename(exe) in ("quickshell", "qs"):
+            line = shells.get(f"{entry.get('_BOOT_ID')}:{crash_before(entry)}", line)
         if twice or not ours(exe, line):
             continue
+        if os.path.basename(exe) in ("quickshell", "qs"):
+            shells[f"{entry.get('_BOOT_ID')}:{pid}"] = line
         # The first thread is the one that fell; what only reports the fall says nothing
         thread = str(entry.get("MESSAGE") or "").partition("Stack trace of thread")[2].split("\n\n")[0]
         found = [f for f in re.findall(r"#\d+\s+0x\w+ (.+?) \((\S+)(?: \+ \w+)?\)", thread) if f[0] != "n/a" and not f[1].startswith(("libc.so", "libstdc++"))][:4]
@@ -313,6 +324,7 @@ def crashes(state):
         signal, tag = re.search(r"received signal \d+ ?\((\w+)\)", text), re.search(r"^Tag: (\S+)", text, re.M)
         out.append(record("crash", when, "Hyprland", detail=" < ".join(filter(None, [f"SIG{signal[1]}" if signal else "", tag and tag[1]]))))
     state["pids"] = known[-200:]
+    state["shells"] = dict(list(shells.items())[-50:])
     return out
 
 

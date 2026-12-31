@@ -28,12 +28,17 @@ Singleton {
     readonly property string shownKernel: root.showReal ? root.kernel : root.identity.kernel ?? ""
     readonly property string graphics: (root.identity.graphics ?? []).join(", ")
 
+    // Set by what shows it: Settings and the lock screen
+    property bool identityWanted: false
+
     onStyleChanged: root.readIdentity()
-    Component.onCompleted: root.readIdentity()
+    onIdentityWantedChanged: root.readIdentity()
     onShowRealChanged: osRelease.reload()
 
     // exec stops a reader that is still busy with the style before
     function readIdentity(): void {
+        if (!root.identityWanted)
+            return;
         identityReader.exec(["python3", `${Quickshell.env("MUDA_MODULES_ROOT") || Quickshell.shellPath("../modules")}/fetch/identity.py`, ...root.style]);
     }
 

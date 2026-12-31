@@ -47,4 +47,13 @@ Scope {
         if (mon)
             mon.setBrightness(Number(v) || 0);
     }
+
+    // A notch of the wheel: 5 % up (1) or down (-1), never to fully dark. A monitor that is still busy has the last wish waiting
+    function turn(screenName, d) {
+        const mon = Brightness.getMonitor(screenName || "active");
+        if (!mon || !root.canSet(screenName))
+            return;
+        const at = isFinite(mon.queuedBrightness) ? mon.queuedBrightness : mon.brightness;
+        mon.setBrightness(Math.max(Math.min(at, 0.05), at + d * 0.05));
+    }
 }

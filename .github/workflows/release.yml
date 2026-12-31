@@ -116,8 +116,15 @@ jobs:
           retention-days: 2
           if-no-files-found: error
 
-  publish:
+  walk:
     needs: image
+    uses: ./.github/workflows/walk.yml
+    permissions:
+      actions: read
+      contents: read
+
+  publish:
+    needs: [image, walk]
     if: github.ref_name != 'ci'
     runs-on: ubuntu-24.04
     timeout-minutes: 60

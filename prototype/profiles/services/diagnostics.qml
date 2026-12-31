@@ -80,14 +80,48 @@ Scope {
 
     property bool aloneWriting: false
     property var aloneWanted: null
+    property var aloneAsked: null
+    property bool aloneKnown: false
+    property bool aloneAnswered: false
+    property bool aloneLost: false
+    // The card or the first start is open: what a person set there stays when it could not be kept, or the next OK would say what nobody chose
+    readonly property bool aloneAsking: root.telling || Boolean(root.firstStart?.open)
+    property bool aloneAskedThere: false
+
+    onAloneAskingChanged: {
+        if (!root.aloneAsking && root.aloneLost)
+            root.loadAlone();
+        else if (!root.aloneAskedThere)
+            root.aloneLost = false;
+    }
 
     function hearAlone(said: var): void {
-        if (!said.ok || root.aloneWriting || root.aloneWanted !== null)
+        if (root.aloneWriting || root.aloneWanted !== null)
             return;
-        root.sendsAlone = said.send;
+        if (root.aloneAsked !== null)
+            root.judgeAlone(said);
+        const stays = root.aloneLost && root.aloneAskedThere && (root.aloneAsking || !said.told);
+        if (!said.ok)
+            return;
+        if (!stays)
+            root.sendsAlone = said.send;
         root.toldAlone = said.told;
         root.sentAlone = said.sent;
         root.waitingAlone = said.waiting;
+        root.aloneKnown = true;
+    }
+
+    // Kept is what the disk says. The card goes only then
+    function judgeAlone(said: var): void {
+        root.aloneLost = !(said.ok && said.told && said.send === root.aloneAsked);
+        root.failed = root.aloneLost;
+        root.message = root.aloneLost ? root.tr("That was not kept. Please try again") : "";
+        if (root.aloneLost && !root.aloneAskedThere)
+            root.sendsAlone = !root.aloneAsked;
+        else if (!root.aloneLost && root.aloneAnswered)
+            root.telling = false;
+        root.aloneAsked = null;
+        root.aloneAnswered = false;
     }
 
     function loadAlone(): void {
@@ -96,18 +130,18 @@ Scope {
 
     function setSendsAlone(on: bool): void {
         root.sendsAlone = on;
-        root.toldAlone = true;
         root.aloneWanted = on;
+        root.aloneAskedThere = root.aloneAsking;
         root.writeAlone();
     }
 
     function writeAlone(): void {
         if (root.aloneWriting)
             return;
-        const on = root.aloneWanted;
+        root.aloneAsked = root.aloneWanted;
         root.aloneWanted = null;
         root.aloneWriting = true;
-        alone.call(["switch", on ? "on" : "off"], said => {
+        alone.call(["switch", root.aloneAsked ? "on" : "off"], said => {
             root.aloneWriting = false;
             if (root.aloneWanted !== null)
                 root.writeAlone();
@@ -118,10 +152,12 @@ Scope {
         }, null);
     }
 
+    // OK or Next: what the switch shows is the answer, written each time. A switch that nobody saw is none
     function heardAlone(): void {
-        root.telling = false;
-        if (!root.toldAlone)
-            alone.call(["told"], root.hearAlone, null);
+        if (!root.aloneKnown)
+            return;
+        root.aloneAnswered = true;
+        root.setSendsAlone(root.sendsAlone);
     }
 
     function aloneState(report: var): string {
@@ -131,6 +167,7 @@ Scope {
     HelperProcess {
         id: alone
 
+        limit: 20
         script: `file://${root.folder}/reports.py`
     }
 
@@ -142,6 +179,7 @@ Scope {
             if (root.occupied())
                 return;
             root.offered = true;
+            root.aloneKnown = false;
             root.loadAlone();
             root.telling = true;
         }

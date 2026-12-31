@@ -397,6 +397,7 @@ Scope {
     FilesService {
         id: filesService
 
+        tr: Tr.tr
         style: root.active ? profileService.name : "default"
         usual: root.active ? root.tokens?.desktop ?? ({}) : { showIcons: false }
     }

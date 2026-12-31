@@ -3,7 +3,7 @@
 """Safe desktop file operations for the muda windows desktop slot.
 
 Security invariants (audited by @review-):
-- Read-only `list` never creates or modifies user folders or state files.
+- What lies on the desktop is read by plugins/muda-core/src/desk.rs, which writes nothing.
 - `XDG_DESKTOP_DIR="$HOME"` or `"$HOME/"` disables the desktop folder (shows
   Recycle Bin only; never exposes `$HOME` as a desktop).
 - Never permanently deletes user files, but for one command: `empty-trash` empties the
@@ -52,7 +52,6 @@ import zipfile
 from pathlib import Path
 from typing import Any
 
-RECYCLE_BIN_ID = "__recycle_bin__"
 VALID_ICON_SIZES = ("small", "medium", "large")
 VALID_SORT_BY = ("name", "size", "type", "mtime")
 MAX_DESKTOP_FILE_BYTES = 65536
@@ -381,13 +380,6 @@ def _inspect_desktop_shortcut(path: Path) -> dict[str, Any]:
                 pass
 
 
-def _parse_desktop_shortcut(path: Path) -> tuple[str, str, str]:
-    info = _inspect_desktop_shortcut(path)
-    if not info["valid"]:
-        return "", "", ""
-    return str(info["displayName"]), str(info["iconName"]), str(info["execLine"])
-
-
 def _installed_app(path: str) -> str:
     """Real path of a link to an application installed by the system, else ""."""
     if not os.path.islink(path) or not path.endswith(".desktop"):
@@ -400,41 +392,6 @@ def _installed_app(path: str) -> str:
     except OSError:
         return ""
     return real if stat.S_ISREG(st.st_mode) and st.st_uid == 0 and not st.st_mode & 0o022 else ""
-
-
-def _icon_for_entry(name: str, ext: str, is_dir: bool, is_exec: bool) -> tuple[str, str]:
-    """Return (xdg_icon_name, fluent_fallback_glyph)."""
-    if is_dir:
-        return "folder", "folder"
-    low_ext = ext.lower()
-    if low_ext in (".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".svg", ".avif"):
-        return "image-x-generic", "image"
-    if low_ext == ".pdf":
-        return "application-pdf", "news"
-    if low_ext in (".mp3", ".flac", ".ogg", ".wav", ".opus", ".m4a"):
-        return "audio-x-generic", "music-note-2"
-    if low_ext in (".mp4", ".mkv", ".webm", ".avi", ".mov"):
-        return "video-x-generic", "video"
-    if low_ext in (".zip", ".tar", ".gz", ".xz", ".zst", ".7z", ".rar", ".bz2"):
-        return "package-x-generic", "library"
-    if low_ext in (
-        ".txt", ".md", ".log", ".json", ".yaml", ".yml", ".toml", ".ini", ".cfg",
-        ".csv", ".py", ".qml", ".js", ".ts", ".sh", ".lua", ".c", ".h", ".cpp", ".rs",
-    ):
-        return "text-x-generic", "news"
-    mime, _ = mimetypes.guess_type(name)
-    if mime:
-        if mime.startswith("image/"):
-            return "image-x-generic", "image"
-        if mime.startswith("audio/"):
-            return "audio-x-generic", "music-note-2"
-        if mime.startswith("video/"):
-            return "video-x-generic", "video"
-        if mime.startswith("text/"):
-            return "text-x-generic", "news"
-    if is_exec:
-        return "application-x-executable", "app-generic"
-    return "text-x-generic", "news"
 
 
 def _default_layout() -> dict[str, Any]:
@@ -500,148 +457,6 @@ def _sanitize_layout(raw: Any) -> dict[str, Any]:
                 clean_pos[k] = entry
         out["positions"] = clean_pos
     return out
-
-
-def _read_layout() -> dict[str, Any]:
-    state_file = resolve_state_file()
-    if not state_file.is_file():
-        return _default_layout()
-    try:
-        data = json.loads(state_file.read_text(encoding="utf-8"))
-        return _sanitize_layout(data)
-    except (OSError, ValueError):
-        return _default_layout()
-
-
-def cmd_list() -> dict[str, Any]:
-    desktop_dir = resolve_desktop_dir()
-    trash_count = _count_trash_items()
-    layout = _read_layout()
-
-    entries: list[dict[str, Any]] = [
-        {
-            "id": RECYCLE_BIN_ID,
-            "path": "trash:///",
-            "name": "Recycle Bin",
-            "displayName": "Recycle Bin",
-            "baseName": "Recycle Bin",
-            "ext": "",
-            "isDir": True,
-            "isRecycleBin": True,
-            "isShortcut": False,
-            "trustedShortcut": False,
-            "size": trash_count,
-            "mtime": 0,
-            "typeGroup": "0-system",
-            "iconName": "user-trash-full" if trash_count > 0 else "user-trash",
-            "fallbackGlyph": "dismiss",
-        }
-    ]
-
-    if desktop_dir is None:
-        return {
-            "ok": True,
-            "desktopDir": "",
-            "exists": False,
-            "disabled": True,
-            "trashCount": trash_count,
-            "entries": entries,
-            "layout": layout,
-        }
-
-    exists = desktop_dir.is_dir()
-    if exists:
-        try:
-            desktop_real = os.path.realpath(str(desktop_dir))
-            with os.scandir(desktop_real) as it:
-                for de in it:
-                    if de.name.startswith("."):
-                        continue
-                    full_path = os.path.join(desktop_real, de.name)
-                    try:
-                        lst = os.lstat(full_path)
-                    except OSError:
-                        continue
-                    try:
-                        st = os.stat(full_path)
-                        is_dir = stat.S_ISDIR(st.st_mode)
-                        is_reg = stat.S_ISREG(lst.st_mode)
-                    except OSError:
-                        # Broken symlink: list safely without crashing.
-                        st = lst
-                        is_dir = False
-                        is_reg = False
-
-                    is_shortcut = is_reg and de.name.endswith(".desktop")
-                    is_exec = (not is_dir) and bool(st.st_mode & 0o111)
-                    base_name, ext = (de.name, "") if is_dir else os.path.splitext(de.name)
-                    display_name = de.name
-                    icon_name, fallback_glyph = _icon_for_entry(de.name, ext, is_dir, is_exec)
-
-                    installed = _installed_app(full_path)
-                    if installed:
-                        is_shortcut = is_exec = True
-                    if is_shortcut:
-                        info = _inspect_desktop_shortcut(Path(installed or full_path))
-                        sc_name, sc_icon = (info["displayName"], info["iconName"]) if info["valid"] else ("", "")
-                        if info["valid"] and info["type"] == "Link":
-                            display_name, icon_name = base_name, "text-html"
-                        # Only show spoofable Name/Icon when trusted (executable); otherwise keep real filename.
-                        if is_exec:
-                            display_name = sc_name or base_name
-                            if sc_icon:
-                                icon_name = sc_icon
-                        fallback_glyph = "app-generic"
-
-                    type_group = (
-                        "1-folder"
-                        if is_dir
-                        else ("2-shortcut" if is_shortcut else f"3-{ext.lower().lstrip('.') or 'file'}")
-                    )
-
-                    entries.append(
-                        {
-                            "id": de.name,
-                            "path": full_path,
-                            "name": de.name,
-                            "displayName": display_name,
-                            "baseName": base_name,
-                            "ext": ext,
-                            "isDir": is_dir,
-                            "isRecycleBin": False,
-                            "isShortcut": is_shortcut or stat.S_ISLNK(lst.st_mode),
-                            "trustedShortcut": is_shortcut and is_exec,
-                            "size": int(st.st_size),
-                            "mtime": int(st.st_mtime),
-                            "typeGroup": type_group,
-                            "iconName": icon_name,
-                            "fallbackGlyph": fallback_glyph,
-                        }
-                    )
-        except OSError as exc:
-            return {
-                "ok": False,
-                "error": str(exc),
-                "desktopDir": str(desktop_dir),
-                "exists": exists,
-                "trashCount": trash_count,
-                "entries": entries,
-                "layout": layout,
-            }
-
-    return {
-        "ok": True,
-        "desktopDir": str(desktop_dir),
-        "exists": exists,
-        "disabled": False,
-        "trashCount": trash_count,
-        "undo": str((_read_undo() or [{}])[-1].get("op", "")),
-        "trashInfo": str(resolve_trash_dir() / "info"),
-        "templates": _templates(),
-        "canShare": bool(shutil.which("kdeconnect-handler") or shutil.which("bluedevil-sendfile")),
-        "entries": entries,
-        "layout": layout,
-    }
 
 
 def cmd_save_layout(raw_arg: str = "") -> dict[str, Any]:
@@ -1791,9 +1606,7 @@ def main(argv: list[str]) -> int:
         return 2
     cmd = argv[1]
     try:
-        if cmd == "list":
-            res = cmd_list()
-        elif cmd == "save-layout":
+        if cmd == "save-layout":
             res = cmd_save_layout(argv[2] if len(argv) > 2 else "")
         elif cmd == "new-folder":
             res = cmd_new_folder(argv[2] if len(argv) > 2 else "New folder")

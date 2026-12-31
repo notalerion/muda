@@ -5,6 +5,8 @@ QtObject {
     property bool empty: true
     property bool selectClients: true
     property bool showCrosshair
+    property bool canReadText // the overlay can copy the text of the region
+    property bool readText
     property point start
     property point end
 

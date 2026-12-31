@@ -550,6 +550,7 @@ Scope {
             grabX: px - lead.x,
             grabY: py - lead.y
         };
+        canvas.pressBecameDrag = true;
         const mine = root.files.drag;
         root.files.lastDrag = mine;
         dragPicture.flying = false;
@@ -558,7 +559,7 @@ Scope {
                 return;
             const data = ({ "application/x-muda-icons": mine.ids.length.toString() });
             if (mine.paths.length > 0)
-                data["text/uri-list"] = mine.paths.map(p => "file://" + p.split("/").map(encodeURIComponent).join("/")).join("\r\n");
+                data["text/uri-list"] = data["application/x-kde4-urilist"] = mine.paths.map(p => "file://" + p.split("/").map(encodeURIComponent).join("/")).join("\r\n");
             dragPicture.Drag.mimeData = data;
             dragPicture.Drag.imageSource = picture.url;
             dragPicture.Drag.hotSpot = Qt.point(mine.grabX, mine.grabY);
@@ -598,6 +599,7 @@ Scope {
         const taker = root.takerAt(event.x, event.y, own);
         root.dropId = "";
         root.use();
+        canvas.askWithNoButtonHeld();
         const verb = event.proposedAction === Qt.LinkAction ? "link" : event.proposedAction === Qt.MoveAction ? "move" : own || !(event.supportedActions & Qt.MoveAction) ? "copy" : "auto"; // a program that only lends its files keeps them
         const folder = taker && !taker.entry.isRecycleBin ? String(taker.entry.path) : "";
         const at = Object.assign({
@@ -684,7 +686,13 @@ Scope {
         id: canvas
 
         property bool asking: false
+        property bool pressBecameDrag: false
         readonly property int keyboard: !root.committed ? WlrKeyboardFocus.None : desktopFocusScope.Window.active ? WlrKeyboardFocus.OnDemand : canvas.asking ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+
+        function askWithNoButtonHeld(): void {
+            if (!desktopFocusScope.Window.active)
+                canvas.asking = true;
+        }
 
         parent: root.wallpaperRoom ?? ownWindow.item?.contentItem ?? null
         anchors.fill: parent
@@ -1066,8 +1074,10 @@ Scope {
             PointHandler {
                 acceptedButtons: Qt.LeftButton
                 onActiveChanged: {
-                    if (active && !desktopFocusScope.Window.active)
-                        canvas.asking = true;
+                    if (active)
+                        canvas.pressBecameDrag = false;
+                    else if (!canvas.pressBecameDrag)
+                        canvas.askWithNoButtonHeld();
                 }
             }
         }

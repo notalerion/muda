@@ -138,7 +138,7 @@ Scope {
                     key: place.modelData
                     screen: cards.own?.name ?? ""
                     onDesktop: true
-                    live: !place.hidden && (!cards.board.engine.still || cards.board.engine.glance || cards.board.engine.item(place.modelData)?.id === "clock") // a clock that stands would lie
+                    live: !place.hidden && !cards.board.engine.services?.session?.locked && (!cards.board.engine.still || cards.board.engine.glance || cards.board.engine.item(place.modelData)?.id === "clock") // a clock that stands would lie
                     dress: place.spot.dress ?? "card"
                     wears: place.spot.effect
                     zoom: place.spot.zoom ?? 1

@@ -12,7 +12,12 @@ Scope {
     id: root
 
     property bool launcherInterrupted
-    readonly property bool hasFullscreen: Hypr.hasFullscreenWindow(Hypr.focusedMonitor)
+    // Over a game or a film no panel opens; a window of our own (Settings as large as the screen) is neither
+    readonly property bool hasFullscreen: Hypr.hasFullscreenWindow(Hypr.focusedMonitor) && !root.ownFullscreen
+    readonly property bool ownFullscreen: Hypr.toplevels.values.some(t => {
+        const w = Hypr.ipc(t);
+        return w?.fullscreen > 1 && w.class === "org.quickshell" && t.workspace === Hypr.focusedMonitor?.activeWorkspace;
+    })
 
     // qmllint disable unresolved-type
     CustomShortcut {

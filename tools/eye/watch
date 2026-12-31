@@ -23,7 +23,7 @@ SAID, LOG = f"{MAIN}/build/eye/watch.json", f"{MAIN}/build/eye/watch.log"
 MIN = 60
 KEEP = 25 * MIN  # how far back a conversation is read
 SHARED = {"docs/goals/version-2.md"}  # everybody adds a line there
-FREE, BIG, MACHINE = 4, 3, 5  # GB: so much stays available; more for one process of ours is a fault; a virtual machine has 4
+FREE, BIG, MACHINE = 4, 3, 7  # GB: so much stays available; more for one process of ours is a fault; a virtual machine has 6
 CAP = f"{MAIN}/.agents-out/cap.log"  # what cap.py beside it has ended at 6 GB, often before a round here sees it
 
 Step = collections.namedtuple("Step", "tool text files writes commit later start end error", defaults=(0, ""))
@@ -189,7 +189,7 @@ def stuck(a, now):
         elif not a.sub and not a.heir:
             n, waits = rules(a)
             back = "; ".join(f"{c} ({(now - t) / MIN:.0f} min)" for t, c in a.back.values())
-            asks = "bigboss" in waits.lower()  # its question stands until the one who reads this answers
+            asks = waits.lower().startswith("bigboss") and not re.search(r"\bafter\b", waits.lower())  # its question stands until bigboss answers; a parked ticket is no question
             if n and not waits.lower().startswith("nobody") and quiet > (5 if asks else 30 if waits or back else 4) * MIN:  # something wakes it, or it said for whom it waits
                 yield f"rests {a.last}", f"rests {quiet / MIN:.0f} min, {n} rules open in {a.tickets[0]}, " + \
                     (f"waits: {waits}; " if waits else "") + f"in the background: {back or 'nothing'}"

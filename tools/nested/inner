@@ -61,6 +61,8 @@ export HYPRLAND_INSTANCE_SIGNATURE WAYLAND_DISPLAY QT_QPA_PLATFORM=wayland
 wait_for "Hyprland IPC" hyprctl -j monitors
 hyprctl output create headless HEADLESS-2 >/dev/null
 wait_for "the second output" sh -c 'hyprctl -j monitors | jq -e "length == 2"'
+# One mouse is always there. If each call of `pointer` brings the only one and takes it away, programs miss presses
+"$(dirname "$0")/pointer" wait 1000000000 >"$own/mouse.log" 2>&1 &
 
 status=0
 "$@" || status=$?

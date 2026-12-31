@@ -4,6 +4,7 @@
 //!   muda-core app-icons ...      icons and window names of every program (icons.rs)
 //!   muda-core openers            programs that are new and open a known type (openers.rs)
 //!   muda-core clipboard ...      history of the clipboard (clipboard.rs)
+//!   muda-core desktop-files    what lies on the desktop (desk.rs)
 //!   muda-core devices ...      drives that can be taken out, the device page (devices.rs)
 //!   muda-core movein             the things of another computer or disk (movein/)
 //!   muda-core recent [COUNT]     files opened last (recent.rs)
@@ -12,6 +13,7 @@
 //!   muda-core watch              says it before memory or disk are full (watch.rs)
 
 mod clipboard;
+mod desk;
 mod desktop;
 mod devices;
 mod icons;
@@ -33,13 +35,14 @@ fn main() -> ExitCode {
         Some("openers") => openers::main(),
         Some("clipboard") => clipboard::main(rest),
         Some("recent") => recent::main(rest),
+        Some("desktop-files") => desk::main(),
         Some("devices") => devices::main(rest),
         Some("movein") => movein::main(rest),
         Some("sizes") => sizes::main(std::env::args_os().skip(2)),
         Some("task-monitor") => monitor::main(rest),
         Some("watch") => watch::main(),
         _ => {
-            eprintln!("usage: muda-core app-icons | openers | clipboard | recent | devices | movein | sizes | task-monitor | watch ...");
+            eprintln!("usage: muda-core app-icons | openers | clipboard | recent | desktop-files | devices | movein | sizes | task-monitor | watch ...");
             ExitCode::from(2)
         }
     }

@@ -243,7 +243,7 @@ PanelWindow {
             const said = count === 0 ? root.tr("No notifications") : count === 1 ? root.tr("1 notification") : root.tr("%1 notifications").arg(count);
             return root.services.notifications.dnd ? `${said} · ${root.tr("Do not disturb")}` : said;
         },
-        battery: () => root.backup ? `${root.tr("Backup power")} · ${root.reserve.leftText}` : "",
+        battery: () => root.backup ? [root.tr("Backup power"), root.reserve.leftText, ...(root.services.brightness.canSet(root.screenNameKey) ? [root.tr("Wheel: brightness")] : [])].join(" · ") : "",
         power: () => root.tr("Power")
     })
     property string under: ""
@@ -761,35 +761,43 @@ PanelWindow {
     }
     Component {
         id: batteryC
-        Pile {
-            spacing: 8
-            Icon { visible: root.batteryCharging; text: "\u{F140B}"; color: colours.fg; font.pixelSize: 14 }
-            Rectangle { visible: root.backup; width: 9; height: 9; radius: 4.5; color: colours.danger }
-            Rectangle {
-                visible: !root.backup
-                width: root.vert ? 14 : 26
-                height: root.vert ? 26 : 14
-                radius: 7
-                color: "transparent"
-                border { width: 1.5; color: colours.grey }
+        Item {
+            width: cell.width
+            height: cell.height
 
+            Pile {
+                id: cell
+
+                spacing: 8
+                Icon { visible: root.batteryCharging; text: "\u{F140B}"; color: colours.fg; font.pixelSize: 14 }
+                Rectangle { visible: root.backup; width: 9; height: 9; radius: 4.5; color: colours.danger }
                 Rectangle {
-                    x: 3
-                    y: parent.height - 3 - height
-                    width: root.vert ? parent.width - 6 : (parent.width - 6) * root.charge
-                    height: root.vert ? (parent.height - 6) * root.charge : parent.height - 6
-                    radius: 4
-                    color: root.batteryLow ? colours.danger : colours.fg
+                    visible: !root.backup
+                    width: root.vert ? 14 : 26
+                    height: root.vert ? 26 : 14
+                    radius: 7
+                    color: "transparent"
+                    border { width: 1.5; color: colours.grey }
+
+                    Rectangle {
+                        x: 3
+                        y: parent.height - 3 - height
+                        width: root.vert ? parent.width - 6 : (parent.width - 6) * root.charge
+                        height: root.vert ? (parent.height - 6) * root.charge : parent.height - 6
+                        radius: 4
+                        color: root.batteryLow ? colours.danger : colours.fg
+                    }
                 }
+                Lb {
+                    width: Math.max(implicitWidth, full.implicitWidth)
+                    horizontalAlignment: Text.AlignHCenter
+                    text: root.backup ? root.reserve.shortText : Math.round(root.charge * 100)
+                    color: root.backup ? colours.fg : colours.grey
+                    px: 10
+                }
+                Lb { id: full; visible: false; text: "100"; px: 10 }
             }
-            Lb {
-                width: Math.max(implicitWidth, full.implicitWidth)
-                horizontalAlignment: Text.AlignHCenter
-                text: root.backup ? root.reserve.shortText : Math.round(root.charge * 100)
-                color: root.backup ? colours.fg : colours.grey
-                px: 10
-            }
-            Lb { id: full; visible: false; text: "100"; px: 10 }
+            Notch { anchors.margins: -10; onNotch: d => root.services.brightness.turn(root.screenNameKey, d) }
         }
     }
     Component {
@@ -1035,6 +1043,7 @@ PanelWindow {
                                 spacing: 6
                                 Lb { text: `% ${root.tr("Battery")}`; color: Theme.fg }
                                 Lb { text: root.batteryState }
+                                Lb { visible: root.under !== "mode" && root.services.brightness.canSet(root.screenNameKey); text: root.tr("Wheel: brightness") }
                             }
                         }
                         Seg { visible: root.hasBattery; width: parent.width; height: 6; n: 24; f: root.charge; on: root.batteryLow ? Theme.red : Theme.fg }

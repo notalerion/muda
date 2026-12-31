@@ -14,7 +14,7 @@ LazyLoader {
 
     required property var diag
 
-    active: root.diag?.telling ?? false
+    active: Boolean(root.diag?.telling && root.diag.aloneKnown)
 
     // qmllint disable uncreatable-type
     PanelWindow {
@@ -81,6 +81,11 @@ LazyLoader {
                     width: parent.width
                     soft: true
                     text: `${root.diag?.aloneText ?? ""} ${Tr.tr("What was sent is in Settings, Privacy, Diagnostics.")}`
+                }
+                LookText {
+                    width: parent.width
+                    visible: Boolean(root.diag?.aloneLost)
+                    text: root.diag?.message ?? ""
                 }
                 LookButton {
                     anchors.right: parent.right

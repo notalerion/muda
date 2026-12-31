@@ -201,13 +201,15 @@ Singleton {
         function setBrightness(value: real): void {
             value = Math.max(0, Math.min(1, value));
             const rounded = Math.round(value * 100);
-            if (Math.round(brightness * 100) === rounded)
-                return;
 
+            // Before the look whether it changes: back to what it was takes the place of the waiting wish too
             if (isDdc && timer.running) {
                 queuedBrightness = value;
                 return;
             }
+
+            if (Math.round(brightness * 100) === rounded)
+                return;
 
             brightness = value;
 

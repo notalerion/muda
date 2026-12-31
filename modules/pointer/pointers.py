@@ -3,8 +3,8 @@
 """Mouse pointers: each style has its own, and the user may choose another for it.
 
     pointers.py list STYLE                 JSON: what there is, with a picture of each, and what the style wears
-    pointers.py wear STYLE                 puts on the pointer of the style; fetches or makes it when it is not here
-    pointers.py set STYLE THEME SIZE       chooses it for that style ("" as THEME: the style's own again)
+    pointers.py wear STYLE                 puts on the pointer of the style; fetches or makes it when it is not here. Answers like list
+    pointers.py set STYLE THEME SIZE       chooses it for that style ("" as THEME: the style's own again). Answers like list
 
 The choice is in access.json: {"pointers": {style: {"theme", "size"}}, "pointerTheme", "pointerSize"}; the last two are what is worn
 now, for the next login (hypr/variables.lua) and for themes/apply.py.
@@ -315,13 +315,34 @@ def chosen(style):
     return mine.get("theme") or "", int(mine.get("size") or size)
 
 
+def drawn(theme):
+    """Its folder, and whether it has the drawing in lines; None when it is not here"""
+    folder = find(theme)
+    return folder and (folder, (folder / "manifest.hl").exists())
+
+
+def worn():
+    """Theme and size as the programs are told"""
+    try:
+        told = subprocess.run(["gsettings", "list-recursively", "org.gnome.desktop.interface"], timeout=5, capture_output=True, text=True).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    values = dict(line.split(" ", 2)[1:] for line in told.splitlines() if line.count(" ") > 1)
+    return [values.get("cursor-theme"), values.get("cursor-size")]
+
+
 def wear(style):
     theme, size = chosen(style)
+    kept = stored()
+    last = kept.get("pointerTheme")
+    before = drawn(last)
     theme = next((t for t in [theme, *own(style)[0], *LAST] if t and get(t)), "")
     if not theme:
         return
-    data = stored() | {"pointerTheme": theme, "pointerSize": size}
-    keep(data)
+    # Hyprland put on the last one by itself (hypr/hyprland/execs.lua)
+    if (theme, size) == (last, kept.get("pointerSize")) and before and before == drawn(theme) and worn() == [f"'{theme}'", str(size)]:
+        return
+    keep(stored() | {"pointerTheme": theme, "pointerSize": size})
     for command in (["hyprctl", "setcursor", theme, str(size)],
                     ["gsettings", "set", "org.gnome.desktop.interface", "cursor-theme", theme],
                     ["gsettings", "set", "org.gnome.desktop.interface", "cursor-size", str(size)],
@@ -369,7 +390,7 @@ def main():
         keep(data)
     if what in ("set", "wear"):
         wear(style)
-    if what in ("set", "list"):
+    if what in ("set", "wear", "list"):
         print(json.dumps(everything(style)))
 
 

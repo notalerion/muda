@@ -1,4 +1,5 @@
 singleton Kit 1.0 Kit.qml
+singleton Beat 1.0 Beat.qml
 Join 1.0 Join.qml
 Txt 1.0 Txt.qml
 Num 1.0 Num.qml

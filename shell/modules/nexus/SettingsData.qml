@@ -17,6 +17,8 @@ import qs.utils
 Singleton {
     id: root
 
+    Component.onCompleted: SysInfo.identityWanted = true
+
     readonly property string hostName: SysInfo.hostname
     readonly property string device: SysInfo.device
     // As the style calls it; the real one with showReal

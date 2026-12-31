@@ -92,7 +92,7 @@ FIELDS = {
     "kind": one_of(KINDS),
     "version": form(r"[0-9a-f]{10}|unknown"),
     "maker": one_of(MAKERS),
-    "model": form(r"[A-Za-z0-9][A-Za-z0-9 ()/+._-]{1,47}"),
+    "model": form(r"[A-Za-z0-9][A-Za-z0-9 ()/+.,_-]{1,47}"),
     "graphics": several(form(CHIP), 4),
     "wifi": several(form(CHIP), 4),
     "style": one_of(STYLES),
@@ -139,17 +139,20 @@ def maker_and_model():
     def maker(text):
         return next((name for start, name in makers.items() if re.match(rf"{re.escape(start)}\b", text.lower())), "other")
 
-    who, names = maker(told["sys_vendor"]), [told["product_version"], told["product_name"]] if told["sys_vendor"].lower() == "lenovo" else [told["product_name"]]
-    if who == "other":
-        who, names = maker(told["board_vendor"]), [told["board_name"]]
-    model = next((text for text in names if who != "other" and FIELDS["model"](text) and ordinary(text)), None)
+    lenovo = told["sys_vendor"].lower() == "lenovo"
+    computer = (maker(told["sys_vendor"]), [told["product_version"]] * lenovo + [told["product_name"]])
+    board = (maker(told["board_vendor"]), [told["board_name"]])
+    named = [(who, text) for who, names in (computer, board) for text in names if who != "other" and FIELDS["model"](text) and ordinary(text)]
+    who, model = named[0] if named else (computer[0] if computer[0] != "other" else board[0], None)
     return {"maker": who, **({"model": model} if model else {})}
 
 
 def ordinary(text):
     """A name of a series, not a number of this one computer"""
+    if re.fullmatch(r"[A-Za-z]{3,12}\d{1,2},\d{1,2}", text):
+        return not any(name.search(text) for name in d.NAMES)
     long_mix = any(len(word) >= 10 and re.search(r"\d", word) and re.search(r"[A-Za-z]", word) or re.fullmatch(r"\d{6,}", word) for word in re.split(r"[ _/()-]+", text))
-    return not long_mix and not re.search(r"(?i)filled|default|serial|not (?:applicable|specified)|^(?:none|n/a|x+|0+)$", text) and not any(name.search(text) for name in d.NAMES)
+    return not long_mix and not re.search(r"(?i)filled|default|system (?:product|version)|o\.e\.m|serial|\b[sp]/?n\b|\b(?:pc|computer|laptop|notebook) of\b|not (?:applicable|specified)|^(?:none|n/a|x+|0+)$", text) and not any(name.search(text) for name in d.NAMES)
 
 
 def chips():
@@ -304,7 +307,8 @@ def go(now=False):
         if ledger["days"].get(today, 0) >= A_DAY or (time.time() < ledger["next"] and not now and not clock_back):
             return
         data = path.read_bytes()
-        if not fits(d.load(path, {})) or len(data) > BYTES:
+        older = path.stat().st_mtime < d.load(d.CONFIG, {}).get("since", 0)
+        if older or not fits(d.load(path, {})) or len(data) > BYTES:
             path.unlink()
             continue
         if not may_send():

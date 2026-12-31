@@ -50,6 +50,8 @@ ttf-material-symbols-variable
 polkit-kde-agent
 tesseract
 tesseract-data-eng
+tesseract-data-por
+tesseract-data-spa
 cliphist
 wtype
 satty

@@ -374,9 +374,14 @@ Scope {
     }
 
     // All of them at once: another setup (services/setups.qml). What the widgets keep - alarms, tasks - stays
+    // Version 1 kept "undefined" as the style of a layout chosen by hand, and nothing of it was seen
+    function sound(items: var): var {
+        return items.filter(i => i && i.key && i.id).map(i => i.of === "undefined" ? Object.assign({}, i, { of: undefined }) : i);
+    }
+
     function bring(items: var): void {
         root.arrange(false);
-        root.items = items.filter(i => i && i.key && i.id);
+        root.items = root.sound(items);
         root.refit();
         root.write();
     }
@@ -530,7 +535,7 @@ Scope {
                 return;
             }
             root.readOnly = Number(kept.version) > 1;
-            root.items = kept.items.filter(i => i && i.key && i.id);
+            root.items = root.sound(kept.items);
             root.data = kept.data ?? {};
             root.loaded = true;
         }

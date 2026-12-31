@@ -9,7 +9,6 @@ QtObject {
     property bool live: false
     property bool graphs: false // graphics and network too
     property bool holding: false
-    readonly property int every: 3530
     property real cpu: 0
     property real memory: 0
     property real disk: 0
@@ -20,15 +19,12 @@ QtObject {
 
     signal looked()
 
-    readonly property Timer clock: Timer {
-        running: root.live
-        interval: 1200
-        repeat: true
-        onRunningChanged: interval = 1200
-        onTriggered: {
+    readonly property Connections heard: Connections {
+        target: Beat
+        enabled: root.live
+
+        function onBeat(): void {
             root.look();
-            const left = root.every - Date.now() % root.every;
-            interval = left < 200 ? left + root.every : left;
         }
     }
 
@@ -52,6 +48,7 @@ QtObject {
         if (on === root.holding)
             return;
         root.holding = on;
+        Beat.holders += on ? 1 : -1;
         root.system?.setStatsActive(on);
         if (root.graphs)
             root.system?.setGraphsActive(on);

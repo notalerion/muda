@@ -216,6 +216,9 @@ Scope {
 
     CaptureOverlay {
         id: picture
+
+        canReadText: root.capture.canReadText
+        onTextWanted: path => root.capture.copyTextOf(path)
     }
 
     RegionSelectOverlay {

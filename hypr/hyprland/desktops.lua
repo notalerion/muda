@@ -21,7 +21,7 @@ local json = require("utils.json")
 local M     = {}
 local BLOCK = 10000
 local state = { top = 1, screens = {}, names = {}, shown = {}, homes = {}, closed = {}, originals = {},
-    owners = {}, sticky = {} }
+    owners = {}, sticky = {}, places = {} }
 local WAYS   = { separate = true, linked = true, shared = true, main = true }
 local way    = "separate"
 local linked = false -- way == "linked"
@@ -442,6 +442,83 @@ end
 -- No workspace rule ties an id to a screen: a reload applies the rules again and would move
 -- desktops, and their windows would stay outside.
 
+local leaving = {}
+
+local function rect_on(win, mon)
+    return { x = win.at.x - mon.x, y = win.at.y - mon.y, w = win.size.x, h = win.size.y }
+end
+
+local function same(a, b)
+    return math.abs(a.x - b.x) <= 2 and math.abs(a.y - b.y) <= 2
+        and math.abs(a.w - b.w) <= 2 and math.abs(a.h - b.h) <= 2
+end
+
+local function free(win)
+    return win.floating and win.mapped ~= false and win.monitor and (tonumber(win.fullscreen) or 0) == 0
+        and not (win.workspace and win.workspace.special)
+end
+
+local resting
+local function rest_later()
+    if resting then resting:set_enabled(false) end
+    resting = hl.timer(function()
+        resting = nil
+        for address, kept in pairs(state.places) do
+            local win = hl.get_window("address:" .. address)
+            if not win then
+                state.places[address] = nil
+            elseif not kept.rest and free(win) then
+                kept.rest = rect_on(win, win.monitor)
+            end
+        end
+        save()
+    end, { timeout = 1000, type = "oneshot" })
+end
+
+local function leave(ws)
+    local home = owner_name(ws.id)
+    if not ws.monitor or not home or home == ws.monitor.name then return end
+    local into = ws.monitor.name == "FALLBACK" and state.places or leaving
+    for _, win in ipairs(windows_of(ws.id)) do
+        if free(win) then
+            local now, kept = rect_on(win, win.monitor), state.places[win.address]
+            if not kept then
+                now.home = home
+                into[win.address] = now
+            elseif kept.rest and not same(kept.rest, now) then
+                state.places[win.address] = nil
+            else
+                kept.rest = nil
+            end
+        end
+    end
+    if next(state.places) then rest_later() end
+end
+
+local function gone(name)
+    for address, kept in pairs(leaving) do
+        if kept.home == name then state.places[address] = kept end
+    end
+    leaving = {}
+    if next(state.places) then rest_later() end
+end
+
+local function bring_back()
+    for address, kept in pairs(state.places) do
+        local home = named(kept.home)
+        if home then
+            local win = hl.get_window("address:" .. address)
+            if win and free(win) and win.monitor.name == home.name
+                and (not kept.rest or same(kept.rest, rect_on(win, home))) then
+                hl.dispatch(hl.dsp.window.resize({ window = win, x = kept.w, y = kept.h, relative = false }))
+                hl.dispatch(hl.dsp.window.move({ window = win, x = home.x + kept.x, y = home.y + kept.y, relative = false }))
+                require("hyprland.displays").placed(win)
+            end
+            state.places[address] = nil
+        end
+    end
+end
+
 --- One row across all screens: windows of an unplugged screen join the same desktop here
 local function join_orphans()
     local mon = linked and (hl.get_active_monitor() or screens()[1])
@@ -512,8 +589,9 @@ local function settle(arrived)
     for _, ws in ipairs(workspaces()) do
         local at = ws.monitor
         if way == "separate" or linked then
-            local home = owner(ws.id)
-            if home and at and home.name ~= at.name then place(ws.id, home) end
+            local home        = owner(ws.id)
+            local placeholder = at and at.name == "FALLBACK" and active_id(at) == ws.id
+            if home and at and home.name ~= at.name and not placeholder then place(ws.id, home) end
         elseif way == "main" and first and at and at.name ~= first.name and active_id(at) ~= ws.id then
             place(ws.id, first)
         end
@@ -528,6 +606,7 @@ local function settle(arrived)
             state.homes[address] = nil
         end
     end
+    bring_back()
     join_orphans()
 end
 
@@ -571,9 +650,16 @@ end
 
 load()
 M.read_options()
+if next(state.places) then rest_later() end
 
 hl.on("monitor.added", function(mon) quietly(function() settle(mon.name) end) end)
-hl.on("monitor.removed", function() M.start() end)
+hl.on("monitor.removed", function(mon)
+    gone(mon and mon.name)
+    M.start()
+end)
+hl.on("workspace.move_to_monitor", function(ws)
+    if ws and not ws.special and type(ws.id) == "number" and ws.id > 0 then leave(ws) end
+end)
 hl.on("config.reloaded", function() M.start() end)
 hl.on("window.open", function(win)
     if win and state.sticky[win.class] and not win.pinned then

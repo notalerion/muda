@@ -16,6 +16,15 @@ the shell shows; without such colours it is a reset.
 
 from __future__ import annotations
 
+import sys
+
+import unchanged
+
+# At the start of the desktop; before the rest is loaded, which takes longer than to look
+AS_USUAL = __name__ == "__main__" and sys.argv[1:2] == ["apply"] and not any(a.startswith(("--no-live", "--config-dir", "--state-dir", "--profiles-dir")) for a in sys.argv)
+if AS_USUAL and unchanged.is_so(sys.argv[1:]):
+    sys.exit(0)
+
 import argparse
 import colorsys
 import contextlib
@@ -26,7 +35,6 @@ import os
 import re
 import shutil
 import subprocess
-import sys
 import tempfile
 from pathlib import Path
 from typing import Any, Callable, Iterable, Iterator, Sequence
@@ -1870,6 +1878,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 profiles_dir=args.profiles_dir,
                 live=not args.no_live,
             )
+            if AS_USUAL and not any(w.startswith(("gsettings", "hyprctl")) for w in res["warnings"]):
+                unchanged.remember(sys.argv[1:])
             print(json.dumps(res, indent=2, sort_keys=True, ensure_ascii=False))
             return 0
 

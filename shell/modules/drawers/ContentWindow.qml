@@ -149,8 +149,43 @@ StyledWindow {
     Item {
         anchors.fill: parent
         opacity: root.surfaceColour.a
-        layer.enabled: root.hasShadow || (root.surfaceColour.a < 1 && root.hasVisibleBlobs)
+        layer.enabled: root.surfaceColour.a < 1 && root.hasVisibleBlobs
         layer.effect: root.hasShadow ? shadowEffect : null
+
+        // The shadow from a copy at half size: a whole one took some 35 MB more on two screens. The mask leaves only what lies
+        // outside the panels, or the coarse copy would show as a line around them
+        Loader {
+            width: Math.ceil(parent.width / 2)
+            height: Math.ceil(parent.height / 2)
+            scale: 2
+            transformOrigin: Item.TopLeft
+            active: root.hasShadow && root.surfaceColour.a >= 1
+            sourceComponent: MultiEffect {
+                source: halved
+                autoPaddingEnabled: false
+                brightness: -1
+                maskEnabled: true
+                maskInverted: true
+                maskSource: halved
+                maskThresholdMin: 0.5
+                maskSpreadAtMin: 1
+                shadowEnabled: true
+                blurMax: 8
+                shadowColor: Qt.alpha("black", Math.max(0, root.shadowOpacity))
+            }
+        }
+
+        ShaderEffectSource {
+            id: halved
+
+            width: Math.ceil(parent.width / 2)
+            height: Math.ceil(parent.height / 2)
+            visible: false
+            live: true
+            sourceItem: root.hasShadow && root.surfaceColour.a >= 1 ? blobs : null
+            textureSize: Qt.size(width, height)
+            sourceRect: Qt.rect(0, 0, blobs.width, blobs.height)
+        }
 
         PanelBlobs {
             id: blobs

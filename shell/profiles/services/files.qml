@@ -6,12 +6,14 @@ import Quickshell
 import Quickshell.Io
 import Caelestia.Models
 
-// Live desktop files & layout service (backed by Caelestia FileSystemModel watcher + tools/desktop-files).
+// Live desktop files & layout service (backed by Caelestia FileSystemModel watcher + muda-core desktop-files, which reads, and tools/desktop-files, which changes).
 // Stays completely idle (watchChanges=false, zero timers, zero processes) until activated
 // by a desktop slot. Paste runs in a separate process so large copies never block
 // open, rename, or trash; watcher changes while busy are queued via _refreshPending.
 Scope {
     id: root
+
+    property var tr: text => text
 
     property int _refCount: 0
     readonly property bool desktopActive: root._refCount > 0
@@ -266,7 +268,7 @@ Scope {
                     return;
             }
         }
-        const argv = ["python3", helper].concat(args || []);
+        const argv = kind === "list" ? [`${Quickshell.env("MUDA_MODULES_ROOT") || Quickshell.shellPath("../modules")}/../build/plugins/muda-core`, "desktop-files"] : ["python3", helper].concat(args || []);
         root._queue = root._queue.concat([{ kind: kind, argv: argv, meta: meta || null }]);
         root._pumpQueue();
     }
@@ -290,6 +292,7 @@ Scope {
         root._activeTask = next;
         root._stdoutBuf = "";
         root.busy = true;
+        helperProc.began = false;
         helperProc.command = next.argv;
         helperProc.running = true;
     }
@@ -374,7 +377,7 @@ Scope {
     }
 
     function refresh(): void {
-        root._enqueue("list", ["list"], null);
+        root._enqueue("list", [], null);
     }
 
     function checkClipboard(): void {
@@ -594,9 +597,35 @@ Scope {
         root.pendingRenameId = "";
     }
 
+    property bool _unreadTold: false
+
+    function _tellUnread(why: string): void {
+        console.warn(`[files] the desktop cannot be read: ${why}`);
+        if (root._unreadTold)
+            return;
+        root._unreadTold = true;
+        Quickshell.execDetached(["notify-send", "-a", "Muda", "-i", "dialog-warning", "--", root.tr("The desktop cannot be shown"), root.tr("Your files are safe, the file manager has them. What went wrong: %1").arg(why)]);
+    }
+
     Process {
         id: helperProc
 
+        property bool began: false
+
+        onStarted: helperProc.began = true
+        // A program that is not there never starts, and no end is told either
+        onRunningChanged: {
+            if (helperProc.running || helperProc.began || !root._activeTask)
+                return;
+            const task = root._activeTask;
+            root._activeTask = null;
+            root.lastAction = task.kind;
+            root.lastError = `${task.argv[0].split("/").pop()} did not start`;
+            if (task.kind === "list")
+                root._tellUnread(root.lastError);
+            root.actionFinished(task.kind, false, { ok: false, error: root.lastError });
+            Qt.callLater(root._pumpQueue);
+        }
         stdout: SplitParser {
             onRead: line => {
                 root._stdoutBuf += String(line) + "\n";
@@ -622,6 +651,8 @@ Scope {
             const ok = Boolean(parsed && parsed.ok);
             root.lastAction = kind;
             root.lastError = ok ? "" : String(parsed?.error ?? "Operation failed");
+            if (kind === "list" && !ok)
+                root._tellUnread(root.lastError);
 
             if (kind === "list" && ok) {
                 root.desktopPath = String(parsed.desktopDir ?? "");

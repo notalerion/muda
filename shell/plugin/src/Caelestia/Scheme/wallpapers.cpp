@@ -247,7 +247,9 @@ void Wallpapers::setStyleDefaults(const QString& dir, const QString& mode) {
 
     // The picture of a style follows light and dark, one the user picked does not
     const auto next = stylePicture();
-    if (isShippedPicture(m_currentCommitted) && next != m_currentCommitted)
+    const auto chosen = m_profilesState.value(profileKey(m_activeProfile)).global;
+    const bool picked = !chosen.isEmpty() && !isShippedPicture(chosen) && QFileInfo::exists(chosen);
+    if (!picked && isShippedPicture(m_currentCommitted) && next != m_currentCommitted)
         showCommitted(next);
 }
 
@@ -572,9 +574,9 @@ void Wallpapers::loadState() {
     const auto path = wallpaper::currentWallpaper(&ok);
     const auto stored = ok ? path : wallpaper::defaultWallpaper();
     const auto resolved = isShippedPicture(stored) ? stylePicture() : stored;
-    const bool changedCommitted = (resolved != m_currentCommitted);
+    const bool changedMeanwhile = !m_currentCommitted.isEmpty() && resolved != m_currentCommitted;
     applyState(resolved, true);
-    if (changedCommitted && !m_currentCommitted.isEmpty()) {
+    if (changedMeanwhile) {
         recordCurrentProfileCommitted();
         saveMudaState();
     }

@@ -320,6 +320,12 @@ Item {
             echoMode: TextInput.Password
             inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText
 
+            // Nobody sees this cursor, and each blink draws the whole screen
+            onCursorVisibleChanged: {
+                if (pwdInput.cursorVisible)
+                    pwdInput.cursorVisible = false;
+            }
+
             onActiveFocusChanged: {
                 if (pwdInput.activeFocus) {
                     root.focusTries = 0;

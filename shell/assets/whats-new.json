@@ -1,26 +1,26 @@
 {
-  "number": 1,
+  "number": 2,
   "points": [
     {
-      "icon": "update",
-      "title": "Updates of Muda get much faster",
-      "text": "The next one still takes its time. After that, only what changed is built.",
-      "button": "Open updates",
-      "open": "page:updates"
+      "icon": "keyboard",
+      "title": "Copy text from the screen",
+      "text": "In the styles Nothing and Caelestia, press Super + Shift + S, choose copy text and mark a part of the screen.",
+      "button": "Open language",
+      "open": "page:language"
     },
     {
-      "icon": "volume_up",
-      "title": "Your computer has sounds now",
-      "text": "For notifications, the charger, drives and more, in each style its own. Turn off what you do not want to hear.",
-      "button": "Open sound",
-      "open": "page:audio"
+      "icon": "monitor",
+      "title": "Windows go back to their place",
+      "text": "When a screen comes back, each window is where it was before, in the same size.",
+      "button": "Open displays",
+      "open": "page:display"
     },
     {
-      "icon": "swipe",
-      "title": "Swipes on the touchpad go with the style",
-      "text": "In the styles windows and nothing, three fingers up show all windows and three fingers down the desktop.",
-      "button": "Open swipes",
-      "open": "page:touch"
+      "icon": "mouse",
+      "title": "Turn the wheel over the battery",
+      "text": "In the styles Windows and Nothing it changes the brightness, on screens that can be dimmed.",
+      "button": "Open power",
+      "open": "page:power"
     }
   ]
 }

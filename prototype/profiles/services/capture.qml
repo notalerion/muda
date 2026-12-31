@@ -14,6 +14,7 @@ QtObject {
     readonly property var textLines: []
     function newTextFile() { return ""; }
     function readText(file, x, y, w, h) {}
+    function copyTextArea(x, y, w, h) {}
     function copyText(text) {}
     signal colorPicked(colour: string)
     function colorPicker() {}

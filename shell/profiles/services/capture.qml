@@ -129,6 +129,18 @@ Scope {
         reader.exec(["python3", root._snip, "text", file, String(x), String(y), String(w), String(h)]);
     }
 
+    // Marked on the screen, read, into the clipboard; a notification says how many lines
+    function copyTextArea(x, y, w, h) {
+        const geom = formatGeometry(x, y, w, h);
+        if (geom !== "")
+            Quickshell.execDetached(["python3", root._snip, "copytext", geom]);
+    }
+
+    // The same from a picture, which is deleted once read
+    function copyTextOf(file) {
+        Quickshell.execDetached(["python3", root._snip, "copytext", file]);
+    }
+
     function copyText(text) {
         Quickshell.clipboardText = text;
     }

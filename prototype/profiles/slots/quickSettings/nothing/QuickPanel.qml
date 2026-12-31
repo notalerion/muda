@@ -840,6 +840,7 @@ PanelWindow {
 
             readonly property var eq: root.services.equaliser ?? null
             readonly property var sinks: Array.from(root.audio.sinks ?? [])
+            readonly property var players: Array.from(root.audio.streams ?? []).filter(s => s.plays)
 
             Component.onCompleted: sound.eq?.hold(true)
             Component.onDestruction: sound.eq?.hold(false)
@@ -873,6 +874,94 @@ PanelWindow {
 
                     Tap {
                         onTapped: root.audio.setSink(out.modelData.id)
+                    }
+                }
+            }
+
+            Lb {
+                x: 4
+                visible: sound.players.length > 0
+                topPadding: 6
+                text: `${root.tr("programs")} · ${sound.players.length}`
+            }
+
+            Flickable {
+                id: apps
+
+                readonly property real row: 68
+
+                visible: sound.players.length > 0
+                width: parent.width
+                height: Math.min(5, sound.players.length) * apps.row
+                contentHeight: sound.players.length * apps.row
+                interactive: contentHeight > height
+                clip: interactive
+                boundsBehavior: Flickable.StopAtBounds
+                onContentHeightChanged: apps.contentY = Math.max(0, Math.min(apps.contentY, apps.contentHeight - apps.height))
+
+                Column {
+                    Repeater {
+                        model: ScriptModel {
+                            objectProp: "id"
+                            values: sound.players
+                        }
+
+                        Item {
+                            id: app
+
+                            required property var modelData
+                            required property int index
+
+                            width: apps.width
+                            height: apps.row
+
+                            Rectangle {
+                                y: 20
+                                width: 44
+                                height: 44
+                                radius: 22
+                                color: Theme.surf("quick")
+
+                                AppSign {
+                                    anchors.centerIn: parent
+                                    width: 22
+                                    height: 22
+                                    names: [app.modelData.iconName]
+                                    role: String(root.services.apps?.identity?.(app.modelData.iconName)?.role ?? "")
+                                    opacity: app.modelData.muted ? 0.4 : 1
+                                }
+
+                                Tap {
+                                    activeFocusOnTab: false
+                                    onTapped: root.audio.toggleStreamMute(app.modelData.id)
+                                }
+                            }
+
+                            Lb {
+                                x: 56
+                                width: parent.width - x
+                                elide: Text.ElideRight
+                                px: 11
+                                text: app.modelData.name
+                            }
+
+                            Slider {
+                                x: 52
+                                y: 20
+                                width: parent.width - x
+                                height: 44
+                                color: Theme.surf("quick")
+                                icon: app.modelData.muted ? "\u{F075F}" : "\u{F057E}"
+                                value: app.modelData.muted ? 0 : app.modelData.volume
+                                sign: true
+                                onMoved: v => root.audio.setStreamVolume(app.modelData.id, v)
+                                onSignTapped: root.audio.toggleStreamMute(app.modelData.id)
+                                onActiveFocusChanged: {
+                                    if (activeFocus)
+                                        apps.contentY = Math.max((app.index + 1) * apps.row - apps.height, Math.min(apps.contentY, app.index * apps.row));
+                                }
+                            }
+                        }
                     }
                 }
             }

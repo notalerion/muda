@@ -11,6 +11,8 @@ Scope {
     id: root
 
     required property string script
+    // Seconds a call may take, 0: as long as it wants
+    property int limit: 0
     property var queue: []
     readonly property bool busy: proc.running
     property string running: ""
@@ -29,18 +31,45 @@ Scope {
         root.queue = [];
         proc.task = Object.assign({}, proc.task, { done: null, line: null });
         proc.running = false;
+        Qt.callLater(root.finishUnstarted);
+    }
+
+    function finish(): void {
+        const task = proc.task;
+        if (!task || task.ended)
+            return;
+        task.ended = true;
+        patience.stop();
+        root.running = "";
+        task.done?.(proc.last);
+        Qt.callLater(root.next);
+    }
+
+    // A program that cannot be started never says that it ended
+    function finishUnstarted(): void {
+        if (!proc.running)
+            root.finish();
+    }
+
+    Timer {
+        id: patience
+
+        interval: root.limit * 1000
+        onTriggered: proc.running = false
     }
 
     function next(): void {
-        if (proc.running || root.queue.length === 0)
+        if (proc.running || proc.task?.ended === false || root.queue.length === 0)
             return;
-        proc.task = root.queue[0];
+        proc.task = Object.assign({ ended: false }, root.queue[0]);
         proc.last = { ok: false, error: "No answer" };
         root.queue = root.queue.slice(1);
         root.running = proc.task.args[0];
         const program = Qt.resolvedUrl(root.script).toString().replace(/^file:\/\//, "");
         proc.command = [...(program.endsWith(".py") ? ["python3"] : []), program, ...proc.task.args];
         proc.running = true;
+        if (root.limit > 0)
+            patience.restart();
     }
 
     Process {
@@ -59,11 +88,10 @@ Scope {
                 }
             }
         }
-        onExited: { // qmllint disable signal-handler-parameters
-            const task = proc.task;
-            root.running = "";
-            task.done?.(proc.last);
-            Qt.callLater(root.next);
+        onExited: root.finish() // qmllint disable signal-handler-parameters
+        onRunningChanged: {
+            if (!running)
+                Qt.callLater(root.finishUnstarted);
         }
     }
 }

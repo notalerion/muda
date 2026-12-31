@@ -21,4 +21,8 @@ QtObject {
         levels[screenName] = Math.max(0, Math.min(1, Number(v) || 0));
         levelChanged(String(screenName ?? ""));
     }
+
+    function turn(screenName, d) {
+        root.setLevel(screenName, Math.max(0.05, root.levelFor(screenName) + d * 0.05));
+    }
 }

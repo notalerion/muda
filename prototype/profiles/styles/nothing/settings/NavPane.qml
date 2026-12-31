@@ -25,7 +25,7 @@ Item {
             list.push(own.find(o => o.replaces !== "" && o.replaces === icon) ?? {
                 origIndex: i,
                 label: String(p.label ?? ""),
-                word: String(table?.shellWords[icon] ?? p.label ?? ""),
+                word: String(table?.shellWords?.[icon] ?? p.label ?? ""),
                 icon,
                 category: String(p.category ?? ""),
                 description: `${p.description ?? ""} ${p.words ?? ""}`
@@ -113,7 +113,7 @@ Item {
                 x: word.on ? 52 : 0
                 anchors.verticalCenter: parent.verticalCenter
                 px: 112
-                text: word.modelData.word
+                text: word.modelData.word ?? ""
                 font.capitalization: Font.AllUppercase
                 transformOrigin: Item.Left
                 scale: word.on ? word.big : word.small

@@ -16,7 +16,10 @@ PageBase {
     readonly property int pluginCount: 0
 
     title: Tr.tr("About")
-    Component.onCompleted: SysInfo.readMudaVersion()
+    Component.onCompleted: {
+        SysInfo.identityWanted = true;
+        SysInfo.readMudaVersion();
+    }
 
     ColumnLayout {
         anchors.horizontalCenter: parent.horizontalCenter

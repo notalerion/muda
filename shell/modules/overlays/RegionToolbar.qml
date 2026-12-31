@@ -24,7 +24,7 @@ RowLayout {
 
     StyledText {
         Layout.alignment: Qt.AlignVCenter
-        text: Tr.tr("Drag to select a region")
+        text: root.rState.readText ? Tr.tr("Drag to copy the text") : Tr.tr("Drag to select a region")
         color: Colours.palette.onSecondaryContainer
         font: Tokens.font.body.medium
     }
@@ -44,6 +44,14 @@ RowLayout {
             checked: root.rState.selectClients
             icon: "select_window_2"
             onClicked: root.rState.selectClients = !root.rState.selectClients
+        }
+
+        ToolbarButton {
+            visible: root.rState.canReadText
+            isToggle: true
+            checked: root.rState.readText
+            icon: "document_scanner"
+            onClicked: root.rState.readText = !root.rState.readText
         }
 
         ToolbarButton {

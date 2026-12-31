@@ -104,6 +104,8 @@ BarButton {
                 implicitWidth: root.backup ? 28 + leftText.implicitWidth : 24
                 onPressed: event => event.accepted = root.backup && event.button === Qt.LeftButton
                 onClicked: root.reserve.togglePanel(root.screenName, root.barAtBottom ? "bottom" : "top")
+                onScrollUp: root.services.brightness.turn(root.screenName, 1)
+                onScrollDown: root.services.brightness.turn(root.screenName, -1)
                 iconItem: Item {
                     readonly property string glyph: Glyphs.battery(Number(root.services.power.batteryPercent ?? 0), Boolean(root.services.power.charging), root.services.power.saver || String(root.services.power.profile) === "power-saver")
 
@@ -198,6 +200,7 @@ BarButton {
     BarToolTip {
         barAtBottom: root.barAtBottom
         extraVisibleCondition: root.shouldShowTooltip && !contextMenu.active && batteryHoverArea.containsMouse && Boolean(root.services.power.hasBattery) && !root.reserve?.panel
-        text: root.backup ? `${root.services.i18n.tr("Backup power")}: ${root.reserve.leftText}` : `${root.services.i18n.tr("Battery")}: ${Math.round(Number(root.services.power.batteryPercent ?? 0))}%${root.batteryLeft}`
+        text: (root.backup ? `${root.services.i18n.tr("Backup power")}: ${root.reserve.leftText}` : `${root.services.i18n.tr("Battery")}: ${Math.round(Number(root.services.power.batteryPercent ?? 0))}%${root.batteryLeft}`)
+            + (root.services.brightness.canSet(root.screenName) ? `\n${root.services.i18n.tr("Scroll to change the brightness")}` : "")
     }
 }

@@ -7,6 +7,9 @@
 #   snip.py copy PICTURE                              into the clipboard
 #   snip.py text PICTURE X Y W H                      parts 0-1 of the picture; prints the lines found
 #                                                     as JSON and deletes the picture
+#   snip.py copytext "X,Y WxH" | PICTURE              the letters of that part of the screen, or of a picture
+#                                                     that is then deleted, into the clipboard, and a
+#                                                     note that says how many lines
 import csv
 import ctypes
 import io
@@ -177,6 +180,17 @@ def image(area, edit, shape, card):
         stop_proc(copy_proc)
 
 
+# What tesseract calls the languages that it names in another way than the system
+TESSERACT = {"en": "eng", "es": "spa", "pt": "por", "fr": "fra", "de": "deu", "it": "ita", "nl": "nld", "ca": "cat", "gl": "glg", "eu": "eus", "pl": "pol", "ru": "rus", "uk": "ukr", "tr": "tur"}
+
+
+def languages():
+    found = subprocess.run(["tesseract", "--list-langs"], capture_output=True, text=True).stdout.split("\n")[1:]
+    mine = next((os.environ[k] for k in ("LC_ALL", "LC_MESSAGES", "LANG") if os.environ.get(k)), "")
+    first = TESSERACT.get(mine[:2].lower())
+    return sorted((v.strip() for v in found if v.strip() and v.strip() != "osd"), key=lambda v: v != first)
+
+
 def text(file, x, y, w, h):
     from PIL import Image
 
@@ -185,15 +199,42 @@ def text(file, x, y, w, h):
             whole = opened.convert("L")
     finally:
         Path(file).unlink(missing_ok=True)
+    print(json.dumps(lines_of(whole, x, y, w, h)))
+
+
+def copy_text(what):
+    from PIL import Image
+
+    if what.startswith("/"):
+        shot = Path(what).read_bytes()
+        Path(what).unlink()
+    else:
+        shot = subprocess.run(["grim", "-g", what, "-"], capture_output=True, check=True).stdout
+    with Image.open(io.BytesIO(shot)) as opened:
+        whole = opened.convert("L")
+    said = note("Reading the text", "This can take a while", "-p") if whole.width * whole.height > LARGE else ""
+    instead = ["-r", said] if said else []
+    found = [line["text"] for line in lines_of(whole, 0, 0, 1, 1)]
+    if not found:
+        note("No text found", "Nothing was copied", *instead)
+        return
+    subprocess.run(["wl-copy", "--type", "text/plain;charset=utf-8"], input="\n".join(found).encode(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+    note("Text copied", "1 line" if len(found) == 1 else f"{len(found)} lines", *instead)
+
+
+LARGE = 1_500_000  # pixels: most of a screen, which can take tesseract half a minute
+
+
+def lines_of(whole, x, y, w, h):
+    from PIL import Image
+
     left, top = round(x * whole.width), round(y * whole.height)
     part = whole.crop((left, top, round((x + w) * whole.width), round((y + h) * whole.height)))
-    # Letters of a screen are small for tesseract
-    zoom = 3
+    # Letters of a screen are small for tesseract; in a large part twice the size finds more than three times, and sooner
+    zoom = 2 if part.width * part.height > LARGE else 3
     data = io.BytesIO()
     part.resize((part.width * zoom, part.height * zoom), Image.Resampling.LANCZOS).save(data, "PNG")
-    found = subprocess.run(["tesseract", "--list-langs"], capture_output=True, text=True).stdout.split("\n")[1:]
-    languages = [v.strip() for v in found if v.strip() and v.strip() != "osd"]
-    run = subprocess.run(["tesseract", "-", "-", "-l", "+".join(languages) or "eng", "--psm", "11" if part.height > 60 else "7", "tsv"], input=data.getvalue(), capture_output=True, check=True)
+    run = subprocess.run(["tesseract", "-", "-", "-l", "+".join(languages()) or "eng", "--psm", "11" if part.height > 60 else "7", "tsv"], input=data.getvalue(), capture_output=True, check=True)
     lines = {}
     for word in csv.DictReader(io.StringIO(run.stdout.decode()), delimiter="\t", quoting=csv.QUOTE_NONE):
         if word["level"] != "5" or float(word["conf"]) < 30 or not word["text"].strip():
@@ -208,7 +249,7 @@ def text(file, x, y, w, h):
             "x": (left + x1 / zoom) / whole.width, "y": (top + y1 / zoom) / whole.height,
             "w": (x2 - x1) / zoom / whole.width, "h": (y2 - y1) / zoom / whole.height,
             "text": " ".join(t for _, t in words)})
-    print(json.dumps(out))
+    return out
 
 
 def main(args):
@@ -216,6 +257,12 @@ def main(args):
         text(args[1], *(float(v) for v in args[2:6]))
     elif args[0] == "copy":
         copy(args[1])
+    elif args[0] == "copytext":
+        try:
+            copy_text(args[1])
+        except (OSError, ImportError, subprocess.CalledProcessError) as error:
+            note("The text could not be read", os.path.basename(str(getattr(error, "filename", "") or "")) or type(error).__name__)
+            raise
     elif args[0] == "image":
         try:
             image(args[1], "--edit" in args, json.loads(args[args.index("--shape") + 1]) if "--shape" in args else None, "--card" in args)
