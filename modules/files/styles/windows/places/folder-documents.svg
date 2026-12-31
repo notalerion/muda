@@ -1,0 +1,103 @@
+<svg
+   width="16"
+   height="16"
+   version="1.1"
+   viewBox="0 0 16 16"
+   id="svg11"
+   xmlns:xlink="http://www.w3.org/1999/xlink"
+   xmlns="http://www.w3.org/2000/svg">
+<!-- From: https://github.com/yeyushengfan258/Win11-icon-theme a5b460a407da143b32f19a503d7fcebb3edf2371, GPL-3.0: places/16/folder-documents.svg -->
+  <defs
+     id="defs5">
+    <linearGradient
+       id="linearGradient1194">
+      <stop
+         style="stop-color:#b2c3d4;stop-opacity:0.99607843"
+         offset="0"
+         id="stop1190" />
+      <stop
+         style="stop-color:#6b88a6;stop-opacity:1"
+         offset="1"
+         id="stop1192" />
+    </linearGradient>
+    <style
+       id="current-color-scheme"
+       type="text/css">.ColorScheme-Text { color:#363636; }</style>
+    <linearGradient
+       id="linearGradient873"
+       x1="-48.646"
+       x2="-32.771999"
+       y1="-6.3007002"
+       y2="9.5740004"
+       gradientTransform="matrix(0.62992131,0,0,0.88188984,33.643417,6.5565116)"
+       gradientUnits="userSpaceOnUse">
+      <stop
+         stop-color="#28afea"
+         offset="0"
+         id="stop2"
+         style="stop-color:#b4c5d6;stop-opacity:0.99607843" />
+      <stop
+         stop-color="#838be4"
+         offset="1"
+         id="stop4"
+         style="stop-color:#6986a4;stop-opacity:1" />
+    </linearGradient>
+    <linearGradient
+       xlink:href="#linearGradient1194"
+       id="linearGradient1196"
+       x1="-6.9782867"
+       y1="1.008647"
+       x2="1.9884033"
+       y2="15.054346"
+       gradientUnits="userSpaceOnUse"
+       gradientTransform="matrix(1.1111111,0,0,1,10.777778,0)" />
+  </defs>
+  <rect
+     style="fill:url(#linearGradient1196);fill-opacity:1;stroke-width:0.521033;stroke-linecap:round;stroke-linejoin:round"
+     id="rect883"
+     width="10"
+     height="14"
+     x="3"
+     y="1"
+     ry="1" />
+  <rect
+     style="fill:#ffffff;fill-opacity:1;stroke:none;stroke-width:0.272727;stroke-linecap:round;stroke-linejoin:round;paint-order:stroke fill markers"
+     id="rect15679"
+     width="3"
+     height="3"
+     x="9"
+     y="5"
+     ry="0.59999996" />
+  <rect
+     style="fill:#ffffff;fill-opacity:1;stroke-width:0.416916;stroke-linecap:round;stroke-linejoin:round"
+     id="rect15802"
+     width="4"
+     height="1"
+     x="4"
+     y="5"
+     ry="0.5" />
+  <rect
+     style="fill:#ffffff;fill-opacity:1;stroke-width:0.416916;stroke-linecap:round;stroke-linejoin:round"
+     id="rect16868"
+     width="4"
+     height="1"
+     x="4"
+     y="7"
+     ry="0.5" />
+  <rect
+     style="fill:#ffffff;fill-opacity:1;stroke-width:0.589608;stroke-linecap:round;stroke-linejoin:round"
+     id="rect17327"
+     width="8"
+     height="1"
+     x="4"
+     y="9"
+     ry="0.5" />
+  <rect
+     style="fill:#ffffff;fill-opacity:1;stroke-width:0.589608;stroke-linecap:round;stroke-linejoin:round"
+     id="rect17329"
+     width="8"
+     height="1"
+     x="4"
+     y="11"
+     ry="0.5" />
+</svg>

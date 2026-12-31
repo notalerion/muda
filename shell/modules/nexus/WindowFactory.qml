@@ -10,6 +10,10 @@ Singleton {
     // The window opened last, if it is still there
     property var last: null
 
+    function toplevelOf(win: var): var {
+        return Hypr.toplevels.values.find(t => t.title === win.title && t.wayland?.appId === "org.quickshell") ?? null;
+    }
+
     // One window for every way in: an open one comes to the front and goes to the page. -1: no page in particular
     function open(page = -1): void {
         const win = root.last;
@@ -17,7 +21,7 @@ Singleton {
             root.create(null, page >= 0 ? { initialPage: page } : {});
             return;
         }
-        const own = Hypr.toplevels.values.find(t => t.title === win.title && Hypr.ipc(t)?.class === "org.quickshell");
+        const own = root.toplevelOf(win);
         if (page >= 0)
             win.show(page);
         if (!own)
@@ -31,7 +35,8 @@ Singleton {
     // Always one more
     function create(parent: Item, props: var): void {
         comp = comp ?? Qt.createComponent(Qt.resolvedUrl("SettingsWindow.qml"), Component.PreferSynchronous, root);
-        if (!comp.createObject(parent ?? dummy, props))
+        const screen = Quickshell.screens.find(s => s.name === Hypr.focusedMonitor?.name) ?? Quickshell.screens[0];
+        if (!comp.createObject(parent ?? dummy, Object.assign({ screen }, props)))
             console.warn(comp.errorString());
     }
 

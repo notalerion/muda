@@ -16,42 +16,20 @@ import "default/parts" as Parts
 ShellRoot {
     id: root
 
-    property var look: ({ mode: "dark", accent: "" })
-    property string style: ""
-    property list<string> styles: []
+    readonly property string style: look.face
+    readonly property var given: ({ dark: look.dark, accent: look.userAccent, ramp: look.greys ? look.greys.split(" ") : [], clear: look.clear })
+    onGivenChanged: loader.sync()
 
-    // hypr/hyprland/profiles.lua keeps the style in use here
-    function readState() {
-        let state = {};
-        try {
-            state = JSON.parse(stateFile.text());
-        } catch (e) {}
-        const known = ["windows", "nothing"];
-        root.look = state.look ?? { mode: "dark", accent: "" };
-        // A style of the user's own looks like the one it is made from
-        root.style = known.find(s => s === state.name) ?? known.find(s => s === state.fallback) ?? "default";
-        root.styles = state.name && state.name !== root.style ? [root.style, state.name] : [root.style];
-        loader.sync();
-    }
-
-    FileView {
-        id: stateFile
-
-        path: Quickshell.env("MUDA_HYPR_PROFILE_STATE") || `${Quickshell.env("XDG_RUNTIME_DIR")}/hypr/${Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE")}/muda-profile.json`
-        blockLoading: true
-        watchChanges: true
-        printErrors: false
-        onFileChanged: reload()
-        onLoaded: root.readState()
-        onLoadFailed: root.readState()
+    Look {
+        id: look
     }
 
     Monitor {
         id: numbers
 
-        ownName: root.style === "nothing" ? tr("Monitor") : tr("Task Manager")
-        styles: root.styles
-        programIcon: root.style === "windows" ? Qt.resolvedUrl("windows/icons/program.svg") : ""
+        ownName: loader.item?.ownName || tr("Task Manager")
+        styles: look.name === root.style ? [root.style] : [root.style, look.name]
+        programIcon: loader.item?.programIcon ?? ""
         awake: window.visible && !window.minimized
     }
 
@@ -74,17 +52,14 @@ ShellRoot {
                     return;
                 item.monitor = numbers;
                 item.win = window;
-                item.dark = root.look.mode !== "light";
-                if ("accent" in item)
-                    item.accent = root.look.accent || "";
-                if ("ramp" in item)
-                    item.ramp = root.look.ramp ? root.look.ramp.split(" ") : [];
-                if ("clear" in item)
-                    item.clear = root.look.blur === true ? Math.max(0, Math.min(90, Number(root.look.clear) || 0)) / 100 : 0;
+                for (const key in root.given) {
+                    if (key in item)
+                        item[key] = root.given[key];
+                }
             }
 
             anchors.fill: parent
-            source: root.style === "" ? "" : `${root.style}/Main.qml`
+            source: `${root.style}/Main.qml`
             onLoaded: {
                 sync();
                 (item as Item).forceActiveFocus();

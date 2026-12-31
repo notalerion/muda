@@ -11,7 +11,8 @@
 #   drag X Y          press here, move there, let go; for a shot on the way: down, glide, shot
 #   glide X Y         like move, but passing every place between
 #   wheel N           notches, down is positive; `hwheel N` to the right
-#   key NAME          such as Tab, Escape or ctrl+shift+a
+#   key NAME          such as Tab, Escape, ctrl+shift+a or logo+d (Super). Super alone, for Start:
+#                     wtype -M logo -P Super_L -p Super_L -m logo
 #   type WORD         letters into the focused field
 #   wait MS
 #   shot NAME         waits 0.6 s for animations, then build/shots/NAME-<output>.png without the

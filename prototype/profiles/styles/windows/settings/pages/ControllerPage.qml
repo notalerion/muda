@@ -11,32 +11,16 @@ Page {
     readonly property var pads: root.game?.pads ?? []
     readonly property var pad: root.game?.pad ?? null
     readonly property var now: root.game?.now ?? null
-    readonly property var down: root.now?.down ?? []
-    // What is written on the four buttons
-    readonly property var letters: ({
-            playstation: { north: "△", east: "○", south: "✕", west: "□" },
-            nintendo: { north: "X", east: "A", south: "B", west: "Y" }
-        })[root.pad?.make ?? ""] ?? { north: "Y", east: "B", south: "A", west: "X" }
+    readonly property var down: root.game?.down ?? []
     property var held: null
-
-    function takeFirst(): void {
-        if (root.pads.length > 0 && !root.pad)
-            root.game.watch(root.pads[0].id);
-    }
 
     onGameChanged: {
         if (root.game && !root.held) {
             root.held = root.game;
-            root.held.shown = "";
             root.held.hold(true);
-            root.takeFirst();
         }
     }
-    onPadsChanged: root.takeFirst()
-    Component.onDestruction: {
-        root.held?.rest();
-        root.held?.hold(false);
-    }
+    Component.onDestruction: root.held?.hold(false)
 
     Label {
         page: root
@@ -131,30 +115,20 @@ Page {
             Cross {
                 visible: root.pad?.buttons.includes("south") ?? false
                 keys: ({ north: "north", east: "east", south: "south", west: "west" })
-                words: root.letters
+                words: root.game?.letters ?? ({})
             }
             Flow {
                 width: 260
                 spacing: 8
 
                 Repeater {
-                    model: [["l1", "L1"], ["r1", "R1"], ["l2", "L2"], ["r2", "R2"], ["select", root.tr("Select")], ["start", root.tr("Start")], ["home", root.tr("Home")], ["l3", "L3"], ["r3", "R3"]].filter(b => root.pad?.buttons.includes(b[0]))
+                    model: root.game?.keys ?? []
 
                     Key {
                         required property var modelData
 
-                        name: modelData[1]
-                        lit: root.down.includes(modelData[0])
-                    }
-                }
-                Repeater {
-                    model: root.pad?.more ?? 0
-
-                    Key {
-                        required property int index
-
-                        name: String(index + 1)
-                        lit: root.down.includes(`+${index + 1}`)
+                        name: modelData.name
+                        lit: root.down.includes(modelData.key)
                     }
                 }
             }

@@ -42,12 +42,6 @@ Item {
     implicitHeight: contentLayout.implicitHeight + root.visualMargin * 2
 
     focus: true
-    Keys.onPressed: event => {
-        if (event.key === Qt.Key_Escape) {
-            root.close();
-            event.accepted = true;
-        }
-    }
 
     PanelMotion {
         id: motion
@@ -106,12 +100,8 @@ Item {
                         screenName: root.screenName
                         implicitWidth: calendarColumnLayout.implicitWidth
                         implicitHeight: {
-                            const list = root.visible ? (root.services?.notifications?.list ?? []) : [];
-                            if (list.length > 0) {
-                                const available = contentLayout.height - calendarPane.height - contentLayout.spacing - notificationPane.borderWidth * 2;
-                                return Math.max(230, Math.min(available, notifPaneContent.wantedHeight));
-                            }
-                            return 230;
+                            const available = contentLayout.height - calendarPane.height - contentLayout.spacing - notificationPane.borderWidth * 2;
+                            return Math.max(230, Math.min(available, notifPaneContent.wantedHeight));
                         }
                     }
                 }

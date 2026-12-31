@@ -38,6 +38,7 @@ Scope {
         showing: root.visible
         services: root.services
         keep: true
+        content: panelLoader.item
         onBuild: root.warmed = true
         onRelease: root.warmed = false
     }

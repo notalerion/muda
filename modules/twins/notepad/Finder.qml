@@ -128,6 +128,10 @@ Rectangle {
                 color: root.ui.dim
                 text: box.hint
             }
+
+            HoverHandler {
+                cursorShape: Qt.IBeamCursor
+            }
         }
     }
 

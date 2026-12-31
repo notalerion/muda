@@ -25,10 +25,7 @@ DolphinTabBar::tab:selected { background: palette(button); }
 DolphinTabBar::tab:hover:!selected { background: rgba(128, 128, 128, 14%); }
 
 /* Parts of plugins/explorer: tabs on top, search box, left pane */
-QToolBar#mudaTabs { background: palette(window); padding: 6px 8px 0 8px; spacing: 4px; min-height: 34px; }
-QTabBar#mudaTabBar::tab { border: none; border-top-left-radius: 8px; border-top-right-radius: 8px; height: 34px; min-width: 200px; max-width: 200px; padding: 0 10px; }
-QTabBar#mudaTabBar::tab:selected { background: palette(button); }
-QTabBar#mudaTabBar::tab:hover:!selected { background: rgba(128, 128, 128, 14%); }
+QToolBar#mudaTabs { background: palette(window); margin: 0; padding: 0; spacing: 0; min-height: 40px; max-height: 40px; }
 QLineEdit#mudaSearch { background: rgba(128, 128, 128, 14%); border: 1px solid transparent; border-radius: 4px; padding: 0 8px; }
 QLineEdit#mudaSearch:focus { background: palette(base); border-color: rgba(128, 128, 128, 40%); }
 QWidget#mudaPaneColumn, QScrollArea#mudaPane { background: palette(base); }

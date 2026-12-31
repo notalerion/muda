@@ -39,6 +39,7 @@ Scope {
         services: root.services
         keep: true
         delay: 350
+        content: panelLoader.item
         onBuild: root.warmed = true
         onRelease: root.warmed = false
     }

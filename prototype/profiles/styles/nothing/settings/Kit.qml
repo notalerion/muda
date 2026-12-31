@@ -3,7 +3,7 @@
 import QtQuick
 import ".."
 import "pages"
-import "../../windows/Tint.js" as Tint
+import qs.pieces
 
 QtObject {
     id: root

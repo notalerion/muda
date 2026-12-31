@@ -75,7 +75,8 @@ function M.to_screen(by, snap)
     if snap and tonumber(win.fullscreen) == 1 then
         zone = "maximize"
     end
-    if zone and zone ~= "" and snap.snap_zone_to_window(zone, win, to.r) then
+    if zone and zone ~= "" and snap.snap_zone_to_window(zone, win, to.mon) then
+        hl.dispatch(hl.dsp.focus({ window = win }))
         return
     end
     local x, y, w, h = win.at.x - from.r.x, win.at.y - from.r.y, win.size.x, win.size.y
@@ -88,6 +89,7 @@ function M.to_screen(by, snap)
         hl.dispatch(hl.dsp.window.resize({ window = win, x = math.floor(w), y = math.floor(h), relative = false }))
         hl.dispatch(hl.dsp.window.move({ window = win, x = math.floor(to.r.x + nx), y = math.floor(to.r.y + ny), relative = false }))
     end
+    hl.dispatch(hl.dsp.focus({ window = win }))
 end
 
 -- Windows that can be put away: those on a visible desktop

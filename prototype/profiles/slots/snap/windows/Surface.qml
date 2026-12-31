@@ -33,7 +33,8 @@ Scope {
     property point dragAt
     readonly property bool dragging: root.draggedWindow !== ""
     readonly property bool shown: root.pickerOpen || root.dragging
-    readonly property int openWithin: 48
+    readonly property int opensAt: 1
+    readonly property int staysWithin: 48
     property bool previewActive: false
     property real previewX: 0
     property real previewY: 0
@@ -72,8 +73,8 @@ Scope {
         if (options && !(options.get("snap") && options.get("snapBar")))
             return;
         const card = root.dragCard;
-        const near = at.y <= root.openWithin || (root.dragging && card !== null
-            && at.y <= card.y + card.height + root.openWithin && Math.abs(at.x - card.x - card.width / 2) <= card.width / 2 + root.openWithin);
+        const near = at.y <= root.opensAt || (root.dragging && card !== null
+            && at.y <= card.y + card.height + root.staysWithin && Math.abs(at.x - card.x - card.width / 2) <= card.width / 2 + root.staysWithin);
         root.dragAt = Qt.point(at.x, at.y);
         root.draggedWindow = near ? at.address : "";
     }

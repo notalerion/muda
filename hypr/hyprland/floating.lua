@@ -18,6 +18,8 @@ local PROFILE_FLOAT_TAG  = "muda-profile-floated"
 local CASCADE_STEP       = 28
 local OVERSIZE_RATIO     = 0.90
 local SCHEMA_VERSION     = 1
+local BAR_ARRANGED_MS    = 50
+local SETTLING_MS        = 10000
 
 local BASE_FLOAT_TAGS = {
     ["float"]       = true,
@@ -34,6 +36,8 @@ local state = {
     desktop_parked     = {},    -- list of { key, workspace, monitor, was_active }
     floated_by_profile = {},    -- window_key -> true (persisted across reload)
     placed_pos         = {},    -- window_key -> { x, y, ws } for rapid sibling opens
+    left               = nil,
+    settling           = nil,
     foreign_version    = false, -- true when disk file has unknown/newer schema; never overwrite
     dirty              = false,
 }
@@ -293,6 +297,25 @@ local function workspace_key(ws)
     return ""
 end
 
+local function read_desktop_state()
+    local path = desktop_state_path()
+    local f = path and io.open(path, "r") or nil
+    if not f then
+        return {}
+    end
+    local ok, decoded = pcall(json.decode, f:read("*a") or "")
+    f:close()
+    return ok and type(decoded) == "table" and decoded.version == SCHEMA_VERSION and decoded or {}
+end
+
+local function left_places()
+    if not state.left then
+        local read = read_desktop_state().left
+        state.left = type(read) == "table" and read or {}
+    end
+    return state.left
+end
+
 local function save_desktop_state()
     local floated_list = {}
     for k in pairs(state.floated_by_profile) do
@@ -303,6 +326,7 @@ local function save_desktop_state()
         version = SCHEMA_VERSION,
         parked  = state.desktop_parked,
         floated = floated_list,
+        left    = left_places(),
     })
 end
 
@@ -334,27 +358,12 @@ local function write_later(write)
 end
 
 local function load_desktop_state()
-    local saved = {}
+    local read = read_desktop_state()
+    local saved = type(read.parked) == "table" and read.parked or {}
     local saved_floated = {}
-    local path = desktop_state_path()
-    local f = path and io.open(path, "r") or nil
-    if f then
-        local raw = f:read("*a")
-        f:close()
-        if raw and raw ~= "" then
-            local ok, decoded = pcall(json.decode, raw)
-            if ok and type(decoded) == "table" and decoded.version == SCHEMA_VERSION then
-                if type(decoded.parked) == "table" then
-                    saved = decoded.parked
-                end
-                if type(decoded.floated) == "table" then
-                    for _, k in ipairs(decoded.floated) do
-                        if type(k) == "string" and k ~= "" then
-                            saved_floated[k] = true
-                        end
-                    end
-                end
-            end
+    for _, k in ipairs(type(read.floated) == "table" and read.floated or {}) do
+        if type(k) == "string" and k ~= "" then
+            saved_floated[k] = true
         end
     end
 
@@ -556,7 +565,7 @@ end
 -- 2. App's requested position if it is valid and fully inside the monitor workarea
 -- 3. Centred inside the monitor workarea (never spans two screens)
 -- In all cases, cascade past any open sibling of the same app on the same workspace.
-function M.place_new_window(win)
+function M.place_new_window(win, was_tiled)
     if not state.enabled or not win then
         return false
     end
@@ -606,7 +615,7 @@ function M.place_new_window(win)
             w = saved.w,
             h = saved.h,
         }, area)
-    elseif not is_origin_unplaced(at, area) and not spans_outside_area(at, sz, area) then
+    elseif not was_tiled and not is_origin_unplaced(at, area) and not spans_outside_area(at, sz, area) then
         -- App placed itself cleanly inside the monitor's usable workarea (or Hyprland
         -- centered it): keep it unless a sibling already occupies that exact spot.
         base = { x = round(at.x), y = round(at.y), w = round(sz.x), h = round(sz.y) }
@@ -614,6 +623,10 @@ function M.place_new_window(win)
         -- Default: centre inside the monitor workarea, shrinking if oversized.
         local w = sz.x > area.w and round(area.w * OVERSIZE_RATIO) or round(sz.x)
         local h = sz.y > area.h and round(area.h * OVERSIZE_RATIO) or round(sz.y)
+        if was_tiled then
+            local size = snap.default_restore_size(area)
+            w, h = size.w, size.h
+        end
         base = M.centered_rect(w, h, area)
     end
 
@@ -716,14 +729,36 @@ function M.is_desktop_shown()
     return has_live_parked_windows()
 end
 
-function M.restore_desktop()
+local function parked_live()
     if #state.desktop_parked == 0 and has_live_parked_windows() then
         load_desktop_state()
     end
-    if #state.desktop_parked == 0 then
+    return state.desktop_parked
+end
+
+local function is_parked(win)
+    return win ~= nil and win.workspace ~= nil and win.workspace.name == DESKTOP_SPECIAL_WS
+end
+
+local function bring_back(win, item)
+    local dest = require("hyprland.desktops").resolve(item.workspace)
+    if not dest then
+        local mon = item.monitor and hl.get_monitor and hl.get_monitor(item.monitor) or nil
+        local ws = mon and mon.active_workspace or (hl.get_active_workspace and hl.get_active_workspace())
+        dest = workspace_selector(ws) or 1
+    end
+    hl.dispatch(hl.dsp.window.move({
+        window    = win,
+        workspace = dest,
+        follow    = false,
+    }))
+end
+
+function M.restore_desktop()
+    local parked = parked_live()
+    if #parked == 0 then
         return false
     end
-    local parked = state.desktop_parked
     state.desktop_parked = {}
     save_desktop_state()
 
@@ -731,18 +766,8 @@ function M.restore_desktop()
     local restored_any = false
     for _, item in ipairs(parked) do
         local win = find_window_by_key(item.key)
-        if win and win.workspace and win.workspace.name == DESKTOP_SPECIAL_WS then
-            local dest = require("hyprland.desktops").resolve(item.workspace)
-            if not dest then
-                local mon = item.monitor and hl.get_monitor and hl.get_monitor(item.monitor) or nil
-                local ws = mon and mon.active_workspace or (hl.get_active_workspace and hl.get_active_workspace())
-                dest = workspace_selector(ws) or 1
-            end
-            hl.dispatch(hl.dsp.window.move({
-                window    = win,
-                workspace = dest,
-                follow    = false,
-            }))
+        if is_parked(win) then
+            bring_back(win, item)
             restored_any = true
             if item.was_active then
                 active_to_focus = win
@@ -755,11 +780,23 @@ function M.restore_desktop()
     return restored_any
 end
 
-function M.show_desktop()
-    if #state.desktop_parked > 0 or has_live_parked_windows() then
-        return M.restore_desktop()
+--- One window comes back while the desktop is shown, the others stay away
+function M.unpark(win)
+    if not is_parked(win) then
+        return false
     end
+    local key, own, others = window_key(win), {}, {}
+    for _, item in ipairs(parked_live()) do
+        if item.key == key then own = item else others[#others + 1] = item end
+    end
+    bring_back(win, own)
+    state.desktop_parked = others
+    save_desktop_state()
+    return true
+end
 
+--- All windows in sight go away. With none in sight those that went come back
+function M.show_desktop()
     local visible_ws = {}
     for _, m in ipairs(hl.get_monitors and hl.get_monitors() or {}) do
         if m and m.enabled ~= false and m.active_workspace then
@@ -773,40 +810,152 @@ function M.show_desktop()
         end
     end
 
-    local active_win = hl.get_active_window and hl.get_active_window() or nil
-    local active_key = window_key(active_win)
-    local parked = {}
-
+    local seen = {}
     for _, win in ipairs(hl.get_windows and hl.get_windows() or {}) do
         if win and win.mapped ~= false and not win.pinned and win.workspace and not win.workspace.special then
             local sel = workspace_selector(win.workspace)
             local on_visible = (sel ~= nil and visible_ws[tostring(sel)])
                 or (win.workspace.id ~= nil and visible_ws["id:" .. tostring(win.workspace.id)])
-            if on_visible then
-                local k = window_key(win)
-                if k then
-                    hl.dispatch(hl.dsp.window.move({
-                        window    = win,
-                        workspace = DESKTOP_SPECIAL_WS,
-                        follow    = false,
-                    }))
-                    parked[#parked + 1] = {
-                        key        = k,
-                        workspace  = sel,
-                        monitor    = win.monitor and win.monitor.name or nil,
-                        was_active = (k == active_key),
-                    }
-                end
+            if on_visible and window_key(win) then
+                seen[#seen + 1] = { win = win, workspace = sel }
             end
         end
+    end
+    if #seen == 0 then
+        return M.restore_desktop()
+    end
+
+    local active_key = window_key(hl.get_active_window and hl.get_active_window() or nil)
+    local parked = {}
+    for _, item in ipairs(parked_live()) do
+        if is_parked(find_window_by_key(item.key)) then
+            item.was_active = item.was_active and active_key == nil
+            parked[#parked + 1] = item
+        end
+    end
+    for _, each in ipairs(seen) do
+        local key, monitor = window_key(each.win), each.win.monitor and each.win.monitor.name or nil
+        hl.dispatch(hl.dsp.window.move({
+            window    = each.win,
+            workspace = DESKTOP_SPECIAL_WS,
+            follow    = false,
+        }))
+        parked[#parked + 1] = {
+            key        = key,
+            workspace  = each.workspace,
+            monitor    = monitor,
+            was_active = key == active_key,
+        }
     end
 
     state.desktop_parked = parked
     save_desktop_state()
-    return #parked > 0
+    return true
 end
 
 -- ── Profile Lifecycle ─────────────────────────────────────────
+
+local function area_of(win)
+    local mon_rect = win.monitor and snap.monitor_rect(win.monitor) or nil
+    return mon_rect and snap.usable_area(mon_rect, 0, snap.titlebar_inset_for(win)) or nil
+end
+
+function M.keep_places()
+    M.restore_desktop()
+    local left = {}
+    for _, win in ipairs(hl.get_windows and hl.get_windows() or {}) do
+        local key = window_key(win)
+        local ours = key and (state.floated_by_profile[key] or window_has_tag(win, PROFILE_FLOAT_TAG) or snap.is_managed(win))
+        local mon = ours and win.floating and not win.pinned and win.monitor and snap.monitor_rect(win.monitor) or nil
+        local r = mon and snap.restore_geometry_for(win) or nil
+        if r then
+            local entry = snap.get_entry(win)
+            left[key] = {
+                x            = round(r.x - mon.x),
+                y            = round(r.y - mon.y),
+                w            = round(r.w),
+                h            = round(r.h),
+                zone         = entry and entry.zone or snap.is_maximized(win) and "maximize" or nil,
+                from_snapped = entry and entry.from_snapped or nil,
+            }
+        end
+    end
+    state.left = left
+end
+
+local function put_back(win, was)
+    local mon = win.monitor and snap.monitor_rect(win.monitor) or nil
+    local area = mon and area_of(win) or nil
+    if not area then
+        return nil
+    end
+    local free = { x = mon.x + was.x, y = mon.y + was.y, w = was.w, h = was.h }
+    if not snap.may_stay(free, snap.titlebar_inset_for(win), mon) then
+        free = M.fit_single_screen(free, area)
+    end
+    snap.put_back(win, free, was.zone, was.from_snapped)
+    local entry = snap.get_entry(win)
+    return entry and entry.target or free
+end
+
+local function is_untouched(win, item)
+    if item.was.zone == "maximize" then
+        return snap.is_maximized(win)
+    end
+    local at, sz = read_vec2(win.at), read_vec2(win.size)
+    return at ~= nil and sz ~= nil and snap.rects_match({ x = at.x, y = at.y, w = sz.x, h = sz.y }, item.put)
+end
+
+local function fit_to_new_bar()
+    for key, item in pairs(state.settling or {}) do
+        local win = find_window_by_key(key)
+        local put = win and is_untouched(win, item) and put_back(win, item.was) or nil
+        if put then
+            item.put = put
+        else
+            state.settling[key] = nil
+        end
+    end
+end
+
+local function bar_may_have_changed()
+    if state.settling and hl.timer then
+        hl.timer(fit_to_new_bar, { timeout = BAR_ARRANGED_MS, type = "oneshot" })
+    end
+end
+
+function M.settle()
+    local left, settling = left_places(), {}
+    for _, win in ipairs(hl.get_windows and hl.get_windows() or {}) do
+        local key = window_key(win)
+        local was = key and win.mapped ~= false and left[key] or nil
+        if was then
+            if not is_inherently_floating(win) then
+                state.floated_by_profile[key] = true
+                set_profile_float_tag(win, true)
+            end
+            local put = put_back(win, was)
+            settling[key] = put and { was = was, put = put } or nil
+        elseif key and not win.floating and not state.floated_by_profile[key] then
+            snap.unmaximize(win)
+            M.place_new_window(win, true)
+        end
+    end
+    local active = hl.get_active_window and hl.get_active_window() or nil
+    if active and active.floating then
+        hl.dispatch(hl.dsp.window.alter_zorder({ mode = "top", window = active }))
+    end
+    state.left = {}
+    save_desktop_state()
+    if next(settling) and hl.timer then
+        state.settling = settling
+        hl.timer(function()
+            if state.settling == settling then
+                state.settling = nil
+            end
+        end, { timeout = SETTLING_MS, type = "oneshot" })
+    end
+end
 
 function M.enable(ctx)
     state.enabled = true
@@ -854,7 +1003,11 @@ function M.enable(ctx)
         end)
         -- A reload forgets what is still owed
         local s3 = hl.timer and on_fn("config.unload", flush)
+        local s4 = on_fn("layer.opened", bar_may_have_changed)
+        local s5 = on_fn("layer.closed", bar_may_have_changed)
         if not (ctx and ctx.on) then
+            if s4 then state.subscriptions[#state.subscriptions + 1] = s4 end
+            if s5 then state.subscriptions[#state.subscriptions + 1] = s5 end
             if s3 then state.subscriptions[#state.subscriptions + 1] = s3 end
             if s1 then state.subscriptions[#state.subscriptions + 1] = s1 end
             if s2 then state.subscriptions[#state.subscriptions + 1] = s2 end
@@ -865,6 +1018,7 @@ end
 function M.disable()
     M.restore_desktop()
     state.enabled = false
+    state.settling = nil
     snap.set_free_move_hook(nil)
     if state.float_rule and state.float_rule.set_enabled then
         pcall(state.float_rule.set_enabled, state.float_rule, false)
@@ -882,6 +1036,7 @@ function M.disable()
         if win and win.mapped ~= false then
             set_profile_float_tag(win, false)
             if win.floating and not win.pinned then
+                snap.unmaximize(win)
                 hl.dispatch(hl.dsp.window.float({ action = "off", window = win }))
             end
         end
@@ -908,6 +1063,7 @@ function M._reset_for_test()
     state.desktop_parked     = {}
     state.floated_by_profile = {}
     state.placed_pos         = {}
+    state.left               = nil
     state.foreign_version    = false
     state.dirty              = false
 end

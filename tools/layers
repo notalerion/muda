@@ -1,0 +1,225 @@
+#!/usr/bin/env python3
+"""layers: writes docs/LAYERS.md, what each style takes from the engine and what it still does itself, and says what crossed
+the border since: a style that starts a program or writes a file, a style that needs another one, shared code that compares
+the name of a style. Status 1 when it says something; nothing calls it by itself.
+
+    tools/layers          writes the page
+    tools/layers --look   writes nothing, only says
+
+New: looked at tools/pieces, which lists parts to take, and prototype/profiles/check.sh, which looks at imports only.
+"""
+import collections, difflib, os, re, subprocess, sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+PAGE = "docs/LAYERS.md"
+SLOTS, STYLES, SERVICES = "prototype/profiles/slots/", "prototype/profiles/styles/", "shell/profiles/services/"
+NAMES = ("windows", "nothing", "default")
+
+# what stands more than once: name, its place in the engine, what may break, [(file, words of the line where it begins)].
+# Done: lines fewer in the styles, lines in the service, counted from the commit. The others: best saving for least danger first
+W, N, P = "windows/", "nothing/", "settings/pages/"
+DONE = [
+    ("Alt+Tab: order of use, choice, rows, keys, pointer at rest", "`services.switcher`", "756 fewer, 278 in the engine",
+     [(SERVICES + "switcher.qml", "function ordered"), (SLOTS + "altTab/windows/AltTabContent.qml", "arrangedRows:"),
+      (SLOTS + "altTab/nothing/AltTabContent.qml", "arrangedRows:")]),
+    ("Task view: desktops and windows shown, rows, drop on a desktop or another screen", "`services.overview`", "250 fewer, 95 in the engine",
+     [(SERVICES + "overview.qml", "function windows("), (SLOTS + "taskView/windows/TaskViewContent.qml", "arrangedToplevels:"),
+      (SLOTS + "taskView/nothing/TaskViewContent.qml", "arrangedToplevels:")]),
+    ("Choice of a wallpaper: list, groups, search, preview and back", "`services.wallpaper.choice`", "436 fewer, 175 in the engine",
+     [(SERVICES + "WallpaperChoice.qml", "function begin"), (SLOTS + "wallpaper/default/Surface.qml", "root.choice.begin"),
+      (SLOTS + "wallpaper/windows/Surface.qml", "root.choice.begin"), (SLOTS + "wallpaper/nothing/Walls.qml", "root.service.find")]),
+    ("Game controller page: letters of the maker, who holds it, list of keys", "`services.gamepads`", "83 fewer, 25 in the engine",
+     [(SERVICES + "gamepads.qml", "readonly property var letters"), (STYLES + N + P + "ControllerPage.qml", "root.held.hold"),
+      (STYLES + W + P + "ControllerPage.qml", "root.held.hold"), ("shell/modules/nexus/pages/hardware/ControllersPage.qml", "hold(true)")]),
+    ("Power page: times in words, lists of choices", "`services.power.choices`", "58 fewer, 54 in the engine",
+     [(SERVICES + "PowerChoices.qml", "function span"), (STYLES + N + P + "PowerPage.qml", "property var words"),
+      (STYLES + W + P + "PowerPage.qml", "property var words")]),
+    ("Icons of the desktop: places, selection, drag, renaming, menu, questions", "`shell/pieces/desktop`", "moved, the styles have only a skin",
+     [("shell/pieces/desktop/DesktopIcons.qml", "function beginDrag"), (SLOTS + "desktop/default/Surface.qml", "DesktopSkin"),
+      (SLOTS + "desktop/windows/Surface.qml", "DesktopSkin"), (SLOTS + "desktop/nothing/Surface.qml", "DesktopSkin")]),
+    ("Way of a panel in and out, and when it is built", "`shell/pieces`", "159 fewer",
+     [("shell/pieces/PanelWay.qml", "function open"), ("shell/pieces/PanelKeeper.qml", "onShowingChanged"),
+      (STYLES + N + "PanelMotion.qml", "PanelWay"), (STYLES + W + "PanelMotion.qml", "PanelWay")]),
+]
+TWICE = [
+    ("Lights page: level, colour, zone of a lamp", "`services.hardware`", "a slider that sends too often to the keyboard",
+     [(STYLES + N + P + "LightsPage.qml", "function setLevel"), (STYLES + W + P + "LightsPage.qml", "function setLevel")]),
+    ("Language page: names sorted, one language for each country, the desktop follows", "`services.timelang`",
+     "the desktop follows only when the system took the language",
+     [(STYLES + N + P + "LanguagePage.qml", "function countries"), (STYLES + W + P + "LanguagePage.qml", "function countries")]),
+    ("Question for the password: on which screen, stays there, goes when locked", "`services.polkit`",
+     "passwords: needs a second pair of eyes",
+     [(SLOTS + "polkit/nothing/Surface.qml", "function pickDialogScreen"),
+      (SLOTS + "polkit/windows/Surface.qml", "function pickDialogScreen")]),
+    ("List of key combinations: search, groups, wait for a new one", "`services.shortcuts`",
+     "the waiting row must keep the keyboard",
+     [(SLOTS + "shortcuts/nothing/Surface.qml", "readonly property var found"),
+      (SLOTS + "shortcuts/windows/Surface.qml", "readonly property var found")]),
+]
+
+BASE = "right: `default` is Caelestia without a style, not one more style"
+# file: (how many lines, why). Fewer or more than that is said
+WORKS = {
+    STYLES + "nothing/glyph/Signs.qml": (1, "right: reads the shapes of its own icons, which only this style has"),
+}
+NEEDS = {}
+COMPARES = {
+    "shell/profiles/ProfileHost.qml": (2, "one right, `default` is the base; one to do: the grey of `nothing` belongs into its profile file"),
+    "shell/profiles/ProfileManager.qml": (3, BASE),
+    "prototype/profiles/ProfileManager.qml": (2, BASE),
+    "shell/modules/nexus/pages/styles/StylesBridge.qml": (2, "right: `default` stands first in the list of styles"),
+    "shell/profiles/services/accent.qml": (1, BASE),
+    "shell/profiles/services/setups.qml": (1, BASE),
+    "modules/terminals/hook.py": (1, BASE),
+    "modules/files/apply.py": (9, "to do: columns, colours and rows of Dolphin belong into the profile file"),
+    "modules/apps/apply.py": (2, "to do: the look of GTK and Qt programs belongs into the profile file"),
+    "modules/icons/apply.py": (1, "to do: whether icons lose their colour belongs into the profile file"),
+    "modules/terminal/hook.py": (1, "to do: the look of the terminal belongs into the profile file"),
+    "plugins/explorer/explorer.cpp": (3, "to do: Dolphin's plugin knows three looks; a style of the user gets none"),
+}
+
+
+def git(*a):
+    return subprocess.run(["git", "-C", ROOT, *a], capture_output=True, text=True, check=True).stdout
+
+
+def lines_of(path):
+    with open(f"{ROOT}/{path}", encoding="utf-8", errors="replace") as f:
+        return f.read().splitlines()
+
+
+def code_of(path):
+    """[(number, line)] without comments"""
+    mark = "#" if path.endswith(".py") else "//"
+    return [(i, line) for i, line in enumerate(lines_of(path), 1) if not line.lstrip().startswith(mark)]
+
+
+def tracked(*where):
+    return [f for f in git("ls-files", "--", *where).splitlines() if os.path.isfile(f"{ROOT}/{f}") and not os.path.islink(f"{ROOT}/{f}")]
+
+
+def style_and_part(path):
+    """the style a file belongs to and what it draws"""
+    if path.startswith(SLOTS):
+        slot, style, *_ = path[len(SLOTS):].split("/")
+        return (style, slot) if style in NAMES else None
+    if path.startswith(STYLES):
+        style, *rest = path[len(STYLES):].split("/")
+        return style, "Settings" if rest[0] == "settings" else "shared pieces"
+
+
+def alias_names():
+    return re.findall(r"readonly property alias (\w+): (\w+Service)\b", "\n".join(lines_of("shell/profiles/Services.qml")))
+
+
+def uses(files, services):
+    used = collections.defaultdict(lambda: collections.defaultdict(set))
+    for path in files:
+        style, part = style_and_part(path)
+        found = {m for _, line in code_of(path) for m in re.findall(r"\bservices\??\.(\w+)", line)}
+        used[part][style] |= found & services
+    return used
+
+
+def users_in_engine(name, ident, files):
+    """who takes a service that no style takes"""
+    pattern = re.compile(rf"\b(?:services|shellServices)\??\.{name}\b")
+    out = [os.path.basename(f) for f in files if any(pattern.search(line) for _, line in code_of(f))]
+    inside = sum(ident in line for _, line in code_of("shell/profiles/Services.qml"))
+    return out + (["other services"] if inside > 2 else [])
+
+
+def place(path, words):
+    for i, line in enumerate(lines_of(path), 1):
+        if words in line:
+            return f"`{path.replace('prototype/profiles/', '').replace('shell/profiles/', '')}:{i}`"
+    return None
+
+
+def same_lines(a, b):
+    """lines that stand in both files in runs of four and more"""
+    one, two = ([re.sub(r"\s+", " ", line.strip()) for _, line in code_of(f) if len(line.strip()) > 2] for f in (a, b))
+    return sum(m.size for m in difflib.SequenceMatcher(None, one, two, autojunk=False).get_matching_blocks() if m.size > 3)
+
+
+NAMED = re.compile(r"""(?:\b(?:\w*style\w*|\w*profile|\w*fallback|parentName|activeName|state\.name|\bname|now|initial)\b[\])]*"""
+                   r"""\s*[!=]==?\s*|style\w*\.includes\()"(?:windows|nothing|default)\"""", re.I)
+WORK = re.compile(r"\b(?:Process|FileView|execDetached|startDetached|setText|openUrlExternally|XMLHttpRequest|FolderListModel)\b")
+
+
+def other_style(path, line):
+    own = style_and_part(path)[0]
+    m = re.search(r'^\s*\.?import "([^"]+)"', line)
+    if not m:
+        return False
+    target = os.path.normpath(os.path.join(os.path.dirname(path), m[1]))
+    return any(f"/{n}/" in target + "/" for n in NAMES if n != own)
+
+
+def crossings(files, hit, allowed, what):
+    found = {f: at for f in files if (at := [i for i, line in code_of(f) if hit(f, line)])}
+    for path in sorted(found.keys() | allowed.keys()):
+        at, known = found.get(path, []), allowed.get(path, (0, ""))[0]
+        if len(at) > known:
+            yield f"{path}:{','.join(map(str, at))}: {what}, {len(at)} times, {known} known"
+        elif len(at) < known:
+            yield f"{path}: {what} only {len(at)} times now, {known} in the list of tools/layers: make it shorter"
+
+
+def main():
+    drawn = [f for f in tracked(SLOTS, STYLES) if f.endswith((".qml", ".js")) and style_and_part(f)]
+    shared = [f for f in tracked("shell", "modules", "plugins", "prototype/profiles/ProfileManager.qml")
+              if f.endswith((".qml", ".js", ".py", ".cpp", ".rs")) and "/test" not in f]
+    said = [
+        *crossings(drawn, lambda f, line: WORK.search(line), WORKS, "a style starts a program or touches a file"),
+        *crossings(drawn, other_style, NEEDS, "a style needs another style"),
+        *crossings(shared, lambda f, line: NAMED.search(line), COMPARES, "shared code compares the name of a style"),
+    ]
+    names = dict(alias_names())
+    used = uses(drawn, set(names))
+    by_style = {s: set().union(*(used[p][s] for p in used)) for s in NAMES}
+    row = lambda have: " ".join(sorted(have)) or "-"
+
+    page = ["# Layers: what the styles take from the engine, and what they still do themselves", "",
+            "Written by `tools/layers`; do not change it by hand. The engine is `shell/profiles/services` and `shell/pieces`, the drawing",
+            "`prototype/profiles/{slots,styles}`. `default` is mostly Caelestia itself: what is empty there it draws from `shell/modules`.", "",
+            "## Services of each part", "", "|part|windows and nothing|only windows|only nothing|default|", "|---|---|---|---|---|"]
+    for part in sorted(used):
+        w, n, d = (used[part][s] for s in NAMES)
+        page.append(f"|{part}|{row(w & n)}|{row(w - n)}|{row(n - w)}|{row(d)}|")
+
+    taken = by_style["windows"] | by_style["nothing"] | by_style["default"]
+    engine = [f for f in shared if f.endswith(".qml") and not f.startswith(SERVICES) and f != "shell/profiles/Services.qml"]
+    free = {n: users_in_engine(n, names[n], engine) for n in sorted(set(names) - taken)}
+    page += ["", f"Only `windows` takes: {row(by_style['windows'] - by_style['nothing'] - by_style['default'])}. "
+             f"Only `nothing`: {row(by_style['nothing'] - by_style['windows'] - by_style['default'])}.", "",
+             "No style takes: " + "; ".join(f"{n} ({', '.join(u[:3])})" if u else f"{n} (**nobody**)" for n, u in free.items()) + ".", "",
+             "## The same behaviour, written more than once", "",
+             "Best saving for least danger first; those at the top are done. Lines: the same in both files, in runs of four and more; so many",
+             "stand once too often. A sum written with other words is not counted.", "",
+             "|behaviour|belongs into|where|lines|may break|", "|---|---|---|---|---|"]
+    for name, into, lines, places in DONE:
+        page.append(f"|{name}|done: {into}|{places_of(name, places, said)}|{lines}|-|")
+    for name, into, risk, places in TWICE:
+        pairs = list(zip(places[::2], places[1::2]))
+        page.append(f"|{name}|{into}|{places_of(name, places, said)}|{sum(same_lines(a[0], b[0]) for a, b in pairs)}|{risk}|")
+
+    page += ["", "## Over the border, and why", "", "`tools/layers --look` says every new one. No hook, nothing is blocked.", "",
+             "|file|what|times|why|", "|---|---|---|---|"]
+    for what, allowed in (("starts a program or touches a file", WORKS), ("needs another style", NEEDS), ("compares the name of a style", COMPARES)):
+        page += [f"|`{f}`|{what}|{n}|{why}|" for f, (n, why) in allowed.items()]
+    if "--look" not in sys.argv[1:]:
+        with open(f"{ROOT}/{PAGE}", "w", encoding="utf-8") as f:
+            f.write("\n".join(page) + "\n")
+    print("\n".join(said) or "layers: nothing new over the border")
+    return bool(said)
+
+
+def places_of(name, places, said):
+    out = [place(*p) if os.path.isfile(f"{ROOT}/{p[0]}") else None for p in places]
+    said += [f"{path}: `{words}` is gone, for: {name}" for (path, words), at in zip(places, out) if not at]
+    return " ".join(filter(None, out))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

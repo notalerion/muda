@@ -41,11 +41,6 @@ ColumnLayout {
         return time.toLocaleDateString(Qt.locale(), Locale.ShortFormat);
     }
 
-    function open(path: string): void {
-        root.services.files.openItem(path);
-        root.bus.close("launcher", root.screenName);
-    }
-
     spacing: 13
 
     RowLayout {
@@ -116,7 +111,10 @@ ColumnLayout {
                 implicitWidth: 264
                 implicitHeight: 56
                 horizontalPadding: 10
-                onClicked: root.open(String(fileButton.modelData.path))
+                onClicked: {
+                    root.services.search.open(fileButton.modelData);
+                    root.bus.close("launcher", root.screenName);
+                }
                 altAction: () => {
                     fileMenuLoader.active = true;
                     (fileMenuLoader.item as WMenu)?.popup();
@@ -171,13 +169,16 @@ ColumnLayout {
                         WMenuItem {
                             icon.name: "open"
                             text: root.services.i18n.tr("Open")
-                            onTriggered: root.open(String(fileButton.modelData.path))
+                            onTriggered: fileButton.click()
                         }
 
                         WMenuItem {
                             icon.name: "folder"
                             text: root.services.i18n.tr("Open file location")
-                            onTriggered: root.open(String(fileButton.modelData.path).replace(/\/[^\/]*$/, "") || "/")
+                            onTriggered: {
+                                root.services.search.show(fileButton.modelData);
+                                root.bus.close("launcher", root.screenName);
+                            }
                         }
                     }
                 }

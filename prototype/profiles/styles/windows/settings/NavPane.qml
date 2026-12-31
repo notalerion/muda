@@ -182,6 +182,10 @@ Item {
                         font.pixelSize: 14
                         clip: true
                         onTextChanged: root.searchQuery = text
+
+                        HoverHandler {
+                            cursorShape: Qt.IBeamCursor
+                        }
                     }
                 }
 

@@ -1,0 +1,9 @@
+// The live system has no administrator who could be asked: what its user presses is done, or refused at once. Only on the USB, never installed
+// From: https://wiki.archlinux.org/title/Polkit#Globally (49-nopasswd_global.rules); New: refused is what could disturb an installation, change
+// a disk of the PC or its firmware. Programs as root stay those of etc/sudoers.d/zz-live. Disks may be opened and read, also the stick of Ventoy, which belongs to no seat
+polkit.addRule(function (action, subject) {
+    if (subject.user !== "live" || !subject.active || !subject.local)
+        return polkit.Result.NOT_HANDLED;
+    const refused = /^org\.freedesktop\.(policykit\.exec$|login1\..*-ignore-inhibit$|fwupd\.(update|downgrade|device|set|fix|undo)-|udisks2\.(.*-others$|(modify|open)-device-|power-off-drive-|filesystem-take-ownership$|manage-md-raid$|encrypted-change-passphrase|.*(erase|sanitize|format-namespace|standby)))/;
+    return refused.test(action.id) ? polkit.Result.NO : polkit.Result.YES;
+});

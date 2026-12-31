@@ -108,6 +108,7 @@ end
 -- Look in ~/.config/hypr first so release updates keep per-machine monitors,
 -- then fall back to next to this script.
 -- Format: return { monitors = { { output = "DP-1", mode = "preferred", position = "auto", scale = 1 } } }
+local outputs_of_user = {}
 local function load_machine_monitors()
     local path = hypr .. "/machine.local.lua"
     if not file_exists(path) then
@@ -126,6 +127,7 @@ local function load_machine_monitors()
                 if mon.output == "" then
                     has_fallback = true
                 end
+                outputs_of_user[#outputs_of_user + 1] = mon.output
                 hl.monitor(mon)
             end
         end
@@ -289,6 +291,10 @@ if not shown then notify("Main display is off: " .. tostring(trouble), "warning"
 if maybe_create(home .. "/.config/caelestia/hypr-user.lua") then
     local real_hl = hl
     local proxy_hl = animations.wrap_hl(real_hl)
+    rawset(proxy_hl, "monitor", function(spec)
+        outputs_of_user[#outputs_of_user + 1] = spec.output
+        return real_hl.monitor(spec)
+    end)
     local wrapped = pcall(function() _G.hl = proxy_hl end)
     local ok, err = pcall(require, "hypr-user")
     if wrapped then
@@ -298,6 +304,8 @@ if maybe_create(home .. "/.config/caelestia/hypr-user.lua") then
         notify("Failed to load hypr-user.lua: " .. tostring(err), "error")
     end
 end
+local fitted, why = pcall(function() require("hyprland.displays").set_up_all(outputs_of_user) end)
+if not fitted then notify("New displays keep their usual resolution: " .. tostring(why), "warning") end
 
 -- Profiles (loaded after user configs so saved profiles stay active on reload
 -- and undo restores user overrides instead of overwriting them)

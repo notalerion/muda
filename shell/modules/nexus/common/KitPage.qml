@@ -8,6 +8,8 @@ import qs.modules.nexus
 PageBase {
     id: root
 
+    property bool failed: false
+
     title: ""
     Component.onCompleted: load()
 
@@ -35,24 +37,34 @@ PageBase {
         }
     }
 
-    Loader {
-        id: loader
-
+    Item {
         anchors.horizontalCenter: parent?.horizontalCenter
         width: root.cappedWidth
-        asynchronous: true
+        implicitHeight: root.failed ? note.implicitHeight : loader.implicitHeight
 
-        onStatusChanged: {
-            if (status === Loader.Error) {
-                root.nState.plainPages = true;
-                root.nState.currentPageIdx = 0;
-            }
+        FailedNote {
+            id: note
+
+            width: parent.width
+            visible: root.failed
+            page: root.nState.currentPageIdx
         }
-        onLoaded: {
-            item.services = Qt.binding(() => SettingsKit.services);
-            item.kit = Qt.binding(() => SettingsKit.kit);
-            if (root.nState.intoPage)
-                item.nextItemInFocusChain(true)?.forceActiveFocus(Qt.TabFocusReason);
+
+        Loader {
+            id: loader
+
+            width: parent.width
+            asynchronous: true
+
+            onStatusChanged: {
+                root.failed = status === Loader.Error;
+            }
+            onLoaded: {
+                item.services = Qt.binding(() => SettingsKit.services);
+                item.kit = Qt.binding(() => SettingsKit.kit);
+                if (root.nState.intoPage)
+                    item.nextItemInFocusChain(true)?.forceActiveFocus(Qt.TabFocusReason);
+            }
         }
     }
 }

@@ -24,8 +24,7 @@ Item {
     readonly property bool hasActiveMedia: Boolean(root.services?.media?.playing) || String(root.services?.media?.title ?? "") !== ""
 
     function resetState(): void {
-        while (stackView.depth > 1)
-            stackView.pop(null, StackView.Immediate);
+        stackView.home();
         mainToggles.currentPage = 0;
     }
 
@@ -49,11 +48,8 @@ Item {
 
     focus: true
     Keys.onPressed: event => {
-        if (event.key === Qt.Key_Escape) {
-            if (stackView.depth > 1)
-                root.popSubPage();
-            else
-                root.close();
+        if (event.key === Qt.Key_Escape && stackView.depth > 1) {
+            root.popSubPage();
             event.accepted = true;
         }
     }

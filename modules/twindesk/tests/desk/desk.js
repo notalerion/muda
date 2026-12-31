@@ -8,6 +8,9 @@
 //   kill      one side dies while it is driven; the other gets its mouse and keyboard back
 //   rest      processor time and memory at rest, and while the mouse moves
 //   off       what Settings has off on b stays off, whatever a says or an old pair holds. Pairs by itself
+//   drag      files dragged, sent, copied and pasted both ways with Dolphin, and a drag that stays home
+//   update    files switched off through /v1/pair by an older Muda come back on by themselves; those off in Settings do not.
+//             Pairs by itself
 //   shots     TwinDesk's window
 //   FILE.js   a function of your own: module.exports = async ({ a, b, tests, say, note, until, wait, mode }) => …
 // DESK_TOUCHPAD_FIX=0 runs `cross` without TwinDesk's Hyprland help, as a check of the check.
@@ -83,11 +86,12 @@ class Computer {
   place(x, y) { return this.run(['hyprctl', 'dispatch', `hl.dsp.cursor.move({ x = ${x}, y = ${y} })`]); }
   module(...args) { return this.run(['python3', '-I', module_, ...args], args[0] === 'apply' ? JSON.stringify({ settings: this.settings, tokens: { accent: '#c2410c' } }) : '{}'); }
   status() { return JSON.parse(String(this.module('status').out)); }
+  window() { try { return JSON.parse(String(this.run(['curl', '-s', 'http://127.0.0.1:9222/json']).out)).find((t) => /app\.html/.test(t.url)); } catch (_) { return null; } }
   // The page of its window: the same calls its buttons make
   async page(expr) {
     if (!this.ws || this.ws.readyState !== 1) {
-      const list = JSON.parse(String(this.run(['curl', '-s', 'http://127.0.0.1:9222/json']).out));
-      const target = list.find((t) => /app\.html/.test(t.url));
+      if (!this.window()) this.module('window');
+      const target = await until(`${this.name}: a window`, 15000, () => this.window());
       if (this.prefix.length) {
         // Its loopback is another one: carry the port over
         if (!this.bridge) { this.bridge = this.start(['socat', `UNIX-LISTEN:${desk}/${this.name}.page,fork`, 'TCP:127.0.0.1:9222']); this.bridge2 = spawn('socat', ['TCP-LISTEN:9333,fork,bind=127.0.0.1', `UNIX:${desk}/${this.name}.page`]); await wait(500); }
@@ -141,9 +145,14 @@ const tests = {
       const r = c.module('apply');
       if (!say(r.ok, `${c.name}: the module starts it ${r.err}`)) throw new Error('no start');
     }
-    for (const c of [a, b]) await until(`${c.name}: its page`, 25000, () => c.page(`typeof ${API} === 'object'`));
+    await until('a: its window', 25000, () => a.module('window').ok);
+    await until('a: its page', 25000, () => a.page(`typeof ${API} === 'object'`));
+    await until('b answers', 25000, () => b.status().running && !b.status().problem.includes('answer') && !b.status().problem.includes('not running'));
+    say(!b.window(), 'the window of b was never opened');
     const found = await until('a finds b', 15000, () => a.page(`${API}.getState().then((s) => { const d = (s.found || []).find((x) => x.name === 'desk-b'); return d && d.id; })`));
     await a.page(`${API}.pair(${JSON.stringify(found)})`);
+    say(await until('b comes up', 10000, () => b.window()).catch(() => false), 'a asks: the window of b opens by itself');
+    b.run(['sh', '-c', `sleep 1; grim -s 0.5 ${desk}/logs/b-asked.png`]);
     const codes = await until('both show a code', 10000, async () => {
       const x = [await a.page(CODE), await b.page(CODE)];
       return x[0] && x[1] && x;
@@ -153,9 +162,11 @@ const tests = {
     await b.page(`${API}.respondPair(true)`);
     const id = await until('connected', 15000, () => { const d = a.status().devices[0]; return d && d.connected && d.id; });
     say(true, 'paired and connected');
-    const r = a.module('place', id, 'right');
-    say(r.ok && a.status().devices[0].side === 'right', `b is right of a ${r.err}`);
-    await until('b knows it', 5000, () => b.status().devices[0].side === 'left');
+    const here = await until('the map', 10000, () => a.status().computers.find((c) => c.me));
+    const r = a.module('move', id, String(here.x + 3120), String(here.y));
+    const leads = (c, side) => c.status().ways.some((w) => w.side === side && w.open && c.status().computers.find((x) => x.id === w.id).me);
+    say(r.ok && leads(a, 'right'), `b is right of a ${r.err}`);
+    await until('b knows it', 5000, () => leads(b, 'left'));
     say(true, 'b has a on its left');
     a.peer = id;
     for (const c of [a, b]) c.run(['hyprctl', 'dispatch', 'hl.dsp.window.close()']); // its window came up for the code
@@ -313,8 +324,8 @@ const tests = {
     const kept = (c) => JSON.parse(fs.readFileSync(c.dataFile('settings.json'), 'utf8'));
     const flags = (s) => [s.files.acceptFromMac, s.files.dropToMac, s.clipboard.receive, s.clipboard.send, s.kvm.beDriven, s.kvm.driveOther, s.kvm.keyboard];
     const allOff = (what) => {
-      const s = kept(b), pairs = Object.values(s.pairSync || {});
-      say(!flags(s).some(Boolean) && !pairs.some((p) => p.files || p.clipboard || p.cursor), `${what}: all off on b ${JSON.stringify(flags(s))}`);
+      const s = kept(b);
+      say(!flags(s).some(Boolean), `${what}: all off on b ${JSON.stringify(flags(s))}`);
     };
     const copied = async (text) => { a.start(['sh', '-c', `printf %s ${text} | wl-copy`]); return until('text', 4000, () => String(b.run(['wl-paste', '-n']).out) === text).catch(() => false); };
     const toggle = async () => { for (const on of [false, true]) { await a.page(`Promise.resolve(${API}.setFiles({ acceptFromMac: ${on}, dropToMac: ${on} })).then(() => 1)`); await wait(1200); } };
@@ -349,6 +360,140 @@ const tests = {
     say(b.module('window').ok, 'and is when it does');
     await wait(3000); // the second start tells the first one and ends
     say(b.module('forget').ok && !fs.existsSync(b.dataFile('.')), 'forget leaves nothing');
+  },
+
+  async update() {
+    await tests.pair();
+    const kept = (c, name = 'settings.json') => JSON.parse(fs.readFileSync(c.dataFile(name), 'utf8'));
+    const put = (c, name, value) => fs.writeFileSync(c.dataFile(name), JSON.stringify(value));
+    const on = (c) => { const s = kept(c); return s.files.acceptFromMac && s.files.dropToMac && Object.values(s.pairSync).every((p) => p.files && p.files.in && p.files.out); };
+    const older = (c) => {
+      const s = kept(c), m = kept(c, 'muda.json');
+      Object.assign(s.files, { acceptFromMac: false, dropToMac: false });
+      for (const p of Object.values(s.pairSync)) p.files = { in: false, out: false };
+      delete m.finer; m.applied = 'an older one';
+      put(c, 'settings.json', s); put(c, 'muda.json', m);
+    };
+    const joined = () => until('connected', 30000, () => a.status().devices[0].connected && b.status().devices[0].connected);
+    for (const first of [a, b]) {
+      const second = first === a ? b : a;
+      for (const c of [a, b]) c.module('undo');
+      for (const c of [a, b]) older(c);
+      for (const c of [first, second]) { delete c.settings.files; say(c.module('apply').ok, `${c.name} is updated`); await wait(4000); if (c === first) { c.module('undo'); say(c.module('apply').ok, `${c.name} starts once more before the other is updated`); } }
+      await joined(); await wait(4000);
+      say(on(a) && on(b), `files are on again on both, ${first.name} updated first ${JSON.stringify([a, b].map((c) => [kept(c).files.acceptFromMac, kept(c).files.dropToMac]))}`);
+    }
+    b.settings.files = false; b.module('apply'); await joined(); await wait(3000);
+    a.module('undo'); older(a); a.module('apply'); await joined(); await wait(4000);
+    say(!kept(b).files.acceptFromMac && !kept(b).files.dropToMac, 'off in the Settings of b stays off when a is updated');
+  },
+
+  async drag() {
+    const LEFT = 272, spot = (n) => [615 + 128 * n, 295], blank = [900, 600];
+    const home = (c) => (c === a ? '/home/user' : `${desk}/b/home`);
+    const has = (c, file) => fs.existsSync(`${home(c)}/${file}`);
+    const arrives = (what, c, ...files) => until(what, 12000, () => files.every((f) => has(c, f))).then(() => say(true, what), () => say(false, `${what}: ${files.filter((f) => !has(c, f))} missing`));
+    const strip = (c) => Object.values(JSON.parse(String(c.run(['hyprctl', '-j', 'layers']).out))).flatMap((m) => Object.values(m.levels).flat()).find((l) => l.namespace === 'twindesk-drop-edge');
+    const hold = async (down) => { a.do(`button ${LEFT} ${down ? 1 : 0}`); await wait(120); };
+    const to = async (c, [x, y]) => {
+      for (let n = 0; n < 160; n++) {
+        const p = c.pointer(), dx = x - p.x, dy = y - p.y;
+        if (Math.abs(dx) < 5 && Math.abs(dy) < 5) return;
+        const step = (d) => Math.sign(d) * Math.min(12, Math.max(Math.abs(d) > 2 ? 1 : 0, Math.abs(d) / 12));
+        await a.move('mouse', step(dx), step(dy), 24);
+      }
+      note(`${c.name}: the pointer did not get to ${x},${y}: ${JSON.stringify(c.pointer())}`);
+    };
+    const click = async (c, at) => { await to(c, at); await hold(true); await hold(false); await wait(200); };
+    const grab = async (c, at) => { await to(c, at); await hold(true); await a.move('mouse', 3, 3, 160); };
+    const push = async (dx, want) => { for (let n = 0; n < 50 && (await mode(a)).mode !== want; n++) await a.move('mouse', dx, 0, 60); return (await mode(a)).mode === want; };
+    const shot = (c, name) => c.run(['grim', '-s', '0.5', `${desk}/logs/${name}.png`]);
+    const files = async (c, folder, names) => {
+      c.run(['sh', '-c', `mkdir -p ~/Desktop ~/Downloads ~/${folder}/folder ${c === b ? `~/other/${path.basename(folder)}` : ''}; echo in >~/${folder}/folder/inner.txt; cd ~/${folder}; for f in ${names.join(' ')}; do echo $f >$f; done`]);
+      c.start(['dolphin', '--new-window', `/home/user/${folder}`]);
+      await until(`${c.name}: Dolphin`, 15000, () => /org.kde.dolphin/.test(String(c.run(['hyprctl', 'clients']).out)));
+      for (const d of ['float({ action = "on" })', 'resize({ x = 1000, y = 600 })', 'move({ x = 400, y = 200 })']) { c.run(['hyprctl', 'dispatch', `hl.dsp.window.${d}`]); await wait(200); }
+    };
+    await files(a, 'src', ['a1.txt', 'a2.txt', 'a3.txt']);
+    await files(b, 'target', ['b1.txt', 'b2.txt', 'b3.txt']);
+    a.place(900, 600); b.place(900, 600);
+    await wait(1500);
+    shot(a, 'a-before');
+
+    if (process.env.DESK_STYLE) {
+      note(`the shell on a: ${a.run(['env', 'MUDA_TREE=1', 'MUDA_SHELL_LOG=/tmp/desk/logs/shell.log', path.join(here, '../../../../tools/nested/shell')]).ok}`);
+      const style = process.env.DESK_STYLE, ipc = (...x) => String(a.run(['sh', '-c', `qs ipc --pid "$(pgrep -xo qs)" call ${x.join(' ')}`]).out).trim();
+      if (style !== 'default') { ipc('profile', 'switchTo', style); await until(style, 15000, () => /ready/.test(ipc('profile', 'status'))); }
+      note(`style: ${ipc('profile', 'status')}`);
+      await wait(2000);
+      a.run(['hyprctl', 'dispatch', 'hl.dsp.window.move({ x = 400, y = 200, window = "class:org.kde.dolphin" })']);
+      await wait(500);
+      shot(a, 'a-shell');
+    }
+    let seen = 0;
+    const watch = async (doing) => { let on = true; const look = (async () => { while (on) { if (strip(a)) seen++; await wait(40); } })(); await doing(); on = false; await look; };
+    await watch(async () => { for (const at of [blank, [3000, 900], [3110, 900]]) await click(a, at); await to(a, blank); });
+    say(!seen, `a click, also beside the edge, shows no strip (${seen})`);
+    await watch(async () => { await grab(a, spot(1)); await to(a, [900, 550]); await hold(false); });
+    say(!seen, `a file dragged inside the window shows no strip (${seen})`);
+
+    await grab(a, spot(1));
+    await to(a, [3060, 600]);
+    await wait(300);
+    const s = strip(a), front = JSON.parse(String(a.run(['hyprctl', '-j', 'activewindow']).out)).class;
+    note(`the strip near the edge: ${JSON.stringify(s && [s.x, s.y, s.w, s.h])}, in front: ${front}`);
+    say(s && s.w === 2 && s.x === 3118 && s.h === 1920 && front === 'org.kde.dolphin', 'it stands on the edge and takes no focus');
+    shot(a, 'a-strip');
+    for (let n = 0; n < 60 && a.pointer().x < 3118; n++) await a.move('mouse', 2, 0, 16);
+    await wait(700);
+    say((await mode(a)).mode === 'home', 'a file that only touches the edge stays here');
+    await to(a, blank); await hold(false); await wait(500);
+    say(!strip(a) && has(a, 'src/a1.txt') && !has(b, 'target/a1.txt'), 'let go at home: nothing sent, the strip is gone');
+
+    await grab(a, spot(1)); await to(a, [3060, 600]);
+    say(await push(8, 'driving'), 'pushed against the edge it goes over');
+    await to(b, blank); await wait(300); await hold(false); await wait(300);
+    say(!strip(a) && !strip(b), 'the strip is gone with the button');
+    await arrives('a file into the folder of b', b, 'target/a1.txt');
+    say(has(a, 'src/a1.txt'), 'and it is still on a');
+    await push(-8, 'home');
+
+    await click(a, blank); await a.press(29, 30); await wait(300);
+    await grab(a, spot(0)); await to(a, [3060, 600]);
+    say(await push(8, 'driving'), 'several files go over');
+    await to(b, [2500, 400]); await wait(300); await hold(false);
+    await arrives('three files and a folder onto the desktop of b', b, 'Desktop/a1.txt', 'Desktop/a2.txt', 'Desktop/a3.txt', 'Desktop/folder/inner.txt');
+    shot(b, 'b-after');
+
+    await grab(b, spot(1)); await to(b, [600, 600]); await wait(300);
+    say((await mode(a)).mode === 'driving' && !strip(b), 'a file moved inside b stays on b');
+    await to(b, [60, 600]);
+    say(await push(-8, 'home'), 'pushed against the edge it comes home');
+    await to(a, blank); await wait(300); await hold(false);
+    await arrives('a file of b into the folder of a', a, 'src/b1.txt');
+
+    say(await tests.over(), 'the mouse is on b');
+    await click(b, blank); await a.press(29, 30); await wait(300);
+    await grab(b, spot(0)); await to(b, [60, 600]);
+    await push(-8, 'home');
+    await to(a, [1700, 950]); await wait(300); await hold(false);
+    await arrives('several files and a folder of b onto the desktop of a', a, 'Desktop/b1.txt', 'Desktop/b2.txt', 'Desktop/folder/inner.txt');
+
+    for (const [from, there, file] of [[a, b, 'src/a2.txt'], [b, a, 'target/b2.txt']]) {
+      await from.page(`Promise.resolve(${API}.sendFiles(${JSON.stringify([`/home/user/${file}`])})).then(() => 1)`);
+      await arrives(`Send files from ${from.name}`, there, `Downloads/${path.basename(file)}`);
+      from.run(['hyprctl', 'dispatch', 'hl.dsp.window.close({ window = "class:^[Tt]win[Dd]esk$" })']);
+      await wait(500);
+    }
+    a.run(['hyprctl', 'dispatch', 'hl.dsp.window.close({ window = "title:^Downloads" })']); await wait(500);
+    await click(a, spot(3)); await a.press(29, 56, 46); await wait(1200);
+    await tests.over(); await click(b, blank); await a.press(29, 56, 47);
+    await arrives('Ctrl+Alt+C on a, Ctrl+Alt+V on b', b, 'target/a3.txt');
+    await click(b, blank); await a.press(29, 30); await wait(300); await a.press(29, 56, 46); await wait(1200);
+    await push(-8, 'home'); await click(a, blank); await a.press(29, 56, 47);
+    await arrives('Ctrl+Alt+C on b, Ctrl+Alt+V on a', a, 'src/b3.txt');
+    shot(a, 'a-after');
+    for (const c of [a, b]) note(`${c.name}: ` + String(spawnSync('grep', ['-hE', '\\[drag\\]|fetch', `${desk}/logs/app-${c.name}.log`]).stdout).trim().split('\n').slice(-12).join('\n       '));
   },
 
   async shots() {

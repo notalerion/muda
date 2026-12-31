@@ -69,6 +69,10 @@ Column {
                 visible: input.text === ""
                 text: root.hint
             }
+
+            HoverHandler {
+                cursorShape: Qt.IBeamCursor
+            }
         }
     }
 }

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Part test: Windows window motion, snapping, and Snap Layout Picker (M1 / task 52).
-# Covers all 8 review items in docs/reviews/M1.md and docs/WINDOWS-MOTION.md:
+# Covers all 8 review items in docs/reviews/M1.md and docs/old/WINDOWS-MOTION.md:
 # - Static Lua syntax, QML lint, and Lua unit tests (test_snap + test_floating)
 # - Real windows + virtual pointer in one --dots sandbox on both outputs (landscape + rotated)
 # - Sibling cascading (saved and unsaved), positions persistence on fresh machine, schema v99 preservation

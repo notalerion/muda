@@ -43,7 +43,8 @@ Scope {
     // { name, size, was, set }: the energy saver holds this screen at `set` for a while; kept is what it was
     property var slowed: null
 
-    // [{ name, key, model, width, height, rate, x, y, scale, transform, modes }], width and height as the panel has them
+    // [{ name, key, model, width, height, rate, x, y, scale, transform, mm, modes }], width and height as the panel has them,
+    // mm: { w, h } as it stands on the desk, null when the screen does not tell
     readonly property var list: {
         const all = [...Hypr.monitors.values].filter(m => m.lastIpcObject?.width > 0 && m.name !== "FALLBACK").sort((a, b) => a.id - b.id);
         return all.map(m => {
@@ -59,6 +60,7 @@ Scope {
                 y: o.y,
                 scale: Number(o.scale),
                 transform: Number(o.transform ?? 0),
+                mm: root.millimetres(o),
                 modes: root.modesOf(o)
             };
         });
@@ -119,9 +121,11 @@ Scope {
     property string formerMain: ""
     readonly property bool lidClosed: PowerManager.lidClosed
 
+    // tokens.holdWindows of the style; hypr/profiles says the same to the compositor
+    property bool styleHolds: true
     readonly property var defaults: ({
             popups: "main", // notifications and volume: "main", "focus" (where I am working) or "all"
-            hold: true, // a dragged window sticks at the edge between two screens
+            hold: root.styleHolds, // a dragged window sticks at the edge between two screens
             remember: true // programs open on the screen where they were closed
         })
 
@@ -192,6 +196,13 @@ Scope {
                 out.push({ width: Number(m[1]), height: Number(m[2]), rate: Number(m[3]) });
         }
         return out;
+    }
+
+    function millimetres(o: var): var {
+        const { physicalWidth: w, physicalHeight: h } = o;
+        if (!(w > 0 && h > 0))
+            return null;
+        return o.transform % 2 ? { w: h, h: w } : { w, h };
     }
 
     // Room a screen takes on the desk

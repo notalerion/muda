@@ -12,11 +12,19 @@ StackView {
     default property list<Component> pages
     readonly property int animMovement: Tokens.padding.extraExtraLarge * 2
 
+    function whole(page: var): Component {
+        const component = page instanceof Component ? page : Qt.createComponent(page);
+        if (component.status !== Component.Error)
+            return component;
+        console.warn(logCat, component.errorString());
+        return failedPage;
+    }
+
     function openSubPage(idx: int, immediate: bool): void {
         const page = idx < pageUrls.length ? pageUrls[idx] : pages[idx];
         if (page) {
             // The first one has nothing to go back to, also when it is a sub-page elsewhere
-            push(page, idx === 0 ? {
+            push(root.whole(page), idx === 0 ? {
                 nState,
                 isSubPage: false
             } : {
@@ -26,6 +34,10 @@ StackView {
             console.warn(logCat, "Attempted to open invalid sub-page index", idx);
             nState.closeSubPage();
         }
+    }
+
+    readonly property Component failedPage: Component {
+        PageFailed {}
     }
 
     // Where the keyboard was on the pages below

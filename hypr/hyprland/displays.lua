@@ -23,6 +23,7 @@ local function state_dir()
 end
 local closed_path = state_dir() .. "/muda/window-screens.json"
 local told -- the main screen at the last read
+local style_holds = true
 
 local function read_json(path)
     local file = io.open(path, "r")
@@ -102,11 +103,22 @@ local function tell_x11()
     end
 end
 
+-- Hyprland's own snapping holds a dragged window at the edge of its screen until it is pulled further
+local function apply_hold()
+    local on = style_holds
+    if type(kept.options) == "table" and type(kept.options.hold) == "boolean" then on = kept.options.hold end
+    hl.config({ general = { snap = { enabled = on, monitor_gap = 32, window_gap = 0 } } })
+end
+
+function M.hold_unless_chosen(on)
+    style_holds = on
+    apply_hold()
+end
+
 --- What Settings > Display wrote
 function M.read()
     kept = read_json(state_dir() .. "/caelestia/displays.json")
-    -- Hyprland's own snapping holds a dragged window at the edge of its screen until it is pulled further
-    hl.config({ general = { snap = { enabled = option("hold"), monitor_gap = 32, window_gap = 0 } } })
+    apply_hold()
     local mon = M.main()
     if mon then hl.config({ cursor = { default_monitor = mon.name } }) end
     tell_x11()
@@ -125,8 +137,10 @@ local function by_name(name)
     end
 end
 
+local SHELL = "org.quickshell"
+
 local function plain(win)
-    return win and win.class and win.class ~= "" and win.monitor
+    return win and win.class and win.class ~= "" and win.class:lower() ~= SHELL and win.monitor
         and not win.pinned and not (win.workspace and win.workspace.special)
 end
 
@@ -173,8 +187,7 @@ end
 -- screen at all, so the centre of a floating window always lies on the screen of its desktop.
 -- While dragging, Hyprland itself gives the window to the desktop under it.
 
-local last   = {} -- address -> screen at the last look
-local forced = {} -- address -> true: its desktop went to another screen
+local last = {} -- address -> screen at the last look
 
 local function inside(r, x, y)
     return r and x >= r.x and x < r.x + r.w and y >= r.y and y < r.y + r.h
@@ -188,9 +201,10 @@ local function fit(win)
     end
     local bar   = snap.titlebar_inset_for(win)
     local rect  = { x = win.at.x, y = win.at.y, w = win.size.x, h = win.size.y }
-    local moved = forced[win.address] or last[win.address] and last[win.address] ~= mon.name
-    last[win.address], forced[win.address] = mon.name, nil
-    if inside(snap.monitor_rect(mon), rect.x + rect.w / 2, rect.y + rect.h / 2) then
+    local moved = last[win.address] and last[win.address] ~= mon.name
+    last[win.address] = mon.name
+    if inside(snap.monitor_rect(mon), rect.x + rect.w / 2, rect.y + rect.h / 2)
+        or not style_holds and snap.may_stay(rect, bar, mon) then
         if not moved then return end
         -- Dragged here: it stays under the hand
         local hand = hl.get_cursor_pos()
@@ -217,7 +231,7 @@ function M.trial(seconds, back)
 end
 
 function M.placed(win)
-    last[win.address], forced[win.address] = win.monitor.name, nil
+    last[win.address] = win.monitor.name
 end
 
 function M.gather()
@@ -239,6 +253,59 @@ local function look()
         looking = nil
         M.gather()
     end, { timeout = 150, type = "oneshot" })
+end
+
+-- New: highrr takes a small picture if it is faster, highres one the panel only shrinks, https://wiki.hypr.land/Configuring/Monitors/
+local outputs_of_user = {}
+
+local function set_by_user(mon)
+    for _, output in ipairs(outputs_of_user) do
+        local text = output:match("^desc:(.*)")
+        if output == "" or output == mon.name or text and mon.description:sub(1, #text) == text then return true end
+    end
+    for key in pairs(type(kept.screens) == "table" and kept.screens or {}) do
+        local plain = plain_key(key):gsub("@[%w-]+$", "")
+        if plain == mon.name or plain == "desc:" .. mon.description then return true end
+    end
+end
+
+local DPI_AT_100 = 112
+local ASPECT_NOT_SIZE_MM = 160
+
+function M.scale_for(width, height, mm)
+    if mm <= ASPECT_NOT_SIZE_MM then return 1 end
+    local want, best = math.floor(width * 25.4 / mm / DPI_AT_100 * 4 + 0.5) * 30, 120
+    for n = 120, 480 do
+        if width * 120 % n == 0 and height * 120 % n == 0 and math.abs(n - want) < math.abs(best - want) then best = n end
+    end
+    return best / 120
+end
+
+function M.best_mode(modes)
+    local best
+    for _, mode in ipairs(modes) do
+        if mode.preferred then best = best or mode end
+    end
+    for _, mode in ipairs(best and modes or {}) do
+        if mode.width == best.width and mode.height == best.height and mode.refresh_rate > best.refresh_rate then best = mode end
+    end
+    return best
+end
+
+local function set_up(mon)
+    local mode = M.best_mode(mon.available_modes)
+    if not mode or mon.name == "FALLBACK" or mon.is_mirror or set_by_user(mon) then return end
+    hl.monitor({
+        output   = mon.name,
+        mode     = string.format("%dx%d@%.3f", mode.width, mode.height, mode.refresh_rate),
+        position = "auto",
+        scale    = M.scale_for(mode.width, mode.height, mon.physical_width),
+    })
+end
+
+function M.set_up_all(outputs)
+    outputs_of_user = outputs
+    for _, mon in ipairs(screens()) do set_up(mon) end
 end
 
 local pending
@@ -266,13 +333,9 @@ function M.start()
     end)
     hl.on("monitor.focused", look)
     hl.on("window.move_to_workspace", look)
-    hl.on("workspace.move_to_monitor", function(ws)
-        for _, win in ipairs(hl.get_windows() or {}) do
-            if ws and win.workspace and win.workspace.id == ws.id then forced[win.address] = true end
-        end
-        look()
-    end)
+    hl.on("workspace.move_to_monitor", look)
     hl.on("config.reloaded", changed)
+    hl.on("monitor.added", set_up)
     hl.on("monitor.added", changed)
     hl.on("monitor.removed", changed)
     hl.on("monitor.layout_changed", changed)

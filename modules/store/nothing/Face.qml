@@ -26,8 +26,8 @@ FocusScope {
     readonly property color soft: dark ? "#bdbdbd" : "#3a3a3a"
     readonly property color dim: look.dim
     readonly property color dotOff: look.dotOff
-    readonly property color red: look.red
-    readonly property color point: look.frame?.accent || look.red
+    readonly property color red: look.bad
+    readonly property color point: look.mark
     readonly property color quiet: look.quiet
     readonly property alias whole: form.whole
     readonly property string font: look.font

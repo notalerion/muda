@@ -8,6 +8,7 @@ BrightnessService 1.0 brightness.qml
 NetworkService 1.0 network.qml
 BluetoothService 1.0 bluetooth.qml
 PowerService 1.0 power.qml
+PowerChoices 1.0 PowerChoices.qml
 NotificationsService 1.0 notifications.qml
 MediaService 1.0 media.qml
 SystemService 1.0 system.qml
@@ -15,6 +16,7 @@ TrayService 1.0 tray.qml
 TaskbarService 1.0 taskbar.qml
 PolkitService 1.0 polkit.qml
 WallpaperService 1.0 wallpaper.qml
+WallpaperChoice 1.0 WallpaperChoice.qml
 I18nService 1.0 i18n.qml
 CaptureService 1.0 capture.qml
 WeatherService 1.0 weather.qml
@@ -68,3 +70,5 @@ OpenAgainService 1.0 openAgain.qml
 TouchService 1.0 touch.qml
 GamesService 1.0 games.qml
 SoundsService 1.0 sounds.qml
+SwitcherService 1.0 switcher.qml
+OverviewService 1.0 overview.qml

@@ -106,6 +106,13 @@ def refusal(cmd, later, cwd=ROOT):
                 "you are called when it ends, meanwhile the next point.")
     if any(re.fullmatch(r"ls(\s+-\S+)*", p) for p in programs):
         return "A bare `ls` waits here for input until the time is up: name the folder, `ls .`"
+    if starts(r"git\s+(-C\s+\S+\s+)?(clone|fetch)\b[^;\n]*https?:|pip\s+download\b") or re.search(r"\b(curl|wget)\b[^;\n|]*(/archive/|codeload|\.tar\.|\.zip\b)", cmd):
+        return ("The line here gives 0.1 to 0.3 MB/s: this is two minutes of standing. Look in build/sources first (Hyprland and what others fetched), "
+                "else send it with run_in_background: true into build/sources/NAME-VERSION, for all, and do the next point.")
+    if starts(r"\S*tools/nested/lab\s+start\b"):
+        return ("No lab of your own (AGENTS.md, rule 1): the eye loads what you save, @orq-fido reads it. Write one line into docs/goals/walk.md "
+                "for the one walk of the release, give, and do the next point. Only if the cause cannot be read out of the code, or a repair "
+                "of this fault has failed before: one run of at most 2 minutes, with `# why: REASON`.")
     if starts(r"find\s+/(\s|$)"):
         return "`find /` goes through every disk for minutes. Name the folder: this tree, /usr/share, /usr/lib/qt6 ..."
     if starts(r"\S*tools/nested/(session|try|look)\b"):

@@ -65,7 +65,8 @@ QtObject {
     }
 
     function focusWindow(addr) {}
-    function bringWindow(addr, minimized) {}
+    function bringWindow(addr) {}
+    function pressWindow(addr) {}
     function restoreWindow(addr) {}
     function closeWindow(addr) {}
     function minimizeWindow(addr) {}

@@ -5,6 +5,7 @@
 #   modules/twindesk/build            build, unless that commit is there already
 #   modules/twindesk/build --force    build again
 #   modules/twindesk/build --remove   delete everything this script made
+#   modules/twindesk/build --stamp    what a build of this tree would be marked with
 #
 # Contacts github.com and registry.npmjs.org, only while it runs. The source is checked by its
 # commit, the two downloads by the sums in source.json. The compiling runs without network,
@@ -24,15 +25,16 @@ for tool in jq git curl gcc pkg-config python3 bwrap openssl sha256sum tar strip
     command -v "$tool" >/dev/null || die "$tool is missing"
 done
 
-force=
+force= only_stamp=
 case ${1:-} in
     '') ;;
     --force) force=1 ;;
+    --stamp) only_stamp=1 ;;
     --remove)
         [[ -e $base ]] || exit 0
         [[ -d $base/downloads && -e $base/lock ]] || die "$base was not made by this script; nothing deleted"
         rm -rf -- "$base"; exit ;;
-    *) sed -n '5,7s/^# *//p' "$0" >&2; exit 2 ;;
+    *) sed -n '5,8s/^# *//p' "$0" >&2; exit 2 ;;
 esac
 
 commit=$(want .commit)
@@ -43,7 +45,9 @@ out=$base/$commit
 # A changed patch is a changed program
 shopt -s nullglob
 patches=("$here"/patches/*.patch)
-stamp=$(cat "$here/source.json" "$here/build" "${patches[@]}" | sha256sum | cut -d' ' -f1)
+sizes=$root/shell/pieces/RealSize.js
+stamp=$(cat "$here/source.json" "$here/build" "$sizes" "${patches[@]}" | sha256sum | cut -d' ' -f1)
+[[ ! $only_stamp ]] || { echo "$stamp"; exit; }
 if [[ ! $force && $(cat "$out/muda-stamp" 2>/dev/null) == "$stamp" ]]; then
     echo "$out"
     exit
@@ -91,6 +95,7 @@ mv "$app/electron" "$app/twindesk"
 tar -xzf "$base/downloads/ws.tgz" -C "$app/resources/app/node_modules/ws" --strip-components=1
 src=$work/src
 cp -r "$src/linux" "$src/shared" "$src/LICENSE" "$src/THIRD_PARTY_NOTICES" "$app/resources/app/"
+cp "$sizes" "$app/resources/app/shared/realsize.js"
 cp "$src/linux-helper/bin/macshare-linuxhelper" "$src/linux-helper/bin/macshare-linuxhelper-multi" "$app/resources/app/linux-helper/bin/"
 strip "$app"/resources/app/linux-helper/bin/*
 (cd "$app/resources/app" && rm -rf linux/fullkvm shared/fullkvm linux/kde linux/installer linux/aur linux/scripts linux/test linux/mesh/test shared/test)

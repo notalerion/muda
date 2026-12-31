@@ -50,16 +50,16 @@ function ask(job, c) {
 }
 
 // One sentence for each part, not for each step: [{ text: [sentence, values…], loses, first }]
-function says(disks, job, human, content) {
+function says(disks, job, human, content, named) {
     const out = (job.warnings ?? []).map(w => ({ loses: true, first: true, text: [w] }));
     const say = (loses, ...text) => out.push({ loses, text });
     const disk = serial => disks.find(d => d.serial === serial);
     const find = step => disk(step.disk).partitions.find(p => same(p.part, step.part));
     const who = step => ({ name: find(step).label || find(step).what, size: human(find(step).size) });
     const kind = f => kinds[f.fs] + (f.label ? ` “${f.label}”` : "");
-    const used = m => say(false, "%1 on %2 is used for %3", who(m), disk(m.disk).name, uses[m.at]);
+    const used = m => say(false, "%1 on %2 is used for %3", who(m), named(disk(m.disk)), uses[m.at]);
     for (const step of job.steps) {
-        const name = disk(step.disk).name;
+        const name = named(disk(step.disk));
         const at = job.mounts.find(m => same(m.part, step.part ?? step.as));
         if (step.do === "table")
             say(step.loses, step.loses ? "%1 is emptied, with everything on it. %2" : "%1 gets a new, empty table", name, content(disk(step.disk)));

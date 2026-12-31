@@ -278,8 +278,13 @@ QtObject {
         Hypr.focusWindow(String(addr ?? ""));
     }
 
-    function bringWindow(addr, minimized) {
-        Hypr.bringWindow(String(addr ?? ""), Boolean(minimized));
+    function bringWindow(addr) {
+        Hypr.bringWindow(String(addr ?? ""));
+    }
+
+    // A press in a taskbar: the one in use is minimized, any other comes
+    function pressWindow(addr) {
+        Hypr.pressWindow(String(addr ?? ""));
     }
 
     function restoreWindow(addr) {
@@ -292,8 +297,8 @@ QtObject {
 
     function toggleMaximizeWindow(addr) {
         const sel = Hypr.windowAddress(addr);
-        if (sel)
-            Hypr.dispatch(`hl.dsp.window.fullscreen({ mode = "maximized", window = ${Hypr.luaString(sel)} })`);
+        const which = sel ? `, window = ${Hypr.luaString(sel)}` : "";
+        Hypr.dispatch(`hl.dsp.window.fullscreen({ mode = "maximized"${which} })`);
     }
 
     function closeWindow(addr) {

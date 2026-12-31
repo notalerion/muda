@@ -117,8 +117,16 @@ FocusScope {
 
         MouseArea {
             anchors.fill: parent
-            onPressed: root.win.startSystemMove()
             onDoubleClicked: root.fill()
+
+            DragHandler {
+                target: null
+                dragThreshold: 4
+                onActiveChanged: {
+                    if (active)
+                        root.win.startSystemMove();
+                }
+            }
         }
 
         Parts.PushButton {

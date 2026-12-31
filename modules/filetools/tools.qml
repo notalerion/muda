@@ -101,20 +101,20 @@ FloatingWindow {
 
     ColumnLayout {
         anchors.fill: parent
-        anchors.margins: look.edge
-        spacing: look.windows ? 12 : 16
+        anchors.margins: look.shape.margin
+        spacing: look.borders ? 12 : 16
 
         // Windows has the title in the frame
         Text {
-            visible: !look.windows
+            visible: !look.ownTitle
             Layout.fillWidth: true
             text: root.title
             textFormat: Text.PlainText
             elide: Text.ElideMiddle
             color: look.text
-            font.family: look.titles
-            font.pixelSize: look.nothing ? 34 : 26
-            font.weight: look.nothing ? Font.Black : Font.Medium
+            font.family: look.titleFont
+            font.pixelSize: look.dots ? 34 : 26
+            font.weight: look.dots ? Font.Black : Font.Medium
         }
 
         Word {
@@ -139,17 +139,17 @@ FloatingWindow {
         textFormat: Text.PlainText
         elide: Text.ElideRight
         color: soft ? look.dim : look.text
-        font.family: look.letters
-        font.pixelSize: look.size
+        font.family: look.font
+        font.pixelSize: look.shape.text
     }
 
     component Head: Word {
-        soft: !look.windows
-        font.family: look.labels
-        font.pixelSize: look.nothing ? 11 : look.size
-        font.weight: look.windows ? Font.DemiBold : Font.Normal
-        font.capitalization: look.nothing ? Font.AllUppercase : Font.MixedCase
-        font.letterSpacing: look.nothing ? 1.4 : 0
+        soft: !look.borders
+        font.family: look.labelFont
+        font.pixelSize: look.dots ? 11 : look.shape.text
+        font.weight: look.borders ? Font.DemiBold : Font.Normal
+        font.capitalization: look.dots ? Font.AllUppercase : Font.MixedCase
+        font.letterSpacing: look.dots ? 1.4 : 0
     }
 
     component Push: Rectangle {
@@ -161,13 +161,13 @@ FloatingWindow {
 
         signal clicked()
 
-        implicitWidth: Math.max(look.windows ? 96 : 84, pushText.implicitWidth + 32)
-        implicitHeight: look.control
-        radius: look.windows ? 4 : height / 2
+        implicitWidth: Math.max(look.borders ? 96 : 84, pushText.implicitWidth + 32)
+        implicitHeight: look.shape.control
+        radius: look.borders ? 4 : height / 2
         activeFocusOnTab: push.usable
-        color: !push.usable ? look.field : push.main ? (pushMouse.containsMouse ? Qt.darker(look.main, 1.12) : look.main) : pushMouse.containsMouse ? look.hover : look.field
-        border.width: push.activeFocus ? 2 : look.lined && !(push.main && push.usable) ? 1 : 0
-        border.color: push.activeFocus ? look.text : look.line
+        color: !push.usable ? look.control : push.main ? (pushMouse.containsMouse ? Qt.darker(look.accentColor, 1.12) : look.accentColor) : pushMouse.containsMouse ? look.cardHover : look.control
+        border.width: push.activeFocus ? 2 : look.borders && !(push.main && push.usable) ? 1 : 0
+        border.color: push.activeFocus ? look.text : look.stroke
         Keys.onReturnPressed: if (push.usable) push.clicked()
         Keys.onSpacePressed: if (push.usable) push.clicked()
 
@@ -176,7 +176,7 @@ FloatingWindow {
 
             anchors.centerIn: parent
             text: push.text
-            color: !push.usable ? look.dim : push.main ? look.ink : look.text
+            color: !push.usable ? look.dim : push.main ? look.accentInk : look.text
         }
 
         MouseArea {
@@ -203,20 +203,20 @@ FloatingWindow {
         }
 
         implicitWidth: 180
-        implicitHeight: look.control
-        radius: look.corner
-        color: look.field
-        border.width: look.lined ? 1 : input.activeFocus ? 1 : 0
-        border.color: input.activeFocus && !look.windows ? look.point : look.line
+        implicitHeight: look.shape.control
+        radius: look.shape.field
+        color: look.control
+        border.width: look.borders ? 1 : input.activeFocus ? 1 : 0
+        border.color: input.activeFocus && !look.borders ? look.mark : look.stroke
         clip: true
 
         // Windows marks the field in use with a line below
         Rectangle {
-            visible: look.windows && input.activeFocus
+            visible: look.borders && input.activeFocus
             anchors.bottom: parent.bottom
             width: parent.width
             height: 2
-            color: look.main
+            color: look.accentColor
         }
 
         TextInput {
@@ -230,11 +230,11 @@ FloatingWindow {
             selectByMouse: true
             clip: true
             color: look.text
-            selectionColor: look.main
-            selectedTextColor: look.ink
+            selectionColor: look.accentColor
+            selectedTextColor: look.accentInk
             echoMode: entry.secret ? TextInput.Password : TextInput.Normal
-            font.family: look.letters
-            font.pixelSize: look.size
+            font.family: look.font
+            font.pixelSize: look.shape.text
             onAccepted: entry.accepted()
 
             Word {
@@ -254,7 +254,7 @@ FloatingWindow {
         property var names: []
         property int chosen: 0
 
-        spacing: look.windows ? 4 : 6
+        spacing: look.borders ? 4 : 6
 
         Repeater {
             model: choice.names
@@ -267,12 +267,12 @@ FloatingWindow {
                 readonly property bool on: choice.chosen === one.index
 
                 width: oneText.implicitWidth + 26
-                height: look.windows ? 30 : 34
-                radius: look.windows ? 4 : height / 2
+                height: look.borders ? 30 : 34
+                radius: look.borders ? 4 : height / 2
                 activeFocusOnTab: true
-                color: one.on ? look.main : oneMouse.containsMouse ? look.hover : look.field
-                border.width: one.activeFocus ? 2 : look.lined && !one.on ? 1 : 0
-                border.color: one.activeFocus ? look.text : look.line
+                color: one.on ? look.accentColor : oneMouse.containsMouse ? look.cardHover : look.control
+                border.width: one.activeFocus ? 2 : look.borders && !one.on ? 1 : 0
+                border.color: one.activeFocus ? look.text : look.stroke
                 Keys.onSpacePressed: choice.chosen = one.index
                 Keys.onReturnPressed: choice.chosen = one.index
 
@@ -281,7 +281,7 @@ FloatingWindow {
 
                     anchors.centerIn: parent
                     text: one.modelData
-                    color: one.on ? look.ink : look.text
+                    color: one.on ? look.accentInk : look.text
                 }
 
                 MouseArea {
@@ -309,22 +309,22 @@ FloatingWindow {
             anchors.verticalCenter: parent.verticalCenter
             width: 20
             height: 20
-            radius: look.windows ? 4 : 10
-            color: tick.on ? look.main : "transparent"
+            radius: look.borders ? 4 : 10
+            color: tick.on ? look.accentColor : "transparent"
             border.width: tick.on ? 0 : 1
             border.color: tick.activeFocus ? look.text : look.dim
 
             Rectangle {
-                visible: tick.on && !look.windows
+                visible: tick.on && !look.borders
                 anchors.centerIn: parent
                 width: 8
                 height: 8
                 radius: 4
-                color: look.nothing ? look.point : look.ink
+                color: look.dots ? look.mark : look.accentInk
             }
 
             Image {
-                visible: tick.on && look.windows
+                visible: tick.on && look.borders
                 anchors.centerIn: parent
                 width: 12
                 height: 12
@@ -349,9 +349,9 @@ FloatingWindow {
 
     component Card: Rectangle {
         color: look.card
-        radius: look.cardCorner
-        border.width: look.lined ? 1 : 0
-        border.color: look.line
+        radius: look.shape.card
+        border.width: look.borders ? 1 : 0
+        border.color: look.stroke
     }
 
     component Group: ColumnLayout {
@@ -1031,9 +1031,9 @@ FloatingWindow {
                         }
 
                         width: ListView.view.width
-                        height: look.windows ? 32 : 40
-                        radius: look.windows ? 4 : 12
-                        color: thingMouse.containsMouse ? look.hover : "transparent"
+                        height: look.borders ? 32 : 40
+                        radius: look.borders ? 4 : 12
+                        color: thingMouse.containsMouse ? look.cardHover : "transparent"
 
                         Image {
                             x: 10

@@ -686,7 +686,7 @@ For example, to automatically hide the bar on the monitor named `DP-1`:
         "dragThreshold": 50,
         "vimKeybinds": false,
         "favouriteApps": [],
-        "hiddenApps": [],
+        "hiddenApps": ["cups", "de.feschber.LanMouse", "kvantummanager", "lstopo", "mpv", "org.kde.kdeconnect.sms"],
         "useFuzzy": {
             "apps": false,
             "actions": false,
@@ -840,7 +840,7 @@ For example, to automatically hide the bar on the monitor named `DP-1`:
         "audioIncrement": 0.1,
         "brightnessIncrement": 0.1,
         "maxVolume": 1.0,
-        "defaultPlayer": "Spotify",
+        "defaultPlayer": "",
         "playerAliases": [
             { "from": "com.github.th_ch.youtube_music", "to": "YT Music" }
         ],

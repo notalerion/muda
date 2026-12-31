@@ -55,8 +55,10 @@ ALLOWED_MODULES = {
     "QtQuick",
     "Quickshell",
     "Quickshell.Wayland",
+    "qs.pieces",
+    "qs.pieces.desktop",
 }
-ALLOWED_PROFILE_KEYS = {"name", "extends", "mode", "tokens", "slots"}
+ALLOWED_PROFILE_KEYS = {"name", "extends", "mode", "tokens", "look", "slots"}
 ALLOWED_SLOT_KEYS = {"impl", "tokens"}
 ALLOWED_META_KEYS = {"scope", "mustMap", "engineHosted"}
 

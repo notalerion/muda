@@ -7,6 +7,7 @@ QtObject {
 
     property string name: ""
     property string mode: "dark"
+    property var look: ({})
     // Light or dark as the user wants it, in every style; "" is what the style ships with
     property string chosen: ""
 

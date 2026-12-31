@@ -115,6 +115,12 @@ Page {
                 onClicked: root.updates.showing = true
             }
             PushButton {
+                visible: Boolean(root.updates?.looking && !root.updates.running)
+                page: root
+                text: root.tr("Stop")
+                onClicked: root.updates.stopLooking()
+            }
+            PushButton {
                 readonly property bool restart: root.level === "restart"
                 readonly property bool install: !restart && (root.updates?.count ?? 0) > 0
 

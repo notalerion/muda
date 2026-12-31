@@ -57,7 +57,7 @@ QtObject {
         { page: "your-info", words: "picture photo name foto nombre informacion nome" },
         { page: "other-users", words: "account family add usuarios cuenta familia utilizadores conta" },
         { page: "focus", words: "concentration concentracion concentracao" },
-        { page: "shared-desk", words: "mouse keyboard computers escritorio compartido partilhado" },
+        { page: "shared-desk", words: "twindesk mouse keyboard two computers share kvm raton teclado dos ordenadores escritorio compartido rato dois computadores partilhado" },
         { page: "known", words: "monitor projector places pantallas lugares ecras" },
         { page: "controllers", words: "gamepad joystick mando comando" },
         { page: "gaming", words: "game mode juegos modo juego jogos" },
@@ -95,7 +95,7 @@ QtObject {
         const own = table?.own.find(p => p.index === index || page && p.replaces === page.icon);
         if (own)
             return { page: own.name, name: own.label, icon: own.icon ?? "", words: table.whole ? "" : own.description ?? "" };
-        return page && !table?.whole ? { page: root.shellKey(page), name: page.label, icon: page.icon, words: `${page.description} ${page.words ?? ""}` } : null;
+        return page && !page.underConstruction && !table?.whole ? { page: root.shellKey(page), name: page.label, icon: page.icon, words: `${page.description} ${page.words ?? ""}` } : null;
     }
 
     // Every typed word must begin a word of the page. Those with the words in their name come first

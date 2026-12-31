@@ -34,7 +34,7 @@ Page {
         page: root
         icon: "multitasking"
         title: root.tr("Snap windows")
-        sub: root.tr("Snap windows to automatically resize and arrange them into layouts")
+        sub: root.tr("Offer places at the edges. Off: windows stay where I let them go")
         on: Boolean(root.options?.get("snap"))
         onMoved: on => root.options.set("snap", on)
     }
@@ -59,7 +59,6 @@ Page {
         }
         Option {
             key: "snapTop"
-            enabled: true
             title: root.tr("Maximize a window when I drag it to the top of the screen")
         }
         Option {

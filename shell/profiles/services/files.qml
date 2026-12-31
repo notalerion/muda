@@ -36,7 +36,7 @@ Scope {
     property var usual: ({})
     property var showIconsIn: ({})
     readonly property bool ownShowIcons: typeof root.usual.showIcons === "boolean" && root.style !== ""
-    // { id: { screen, col, row, x, y } }; what it means: slots/desktop/icons.js
+    // { id: { screen, col, row, x, y } }; what it means: shell/pieces/desktop/places.js
     property var positions: ({})
     // Which screens have icons: "own" (each icon where it was put), "main" or "same" (all of them on every screen)
     property string iconsOn: "own"

@@ -38,11 +38,10 @@ Item {
     implicitHeight: pane.implicitHeight + root.visualMargin * 2
     focus: true
 
-    Keys.onEscapePressed: {
-        if (root.board?.adding)
+    Keys.onEscapePressed: event => {
+        event.accepted = Boolean(root.board?.adding);
+        if (event.accepted)
             root.board.adding = false;
-        else
-            root.close();
     }
 
     Component.onCompleted: {

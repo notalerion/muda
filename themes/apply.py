@@ -505,6 +505,7 @@ def resolve_profile(
     mode: str,
     paths: SearchPaths,
     run_cmd: CmdRunner = default_run_cmd,
+    pointer: Sequence[str] = (),
 ) -> dict[str, Any]:
     if mode not in VALID_MODES:
         raise ValueError(f"invalid mode {mode!r}; expected one of {VALID_MODES}")
@@ -535,9 +536,11 @@ def resolve_profile(
         mode_cfg.get("icon_theme", ()),
         lambda n: find_icon_theme_dir(n, paths) is not None,
     )
-    worn = worn_pointer(str(spec.get("name") or ""))  # Muda's own choice for this style (modules/pointer/pointers.py)
+    pointer_style, *named_by_style = pointer or [str(spec.get("name") or "")]
+    worn = worn_pointer(pointer_style)  # Muda's own choice for this style (modules/pointer/pointers.py)
+    pointers = named_by_style or mode_cfg.get("cursor_theme", ())
     cursor_theme, cursor_found = pick_installed(
-        [worn[0], *mode_cfg.get("cursor_theme", ())] if worn else mode_cfg.get("cursor_theme", ()),
+        [worn[0], *pointers] if worn else pointers,
         lambda n: find_cursor_theme_dir(n, paths) is not None,
     )
     font, font_found = pick_installed(
@@ -1094,7 +1097,7 @@ def tint_scheme(text: str, accent: str, dark: bool) -> str:
 
 
 def tint_rgb(rgb: Sequence[int], hue_of: str, amount: int) -> tuple[int, int, int]:
-    """A grey towards the hue of the accent, lightness kept (as styles/windows/Tint.js)."""
+    """A grey towards the hue of the accent, lightness kept (as shell/pieces/Tint.js)."""
     accent_hls = colorsys.rgb_to_hls(*(int(hue_of[i : i + 2], 16) / 255 for i in (1, 3, 5)))
     hue, saturation = accent_hls[0], amount / 100 * min(1.0, accent_hls[2] * 3)
     light = colorsys.rgb_to_hls(*(c / 255 for c in rgb))[1]
@@ -1314,9 +1317,6 @@ def build_qt_targets(
             name = cs_sections.get("General", {}).get("ColorScheme", name)
         kde_general["ColorScheme"] = name
         palette = qt6ct_palette(cs_sections)
-        # Without a name here KDE programs outside Plasma take Breeze Light:
-        # https://github.com/KDE/kcolorscheme/blob/v6.33.0/src/kcolorschememanager.cpp
-        kde_desired["UiSettings"] = {"ColorScheme": name}
         for sec_name, kvs in cs_sections.items():
             if (sec_name.startswith("Colors:") or sec_name == "WM" or sec_name.startswith("ColorEffects:")) and kvs:
                 kde_desired.setdefault(sec_name, {}).update(kvs)
@@ -1458,6 +1458,9 @@ def build_desired_targets(
     return ini_targets, json_targets, css_targets
 
 
+LIGHT_OR_DARK = "org.gnome.desktop.interface:color-scheme"
+
+
 def normalize_gsettings_val(val: str) -> str:
     return val.strip().strip("'\"")
 
@@ -1494,8 +1497,9 @@ def apply_live_settings(
     if os.environ.get("DBUS_SESSION_BUS_ADDRESS") and shutil.which("gsettings"):
         pairs: list[tuple[str, str, str]] = [
             ("org.gnome.desktop.interface", "color-scheme", resolved["color_scheme"]),
-            ("org.gnome.desktop.wm.preferences", "button-layout", resolved["gtk_decoration_layout"]),
         ]
+        if resolved.get("gtk_decoration_layout"):
+            pairs.append(("org.gnome.desktop.wm.preferences", "button-layout", resolved["gtk_decoration_layout"]))
         if resolved.get("gtk_theme"):
             pairs.append(("org.gnome.desktop.interface", "gtk-theme", resolved["gtk_theme"]))
         if resolved.get("icon_theme"):
@@ -1636,6 +1640,7 @@ def shell_look(state_dir: Path) -> dict[str, Any] | None:
         return None
     return {
         "mode": scheme["mode"],
+        "color_scheme": f"prefer-{scheme['mode']}",
         "colours": colours,
         "kde_color_scheme": "MudaDefault",
         "kde_color_scheme_file": str(template),
@@ -1650,6 +1655,7 @@ def apply_profile(
     accent: str | None = None,
     tint: int = 0,
     hue: str | None = None,
+    pointer: Sequence[str] = (),
     config_dir: Path,
     state_dir: Path,
     profiles_dir: Path = DEFAULT_PROFILES_DIR,
@@ -1674,7 +1680,7 @@ def apply_profile(
     else:
         spec, spec_path = load_profile_spec(profile, fallback=fallback, profiles_dir=profiles_dir)
         paths = search_paths or SearchPaths.system_defaults(config_dir)
-        resolved = resolve_profile(spec, mode=mode, paths=paths, run_cmd=run_cmd)
+        resolved = resolve_profile(spec, mode=mode, paths=paths, run_cmd=run_cmd, pointer=pointer)
         if accent:
             resolved["accent"] = accent.lower()
         hue = hue or accent
@@ -1712,14 +1718,18 @@ def apply_profile(
             execute_json_op(config_dir, rel, data, existed, parent_existed)
         for rel, content, existed, parent_existed in css_ops:
             execute_text_op(config_dir, rel, content, existed, parent_existed)
+        offer_scheme(config_dir, css_targets.get(OWN_SCHEME) or installed_scheme(resolved))
 
         # Phase 4: commit final_backup (narrowing `ours` to [new] and dropping reverted entries).
         atomic_write_json(backup_path, final_backup, sort_keys=True)
 
         if live and plain:
-            warnings.extend(restore_live_settings(final_backup, run_cmd))
-            final_backup["gsettings"] = {}
+            kept = {k: v for k, v in final_backup["gsettings"].items() if k == LIGHT_OR_DARK}
+            others = {k: v for k, v in final_backup["gsettings"].items() if k != LIGHT_OR_DARK}
+            warnings.extend(restore_live_settings({"gsettings": others}, run_cmd))
+            final_backup["gsettings"] = kept
             atomic_write_json(backup_path, final_backup, sort_keys=True)
+            warnings.extend(apply_live_settings(resolved, final_backup, backup_path, run_cmd))
         elif live:
             warnings.extend(apply_live_settings(resolved, final_backup, backup_path, run_cmd))
 
@@ -1759,6 +1769,7 @@ def reset_profile(
                 revert_json_target(config_dir, rel, entry, warnings)
             for rel, entry in backup["css"].items():
                 revert_css_target(config_dir, rel, entry, warnings)
+            offer_scheme(config_dir, None)
 
             if live:
                 warnings.extend(restore_live_settings(backup, run_cmd))
@@ -1821,6 +1832,27 @@ def default_config_dir() -> Path:
     return Path(os.environ.get("XDG_CONFIG_HOME") or (Path.home() / ".config"))
 
 
+def default_scheme_file() -> Path:
+    return Path(os.environ.get("XDG_DATA_HOME") or (Path.home() / ".local" / "share")) / "color-schemes" / "Muda.colors"
+
+
+def installed_scheme(resolved: dict[str, Any]) -> str | None:
+    try:
+        return Path(resolved.get("kde_color_scheme_file") or "").read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
+def offer_scheme(config_dir: Path, scheme: str | None) -> None:
+    """themes/kdeglobals names it for every KDE program: https://github.com/KDE/kcolorscheme/blob/v6.33.0/src/kcolorschememanager.cpp"""
+    if config_dir != default_config_dir():
+        return
+    if scheme:
+        atomic_write_text(default_scheme_file(), scheme)
+    else:
+        default_scheme_file().unlink(missing_ok=True)
+
+
 def default_state_dir() -> Path:
     base = Path(os.environ.get("XDG_STATE_HOME") or (Path.home() / ".local" / "state"))
     return base / "muda"
@@ -1840,6 +1872,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_apply.add_argument("--accent", default=None, help="Accent colour #rrggbb in place of the profile's own")
     p_apply.add_argument("--tint", type=int, default=0, help="0-100: how far greys go towards --hue")
     p_apply.add_argument("--hue", default=None, help="Accent colour the tint takes its hue from")
+    p_apply.add_argument("--pointer", default="", help="STYLE,THEME,...: pointers the profile of the shell names itself")
     p_apply.add_argument("--config-dir", type=Path, default=None)
     p_apply.add_argument("--state-dir", type=Path, default=None)
     p_apply.add_argument("--profiles-dir", type=Path, default=DEFAULT_PROFILES_DIR)
@@ -1873,6 +1906,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 accent=args.accent,
                 tint=args.tint,
                 hue=args.hue,
+                pointer=args.pointer.split(",") if args.pointer else (),
                 config_dir=args.config_dir or default_config_dir(),
                 state_dir=args.state_dir or default_state_dir(),
                 profiles_dir=args.profiles_dir,

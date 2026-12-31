@@ -7,6 +7,7 @@
   security.py keep | back                the last change stays, or is undone
   security.py system KEY VALUE           one setting of the computer: on, off or a word
   security.py trust on|off               the network of this moment is a home network
+  security.py ports                      home networks reach what is on now, and no longer what is off
   security.py open ID [ADDRESS...]       an app the way the mode says
   security.py link ADDRESS...            the browser that belongs to the app it came from
   security.py close ID
@@ -155,6 +156,8 @@ def home_ports():
         values = {**own, **stored.get("settings", {}).get("shared-input", {})}
         udp += [str(values.get("port", 4242)), str(values.get("clipboard_port", 47001))]
         tcp += [str(values.get("clipboard_port", 47001))]
+    if "twindesk" in stored.get("enabled", {}):
+        tcp, udp = tcp + ["47800"], udp + ["47801"]
     return {"tcp": tcp, "udp": udp}
 
 
@@ -174,6 +177,14 @@ def send_state(state):
     if state["firewall"] and state["home"] and state["trusted"]:
         state.update(home_ports())
     wish(state)
+
+
+def ports():
+    state = net().get("state")
+    if state and state["firewall"] and state["home"] and state["trusted"]:
+        wanted = home_ports()
+        if any(sorted(wanted[k]) != sorted(state[k]) for k in wanted):
+            send_state(dict(state))
 
 
 def set_mode(name):
@@ -748,7 +759,7 @@ def main(args):
         return {}
     verbs = {
         "status": (0, status), "mode": (1, set_mode), "keep": (0, lambda: settle("keep")), "back": (0, lambda: settle("back")), "system": (2, system),
-        "trust": (1, lambda v: trust(v == "on")), "close": (1, close), "app": (3, set_app), "option": (2, option), "tunnel-add": (2, tunnel_add),
+        "trust": (1, lambda v: trust(v == "on")), "ports": (0, ports), "close": (1, close), "app": (3, set_app), "option": (2, option), "tunnel-add": (2, tunnel_add),
         "tunnel-remove": (1, lambda t: ask("remove", t)), "tunnel-free": (0, tunnel_free), "portal": (1, lambda m: sign_in(int(m))), "check": (0, lambda: {"items": check()}),
         "panic": (0, panic), "calm": (0, lambda: run("nmcli", "networking", "on") and None), "network": (0, network),
         "refresh": (0, lambda: ask("status") and None),

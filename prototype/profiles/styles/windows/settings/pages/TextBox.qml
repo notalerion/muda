@@ -50,5 +50,9 @@ Rectangle {
         font.family: root.page?.kit?.fontFamily ?? "Noto Sans"
         font.pixelSize: 14
         onAccepted: root.accepted()
+
+        HoverHandler {
+            cursorShape: Qt.IBeamCursor
+        }
     }
 }

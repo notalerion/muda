@@ -1,0 +1,24 @@
+[Default Applications]
+video/mp4=org.kde.haruna.desktop;mpv.desktop;vlc.desktop;
+video/x-matroska=org.kde.haruna.desktop;mpv.desktop;vlc.desktop;
+video/webm=org.kde.haruna.desktop;mpv.desktop;vlc.desktop;
+video/quicktime=org.kde.haruna.desktop;mpv.desktop;vlc.desktop;
+video/vnd.avi=org.kde.haruna.desktop;mpv.desktop;vlc.desktop;
+video/x-msvideo=org.kde.haruna.desktop;mpv.desktop;vlc.desktop;
+video/mpeg=org.kde.haruna.desktop;mpv.desktop;vlc.desktop;
+video/ogg=org.kde.haruna.desktop;mpv.desktop;vlc.desktop;
+video/mp2t=org.kde.haruna.desktop;mpv.desktop;vlc.desktop;
+video/x-ms-wmv=org.kde.haruna.desktop;mpv.desktop;vlc.desktop;
+audio/mpeg=org.kde.elisa.desktop;io.bassi.Amberol.desktop;org.strawberrymusicplayer.strawberry.desktop;org.kde.haruna.desktop;mpv.desktop;
+audio/flac=org.kde.elisa.desktop;io.bassi.Amberol.desktop;org.strawberrymusicplayer.strawberry.desktop;org.kde.haruna.desktop;mpv.desktop;
+audio/ogg=org.kde.elisa.desktop;io.bassi.Amberol.desktop;org.strawberrymusicplayer.strawberry.desktop;org.kde.haruna.desktop;mpv.desktop;
+audio/x-vorbis+ogg=org.kde.elisa.desktop;io.bassi.Amberol.desktop;org.strawberrymusicplayer.strawberry.desktop;org.kde.haruna.desktop;mpv.desktop;
+audio/x-opus+ogg=org.kde.elisa.desktop;io.bassi.Amberol.desktop;org.strawberrymusicplayer.strawberry.desktop;org.kde.haruna.desktop;mpv.desktop;
+audio/mp4=org.kde.elisa.desktop;io.bassi.Amberol.desktop;org.strawberrymusicplayer.strawberry.desktop;org.kde.haruna.desktop;mpv.desktop;
+audio/vnd.wave=org.kde.elisa.desktop;io.bassi.Amberol.desktop;org.strawberrymusicplayer.strawberry.desktop;org.kde.haruna.desktop;mpv.desktop;
+audio/x-wav=org.kde.elisa.desktop;io.bassi.Amberol.desktop;org.strawberrymusicplayer.strawberry.desktop;org.kde.haruna.desktop;mpv.desktop;
+audio/aac=org.kde.elisa.desktop;io.bassi.Amberol.desktop;org.strawberrymusicplayer.strawberry.desktop;org.kde.haruna.desktop;mpv.desktop;
+audio/ac3=org.kde.elisa.desktop;io.bassi.Amberol.desktop;org.strawberrymusicplayer.strawberry.desktop;org.kde.haruna.desktop;mpv.desktop;
+audio/webm=org.kde.elisa.desktop;io.bassi.Amberol.desktop;org.strawberrymusicplayer.strawberry.desktop;org.kde.haruna.desktop;mpv.desktop;
+audio/x-matroska=org.kde.elisa.desktop;io.bassi.Amberol.desktop;org.strawberrymusicplayer.strawberry.desktop;org.kde.haruna.desktop;mpv.desktop;
+audio/x-mpegurl=org.kde.elisa.desktop;io.bassi.Amberol.desktop;org.strawberrymusicplayer.strawberry.desktop;org.kde.haruna.desktop;mpv.desktop;

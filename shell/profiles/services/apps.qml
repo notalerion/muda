@@ -13,7 +13,8 @@ Scope {
 
     property bool active: false
     property var sessionHost: null
-    property var pinnedBar: []
+    readonly property var firstBarRoles: ["web-browser", "files", "store"]
+    property var pinnedBar: root.active ? root.firstBarRoles.map(root.installedForRole).filter(id => id !== "") : []
     property int identityRevision: 0
     property var identityRoles: ({})
     property var identityByDesktopId: ({})
@@ -221,6 +222,12 @@ Scope {
                 return normDid;
         }
         return normalizeKey(spec.desktopIds[0]);
+    }
+
+    function installedForRole(role) {
+        const known = DesktopEntries.applications.values.length + identityRevision;
+        const spec = known > 0 ? identityRoles[role] : null;
+        return spec ? String(DesktopEntries.byId(primaryDesktopId(role, spec))?.id ?? "") : "";
     }
 
     function isPrimaryMatch(roleKey, spec, norm, entryNorm) {

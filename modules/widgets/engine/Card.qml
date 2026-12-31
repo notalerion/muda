@@ -42,18 +42,6 @@ Item {
     transformOrigin: Item.TopLeft
     scale: root.grid > 0 ? 1 : root.zoom
 
-    Context {
-        id: context
-
-        engine: root.engine
-        key: root.key
-        trial: root.trial
-        live: root.live && root.page === ""
-        unit: root.unit
-        pixelScale: root.scale * Screen.devicePixelRatio
-        screen: root.screen
-    }
-
     Rectangle {
         readonly property var own: root.widget?.ground ?? null
 
@@ -209,6 +197,18 @@ Item {
     CardMenu {
         visible: root.page === "menu"
         card: root
+    }
+
+    Context {
+        id: context
+
+        engine: root.engine
+        key: root.key
+        trial: root.trial
+        live: root.live && root.page === ""
+        unit: root.unit
+        pixelScale: root.scale * Screen.devicePixelRatio
+        screen: root.screen
     }
 
     Component.onCompleted: loader.setSource(`file://${context.info.folder}/Widget.qml`, { w: context })

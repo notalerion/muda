@@ -20,7 +20,7 @@ Scope {
 
     readonly property string folder: `${String(Quickshell.env("MUDA_MODULES_ROOT") || "") || Quickshell.shellPath("../modules")}/first-start`
 
-    // [{ id, name, icon, programs: [{ package, name, about, installed }] }]
+    // [{ id, name, icon, programs: [{ package, name, about, installed, coming }] }]
     property var groups: []
     property bool asked: false
     property var chosen: []
@@ -72,10 +72,8 @@ Scope {
         stdout: SplitParser {
             onRead: line => {
                 const said = JSON.parse(line);
-                const groups = said.groups ?? [];
-                if (root.groups.length === 0)
-                    root.chosen = [].concat(...groups.map(g => g.programs.filter(p => p.preset && !p.installed).map(p => p.package)));
-                root.groups = groups;
+                // Nothing is marked before the person marks it
+                root.groups = said.groups ?? [];
             }
         }
     }

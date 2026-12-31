@@ -135,7 +135,13 @@ Column {
                     onClicked: root.updates.dismiss()
                 }
                 Pill {
-                    visible: root.level !== "none" && !root.updates?.running
+                    visible: Boolean(root.updates?.looking && !root.updates.running)
+                    kit: root.kit
+                    text: root.tr("Stop")
+                    onClicked: root.updates.stopLooking()
+                }
+                Pill {
+                    visible: root.level !== "none" && !root.updates?.running && !root.updates?.looking
                     kit: root.kit
                     enabled: !root.updates?.busy
                     text: root.tr("Check now")

@@ -36,6 +36,8 @@ libxml2
 librsvg
 kwallet
 kwallet-pam
+kactivitymanagerd
+plasma-activities-stats
 accountsservice
 kdeconnect
 lan-mouse

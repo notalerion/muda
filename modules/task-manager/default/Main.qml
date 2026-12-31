@@ -54,7 +54,6 @@ FocusScope {
     Look {
         id: look
 
-        style: "default"
         frame: main.win
     }
 

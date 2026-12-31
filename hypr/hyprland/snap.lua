@@ -4,7 +4,7 @@
 -- machine, and drag-to-restore for Hyprland (active only while the `windows`
 -- profile is enabled).
 --
--- Geometry helpers (usable_area, zone_rect, snap_zone, is_breaking,
+-- Geometry helpers (usable_area, zone_rect, snap_zone,
 -- restore_size, restore_under_cursor, follow_edge) and non-consuming mouse:272
 -- drag handover adapted from Mouse-First (src/js/geometry.js,
 -- src/lua/mousefirst.lua, MIT).
@@ -18,21 +18,19 @@ local json     = require("utils.json")
 local M = {}
 
 local DRAG_THRESHOLD   = 4
-local BREAK_MARGIN     = 45
-local EDGE_TOUCH       = 6
-local CURSOR_EDGE      = 16
+local CURSOR_EDGE      = 1
 local CURSOR_CORNER    = 48
 local MATCH_TOLERANCE  = 6
 local RESTORE_W_RATIO  = 0.6
 local RESTORE_H_RATIO  = 0.65
 local MIN_W            = 320
 local MIN_H            = 240
-local DOUBLE_CLICK_MS  = 350
-local DOUBLE_CLICK_PX  = 6
 local DEFAULT_GAP      = 4
 local DEFAULT_TITLEBAR = 30
 local TITLEBAR_BTN_W   = 138
+local OWN_TITLE_ROW    = 48
 local LAYOUTS_REACH    = 360
+local SEEN_MS          = 160
 
 -- CSD apps draw their own title bars and do not have a hyprbars bar above at.y.
 local CSD_CLASS_PATTERNS = {
@@ -55,11 +53,9 @@ local state = {
     binds_installed  = false,
     last_layouts     = "clear",
     timer            = nil,
-    click_timer      = nil,
     subscriptions    = {},
     button_down      = false,
     drag             = nil,  -- active drag session while button_down
-    last_click       = nil,  -- { key, x, y } cleared by 350 ms wall-clock oneshot timer
     last_preview_key = "",
     on_free_move     = nil,  -- optional callback(win, rect) registered by floating.lua
 }
@@ -480,106 +476,36 @@ function M.clamp_into(r, area)
     )
 end
 
-function M.is_breaking(raw, area, mon_rect, cursor)
-    if not raw or not area or not mon_rect or not cursor then
+function M.may_stay(r, bar, mon)
+    local all = all_monitor_rects()
+    local nearest = M.monitor_at(all, r.x + r.w / 2, r.y + r.h / 2)
+    if not nearest or not mon or nearest.name ~= mon.name then
         return false
     end
-    local b = M.bounds(area, raw.w, raw.h)
-    return raw.x < b.min_x - BREAK_MARGIN
-        or raw.x > b.max_x + BREAK_MARGIN
-        or raw.y < b.min_y - BREAK_MARGIN
-        or raw.y > b.max_y + BREAK_MARGIN
-        or cursor.x < mon_rect.x - 10
-        or cursor.x > mon_rect.x + mon_rect.w + 10
-        or cursor.y < mon_rect.y - 10
-        or cursor.y > mon_rect.y + mon_rect.h + 10
+    for _, m in ipairs(all) do
+        if r.x < m.x + m.w and r.x + r.w > m.x and r.y - bar < m.y + m.h and r.y - bar + OWN_TITLE_ROW > m.y then
+            return true
+        end
+    end
+    return false
 end
 
--- Determine snap zone while dragging. Respects adjacent monitors so moving a
--- window across a shared screen edge does not trigger an unintended snap.
--- Driven by pointer position against visual screen edges (never rejected when
--- the dragged window body extends past the screen edge under the cursor).
-function M.snap_zone(raw, area, mon_rect, cursor, monitors, opts)
-    if not area or not mon_rect or not cursor then
-        return ""
+function M.snap_zone(mon_rect, cursor, monitors)
+    local reserved = mon_rect.reserved or { top = 0, bottom = 0 }
+    local function at(side, touches)
+        return touches and not M.adjacent_monitor(mon_rect, side, monitors or {}, cursor.x, cursor.y)
     end
-    if cursor.x < mon_rect.x - 10
-        or cursor.x > mon_rect.x + mon_rect.w + 10
-        or cursor.y < mon_rect.y - 10
-        or cursor.y > mon_rect.y + mon_rect.h + 10 then
-        return ""
-    end
-
-    local top_max = (opts and opts.top_maximizes ~= nil) and opts.top_maximizes or state.top_maximizes
-    local r = mon_rect.reserved or { left = 0, top = 0, right = 0, bottom = 0 }
-    local visual_left   = mon_rect.x + (tonumber(r.left) or 0)
-    local visual_right  = mon_rect.x + mon_rect.w - (tonumber(r.right) or 0)
-    local visual_top    = mon_rect.y + (tonumber(r.top) or 0)
-    local visual_bottom = mon_rect.y + mon_rect.h - (tonumber(r.bottom) or 0)
-
-    local at_left   = cursor.x <= visual_left + CURSOR_EDGE
-    local at_right  = cursor.x >= visual_right - CURSOR_EDGE
-    local at_top    = cursor.y <= visual_top + CURSOR_EDGE
-    local at_bottom = cursor.y >= visual_bottom - CURSOR_EDGE
-
-    if monitors then
-        if at_left and M.adjacent_monitor(mon_rect, "left", monitors, cursor.x, cursor.y) then
-            at_left = false
+    local side = at("left", cursor.x <= mon_rect.x + CURSOR_EDGE) and "left"
+        or at("right", cursor.x >= mon_rect.x + mon_rect.w - 1 - CURSOR_EDGE) and "right"
+    if side then
+        if cursor.y <= mon_rect.y + reserved.top + CURSOR_CORNER then
+            return "top-" .. side
+        elseif cursor.y >= mon_rect.y + mon_rect.h - reserved.bottom - CURSOR_CORNER then
+            return "bottom-" .. side
         end
-        if at_right and M.adjacent_monitor(mon_rect, "right", monitors, cursor.x, cursor.y) then
-            at_right = false
-        end
-        if at_top and M.adjacent_monitor(mon_rect, "top", monitors, cursor.x, cursor.y) then
-            at_top = false
-        end
-        if at_bottom and M.adjacent_monitor(mon_rect, "bottom", monitors, cursor.x, cursor.y) then
-            at_bottom = false
-        end
+        return side
     end
-
-    if at_left and at_right then
-        at_left = cursor.x < (visual_left + (visual_right - visual_left) / 2)
-        at_right = not at_left
-    end
-    if at_top and at_bottom then
-        at_top = cursor.y < (visual_top + (visual_bottom - visual_top) / 2)
-        at_bottom = not at_top
-    end
-
-    local near_left   = cursor.x <= visual_left + CURSOR_CORNER
-    local near_right  = cursor.x >= visual_right - CURSOR_CORNER
-    local near_top    = cursor.y <= visual_top + CURSOR_CORNER
-    local near_bottom = cursor.y >= visual_bottom - CURSOR_CORNER
-
-    -- Corner zones take priority over edge zones (when edge is not shared).
-    if (at_top and near_left) or (at_left and near_top) then
-        return "top-left"
-    end
-    if (at_top and near_right) or (at_right and near_top) then
-        return "top-right"
-    end
-    if (at_bottom and near_left) or (at_left and near_bottom) then
-        return "bottom-left"
-    end
-    if (at_bottom and near_right) or (at_right and near_bottom) then
-        return "bottom-right"
-    end
-
-    if at_left then
-        return "left"
-    end
-    if at_right then
-        return "right"
-    end
-    if at_top then
-        return top_max and "maximize" or "top"
-    end
-    -- Bottom edge snaps to bottom half only on portrait screens; on landscape,
-    -- the taskbar lives at the bottom so only bottom-left/right corners snap.
-    if at_bottom and mon_rect.h > mon_rect.w then
-        return "bottom"
-    end
-    return ""
+    return state.top_maximizes and at("top", cursor.y <= mon_rect.y + CURSOR_EDGE) and "maximize" or ""
 end
 
 function M.default_restore_size(area)
@@ -599,16 +525,10 @@ function M.restore_size(remembered, area)
     }
 end
 
-function M.restore_under_cursor(size, cursor, grab_ratio_x, grab_offset_y, area)
+function M.restore_under_cursor(size, cursor, grab_ratio_x, grab_offset_y)
     local ratio = clamp(grab_ratio_x or 0.5, 0.1, 0.9)
     local off_y = clamp(grab_offset_y or 16, -64, math.max(0, size.h - 1))
-    local b = M.bounds(area, size.w, size.h)
-    return make_rect(
-        clamp(cursor.x - size.w * ratio, b.min_x, b.max_x),
-        clamp(cursor.y - off_y, b.min_y, b.max_y),
-        size.w,
-        size.h
-    )
+    return make_rect(cursor.x - size.w * ratio, cursor.y - off_y, size.w, size.h)
 end
 
 -- Adjacent snapped neighbor edge follow (adapted from Mouse-First geometry.js).
@@ -877,6 +797,25 @@ function M.snap_zone_to_window(zone, target, mon_override)
     return true
 end
 
+function M.put_back(win, r, zone, from_snapped)
+    ensure_floating(win)
+    apply_geometry(win, r)
+    local k = window_key(win)
+    state.last_free[k] = r
+    if zone then
+        state.entries[k] = { mode = from_snapped and "snapped" or "free", restore = r }
+        if not M.snap_zone_to_window(zone, win) then
+            state.entries[k] = nil
+        end
+    end
+end
+
+function M.unmaximize(win)
+    if tonumber(win.fullscreen) == 1 then
+        set_maximized(win, false)
+    end
+end
+
 -- ── Snap Assist: the other windows for the free part ─────────
 
 -- New: searched upstream/ (end4, caelestia, glyph-rice, pieces) for a snap assist, there is none.
@@ -997,53 +936,47 @@ function M.pick(target)
     return M.snap_by_user(o.zone, win, o.mon)
 end
 
+local function to_free_place(win, k, e)
+    state.entries[k] = nil
+    set_snapped_tag(win, false)
+    local mon_rect = win.monitor and M.monitor_rect(win.monitor) or nil
+    if not mon_rect then
+        return
+    end
+    local bar = M.titlebar_inset_for(win)
+    local r = e.restore
+    if not r or not M.may_stay(r, bar, mon_rect) then
+        local area = M.usable_area(mon_rect, 0, bar)
+        local sz = M.restore_size(r, area)
+        local at = r or { x = area.x + (area.w - sz.w) / 2, y = area.y + (area.h - sz.h) / 2 }
+        r = M.clamp_into(make_rect(at.x, at.y, sz.w, sz.h), area)
+    end
+    apply_geometry(win, r)
+    state.last_free[k] = r
+    if state.on_free_move then
+        state.on_free_move(win, r)
+    end
+end
+
 function M.restore(target)
     local win = resolve_window(target)
     if not win then
         return false
     end
     local k = window_key(win)
-    local e = k and state.entries[k] or nil
-    local was_fs = tonumber(win.fullscreen) == 1
-
     if state.offer and state.offer.key == k then
         M.end_assist()
     end
-    if was_fs then
+    if tonumber(win.fullscreen) == 1 then
         set_maximized(win, false)
-        if not e then
-            return true
-        end
-    elseif not e then
+        return true
+    end
+    local e = k and state.entries[k] or nil
+    if not e then
         return false
     end
-
-    local mon_obj = win.monitor or (hl.get_active_monitor and hl.get_active_monitor()) or nil
-    local mon_rect = mon_obj and M.monitor_rect(mon_obj) or nil
-    local area = mon_rect and M.usable_area(mon_rect, 0, M.titlebar_inset_for(win)) or nil
-
-    local r = nil
-    if area then
-        local sz = M.restore_size(e.restore, area)
-        if e.restore and e.restore.w and e.restore.w > 0 then
-            r = M.clamp_into(make_rect(e.restore.x, e.restore.y, sz.w, sz.h), area)
-        else
-            r = make_rect(area.x + (area.w - sz.w) / 2, area.y + (area.h - sz.h) / 2, sz.w, sz.h)
-        end
-    elseif e.restore then
-        r = e.restore
-    end
-
-    state.entries[k] = nil
-    set_snapped_tag(win, false)
-    if r and (not was_fs or e.from_snapped) then
-        ensure_floating(win)
-        apply_geometry(win, r)
-        state.last_free[k] = r
-        if state.on_free_move then
-            state.on_free_move(win, r)
-        end
-    end
+    ensure_floating(win)
+    to_free_place(win, k, e)
     return true
 end
 
@@ -1151,7 +1084,7 @@ function M.arrow(direction, target)
     return done
 end
 
--- ── Zero-Idle-Wakeup Drag & Double-Click Handling ─────────────
+-- ── Drag ──────────────────────────────────────────────────────
 
 local function cursor_pos()
     local c = hl.get_cursor_pos and read_vec2(hl.get_cursor_pos()) or nil
@@ -1174,34 +1107,8 @@ local function is_on_hyprbars_title(win, pos)
     if not at or not sz or sz.x <= 0 then
         return false
     end
-    -- Exclude right-side close/max/min button strip so clicking buttons never double-toggles.
     local max_x = at.x + math.max(0, sz.x - TITLEBAR_BTN_W)
     return pos.x >= at.x and pos.x < max_x and pos.y >= at.y - bar_h and pos.y < at.y
-end
-
-local function hyprbars_handles_double_click()
-    if not has_hyprbars() or not hl.get_config then
-        return false
-    end
-    local val = hl.get_config("plugin.hyprbars.on_double_click")
-    return type(val) == "string" and val ~= ""
-end
-
-local function clear_click_window()
-    state.last_click = nil
-    if state.click_timer and state.click_timer.set_enabled then
-        pcall(state.click_timer.set_enabled, state.click_timer, false)
-    end
-end
-
-local function arm_click_window(click)
-    clear_click_window()
-    state.last_click = click
-    if hl.timer then
-        state.click_timer = hl.timer(function()
-            state.last_click = nil
-        end, { timeout = DOUBLE_CLICK_MS, type = "oneshot" })
-    end
 end
 
 local function stop_drag_timer()
@@ -1220,6 +1127,23 @@ local function start_drag_timer()
         end, { timeout = 16, type = "repeat" })
     elseif state.timer.set_enabled then
         pcall(state.timer.set_enabled, state.timer, true)
+    end
+end
+
+local function has_tag(win, name)
+    for _, tag in ipairs(win and win.tags or {}) do
+        if tag == name then
+            return true
+        end
+    end
+    return false
+end
+
+-- Hyprland keeps the release that ends a drag. kitty then believes the button is still held and drops the next press
+local function tell_released(d)
+    local win = resolve_window(d.key)
+    if d.on_title_row and has_tag(win, "muda-own-frame") then
+        hl.dispatch(hl.dsp.send_key_state({ mods = "", key = "mouse:272", state = "up", window = win }))
     end
 end
 
@@ -1242,37 +1166,22 @@ function M._on_button_press(win_override)
     local k = window_key(win)
     local r = win_rect(win)
 
-    -- Detect double-click on SSD/hyprbars title bar only when hyprbars itself
-    -- does not already bind plugin.hyprbars.on_double_click. Uses a real-time
-    -- oneshot hl.timer (never os.clock() CPU time).
-    if win and k and pos and is_on_hyprbars_title(win, pos) and not hyprbars_handles_double_click() then
-        local prev = state.last_click
-        if prev and prev.key == k
-            and math.abs(pos.x - prev.x) <= DOUBLE_CLICK_PX
-            and math.abs(pos.y - prev.y) <= DOUBLE_CLICK_PX then
-            clear_click_window()
-            state.drag = nil
-            M.toggle_maximize(win)
-            return
-        end
-        arm_click_window({ key = k, x = pos.x, y = pos.y })
-    else
-        clear_click_window()
-    end
-
     if win and k and r and pos then
+        local on_title_row = pos.y < r.y + OWN_TITLE_ROW
         state.drag = {
             key           = k,
             win           = win,
             press_pos     = pos,
+            on_title_row  = on_title_row,
             down_rect     = r,
             start_rect    = r,
-            full          = tonumber(win.fullscreen) == 1 and is_on_hyprbars_title(win, pos),
+            full          = tonumber(win.fullscreen) == 1 and on_title_row,
             active        = false,
             resizing      = false,
             resize_nbs    = nil,
             taken_over    = false,
             zone          = "",
+            zone_seen     = false,
             zone_rect     = nil,
             zone_mon      = nil,
             restore_rect  = M.restore_geometry_for(win),
@@ -1281,6 +1190,14 @@ function M._on_button_press(win_override)
     else
         state.drag = nil
     end
+end
+
+local function see_zone(d)
+    local seeing = {}
+    d.seeing, d.zone_seen = seeing, false
+    hl.timer(function()
+        d.zone_seen = d.seeing == seeing
+    end, { timeout = SEEN_MS, type = "oneshot" })
 end
 
 function M._on_drag_tick()
@@ -1393,7 +1310,7 @@ function M._on_drag_tick()
                 local sz = M.restore_size(pulled and cur or d.restore_rect, area)
                 local grab_ratio_x = (d.press_pos.x - d.down_rect.x) / math.max(1, d.down_rect.w)
                 local grab_offset_y = clamp(d.press_pos.y - d.down_rect.y, -bar_h, 32)
-                local restored = M.restore_under_cursor(sz, pos, grab_ratio_x, grab_offset_y, area)
+                local restored = M.restore_under_cursor(sz, pos, grab_ratio_x, grab_offset_y)
 
                 if hl.dsp and hl.dsp.window and hl.dsp.window.drag then
                     hl.dispatch(hl.dsp.window.drag())
@@ -1436,12 +1353,13 @@ function M._on_drag_tick()
 
     local area = M.usable_area(mon_rect, state.gap, M.titlebar_inset_for(win))
     local preview_area = M.usable_area(mon_rect, state.gap, 0)
-    local z = M.snap_zone(cur, area, mon_rect, pos, monitors)
-    if not state.snap and z ~= "maximize" then
-        z = ""
-    end
+    local z = state.snap and M.snap_zone(mon_rect, pos, monitors) or ""
     local zr = z ~= "" and M.zone_rect(z, area, state.gap) or nil
     local pr = z ~= "" and M.zone_rect(z, preview_area, state.gap) or nil
+    if z ~= d.zone or mon_rect.name ~= d.zone_screen then
+        see_zone(d)
+    end
+    d.zone_screen = mon_rect.name
     d.zone = z
     d.zone_rect = zr
     d.zone_mon = zr and mon_rect or nil
@@ -1469,6 +1387,7 @@ function M._on_button_release()
     if not d then
         return
     end
+    tell_released(d)
 
     if d.resizing then
         local win = resolve_window(d.key) or d.win
@@ -1493,30 +1412,19 @@ function M._on_button_release()
         return
     end
 
-    if d.zone ~= "" and d.zone_rect and d.zone_mon then
+    if d.zone ~= "" and d.zone_rect and d.zone_mon and d.zone_seen then
         M.snap_by_user(d.zone, win, d.zone_mon)
         return
     end
 
-    -- Released free: keep window on the monitor under the cursor and clamp so
-    -- its top edge is never stranded above the workarea or spanning two screens.
     local cur = win_rect(win)
-    local pos = cursor_pos()
     if cur then
-        local monitors = all_monitor_rects()
-        local mon_rect = (pos and M.monitor_at(monitors, pos.x, pos.y))
-            or (win.monitor and M.monitor_rect(win.monitor))
-        if mon_rect then
+        local mon_rect = M.monitor_at(all_monitor_rects(), cur.x + cur.w / 2, cur.y + cur.h / 2)
+        if mon_rect and not (win.monitor and win.monitor.name == mon_rect.name) then
             move_window_to_monitor_if_needed(win, mon_rect)
-            local area = M.usable_area(mon_rect, 0, M.titlebar_inset_for(win))
-            if area then
-                local clamped = M.clamp_into(cur, area)
-                if not M.rects_match(cur, clamped, 1) then
-                    apply_geometry(win, clamped)
-                    cur = clamped
-                end
-            end
+            apply_geometry(win, cur)
         end
+        require("hyprland.displays").placed(win)
         state.last_free[d.key] = cur
         if state.on_free_move then
             state.on_free_move(win, cur)
@@ -1643,18 +1551,10 @@ function M.enable(ctx, opts)
             local k = window_key(win)
             local e = k and state.entries[k] or nil
             if e and e.mode == "maximized" then
-                state.entries[k] = nil
                 if e.from_snapped and e.restore then
-                    local mon_obj = win.monitor or (hl.get_active_monitor and hl.get_active_monitor()) or nil
-                    local mon_rect = mon_obj and M.monitor_rect(mon_obj) or nil
-                    local area = mon_rect and M.usable_area(mon_rect, 0, M.titlebar_inset_for(win)) or nil
-                    local r = e.restore
-                    if area then
-                        local sz = M.restore_size(e.restore, area)
-                        r = M.clamp_into(make_rect(e.restore.x, e.restore.y, sz.w, sz.h), area)
-                    end
-                    apply_geometry(win, r)
-                    state.last_free[k] = r
+                    to_free_place(win, k, e)
+                else
+                    state.entries[k] = nil
                 end
             end
         end)
@@ -1683,16 +1583,14 @@ function M.disable()
     state.enabled = false
     state.button_down = false
     state.drag = nil
-    clear_click_window()
     stop_drag_timer()
     M.clear_preview()
     local hb = hl.plugin and hl.plugin.hyprbars
     if hb and type(hb.set_drag_hook) == "function" then
         pcall(hb.set_drag_hook, nil)
     end
-    for k in pairs(state.entries) do
-        local win = resolve_window(k)
-        if win then
+    for _, win in ipairs(hl.get_windows and hl.get_windows() or {}) do
+        if has_tag(win, "muda-snapped") then
             set_snapped_tag(win, false)
         end
     end
@@ -1716,7 +1614,6 @@ function M._reset_for_test()
     state.last_free        = {}
     state.binds_installed  = false
     state.timer            = nil
-    state.click_timer      = nil
     state.gap              = DEFAULT_GAP
     state.titlebar_height  = DEFAULT_TITLEBAR
     state.top_maximizes    = true

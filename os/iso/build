@@ -155,7 +155,7 @@ image=$work/iso/muda/x86_64
 cp "$part/airootfs.sha512" "$image"
 touch "$image/airootfs.sfs"
 mount --bind "$part/airootfs.sfs" "$image/airootfs.sfs"
-SOURCE_DATE_EPOCH=$(<"$work/build_date") mksquashfs "$layers/muda" "$image/muda.sfs" -noappend -no-progress -comp zstd -Xcompression-level 19 -b 1M -xattrs-exclude '^trusted[.]overlay[.]'
+SOURCE_DATE_EPOCH=$(<"$work/build_date") mksquashfs "$layers/muda" "$image/muda.sfs" -noappend -no-progress -mem 2G -comp zstd -Xcompression-level 19 -b 1M -xattrs-exclude '^trusted[.]overlay[.]'
 (cd "$image" && sha512sum muda.sfs >>airootfs.sha512) # the installer unpacks what stands in it, in this order
 
 step "image"

@@ -9,6 +9,7 @@ FocusScope {
     id: main
 
     property var monitor: null
+    readonly property string ownName: main.monitor?.tr("Monitor") ?? ""
     property var win: null
     property bool dark: true
     property var ramp: []

@@ -187,19 +187,19 @@ BarButton {
 
     BarToolTip {
         barAtBottom: root.barAtBottom
-        extraVisibleCondition: root.shouldShowTooltip && !contextMenu.active && internetHoverArea.containsMouse
+        extraVisibleCondition: root.shouldShowTooltip && !root.checked && !contextMenu.active && internetHoverArea.containsMouse
         text: `${root.networkLabel}\n${root.services.network.internetText}`
     }
 
     BarToolTip {
         barAtBottom: root.barAtBottom
-        extraVisibleCondition: root.shouldShowTooltip && !contextMenu.active && volumeHoverArea.containsMouse
+        extraVisibleCondition: root.shouldShowTooltip && !root.checked && !contextMenu.active && volumeHoverArea.containsMouse
         text: `${root.services.i18n.tr("Speakers")}: ${root.volumeLabel}`
     }
 
     BarToolTip {
         barAtBottom: root.barAtBottom
-        extraVisibleCondition: root.shouldShowTooltip && !contextMenu.active && batteryHoverArea.containsMouse && Boolean(root.services.power.hasBattery) && !root.reserve?.panel
+        extraVisibleCondition: root.shouldShowTooltip && !root.checked && !contextMenu.active && batteryHoverArea.containsMouse && Boolean(root.services.power.hasBattery) && !root.reserve?.panel
         text: (root.backup ? `${root.services.i18n.tr("Backup power")}: ${root.reserve.leftText}` : `${root.services.i18n.tr("Battery")}: ${Math.round(Number(root.services.power.batteryPercent ?? 0))}%${root.batteryLeft}`)
             + (root.services.brightness.canSet(root.screenName) ? `\n${root.services.i18n.tr("Scroll to change the brightness")}` : "")
     }

@@ -100,6 +100,10 @@ Rectangle {
                     selectedTextColor: root.ui.accentInk
                     font.family: root.ui.font
                     font.pixelSize: 14
+
+                    HoverHandler {
+                        cursorShape: Qt.IBeamCursor
+                    }
                 }
             }
         }

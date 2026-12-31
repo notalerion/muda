@@ -3,7 +3,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import "../windows/Tint.js" as Tint
+import qs.pieces
 
 QtObject {
     id: root

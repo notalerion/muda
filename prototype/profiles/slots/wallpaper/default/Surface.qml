@@ -18,12 +18,7 @@ PanelWindow {
     property bool committed: false
 
     property bool open: false
-    property bool perScreenMode: false
-    property string orientFilter: "all"
-    property string selectedCategory: ""
-    property string queryText: ""
-    property int selectedIndex: 0
-    property bool previewDirty: false
+    property var choice: null
 
     readonly property bool surfaceReady: true
     readonly property bool mustMap: false
@@ -31,9 +26,6 @@ PanelWindow {
     readonly property int reportedExclusiveZone: 0
 
     readonly property string screenNameKey: root.screen ? root.screen.name : ""
-    readonly property int effWidth: root.width > 0 ? root.width : (root.screen ? root.screen.width : 1920)
-    readonly property int effHeight: root.height > 0 ? root.height : (root.screen ? root.screen.height : 1080)
-    readonly property bool portraitScreen: root.effHeight > root.effWidth
     readonly property bool lightMode: (root.tokens?.mode ?? "dark") === "light"
 
     readonly property color bgCol: root.tokens?.bg ?? (root.lightMode ? "#f5f4f8" : "#141318")
@@ -50,111 +42,6 @@ PanelWindow {
     readonly property int panelHeight: Math.max(280, Math.min(Number(root.tokens?.height ?? 520), Math.max(280, root.height - 64)))
     readonly property int cols: Math.max(2, Math.min(4, Math.floor((root.panelWidth - 44) / 176)))
 
-    readonly property string targetScreenArg: root.perScreenMode ? root.screenNameKey : ""
-    readonly property bool screenHasOverride: Boolean(
-        root.services?.wallpaper && typeof root.services.wallpaper.hasScreenOverride === "function"
-        && root.services.wallpaper.hasScreenOverride(root.screenNameKey)
-    )
-    readonly property string activeScreenPath: {
-        const wp = root.services?.wallpaper;
-        if (!wp)
-            return "";
-        if (typeof wp.forScreen === "function")
-            return String(wp.forScreen(root.screenNameKey) ?? "");
-        return String(wp.current ?? "");
-    }
-
-    readonly property var sourceEntries: {
-        if (!root.visible)
-            return [];
-        const wp = root.services?.wallpaper;
-        const raw = (wp && typeof wp.search === "function")
-            ? wp.search(root.queryText)
-            : (wp?.entries ?? []);
-        const out = [];
-        if (raw && typeof raw.length === "number") {
-            for (let i = 0; i < raw.length; i++) {
-                const e = raw[i];
-                if (!e || !e.path)
-                    continue;
-                const p = String(e.path);
-                const fname = String(e.name ?? p.slice(p.lastIndexOf("/") + 1));
-                const bname = String(e.baseName ?? fname.replace(/\.[^.]+$/, ""));
-                out.push({
-                    id: p,
-                    path: p,
-                    name: fname,
-                    baseName: bname !== "" ? bname : fname,
-                    category: String(e.category ?? ""),
-                    orientation: String(e.orientation ?? "landscape"),
-                    isImage: e.isImage !== false
-                });
-            }
-        }
-        if (out.length === 0 && root.queryText.trim() === "" && root.activeScreenPath !== "") {
-            const p = root.activeScreenPath;
-            const fname = p.slice(p.lastIndexOf("/") + 1);
-            const bname = fname.replace(/\.[^.]+$/, "");
-            out.push({
-                id: p,
-                path: p,
-                name: fname,
-                baseName: bname !== "" ? bname : "wallpaper",
-                category: "",
-                orientation: root.portraitScreen ? "portrait" : "landscape",
-                isImage: true
-            });
-        }
-        return out;
-    }
-
-    readonly property var categories: {
-        if (!root.visible)
-            return [];
-        const seen = ({});
-        const list = [{ id: "__all__", key: "", label: root.tr("All") }];
-        const all = root.services?.wallpaper?.entries ?? [];
-        if (all && typeof all.length === "number") {
-            for (let i = 0; i < all.length; i++) {
-                const cat = String(all[i]?.category ?? "").trim();
-                if (cat !== "" && !seen[cat]) {
-                    seen[cat] = true;
-                    list.push({ id: `cat:${cat}`, key: cat, label: cat });
-                }
-            }
-        }
-        return list;
-    }
-
-    readonly property var filteredEntries: {
-        const list = [];
-        for (let i = 0; i < root.sourceEntries.length; i++) {
-            const item = root.sourceEntries[i];
-            if (root.selectedCategory !== "" && item.category !== root.selectedCategory)
-                continue;
-            if (root.orientFilter !== "all" && item.orientation !== root.orientFilter)
-                continue;
-            list.push(item);
-        }
-        return list;
-    }
-
-    readonly property var gridRows: {
-        const rows = [];
-        const c = root.cols;
-        for (let i = 0; i < root.filteredEntries.length; i += c) {
-            const slice = [];
-            for (let j = 0; j < c && (i + j) < root.filteredEntries.length; j++)
-                slice.push(Object.assign({}, root.filteredEntries[i + j], { flatIdx: i + j }));
-            rows.push({ id: `row:${i}`, items: slice });
-        }
-        return rows;
-    }
-
-    readonly property var currentItem: (root.filteredEntries.length > 0)
-        ? (root.filteredEntries[Math.max(0, Math.min(root.filteredEntries.length - 1, root.selectedIndex))] ?? null)
-        : null
-
     function tr(text: string): string {
         return root.services?.i18n ? root.services.i18n.tr(text) : text;
     }
@@ -167,64 +54,6 @@ PanelWindow {
         if (path === "")
             return "";
         return (path.startsWith("file://") || path.startsWith("image://")) ? path : `file://${path}`;
-    }
-
-    function syncInitialSelection(): void {
-        const target = root.activeScreenPath;
-        for (let i = 0; i < root.filteredEntries.length; i++) {
-            if (root.filteredEntries[i].path === target) {
-                root.selectedIndex = i;
-                return;
-            }
-        }
-        root.selectedIndex = 0;
-    }
-
-    function previewSelected(): void {
-        const it = root.currentItem;
-        if (!it || !root.services?.wallpaper || typeof root.services.wallpaper.setWallpaper !== "function")
-            return;
-        root.previewDirty = true;
-        root.services.wallpaper.setWallpaper(it.path, root.targetScreenArg, false);
-    }
-
-    signal scrollRowRequested(int rowIdx)
-
-    function moveSelection(delta: int): void {
-        const n = root.filteredEntries.length;
-        if (n === 0 || delta === 0)
-            return;
-        root.selectedIndex = Math.max(0, Math.min(n - 1, root.selectedIndex + delta));
-        const rowIdx = Math.floor(root.selectedIndex / root.cols);
-        root.scrollRowRequested(rowIdx);
-        root.previewSelected();
-    }
-
-    function pickRandom(): void {
-        const wp = root.services?.wallpaper;
-        if (!wp || typeof wp.setRandom !== "function")
-            return;
-        root.previewDirty = true;
-        wp.setRandom(root.targetScreenArg, root.portraitScreen && root.perScreenMode, false);
-        root.syncInitialSelection();
-    }
-
-    function applyAndClose(): void {
-        const it = root.currentItem;
-        const wp = root.services?.wallpaper;
-        if (it && wp && typeof wp.setWallpaper === "function")
-            wp.setWallpaper(it.path, root.targetScreenArg, true);
-        else if (wp && typeof wp.commit === "function")
-            wp.commit();
-        root.previewDirty = false;
-        root.bus.close("wallpaper", root.screenNameKey);
-    }
-
-    function cancelAndClose(): void {
-        if (root.previewDirty && root.services?.wallpaper && typeof root.services.wallpaper.reset === "function")
-            root.services.wallpaper.reset();
-        root.previewDirty = false;
-        root.bus.close("wallpaper", root.screenNameKey);
     }
 
     visible: root.committed && root.open
@@ -243,29 +72,25 @@ PanelWindow {
     WlrLayershell.keyboardFocus: root.visible ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
 
     Component.onCompleted: {
+        root.choice = root.services.wallpaper.choice.createObject(root);
         if (root.bus && typeof root.bus.isOpen === "function")
             root.open = Boolean(root.bus.isOpen("wallpaper", root.screenNameKey));
     }
 
-    Component.onDestruction: {
-        if (root.previewDirty && root.services?.wallpaper && typeof root.services.wallpaper.reset === "function")
-            root.services.wallpaper.reset();
-    }
-
     onVisibleChanged: {
-        if (root.visible) {
-            root.previewDirty = false;
-            root.queryText = "";
-            root.selectedCategory = "";
-            root.orientFilter = "all";
-            root.perScreenMode = root.screenHasOverride || root.portraitScreen;
-            root.syncInitialSelection();
+        if (!root.visible) {
+            root.choice?.end();
+            return;
         }
+        root.choice.begin(root.screenNameKey);
     }
 
-    onPortraitScreenChanged: {
-        if (root.visible && !root.previewDirty && root.portraitScreen)
-            root.perScreenMode = true;
+    Connections {
+        target: root.choice
+
+        function onDone(): void {
+            root.bus.close("wallpaper", root.screenNameKey);
+        }
     }
 
     Connections {
@@ -286,10 +111,10 @@ PanelWindow {
             focus: root.visible
 
             Connections {
-                target: root
+                target: root.choice
 
-                function onScrollRowRequested(rowIdx: int): void {
-                    wallRowsView.positionViewAtIndex(rowIdx, ListView.Contain);
+                function onStepped(): void {
+                    wallRowsView.positionViewAtIndex(Math.floor(root.choice.index / root.cols), ListView.Contain);
                 }
             }
 
@@ -299,7 +124,7 @@ PanelWindow {
 
             MouseArea {
                 anchors.fill: parent
-                onClicked: root.cancelAndClose()
+                onClicked: root.choice.back()
             }
         }
 
@@ -360,10 +185,7 @@ PanelWindow {
                                 if (root.visible)
                                     forceActiveFocus();
                             }
-                            onTextChanged: {
-                                root.queryText = searchInput.text;
-                                root.selectedIndex = 0;
-                            }
+                            onTextChanged: root.choice.query = searchInput.text
 
                             Text {
                                 visible: searchInput.text.length === 0
@@ -374,26 +196,7 @@ PanelWindow {
                                 color: root.mutedCol
                             }
 
-                            Keys.onPressed: event => {
-                                if (event.key === Qt.Key_Escape) {
-                                    root.cancelAndClose();
-                                } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-                                    root.applyAndClose();
-                                } else if (event.key === Qt.Key_Down) {
-                                    root.moveSelection(root.cols);
-                                } else if (event.key === Qt.Key_Up) {
-                                    root.moveSelection(-root.cols);
-                                } else if (event.key === Qt.Key_Right && (searchInput.text.length === 0 || searchInput.cursorPosition === searchInput.text.length)) {
-                                    root.moveSelection(1);
-                                } else if (event.key === Qt.Key_Left && (searchInput.text.length === 0 || searchInput.cursorPosition === 0)) {
-                                    root.moveSelection(-1);
-                                } else if (event.key === Qt.Key_Tab) {
-                                    root.perScreenMode = !root.perScreenMode;
-                                } else {
-                                    return;
-                                }
-                                event.accepted = true;
-                            }
+                            Keys.onPressed: event => event.accepted = root.choice.press(event.key, root.cols, searchInput.cursorPosition === 0, searchInput.cursorPosition === searchInput.text.length)
                         }
                     }
 
@@ -402,7 +205,7 @@ PanelWindow {
 
                         text: root.tr("Random")
                         highlighted: false
-                        onClicked: root.pickRandom()
+                        onClicked: root.choice.random()
                     }
 
                     PillButton {
@@ -410,7 +213,7 @@ PanelWindow {
 
                         text: root.tr("Apply")
                         highlighted: true
-                        onClicked: root.applyAndClose()
+                        onClicked: root.choice.take()
                     }
                 }
 
@@ -421,31 +224,26 @@ PanelWindow {
 
                     PillButton {
                         text: root.tr("All screens")
-                        highlighted: !root.perScreenMode
+                        highlighted: !root.choice.onlyHere
                         compact: true
-                        onClicked: root.perScreenMode = false
+                        onClicked: root.choice.onlyHere = false
                     }
 
                     PillButton {
                         text: root.screenNameKey !== ""
-                            ? `${root.tr("Only")} ${root.screenNameKey}${root.portraitScreen ? " (" + root.tr("Portrait") + ")" : ""}`
+                            ? `${root.tr("Only")} ${root.screenNameKey}${root.choice.upright ? " (" + root.tr("Portrait") + ")" : ""}`
                             : root.tr("This screen")
-                        highlighted: root.perScreenMode
+                        highlighted: root.choice.onlyHere
                         compact: true
-                        onClicked: root.perScreenMode = true
+                        onClicked: root.choice.onlyHere = true
                     }
 
                     PillButton {
-                        visible: root.screenHasOverride
+                        visible: root.choice.hasOwn
                         text: root.tr("Use global")
                         highlighted: false
                         compact: true
-                        onClicked: {
-                            if (root.services?.wallpaper && typeof root.services.wallpaper.clearScreen === "function")
-                                root.services.wallpaper.clearScreen(root.screenNameKey, true);
-                            root.perScreenMode = false;
-                            root.previewDirty = false;
-                        }
+                        onClicked: root.choice.dropOwn()
                     }
 
                     Rectangle {
@@ -457,50 +255,44 @@ PanelWindow {
 
                     PillButton {
                         text: root.tr("Any")
-                        highlighted: root.orientFilter === "all"
+                        highlighted: root.choice.shape === ""
                         compact: true
-                        onClicked: { root.orientFilter = "all"; root.selectedIndex = 0; }
+                        onClicked: root.choice.shape = ""
                     }
 
                     PillButton {
                         text: root.tr("Portrait")
-                        highlighted: root.orientFilter === "portrait"
+                        highlighted: root.choice.shape === "portrait"
                         compact: true
-                        onClicked: { root.orientFilter = "portrait"; root.selectedIndex = 0; }
+                        onClicked: root.choice.shape = "portrait"
                     }
 
                     PillButton {
                         text: root.tr("Landscape")
-                        highlighted: root.orientFilter === "landscape"
+                        highlighted: root.choice.shape === "landscape"
                         compact: true
-                        onClicked: { root.orientFilter = "landscape"; root.selectedIndex = 0; }
+                        onClicked: root.choice.shape = "landscape"
                     }
                 }
 
                 // Category pills when subfolders exist
                 ListView {
-                    visible: root.categories.length > 1
+                    visible: root.choice.groups.length > 0
                     width: parent.width
                     height: 30
                     orientation: ListView.Horizontal
                     spacing: 6
                     clip: true
                     boundsBehavior: Flickable.StopAtBounds
-                    model: ScriptModel {
-                        objectProp: "id"
-                        values: root.categories
-                    }
+                    model: ["", ...root.choice.groups]
 
                     delegate: PillButton {
-                        required property var modelData
+                        required property string modelData
 
-                        text: String(modelData.label ?? "")
-                        highlighted: root.selectedCategory === String(modelData.key ?? "")
+                        text: modelData || root.tr("All")
+                        highlighted: root.choice.group === modelData
                         compact: true
-                        onClicked: {
-                            root.selectedCategory = String(modelData.key ?? "");
-                            root.selectedIndex = 0;
-                        }
+                        onClicked: root.choice.group = modelData
                     }
                 }
 
@@ -515,7 +307,7 @@ PanelWindow {
                     boundsBehavior: Flickable.StopAtBounds
                     model: ScriptModel {
                         objectProp: "id"
-                        values: root.gridRows
+                        values: root.choice.rows(root.cols)
                     }
 
                     delegate: Row {
@@ -541,8 +333,8 @@ PanelWindow {
                                 required property var modelData
 
                                 readonly property int flatIdx: Number(tile.modelData.flatIdx ?? 0)
-                                readonly property bool selected: root.selectedIndex === flatIdx
-                                readonly property bool activeHere: tile.modelData.path === root.activeScreenPath
+                                readonly property bool selected: root.choice.index === flatIdx
+                                readonly property bool activeHere: tile.modelData.path === root.choice.live
 
                                 width: gridRow.cellW
                                 height: 126
@@ -614,14 +406,7 @@ PanelWindow {
                                 MouseArea {
                                     anchors.fill: parent
                                     cursorShape: Qt.PointingHandCursor
-                                    onClicked: {
-                                        if (tile.selected) {
-                                            root.applyAndClose();
-                                        } else {
-                                            root.selectedIndex = tile.flatIdx;
-                                            root.previewSelected();
-                                        }
-                                    }
+                                    onClicked: root.choice.click(tile.flatIdx)
                                 }
                             }
                         }

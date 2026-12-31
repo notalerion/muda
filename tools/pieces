@@ -14,7 +14,7 @@ SET = "settings/"
 # what one looks for: windows, nothing, default ("" = there is none)
 LOOKS = {
     "Menus, lists, search": [
-        ("a menu, right click", W + "WContextMenu", N + "GlyphMenu", C + "controls/Menu"),
+        ("a menu, right click", "shell/pieces/desktop/ContextMenu", N + "GlyphMenu", C + "controls/Menu"),
         ("a menu that a button opens", W + "WMenu", N + "GlyphMenu", C + "controls/Menu"),
         ("a list that scrolls", W + "WListView", "", C + "containers/StyledListView"),
         ("a page that scrolls", W + "StyledFlickable", "", C + "containers/VerticalFadeFlickable"),

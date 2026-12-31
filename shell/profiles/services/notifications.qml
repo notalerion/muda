@@ -139,11 +139,12 @@ Scope {
                 root.popups = [];
             return;
         }
-        const out = [];
+        const shown = new Set();
         for (const g of notifPopups.groups) {
             for (const n of g.notifs)
-                out.push(serializeNotif(n));
+                shown.add(String(n.id));
         }
+        const out = [...Notifs.list].filter(n => shown.has(String(n.id))).map(n => serializeNotif(n));
         if (root.popups.length !== out.length || !root.popups.every((v, i) => v === out[i]))
             root.popups = out;
     }
@@ -212,6 +213,11 @@ Scope {
                 return;
             }
         }
+    }
+
+    function openLink(link: string): bool {
+        const url = String(link ?? "").trim();
+        return /^(?:https?|mailto):/i.test(url) && Qt.openUrlExternally(url);
     }
 
     function clearAll() {

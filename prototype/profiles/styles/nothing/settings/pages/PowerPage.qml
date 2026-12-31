@@ -13,6 +13,7 @@ Column {
     property var services: null
 
     readonly property var power: root.services?.power ?? null
+    readonly property var words: root.power?.choices ?? null
     readonly property bool battery: Boolean(root.power?.hasBattery)
     readonly property var charge: root.services?.battery ?? null
     readonly property bool canSleep: Boolean(root.power?.canSuspend)
@@ -23,26 +24,6 @@ Column {
 
     function tr(text: string): string {
         return root.kit ? root.kit.tr(text) : text;
-    }
-
-    function span(seconds: real): string {
-        const minutes = Math.round(seconds / 60);
-        if (minutes === 1)
-            return root.tr("1 minute");
-        if (minutes < 60)
-            return root.tr("%1 minutes").arg(minutes);
-        return minutes === 60 ? root.tr("1 hour") : root.tr("%1 hours").arg(Math.round(minutes / 6) / 10);
-    }
-
-    function remaining(seconds: real): string {
-        const minutes = Math.round(seconds / 60);
-        if (minutes < 60)
-            return root.span(seconds);
-        return root.tr("%1 hr %2 min").arg(Math.floor(minutes / 60)).arg(minutes % 60);
-    }
-
-    function clock(ms: real): string {
-        return new Date(ms).toLocaleTimeString(Qt.locale(), Locale.ShortFormat);
     }
 
     onPowerChanged: hold()
@@ -92,8 +73,8 @@ Column {
                 if (root.charge?.resting)
                     return root.tr("Plugged in, not charging");
                 if (root.power?.charging)
-                    return left > 0 ? root.tr("Full in %1").arg(root.remaining(left)) : root.tr("Charging");
-                return left > 0 ? root.tr("%1 left").arg(root.remaining(left)) : root.tr("On battery");
+                    return left > 0 ? root.tr("Full in %1").arg(root.words.remaining(left)) : root.tr("Charging");
+                return left > 0 ? root.tr("%1 left").arg(root.words.remaining(left)) : root.tr("On battery");
             }
             color: root.kit?.subfg ?? "#8c8c8c"
             font.family: root.kit?.monoFont ?? "Space Mono"
@@ -174,11 +155,7 @@ Column {
             title: root.tr("Saver turns on at")
             value: root.power?.saverBelow ?? 0
             otherText: value + "%"
-            choices: [
-                { text: root.tr("Never"), value: 0 },
-                ...[10, 20, 30, 40, 50].map(n => ({ text: n + "%", value: n })),
-                { text: root.tr("When unplugged"), value: 100 }
-            ]
+            choices: root.words?.saver ?? []
             onPicked: v => root.power.setSaverBelow(v)
         }
     }
@@ -213,15 +190,9 @@ Column {
         Choice {
             kit: root.kit
             title: root.tr("Keep awake")
-            value: !root.power?.awake ? -1 : root.power.awakeByHand && !root.power.awakeUntil ? 0 : null
-            otherText: root.power?.awakeUntil > 0 ? root.tr("Until %1").arg(root.clock(root.power.awakeUntil)) : root.tr("While %1 runs").arg(root.power?.awakeProgram ?? "")
-            choices: [
-                { text: root.tr("Off"), value: -1 },
-                { text: root.tr("30 minutes"), value: 30 },
-                { text: root.tr("1 hour"), value: 60 },
-                { text: root.tr("2 hours"), value: 120 },
-                { text: root.tr("Until I turn it off"), value: 0 }
-            ]
+            value: root.words?.awakeNow ?? null
+            otherText: root.words?.awakeText ?? ""
+            choices: root.words?.awake ?? []
             onPicked: v => root.power.keepAwake(v)
         }
 
@@ -262,7 +233,7 @@ Column {
             visible: root.battery
             title: root.tr("Ends when the battery is at")
             value: root.power?.awakeFloor ?? 15
-            choices: [10, 15, 20, 30, 50].map(n => ({ text: n + "%", value: n }))
+            choices: root.words?.floor ?? []
             onPicked: v => root.power.setAwake("floor", v)
         }
 
@@ -279,8 +250,8 @@ Column {
             visible: choices.length > 0
             title: root.tr("Add an open program")
             otherText: root.tr("Choose")
-            choices: (root.power?.openPrograms ?? []).filter(n => !root.power.awakePrograms.includes(n)).map(n => ({ text: n, value: n }))
-            onPicked: v => root.power.setAwake("programs", [...root.power.awakePrograms, v].join(","))
+            choices: root.words?.programs ?? []
+            onPicked: v => root.words.addProgram(v)
         }
 
         Repeater {

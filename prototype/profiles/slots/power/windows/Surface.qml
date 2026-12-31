@@ -90,6 +90,7 @@ PanelWindow {
         committed: root.committed
         built: root.warmed
         showing: root.visible
+        content: contentLoader.item
         onBuild: root.warmed = true
         onRelease: root.warmed = false
     }

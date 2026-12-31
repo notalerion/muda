@@ -8,6 +8,7 @@ Page {
     id: root
 
     readonly property var power: root.services?.power ?? null
+    readonly property var words: root.power?.choices ?? null
     readonly property bool battery: Boolean(root.power?.hasBattery)
     readonly property var charge: root.services?.battery ?? null
     readonly property bool canSleep: Boolean(root.power?.canSuspend)
@@ -15,26 +16,6 @@ Page {
     // Without a battery there is one set of settings and no headings
     readonly property var sources: root.battery ? ["ac", "battery"] : ["ac"]
     property var holding: null
-
-    function span(seconds: real): string {
-        const minutes = Math.round(seconds / 60);
-        if (minutes === 1)
-            return root.tr("1 minute");
-        if (minutes < 60)
-            return root.tr("%1 minutes").arg(minutes);
-        return minutes === 60 ? root.tr("1 hour") : root.tr("%1 hours").arg(Math.round(minutes / 6) / 10);
-    }
-
-    function remaining(seconds: real): string {
-        const minutes = Math.round(seconds / 60);
-        if (minutes < 60)
-            return root.span(seconds);
-        return root.tr("%1 hr %2 min").arg(Math.floor(minutes / 60)).arg(minutes % 60);
-    }
-
-    function clock(ms: real): string {
-        return new Date(ms).toLocaleTimeString(Qt.locale(), Locale.ShortFormat);
-    }
 
     onPowerChanged: hold()
     Component.onCompleted: root.charge?.refresh()
@@ -103,7 +84,7 @@ Page {
             readonly property var reserve: root.power?.reserve ?? null
 
             visible: text !== ""
-            text: [reserve?.on ? root.tr("Backup power") + ": " + reserve.leftText : (root.power?.secondsLeft ?? 0) > 0 ? (root.power?.charging ? root.tr("Fully charged in %1") : root.tr("%1 left")).arg(root.remaining(root.power?.secondsLeft ?? 0)) : "",
+            text: [reserve?.on ? root.tr("Backup power") + ": " + reserve.leftText : (root.power?.secondsLeft ?? 0) > 0 ? (root.power?.charging ? root.tr("Fully charged in %1") : root.tr("%1 left")).arg(root.words.remaining(root.power?.secondsLeft ?? 0)) : "",
                 reserve?.showReal && reserve.enabled ? root.tr("Really %1%").arg(reserve.realPercent) : ""].filter(Boolean).join("\n")
             soft: true
         }
@@ -279,11 +260,7 @@ Page {
             title: root.tr("Turn on automatically when battery level is at")
             value: root.power?.saverBelow ?? 0
             otherText: value + "%"
-            choices: [
-                { text: root.tr("Never"), value: 0 },
-                ...[10, 20, 30, 40, 50].map(n => ({ text: n + "%", value: n })),
-                { text: root.tr("When unplugged"), value: 100 }
-            ]
+            choices: root.words?.saver ?? []
             onPicked: v => root.power.setSaverBelow(v)
         }
     }
@@ -349,22 +326,16 @@ Page {
         icon: "coffee"
         title: root.tr("Keep awake")
         sub: root.tr("Keep the screen on and the device awake for a while")
-        value: !root.power?.awake ? root.tr("Off") : root.power.awakeUntil > 0 ? root.tr("Until %1").arg(root.clock(root.power.awakeUntil)) : root.tr("On")
+        value: !root.power?.awake ? root.tr("Off") : root.words?.awakeEnd || root.tr("On")
         open: (root.power?.awakeReasons?.length ?? 0) > 0
 
         InnerCombo {
             page: root
             title: root.tr("Keep my device awake")
             // A running time is no choice of the list; its end is shown instead
-            value: !root.power?.awake ? -1 : root.power.awakeByHand && !root.power.awakeUntil ? 0 : null
-            otherText: root.power?.awakeUntil > 0 ? root.tr("Until %1").arg(root.clock(root.power.awakeUntil)) : root.tr("While %1 runs").arg(root.power?.awakeProgram ?? "")
-            choices: [
-                { text: root.tr("Off"), value: -1 },
-                { text: root.tr("30 minutes"), value: 30 },
-                { text: root.tr("1 hour"), value: 60 },
-                { text: root.tr("2 hours"), value: 120 },
-                { text: root.tr("Until I turn it off"), value: 0 }
-            ]
+            value: root.words?.awakeNow ?? null
+            otherText: root.words?.awakeText ?? ""
+            choices: root.words?.awake ?? []
             onPicked: v => root.power.keepAwake(v)
         }
 
@@ -409,7 +380,7 @@ Page {
             visible: root.battery
             title: root.tr("Ends when the battery is at")
             value: root.power?.awakeFloor ?? 15
-            choices: [10, 15, 20, 30, 50].map(n => ({ text: n + "%", value: n }))
+            choices: root.words?.floor ?? []
             onPicked: v => root.power.setAwake("floor", v)
         }
         InnerRow {
@@ -431,9 +402,9 @@ Page {
             page: root
             visible: choices.length > 0
             title: root.tr("Add an open program")
-            choices: (root.power?.openPrograms ?? []).filter(n => !root.power.awakePrograms.includes(n)).map(n => ({ text: n, value: n }))
+            choices: root.words?.programs ?? []
             otherText: root.tr("Choose")
-            onPicked: v => root.power.setAwake("programs", [...root.power.awakePrograms, v].join(","))
+            onPicked: v => root.words.addProgram(v)
         }
 
         InnerRow {
@@ -465,9 +436,9 @@ Page {
 
         page: root
         value: seconds
-        otherText: root.span(seconds)
+        otherText: root.words?.span(seconds) ?? ""
         choices: [60, 120, 180, 300, 600, 900, 1200, 1500, 1800, 2700, 3600, 7200, 10800, 14400, 18000, 0].map(s => ({
-                    text: s > 0 ? root.span(s) : root.tr("Never"),
+                    text: s > 0 ? (root.words?.span(s) ?? "") : root.tr("Never"),
                     value: s
                 }))
         onPicked: v => root.power.setPlan(source, key, v)

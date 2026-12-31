@@ -235,7 +235,7 @@ compile() { # release
 
 # Builds and checks a commit in its own folder; sets `built`. Does not touch `current`.
 build() { # commit
-    local commit=$1 now dir free log
+    local commit=$1 now dir free log source=$share/repo
     log=$(lacking)
     [[ ! $log ]] || die "these are needed first, nothing changed:"$'\n'"$log"
     now=$(versions)
@@ -250,7 +250,9 @@ build() { # commit
 
     rm -rf "$dir" # left over from a build that did not finish
     mkdir -p "$releases" "$share/src"
-    git clone -q --no-checkout "$share/repo" "$dir"
+    # Of a history that is gone from there, the release itself still has it
+    git -C "$source" cat-file -e "$commit^{commit}" 2>/dev/null || source=$(current)
+    git clone -q --no-checkout "$source" "$dir"
     git -C "$dir" checkout -q --detach "$commit"
     mkdir -p "$dir/build"
     ln -s "$share/src" "$dir/build/src" # downloads are shared, so a rebuild works offline
@@ -452,12 +454,13 @@ homes=(https://github.com/notalerion/muda.git)
 
 # The copy moves to the first home by itself, once that one has all that is installed here: never back to something older
 move_home() { # branch
-    local old
+    local old here there
     ((${#homes[@]} > 1)) || return 0
     [[ $(git -C "$share/repo" remote get-url origin 2>/dev/null) == "${homes[1]}" ]] && old=$(current) || return 0
     GIT_TERMINAL_PROMPT=0 timeout 60 git -C "$share/repo" -c credential.helper= fetch -q "${homes[0]}" "+refs/heads/$1:refs/muda/home" 2>/dev/null || return 0
-    if git -C "$share/repo" merge-base --is-ancestor "$(commit_of "$old")" refs/muda/home 2>/dev/null &&
-        git -C "$share/repo" merge-base --is-ancestor "refs/heads/$1" refs/muda/home 2>/dev/null; then
+    there=$(git -C "$share/repo" rev-parse refs/muda/home)
+    here=$(git -C "$share/repo" rev-parse -q --verify "refs/heads/$1") || here=''
+    if [[ $here ]] && newer "$(commit_of "$old")" "$there" && newer "$here" "$there"; then
         git -C "$share/repo" remote set-url origin "${homes[0]}"
         say "updates come from ${homes[0]} now"
     fi
@@ -478,7 +481,7 @@ fetch() { # sets `wanted` to the newest commit of the channel
         git -C "$tmp" remote add origin "$from"
         target=$tmp
     fi
-    git -C "$target" fetch -q origin '+refs/heads/*:refs/heads/*' '+refs/tags/*:refs/tags/*' || {
+    git -C "$target" fetch -q --prune origin '+refs/heads/*:refs/heads/*' '+refs/tags/*:refs/tags/*' || {
         [[ ! $tmp ]] || rm -rf "$tmp"
         die "cannot fetch from $(git -C "$target" remote get-url origin 2>/dev/null || echo "$from")"
     }
@@ -520,8 +523,9 @@ renew() { # commit. Its source alone: what root runs is not compiled
     lock
     published "$wanted" || { rm -rf "$share/repo"; die "${wanted:0:10} was not found in the published repository"; }
     ! newer "$wanted" "$was" || return 0
-    newer "$was" "$wanted" || die "${wanted:0:10} does not contain ${was:0:10}, which is here"
+    newer "$was" "$wanted" || die "${wanted:0:10} is not newer than ${was:0:10}, which is here"
     [[ $(signed "$wanted") != no ]] || die "${wanted:0:10} is not signed by who made the one before it"
+    sweep "$was" "$wanted"
     dir=$releases/${wanted:0:10}-root
     if [[ ! -d $dir ]]; then
         rm -rf "$dir.new"
@@ -555,9 +559,51 @@ signed() { # commit; prints yes, no or none
     fi
 }
 
-# Never to a version without what is installed: a source or a channel can be behind, and older code would meet newer settings
+# The version a commit carries in its file `version`; nothing if there is none or it is not 1.2.3
+number_of() { # commit
+    local repo found
+    for repo in "$share/repo" "$share/current"; do
+        found=$(git -C "$repo" cat-file blob "$1:version" 2>/dev/null | head -c 40) || continue
+        [[ ! $found =~ ^(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}$ ]] || echo "$found"
+        return 0
+    done
+}
+
+# Never down, for older code would meet newer settings. In one history what contains ours is newer, unless its version is lower
+# or gone; where neither contains the other, as in a repository made anew, only a higher version is
 newer() { # installed commit, wanted commit
-    git -C "$share/repo" merge-base --is-ancestor "$1" "$2" 2>/dev/null
+    local ours theirs highest
+    ours=$(number_of "$1") theirs=$(number_of "$2")
+    highest=$(printf '%s\n' "$ours" "$theirs" | sort -V | tail -n 1)
+    if git -C "$share/repo" merge-base --is-ancestor "$1" "$2" 2>/dev/null; then
+        [[ ! $ours || $highest == "$theirs" ]]
+    else
+        [[ $ours && $theirs && $ours != "$theirs" && $highest == "$theirs" ]] &&
+            ! git -C "$share/repo" merge-base --is-ancestor "$2" "$1" 2>/dev/null
+    fi
+}
+
+related() { git -C "$share/repo" merge-base "$1" "$2" >/dev/null 2>&1; } # two commits
+
+# The history of before, once another one has taken its place. A release has all it needs in its own folder
+sweep() { # installed commit, wanted commit
+    ! related "$1" "$2" || return 0
+    # git keeps a second list of the branches there, with those that are gone
+    git -C "$share/repo" for-each-ref --format='delete %(refname)' refs/remotes | git -C "$share/repo" update-ref --stdin
+    git -C "$share/repo" gc -q --prune=now 2>/dev/null 9>&- || true
+}
+
+# What git log shall tell of an update: in another history, what came after the version that is here
+span() { # installed commit, wanted commit
+    local tag
+    tag=refs/tags/v$(number_of "$1")
+    if related "$1" "$2"; then
+        echo "$1..$2"
+    elif git -C "$share/repo" merge-base --is-ancestor "$tag" "$2" 2>/dev/null; then
+        echo "$tag..$2"
+    else
+        echo "$2^!"
+    fi
 }
 
 # The page of the project, which nothing here reads. A diff that fails says no, and then it is an update
@@ -585,7 +631,7 @@ look() {
     fetch
     old=$(commit_of "$old")
     ! newer "$old" "$wanted" || ! only_page "$old" "$wanted" || wanted=$old
-    notes=$(git -C "$share/repo" log --no-decorate --no-merges --format=%s -n 60 "$old..$wanted" 2>/dev/null) || notes=''
+    notes=$(git -C "$share/repo" log --no-decorate --no-merges --format=%s -n 60 "$(span "$old" "$wanted")" 2>/dev/null) || notes=''
     jq -cn --arg from "$(version_of "$old")" --arg to "$(version_of "$wanted")" --arg notes "$notes" --arg channel "$channel" --arg signed "$(signed "$wanted")" \
         --argjson at "$(git -C "$share/repo" log -1 --format=%ct "$wanted")" --argjson new "$([[ $old != "$wanted" ]] && newer "$old" "$wanted" && echo true || echo false)" \
         '{installed: true, new: $new, from: $from, to: $to, at: $at, channel: $channel, signed: $signed, notes: ($notes | split("\n") | map(select(. != "")))}'
@@ -610,16 +656,17 @@ update() { # both install and update
     lock
     fetch
     if [[ $old ]] && ! newer "$(commit_of "$old")" "$wanted"; then
-        say "$channel has $(version_of "$wanted"), which does not contain what is installed here ($(version_of "$(commit_of "$old")")). Nothing changed; it goes on when $channel has caught up"
+        say "$channel has $(version_of "$wanted"), which is not newer than what is installed here ($(version_of "$(commit_of "$old")")). Nothing changed; it goes on when $channel has caught up"
         echo "$channel" >"$share/channel"
         outside
         return
     fi
     [[ $(signed "$wanted") != no ]] || die "the new release is not signed by who made this one, nothing changed"
     [[ ! $old ]] || ! only_page "$(commit_of "$old")" "$wanted" || wanted=$(commit_of "$old")
+    [[ ! $old ]] || sweep "$(commit_of "$old")" "$wanted"
     if [[ $old && $(commit_of "$old") != "$wanted" ]]; then
         say "changes:"
-        git -C "$share/repo" log --oneline --no-decorate -n 20 "$(commit_of "$old")..$wanted" 2>/dev/null | sed 's/^/  /' || true
+        git -C "$share/repo" log --oneline --no-decorate -n 20 "$(span "$(commit_of "$old")" "$wanted")" 2>/dev/null | sed 's/^/  /' || true
     fi
     build "$wanted"
     echo "$channel" >"$share/channel"
@@ -765,8 +812,8 @@ uninstall() {
 }
 
 # --- Safe loading ---
-# $state/starting names the release while it starts; the shell removes it after 20 s on the screen
-# (run_shell), and an end in order within that time too (ended). Still there at the next login: that start failed, and this one goes with less.
+# $state/starting names the release while it starts; it goes after 20 s on the screen
+# (settle), and an end in order too, whenever it comes, unless no shell lives by then (ended). Still there at the next login: that start failed, and this one goes with less.
 # $state/safe: level, release, reason. It stays until `muda shell retry`, another release or the try below.
 # $state/again: the release that held for 20 s with less; the next login tries everything, once: it becomes $state/tried,
 # and there is no second try until a session with everything has ended in order, or `muda shell retry`.
@@ -793,12 +840,13 @@ names() { [[ $(cat "$state/$1" 2>/dev/null) == "$2" ]]; } # file release
 
 young() { (($(date +%s) - $(stat -c %Y "$1") < 25)); } # file
 
-# An older mark means that the shell never held: whoever sits before a black screen presses the power button, in order
+# start_shell and run_shell take the file of a shell away that died. An older mark without one means that there is no
+# desktop: whoever sits before a black screen presses the power button, in order
 ended() {
-    local release
+    local release mark=$state/starting
     release=$(sed -n 2p "$runtime/muda-session" 2>/dev/null) || return 0
-    if [[ -e $state/starting ]]; then
-        young "$state/starting" && rm -f "$state/starting" || true
+    if [[ -e $mark ]]; then
+        if young "$mark" || [[ $runtime/muda-shell.pid -nt $mark || $runtime/muda-shell.up -nt $mark ]]; then rm -f "$mark"; fi
     elif [[ $(safe_level "$release") == 0 ]]; then
         rm -f "$state/tried"
     fi
@@ -969,16 +1017,6 @@ run_shell() { # folder release
     pid=$!
     echo "$pid" >"$runtime/muda-shell.pid"
     [[ $1 == */shell/rescue ]] || own_notices "$pid" & # the rescue shell shows no messages itself
-    ( # on the screen for long enough: this start was a good one
-        sleep "${MUDA_SETTLE:-20}"
-        [[ $(cat "$up" 2>/dev/null) != "$pid" ]] || ! kill -0 "$pid" 2>/dev/null || {
-            rm -f "$state/starting"
-            [[ $(safe_level "$2") == 0 ]] || names tried "$2" || echo "$2" >"$state/again"
-            if [[ $1 == "$2"/* && $(safe_level "$2") == 0 ]] && ! worked "$2"; then
-                { tail -n 9 "$state/good" 2>/dev/null || true; echo "${2##*/}"; } >"$state/good.new" && mv "$state/good.new" "$state/good"
-            fi
-        }
-    ) &
     wait "$pid" || true
     # Not shown yet is for start_shell; `muda shell stop` takes the file away
     [[ $(cat "$up" 2>/dev/null) == "$pid" ]] || return 0
@@ -995,6 +1033,18 @@ run_shell() { # folder release
         plugins_now no
     fi
     MUDA_RELEASE=$2 exec "$tree/bin/muda" shell start
+}
+
+# On the screen for long enough: this start was a good one
+settle() { # process folder release
+    local up=$runtime/muda-shell.up
+    sleep "${MUDA_SETTLE:-20}"
+    [[ $(cat "$up" 2>/dev/null) == "$1" ]] && kill -0 "$1" 2>/dev/null || return 0
+    rm -f "$state/starting"
+    [[ $(safe_level "$3") == 0 ]] || names tried "$3" || echo "$3" >"$state/again"
+    if [[ $2 == "$3"/* && $(safe_level "$3") == 0 ]] && ! worked "$3"; then
+        { tail -n 9 "$state/good" 2>/dev/null || true; echo "${3##*/}"; } >"$state/good.new" && mv "$state/good.new" "$state/good"
+    fi
 }
 
 start_shell() { # release; true once it shows
@@ -1040,13 +1090,14 @@ start_shell() { # release; true once it shows
         sleep 0.1
         [[ $pid ]] || pid=$(cat "$runtime/muda-shell.pid" 2>/dev/null) || continue
         # Without the file it did not die, `muda shell stop` ended it
-        kill -0 "$pid" 2>/dev/null || { [[ ! -e $runtime/muda-shell.pid ]]; return; }
+        kill -0 "$pid" 2>/dev/null || { [[ -e $runtime/muda-shell.pid ]] || return 0; rm -f "$runtime/muda-shell.pid"; return 1; }
         ! hyprctl -j layers 2>/dev/null | grep -q "\"pid\": $pid\b" || break
     done
     [[ $pid ]] || return 1
     # Alive but nothing on screen: the user may have turned everything off
     # In one step, so that a stop at this moment is not taken for a crash
-    mv "$runtime"/muda-shell.{pid,up} 2>/dev/null || true
+    mv "$runtime"/muda-shell.{pid,up} 2>/dev/null || return 0
+    settle "$pid" "$dir" "$wanted" </dev/null >/dev/null 2>&1 &
 }
 
 # The programs of ~/.config/autostart and /etc/xdg/autostart. Plasma and GNOME start them through

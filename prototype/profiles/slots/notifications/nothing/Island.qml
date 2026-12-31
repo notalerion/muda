@@ -38,10 +38,12 @@ PanelWindow {
         root.notes = now.reduce((all, n) => Object.assign(all, { [String(n.id)]: n }), Object.assign({}, root.notes));
         for (let i = 0; i < stack.count; i++)
             stack.setProperty(i, "leaving", !now.some(n => String(n.id) === stack.get(i).key));
-        for (const n of now.slice().reverse()) {
+        for (let i = now.length - 1; i >= 0; i--) {
+            const n = now[i];
             if (root.at(String(n.id)) >= 0)
                 continue;
-            stack.insert(0, { key: String(n.id), leaving: false });
+            const older = i + 1 < now.length ? root.at(String(now[i + 1].id)) : -1;
+            stack.insert(older < 0 ? stack.count : older, { key: String(n.id), leaving: false });
             flash.critical = Number(n.urgency) === 2;
             flash.restart();
         }
@@ -144,6 +146,8 @@ PanelWindow {
         }
 
         property real p: 0
+        property real roomShare: 1
+        property real roomLeaving: 0
         readonly property real fall: drop.phase(0, 0.3)
         readonly property real grow: drop.phase(0.25, 0.8)
         readonly property real full: Math.max(86, words.height + 32)
@@ -164,10 +168,16 @@ PanelWindow {
             if (drop.leaving && drop.p <= 0)
                 Qt.callLater(root.forget, drop.key);
         }
-        Behavior on p { NumberAnimation { duration: !Theme.moving ? 0 : drop.leaving ? 450 : 700 } }
+        Behavior on p { NumberAnimation { duration: !Theme.moving ? 0 : drop.leaving ? 220 : 700 } }
+        Behavior on roomShare { NumberAnimation { duration: Theme.moving ? 220 : 0; easing.type: Easing.OutCubic } }
+        onLeavingChanged: {
+            drop.roomLeaving = drop.leaving ? drop.height : 0;
+            drop.roomShare = drop.leaving ? 0 : 1;
+        }
 
         width: 600
-        height: (40 + (drop.full - 40) * drop.grow + 12) * drop.fall
+        z: drop.leaving ? -1 : 0
+        height: drop.roomLeaving > 0 ? drop.roomLeaving * drop.roomShare : (40 + (drop.full - 40) * drop.grow + 12) * drop.fall
 
         Rectangle {
             x: (600 - width) / 2

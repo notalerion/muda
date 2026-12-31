@@ -133,6 +133,10 @@ Item {
                     if (root.control && typeof root.control.editingFinished === "function")
                         root.control.editingFinished(text);
                 }
+
+                HoverHandler {
+                    cursorShape: Qt.IBeamCursor
+                }
             }
         }
     }

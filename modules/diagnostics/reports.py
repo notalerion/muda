@@ -1,18 +1,24 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 # New: looked at KDE's KUserFeedback, Ubuntu's apport and hw-probe: all send free text or an id of the computer. Sending, the
-# box and the switch are diagnostics.py; here is only what may go out by itself.
+# box and the switch are diagnostics.py; here is only what may go out by itself. No id either: `first` in a fault counts the computers.
 """Reports that go by themselves. FIELDS is all that can be in one: what does not fit is not sent and not taken in.
+Every fault of ours in the book (diagnostics.py) goes: FAULT is all that can be told of one, many go in one message of the kind
+`faults`. At once when it is the first of its kind in this version on this computer, after that its count once a day,
+in a message of its own that does not say which computer it is.
 
   reports.py read              { ok, send, told, sent: [{ id, made, sent, body }], waiting }
   reports.py switch on|off     off: nothing goes out, and what waits is thrown away
-  reports.py told              a person has seen the sentence with the switch; before that nothing goes out
+  reports.py told              a person has seen the sentence with the switch; before that nothing goes out. The sentence has a
+                               number, SENTENCE: who agreed to an older one is asked once more, and what is new in it (SINCE_SENTENCE) waits till then
   reports.py failed            stdin { step, place, program, code, error, mode, minutes }: an installation; { ok, id, sent, body }
   reports.py go                sends what waits
 
 STATE/muda/reports/waiting/ID.json   the bytes that will go out; in sent/ the bytes that went
-STATE/muda/reports/ledger.json       { format, days: { day: tries }, seen: { fault: time }, wait: seconds, next: time }
+STATE/muda/reports/ledger.json       { format, days: { day: tries }, seen: { fault: time }, wait: seconds, next: time,
+                                       faults: { key: { version, fault, times: not told yet, told: time or 0 } } }
 SYSTEM/install.json                  written by muda-install: { format, minutes, missing, mode, send }
+SYSTEM/finished.json                 written by muda-finish, what came after the installation: { format, t, ok, cause, minutes, missing, restart, boot }
 SYSTEM/reports/ID.json               reports of installations that failed before, on a computer without a network
 """
 import contextlib
@@ -32,37 +38,64 @@ SYSTEM = Path("/var/lib/muda")
 TREE = d.HERE.parents[1]
 INBOX = d.STATE / "inbox" / "auto"
 ON_AS_IT_COMES = True
-A_DAY, SAME, BYTES, KEEP = 5, 7 * 86400, 3600, 100
+A_DAY, SAME, BYTES, KEEP = 40, 7 * 86400, 3600, 100  # why: 250 a day from one address, https://docs.ntfy.sh/publish/#limitations
+FROM_INSTALLER, FAULTS_KEPT, IN_ONE = 5, 400, 40
 HOUR, LONGEST = 3600, 86400
 IN_THE_INBOX = 5000
 
-KINDS = ("crash", "safe", "gpu", "module", "update", "unit", "style", "installed", "not installed")
+KINDS = ("crash", "safe", "gpu", "module", "update", "unit", "style", "installed", "not installed", "programs", "finished", "not finished", "slow", "faults")
+FAULT_KINDS = ("shell", "crash", "safe", "gpu", "module", "update", "unit", "style", "programs", "slow", "config")
+SENTENCE = 3
+SINCE_SENTENCE = {"programs": 2, "finished": 2, "not finished": 2, "slow": 2, "shell": 3, "config": 3}
 STYLES = ("windows", "nothing", "default", "other")
 MAKERS = ("Acer", "Alienware", "Apple", "ASRock", "ASUS", "AZW", "Biostar", "Chuwi", "Clevo", "Colorful", "Dell", "Dynabook", "ECS", "EVGA", "Framework", "Fujitsu", "GEEKOM", "Gigabyte", "GMKtec", "Google", "GPD",
           "HP", "HUAWEI", "Honor", "Huanan", "Infinix", "Intel", "Lenovo", "LG", "Maibenben", "MECHREVO", "Medion", "Microsoft", "Minisforum", "MSI", "NEC", "NZXT", "Packard Bell", "Panasonic", "QEMU", "Razer", "Samsung",
           "Schenker", "Slimbook", "Sony", "Star Labs", "Supermicro", "System76", "Teclast", "Tongfang", "Toshiba", "TUXEDO", "Valve", "VMware", "Xiaomi", "XMG", "ZOTAC", "other")
 SPELLED = {"asustek": "ASUS", "micro-star": "MSI", "hewlett": "HP", "innotek": "other"}
 SIGNALS = ("SIGSEGV", "SIGABRT", "SIGBUS", "SIGILL", "SIGFPE", "SIGTRAP", "SIGSYS", "SIGKILL")
-PROGRAMS = ("Hyprland", "shell", "quickshell", "qs", "dolphin", "python3")
-LIBRARIES = r"lib(?:Qt6\w+|wayland-(?:client|server)|hypr\w+|aquamarine|gallium|EGL\w*|GL\w*|vulkan\w*|nvidia[\w-]*|drm\w*|gbm|input|pipewire[\w.-]*|glib-2|gobject-2|KF6\w+|caelestia\w*)"
-CAUSES = {"cannot read a property of undefined": r"Cannot read property .* of undefined", "cannot read a property of null": r"Cannot read property .* of null", "not a function": r"is not a function",
-          "not defined": r"ReferenceError|is not defined", "cannot call a method": r"Cannot call method", "cannot assign": r"Unable to assign|Cannot assign", "binding loop": r"Binding loop", "not a type": r"is not a type|unavailable",
-          "no such file": r"Cannot open|No such file", "syntax": r"SyntaxError|Expected token|Syntax error", "too deep": r"Maximum call stack|too much recursion"}
+PROGRAMS = ("Hyprland", "shell", "quickshell", "qs", "dolphin", "python3", "muda-core", "muda-find", "muda-store", "lan-mouse")
+OWN_PLUGINS = "hyprbars|dynamic-cursors|muda-explorer|minimize-request"
+LIBRARIES = rf"(?:{OWN_PLUGINS})|lib(?:Qt6\w+|wayland-(?:client|server)|hypr\w+|aquamarine|gallium|EGL\w*|GL\w*|vulkan\w*|nvidia[\w-]*|drm\w*|gbm|input|pipewire[\w.-]*|glib-2|gobject-2|KF6\w+|caelestia\w*)"
+CAUSES = {"opened empty": r"^\[panels\] [a-zA-Z]+ opened empty", "cannot read a property of undefined": r"Cannot read property .* of undefined", "cannot read a property of null": r"Cannot read property .* of null",
+          "not a function": r"is not a function", "not defined": r"ReferenceError|is not defined", "cannot call a method": r"Cannot call method", "assigned undefined": r"Unable to assign \[undefined\]",
+          "cannot assign": r"Unable to assign|Cannot assign", "binding loop": r"Binding loop", "not a type": r"is not a type|unavailable", "picture not readable": r"Error decoding|Unsupported image format",
+          "font not loaded": r"(?i)(?:cannot|unable to) load font", "no such file": r"Cannot open|No such file|File not found", "syntax": r"SyntaxError|Expected token|Syntax error",
+          "too deep": r"Maximum call stack|too much recursion", "gone while it loaded": r"destroyed during incubation|Cannot create delegate", "invalid context": r"in an invalid context",
+          "shader without a texture": r"not assigned a valid texture", "shader without a property": r"does not have a matching property", "frame not imported": r"eglImageTargetTexture2D|failed to get textures",
+          "built for another Qt": r"was built against Qt", "another agent runs": r"agent is already active", "connection refused": r"(?i)connection ?refused", "permission denied": r"(?i)permission denied",
+          "timed out": r"timed out", "something is missing": r"\bmissing: |not found", "ended": r"ended with \d+|exited (?:with code )?\d+"}
+SPEAKERS = {**{name: rf"^\[{name}\]" for name in ("profiles", "icons", "modules", "files", "apps", "pointer", "setups", "panels")}, "battery": r"^Battery limit\b", "special keys": r"^Special keys\b", "equaliser": r"^(?:E|e)qualiser\b",
+            "lights": r"^lights\.json\b", "near": r"^near\b", "shortcuts": r"^Shortcuts\b", "keep awake": r"^(?:Keep awake|keep-awake\.json)", "reserve": r"^reserve\.json\b", "saver": r"^saver\.json\b", "widgets": r"^widgets\b",
+            "clipboard": r"^Clipboard panel\b", "recorder": r"^Recorder panel\b", "desktop icons": r"^Desktop icons\b", "bar menu": r"^Bar menu\b", "small panel": r"^Panel \w+:"}
+PANELS = ("launcher", "quickSettings", "notifications", "power", "widgets", "clipboard")
+TOPICS = ("scene", "qml", *(f"caelestia.{name}" for name in ("appdb", "config", "cutils", "fontbuilder", "i18n", "internalipc", "lyrics", "multimedia.remotecache", "nexus", "notifs.data", "notifs.store", "qml.services.nmcli",
+          "qml.services.vpn", "qml.services.weather", "qml.shortcuts", "requests", "scheme.colours", "scheme.opener", "services.ac.worker", "services.ap", "services.cava", "services.cava.processor", "services.hypr", "services.power",
+          "services.recorder", "services.sensorslib", "services.sessionmanager", "services.tickingservice", "settings", "settings.file", "settings.schema", "state")),
+          *(f"quickshell.{name}" for name in ("bare", "bluetooth", "colorquantizer", "dbus", "dbus.dbusmenu", "dbus.objectmanager", "dbus.properties", "desktopentry", "hyprland.ipc", "hyprland.ipc.events", "incubator", "io.fileview", "io.socket",
+          "ipc", "ipchandler", "network", "network.device", "network.networkmanager", "qmlscanner", "service.greetd", "service.mpris.watcher", "service.notifications", "service.pam", "service.pipewire.connection", "service.pipewire.defaults",
+          "service.pipewire.device", "service.pipewire.link", "service.pipewire.loop", "service.pipewire.metadata", "service.pipewire.node", "service.pipewire.peak", "service.pipewire.registry", "service.polkit", "service.polkit.listener",
+          "service.powerprofiles", "service.sni.host", "service.sni.item", "service.sni.watcher", "service.upower", "wayland.buffer", "wayland.buffer.dmabuf", "wayland.buffer.shm", "wayland.screencopy.hyprland", "wayland.screencopy.wlr",
+          "wm.wayland.workspace", "wm.workspace")))
 REASONS = {"the desktop stopped": "the desktop stopped", "the last start did not finish": "the last start did not finish", "it ended four times in a minute": "it ended four times in a minute"}
 CARD = {"timeout": r"timeout", "reset": r"reset", "hang": r"hang", "recovery": r"recovery"}
 UPDATE_STEPS = ("muda", "system", "aur", "flatpak", "fit", "check", "finish")
 UPDATE_ERRORS = ("polkit", "refused", "contrib", "news", "muda", "interrupted", "program", "rebuild", "boot", "nopoint", "home", "layout", "conflict", "files", "space", "keys", "depends", "pacman", "other")
+PROGRAM_STEPS = ("system", "programs")
+PROGRAM_CAUSES = (*UPDATE_ERRORS, "locked", "unavailable")
+FINISH_CAUSES = (*UPDATE_ERRORS, "drivers", "groups")
+BESIDE = ("update", "finish", "nothing known")
 NOT_FAULTS = ("offline", "locked", "busy", "battery", "cancelled")
 STEPS = ("verify", "disks", "copy", "drivers", "account", "start", "plan", "unknown")
 TOOLS = ("cryptsetup", "mkfs.btrfs", "mkfs.ext4", "mkfs.fat", "mkfs.vfat", "mkswap", "sfdisk", "partx", "mount", "umount", "btrfs", "ntfsresize", "resize2fs", "e2fsck", "ntfsfix", "wipefs", "blkdiscard", "udevadm", "lsblk", "efibootmgr",
          "unsquashfs", "arch-chroot", "chroot", "grub-install", "grub-mkconfig", "mkinitcpio", "limine", "snapper", "pacman", "useradd", "chpasswd", "systemctl", "locale-gen", "python3", "blockdev", "chwd", "other")
 ERRORS = ("Refused", "KeyboardInterrupt", "OSError", "FileNotFoundError", "PermissionError", "FileExistsError", "NotADirectoryError", "IsADirectoryError", "BlockingIOError", "TimeoutError", "TimeoutExpired", "CalledProcessError", "ValueError",
           "KeyError", "IndexError", "TypeError", "AttributeError", "StopIteration", "UnicodeDecodeError", "JSONDecodeError", "MemoryError", "RuntimeError", "AssertionError", "other")
-PARTS = ("Disk controller", "Network card", "Graphics card", "Sound or video card", "USB controller", "Wireless card", "programs", "graphics driver", "choices")
-UNITS = ("muda-icons-watch.service", "muda-net.service", "muda-lan-mouse.service", "muda-shared-input.service", "muda-finish.service", "muda-keys.service", "muda-update.service")
+PARTS = ("Disk controller", "Network card", "Graphics card", "Sound or video card", "USB controller", "Wireless card", "programs", "graphics driver", "choices", "services", "groups")
+UNITS = ("muda-icons-watch.service", "muda-net.service", "muda-lan-mouse.service", "muda-shared-input.service", "muda-finish.service", "muda-keys.service", "muda-update.service", "muda-accounts.service", "muda-care.service", "muda-twindesk.service", "muda-icons-watch.path", "muda-care.timer", "muda-accounts.timer",
+         "muda-net-back.timer", "muda-data.socket", "other")
 MODES = ("whole", "beside", "custom")
 
-PLACE = r"(?:[A-Za-z0-9_-]{1,40}/){0,8}[A-Za-z0-9_-]{1,60}(?:\.(?:qml|js|mjs|py|sh))?:\d{1,5}"
+PLACE = r"(?:[A-Za-z0-9_-]{1,40}/){0,8}[A-Za-z0-9_-]{1,60}(?:\.(?:qml|js|mjs|py|sh|lua))?:\d{1,5}"
 CHIP = r"(?:pci|usb) [0-9a-f]{4}:[0-9a-f]{4}(?: [a-z0-9_-]{2,24})?"
 
 
@@ -86,7 +119,33 @@ def fields(table, needed=()):
     return lambda value: isinstance(value, dict) and set(needed) <= set(value) <= set(table) and all(table[k](v) for k, v in value.items())
 
 
+NEAR = several(fields({"place": form(PLACE), "cause": one_of((*CAUSES, "other"))}, ("place", "cause")), 5)
+FAULT = {
+    "kind": one_of(FAULT_KINDS),
+    "first": lambda value: value is True,
+    "times": whole(99999),
+    "style": one_of(STYLES),
+    "place": form(PLACE),
+    "part": one_of(tuple(SPEAKERS)),
+    "topic": one_of(TOPICS),
+    "panel": one_of(PANELS),
+    "cause": one_of(("other", "did not come", *CAUSES, *ERRORS, *REASONS, *CARD, *PROGRAM_CAUSES, *FINISH_CAUSES)),
+    "program": lambda value: one_of((*PROGRAMS, "other"))(value) or form(r"modules/[a-z0-9/_-]{1,60}\.py")(value),
+    "signal": one_of(SIGNALS),
+    "libraries": several(form(LIBRARIES), 4),
+    "near": NEAR,
+    "level": whole(3),
+    "xid": whole(999),
+    "module": form(r"[a-z0-9-]{2,30}"),
+    "unit": one_of(UNITS),
+    "step": one_of((*UPDATE_STEPS, *PROGRAM_STEPS)),
+    "late": whole(60000),
+    "beside": one_of(BESIDE),
+}
+NOT_THE_FAULT = ("first", "times", "style", "near", "late")
+
 FIELDS = {
+    "faults": several(fields(FAULT, ("kind", "times")), IN_ONE),
     "format": lambda value: type(value) is int and value == 2,
     "number": form(r"[0-9a-f]{8}"),
     "kind": one_of(KINDS),
@@ -101,25 +160,27 @@ FIELDS = {
     "signal": one_of(SIGNALS),
     "libraries": several(form(LIBRARIES), 4),
     "level": whole(3),
-    "cause": lambda value: one_of(REASONS)(value) or one_of(CARD)(value) or one_of(UPDATE_ERRORS)(value) or value == "did not come",
+    "cause": lambda value: one_of(REASONS)(value) or one_of(CARD)(value) or one_of(PROGRAM_CAUSES)(value) or one_of(FINISH_CAUSES)(value) or value == "did not come",
     "xid": whole(999),
     "module": form(r"[a-z0-9-]{2,30}"),
     "unit": one_of(UNITS),
-    "near": several(fields({"place": form(PLACE), "cause": one_of((*CAUSES, "other"))}, ("place", "cause")), 5),
-    "step": lambda value: one_of(STEPS)(value) or one_of(UPDATE_STEPS)(value),
+    "near": NEAR,
+    "step": lambda value: one_of(STEPS)(value) or one_of(UPDATE_STEPS)(value) or one_of(PROGRAM_STEPS)(value),
     "place": several(form(PLACE), 6),
     "code": whole(255),
     "error": one_of(ERRORS),
     "mode": one_of(MODES),
     "minutes": whole(1440),
+    "late": whole(60000),
+    "beside": one_of(BESIDE),
     "missing": several(one_of(PARTS), len(PARTS)),
 }
 NEEDED = ("format", "number", "kind", "version")
-SAME_FAULT = ("kind", "program", "signal", "libraries", "cause", "xid", "module", "unit", "step", "place", "code", "error", "style")
+SAME_FAULT = ("kind", "program", "signal", "libraries", "cause", "xid", "module", "unit", "step", "place", "code", "error", "style", "beside")
 
 
 def fits(body):
-    return fields(FIELDS, NEEDED)(body)
+    return fields(FIELDS, NEEDED)(body) and (body["kind"] == "faults") == bool(body.get("faults"))
 
 
 def fault_of(body):
@@ -128,6 +189,8 @@ def fault_of(body):
         told["near"] = body.get("near")
     if body["kind"] == "installed":
         told = {k: body.get(k) for k in ("kind", "maker", "model", "graphics", "wifi")}
+    if body["kind"] in ("finished", "not finished"):
+        told = {k: body.get(k) for k in ("kind", "cause", "maker", "model", "graphics", "wifi", "missing")}
     return hashlib.sha1(json.dumps(told, sort_keys=True).encode()).hexdigest()[:16]
 
 
@@ -174,7 +237,12 @@ def chips():
 
 
 def body_of(kind, more, version=""):
-    known = {"format": 2, "number": os.urandom(4).hex(), "kind": kind, "version": (version or d.VERSION).split("-")[0], **maker_and_model(), **chips(), **more}
+    return bare_body(kind, {**maker_and_model(), **chips(), **more}, version)
+
+
+def bare_body(kind, more, version=""):
+    """Without the computer: what comes every day would else be a public diary of when a rare one was on"""
+    known = {"format": 2, "number": os.urandom(4).hex(), "kind": kind, "version": (version or d.VERSION).split("-")[0], **more}
     if not FIELDS["version"](known["version"]):
         known["version"] = "unknown"
     return {name: value for name, value in known.items() if name in FIELDS and FIELDS[name](value)}
@@ -182,14 +250,26 @@ def body_of(kind, more, version=""):
 
 def ours(where):
     """FILE:LINE of a file that this release brought, else None: a theme or a widget of the user is theirs"""
-    if not FIELDS["place"]([where]):
+    if not FAULT["place"](where):
         return None
-    file = where.rpartition(":")[0]
-    return where if any((TREE / top / file).is_file() for top in ("", "shell", "prototype/profiles")) else None
+    file, _, line = where.rpartition(":")
+    found = next((path for top in ("", "shell", "prototype/profiles", "shell/plugin/src") if (path := TREE / top / file).is_file()), None)
+    return where if found and int(line) <= d.read(found).count("\n") + 1 else None
+
+
+def place_in(record):
+    """Where the message comes from, else the first place of ours it speaks of"""
+    if record["where"]:
+        return ours(record["where"])
+    return next((place for found in re.findall(rf"(?<![\w/.~-]){PLACE}(?!\w)", record["what"], re.A) if (place := ours(found))), None)
 
 
 def meaning(text, table):
     return next((name for name, find in table.items() if re.search(find, text)), None)
+
+
+def cause_of(text):
+    return meaning(text, CAUSES) or next((name for name in re.findall(r"\b[A-Z]\w+\b", text) if name in ERRORS), "other")
 
 
 def near(record, records):
@@ -200,43 +280,134 @@ def near(record, records):
     return found[-5:]
 
 
+def module_of(name):
+    return name if FAULT["module"](name) and (TREE / "modules" / name).is_dir() else None
+
+
+def shell_fault(record, records):
+    what = record["what"]
+    if re.match(r"\[profiles\] (?:switch aborted|profile .* did not map|rollback to)", what):
+        return {"kind": "style", "cause": "did not come", "near": near(record, records)}
+    if hook := re.match(r"\[modules\] [a-z-]+ of ([a-z0-9-]+) failed: ", what):
+        return module_of(hook[1]) and {"kind": "module", "module": hook[1], "cause": cause_of(what)}
+    place = place_in(record)
+    if record["where"] and not place:
+        return None
+    empty = re.match(r"\[panels\] (\w+) opened empty", what)
+    return {"kind": "shell", "place": place, "part": meaning(what, SPEAKERS), "topic": record.get("topic"), "panel": empty and empty[1], "cause": cause_of(what)}
+
+
+def crash_fault(record, records):
+    what, detail = record["what"], record["detail"]
+    known = what in PROGRAMS or (FAULT["program"](what) and (TREE / what).is_file())
+    libraries = [name for name in re.findall(r"\(([\w+.-]+?)\.so", detail) if FAULT["libraries"]([name])]
+    return {"kind": "crash", "program": what if known else "other", "signal": detail.split(" ")[0], "libraries": list(dict.fromkeys(libraries))[:4], "near": near(record, records)}
+
+
+def safe_fault(record, records):
+    level = record["what"]
+    return {"kind": "safe", "level": int(level) if level in ("1", "2", "3") else 0, "cause": record["detail"] if record["detail"] in REASONS else "other", "near": near(record, records)}
+
+
+def card_fault(record, _):
+    xid = re.search(r"Xid\D{0,12}(\d{1,3})\b", record["what"])
+    return {"kind": "gpu", "cause": meaning(record["what"], CARD), "xid": int(xid[1]) if xid else None}
+
+
+def module_fault(record, _):
+    return module_of(record["what"]) and {"kind": "module", "module": record["what"], "cause": cause_of(record["detail"])}
+
+
+def update_fault(record, _):
+    step, cause = record["what"], record["detail"]
+    if cause in NOT_FAULTS or (step == "finish" and finished_with(cause)):
+        return None
+    return {"kind": "update", "step": step, "cause": cause if cause in UPDATE_ERRORS else "other"}
+
+
+def programs_fault(record, _):
+    step, cause = record["what"], record["detail"]
+    return cause != "offline" and {"kind": "programs", "step": step if step in PROGRAM_STEPS else "programs", "cause": cause if cause in PROGRAM_CAUSES else "other"}
+
+
+def slow_fault(record, _):
+    said = re.fullmatch(r"(\d{1,5}) ms late, beside it: ([a-z ]+)", record["detail"])
+    return said and {"kind": "slow", "late": int(said[1]), "beside": said[2]}
+
+
+def unit_fault(record, _):
+    return {"kind": "unit", "unit": record["what"] if record["what"] in UNITS else "other"}
+
+
+def config_fault(record, _):
+    return (place := place_in(record)) and {"kind": "config", "place": place, "cause": cause_of(record["what"])}
+
+
+TOLD = {"qml": shell_fault, "crash": crash_fault, "safe": safe_fault, "gpu": card_fault, "module": module_fault, "update": update_fault, "programs": programs_fault, "slow": slow_fault, "unit": unit_fault, "config": config_fault}
+
+
 def told(record, records):
-    """(kind, fields) of what counts as a fault to report, else None"""
-    kind, what, detail = record["k"], record["what"], record["detail"]
-    if kind == "crash":
-        program = what if what in PROGRAMS or (FIELDS["program"](what) and (TREE / what).is_file()) else None
-        libraries = [name for name in re.findall(r"\((lib[\w+.-]+?)\.so", detail) if FIELDS["libraries"]([name])]
-        return program and (kind, {"program": program, "signal": detail.split(" ")[0], "libraries": list(dict.fromkeys(libraries))[:4], "near": near(record, records)})
-    if kind == "safe":
-        return detail in REASONS and (kind, {"level": int(what) if what in ("1", "2", "3") else 0, "cause": detail, "near": near(record, records)})
-    if kind == "gpu":
-        xid = re.search(r"Xid\D{0,12}(\d{1,3})\b", what)
-        return kind, {"cause": meaning(what, CARD), "xid": int(xid[1]) if xid else None}
-    if kind == "module":
-        return re.fullmatch(r"[a-z0-9-]+", what) and (TREE / "modules" / what).is_dir() and (kind, {"module": what})
-    if kind == "update":
-        return detail not in NOT_FAULTS and (kind, {"step": what, "cause": detail if detail in UPDATE_ERRORS else "other"})
-    if kind == "unit":
-        return FIELDS["unit"](what) and (kind, {"unit": what})
-    if kind == "qml" and re.match(r"\[profiles\] (?:switch aborted|profile .* did not map|rollback to)", what):
-        return "style", {"cause": "did not come", "near": near(record, records)}
-    return None
+    """What may be said of a line of the book: words of FAULT and nothing else. None: it is not a fault of ours"""
+    found = TOLD[record["k"]](record, records) if record["k"] in TOLD else None
+    if not found:
+        return None
+    style = (record.get("context") or {}).get("style")
+    said = {**found, "style": style and (style if style in STYLES else "other")}
+    return {name: value for name, value in said.items() if FAULT[name](value) and value != []}
 
 
-def take(records):
-    """New faults become reports that wait. The place in the week is written down first"""
-    if not wanted() or d.VERSION == "dev":
+def key_of(fault, version):
+    same = {name: value for name, value in fault.items() if name not in NOT_THE_FAULT}
+    return hashlib.sha1(json.dumps([version, same], sort_keys=True).encode()).hexdigest()[:16]
+
+
+def remember(records):
+    """What is new in the book is counted here until a message takes it along"""
+    config = d.load(d.CONFIG, {})
+    if d.VERSION == "dev" or not wanted() or config.get("told") is not True or "since" not in config:
         return
-    ledger, since = book(), d.load(d.CONFIG, {}).get("since", 0)
-    records = [r for r in records if r["k"] not in ("sample", "start") and r["last"] > since]
-    for record in records:
-        found = told(record, records)
-        if not found:
-            continue
-        style = (record.get("context") or {}).get("style")
-        more = {"times": record["n"], **({"style": style if style in STYLES else "other"} if style else {}), **found[1]}
-        body = body_of(found[0], more, record["version"])
-        put(body, ledger)
+    records = [r for r in records if r["k"] in TOLD and r["last"] > config["since"]]
+    found = [(fault, r["version"].split("-")[0], r["n"]) for r in records if (fault := told(r, records))]
+    if not found:
+        return
+    with alone():
+        ledger = book()
+        faults = ledger["faults"]
+        for fault, version, times in found:
+            key = key_of(fault, version)
+            if key not in faults and len(faults) >= FAULTS_KEPT:
+                continue
+            kept = faults.setdefault(key, {"version": version, "fault": fault, "times": 0, "told": 0})
+            kept["times"] += times
+        keep_book(ledger)
+
+
+def due(kept, now):
+    waits_for = SINCE_SENTENCE.get(kept["fault"]["kind"], 1)
+    return kept["times"] > 0 and heard(waits_for) and not 0 <= now - kept["told"] < LONGEST
+
+
+def pack():
+    """What is due becomes messages that wait. While one waits the rest is counted on, so that a week without a network is no heap"""
+    if any(d.load(path, {}).get("kind") == "faults" for path in WAITING.glob("*.json")):
+        return
+    ledger, now = book(), int(time.time())
+    ledger["faults"] = {key: kept for key, kept in ledger["faults"].items() if kept["version"] == d.VERSION.split("-")[0] or kept["times"] or now - kept["told"] < SAME}
+    ready = sorted((kept for kept in ledger["faults"].values() if due(kept, now)), key=lambda kept: (kept["version"], kept["told"] > 0))
+    bodies = []
+    for kept in ready:
+        again = kept["told"] > 0
+        fault = {**kept["fault"], "times": min(99999, kept["times"]), **({} if again else {"first": True})}
+        kept |= {"times": 0, "told": now}
+        alike = (kept["version"], again)
+        if bodies and bodies[-1][0] == alike and fits(longer := {**bodies[-1][1], "faults": [*bodies[-1][1]["faults"], fault]}) and len(as_bytes(longer)) <= BYTES:
+            bodies[-1] = (alike, longer)
+        else:
+            bodies.append((alike, (bare_body if again else body_of)("faults", {"faults": [fault]}, kept["version"])))
+    keep_book(ledger)
+    for _, body in bodies:
+        if fits(body):
+            write(WAITING / f"{body['number']}.json", as_bytes(body))
 
 
 def put(body, ledger):
@@ -264,7 +435,13 @@ def book():
     seen = kept.get("seen") if isinstance(kept.get("seen"), dict) else {}
     days = kept.get("days") if isinstance(kept.get("days"), dict) else {}
     return {"format": 1, "days": days, "seen": {k: v for k, v in seen.items() if isinstance(v, dict) and isinstance(v.get("t"), int) and isinstance(v.get("id"), str)},
-            "wait": kept.get("wait", 0) if isinstance(kept.get("wait"), int) else 0, "next": kept.get("next", 0) if isinstance(kept.get("next"), int) else 0, "installed": kept.get("installed") is True}
+            "wait": kept.get("wait", 0) if isinstance(kept.get("wait"), int) else 0, "next": kept.get("next", 0) if isinstance(kept.get("next"), int) else 0, "installed": kept.get("installed") is True,
+            "finished": kept.get("finished", 0) if isinstance(kept.get("finished"), int) else 0,
+            "faults": {k: v for k, v in (kept.get("faults") if isinstance(kept.get("faults"), dict) else {}).items() if whole_entry(v)}}
+
+
+def whole_entry(kept):
+    return isinstance(kept, dict) and isinstance(kept.get("version"), str) and fields(FAULT, ("kind",))(kept.get("fault")) and all(type(kept.get(name)) is int for name in ("times", "told"))
 
 
 def keep_book(ledger):
@@ -283,6 +460,18 @@ def write(path, data):
 
 def wanted():
     return d.load(d.CONFIG, {}).get("send", default_choice()) is True
+
+
+def heard(sentence=SENTENCE):
+    """Whether the person has seen this sentence or a later one"""
+    number = d.load(d.CONFIG, {}).get("heard")
+    return sentence <= 1 or type(number) is int and number >= sentence
+
+
+def networked():
+    """A way out of this computer, so that being offline is no failed try"""
+    four = any(line.split()[1:2] == ["00000000"] for line in d.read("/proc/net/route").splitlines())
+    return four or any(line.startswith("0" * 32 + " 00 ") and not line.endswith(" lo") for line in d.read("/proc/net/ipv6_route").splitlines())
 
 
 def may_send():
@@ -311,8 +500,10 @@ def go(now=False):
         if older or not fits(d.load(path, {})) or len(data) > BYTES:
             path.unlink()
             continue
-        if not may_send():
+        if not may_send() or not networked():
             return
+        if not heard(SINCE_SENTENCE.get(d.load(path, {})["kind"], 1)):
+            continue
         wait = min(LONGEST, max(HOUR, ledger["wait"] * 2))
         ledger |= {"days": {today: ledger["days"].get(today, 0) + 1}, "wait": wait, "next": int(time.time()) + wait}
         keep_book(ledger)
@@ -345,26 +536,58 @@ def from_the_installer():
     if "minutes" in facts:
         gone = facts["missing"] if isinstance(facts.get("missing"), list) else []
         put(body_of("installed", {"minutes": facts["minutes"], "mode": facts.get("mode"), "missing": [name for name in (*gone, *without_driver()) if name in PARTS]}), ledger)
-    for path in sorted((SYSTEM / "reports").glob("*.json"))[:A_DAY]:
+    for path in sorted((SYSTEM / "reports").glob("*.json"))[:FROM_INSTALLER]:
         body = d.load(path, {})
         if fits(body) and body["kind"] == "not installed" and body["number"] == path.stem:
             put(body, ledger)
 
 
+def finished_with(cause):
+    """That end of muda-finish has a report of its own, with more in it"""
+    facts = d.load(SYSTEM / "finished.json", {})
+    return facts.get("ok") is False and facts.get("cause") == cause
+
+
+def from_the_finish():
+    """How what came after the installation ended. When it asks for a start of the computer, after that: only then the driver in use is the one that stays.
+    While the switch is off it is only remembered, so that it is not told when somebody switches on later"""
+    facts, ledger = d.load(SYSTEM / "finished.json", {}), book()
+    when = facts.get("t")
+    if type(when) is not int or when == ledger["finished"] or d.VERSION == "dev":
+        return
+    done = facts.get("ok") is True
+    if wanted() and done and facts.get("restart") is True and facts.get("boot") == d.read("/proc/sys/kernel/random/boot_id").strip():
+        return
+    ledger["finished"] = when
+    keep_book(ledger)
+    if not wanted():
+        return
+    gone = facts["missing"] if isinstance(facts.get("missing"), list) else []
+    cause = facts.get("cause") if facts.get("cause") in FINISH_CAUSES else "other"
+    put(body_of("finished" if done else "not finished", {"minutes": facts.get("minutes"), "missing": [name for name in dict.fromkeys((*gone, *without_driver())) if name in PARTS], **({} if done else {"cause": cause})}), ledger)
+
+
 def empty():
     for path in WAITING.glob("*"):
         path.unlink(missing_ok=True)
+    ledger = book()
+    if any(kept["times"] for kept in ledger["faults"].values()):
+        ledger["faults"] = {key: {**kept, "times": 0} for key, kept in ledger["faults"].items() if kept["told"]}
+        keep_book(ledger)
 
 
-def sample(records):
+def sample():
     with alone():
         if not wanted():
+            from_the_finish()
             return empty()
         if d.load(d.CONFIG, {}).get("told") is True:
             if "since" not in d.load(d.CONFIG, {}):
                 choose(since=int(time.time()))
-            take(records)
             from_the_installer()
+            if heard(SINCE_SENTENCE["finished"]):
+                from_the_finish()
+            pack()
             go()
     return None
 
@@ -382,40 +605,64 @@ def take_in(ident, text, when):
         old.unlink()
 
 
+def told_faults(body):
+    """[(key, what, times, first)] of one report. One of before 0.0.4 is one fault, told by each computer once a week"""
+    if body["kind"] == "faults":
+        return [(key_of(fault, ""), fault, fault["times"], "first" in fault) for fault in body["faults"]]
+    return [(fault_of(body), body, body.get("times", 1), True)]
+
+
 def grouped():
-    """[{ kind, times, last, versions, computers, body }]: the same fault of several computers, the newest first"""
+    """The same fault of all computers. A computer says `first` once in each version, so the most of one version is the least number of computers"""
     groups = {}
     for path in INBOX.glob("*.json"):
         body = d.load(path, {})
         if not fits(body):
             continue
-        group = groups.setdefault(fault_of(body), {"reports": 0, "last": 0, "versions": set(), "computers": set(), "body": body})
         when = path.stat().st_mtime
-        group["reports"] += 1
-        group["versions"].add(body["version"])
-        group["computers"].add(f"{body.get('maker', 'other')} {body.get('model', '')}".strip())
-        if when >= group["last"]:
-            group |= {"last": when, "body": body}
-    return sorted(groups.values(), key=lambda g: -g["last"])
+        for key, what, times, first in told_faults(body):
+            group = groups.setdefault(key, {"times": 0, "since": when, "last": 0, "versions": {}, "models": set(), "what": what, "body": body})
+            told_first, latest = group["versions"].get(body["version"], (0, 0))
+            group["versions"][body["version"]] = (told_first + first, max(latest, when))
+            group["times"] += times
+            if "maker" in body:
+                group["models"].add(f"{body['maker']} {body.get('model', '')}".strip())
+            group["since"] = min(group["since"], when)
+            if when >= group["last"]:
+                group |= {"last": when, "what": what, "body": body}
+    for group in groups.values():
+        group["computers"] = max(1, len(group["models"]), *(count for count, _ in group["versions"].values()))
+    return sorted(groups.values(), key=lambda g: (-g["computers"], -g["times"], -g["last"]))
 
 
 def in_words(body):
-    said = [f"{name} {value}" for name in ("program", "module", "unit", "signal", "step", "error", "cause", "code", "xid", "minutes") if (value := body.get(name)) is not None]
-    said += [f"{name} {', '.join(body[name])}" for name in ("libraries", "missing", "place") if body.get(name)]
+    said = [f"{name} {value}" for name in ("program", "module", "unit", "part", "topic", "panel", "signal", "step", "error", "cause", "code", "xid", "minutes", "late", "beside") if (value := body.get(name)) is not None]
+    said += [f"{name} {value if isinstance(value, str) else ', '.join(value)}" for name in ("libraries", "missing", "place") if (value := body.get(name))]
     return "  ".join([body["kind"], *said])
 
 
+INSTALLATIONS = ("installed", "not installed", "finished", "not finished")
+
+
+def as_lines(group):
+    clock = lambda t: time.strftime("%Y-%m-%d %H:%M", time.localtime(t))
+    versions = [name for name, _ in sorted(group["versions"].items(), key=lambda v: -v[1][1])]
+    many = "computer " if group["computers"] == 1 else "computers"
+    lines = [f"{group['computers']:>5} {many} {group['times']:>6} x  {in_words(group['what'])}",
+             f"{'':10}first {clock(group['since'])}, last {clock(group['last'])}, in {', '.join(versions[:8])}; {', '.join(sorted(group['models'])[:6]) or 'computer not told'}"]
+    lines += [f"{'':10}near: {n['place']} {n['cause']}" for n in group["what"].get("near", [])]
+    if group["body"]["kind"] in INSTALLATIONS:
+        lines.append(f"{'':10}{', '.join([*group['body'].get('graphics', []), *group['body'].get('wifi', [])])}")
+    return lines
+
+
 def grouped_text():
-    """Each computer tells a fault once a week, so the number of reports of a week is about that of the computers"""
-    lines = []
-    for g in grouped()[:60]:
-        body = g["body"]
-        lines += [f"{g['reports']:>5} x  {time.strftime('%Y-%m-%d %H:%M', time.localtime(g['last']))}  {in_words(body)}",
-                  f"{'':10}in {', '.join(sorted(g['versions'])[:8])}; {len(g['computers'])} kinds of computer: {', '.join(sorted(g['computers'])[:6])}"]
-        lines += [f"{'':10}near: {n['place']} {n['cause']}" for n in body.get("near", [])]
-        if body["kind"] in ("installed", "not installed"):
-            lines.append(f"{'':10}{', '.join([*body.get('graphics', []), *body.get('wifi', [])])}")
-    return "\n".join(lines) or "No report came by itself"
+    """What most computers have stands first. The times are those of the arrival"""
+    groups = grouped()
+    faults = [g for g in groups if g["body"]["kind"] not in INSTALLATIONS]
+    ways = sorted((g for g in groups if g["body"]["kind"] in INSTALLATIONS), key=lambda g: -g["last"])
+    parts = [(f"Faults, {len(faults)}, what most computers have first", faults[:100]), ("Installations, the newest first", ways[:30])]
+    return "\n\n".join("\n".join([title, *(line for g in found for line in as_lines(g))]) for title, found in parts if found) or "No report came by itself"
 
 
 @contextlib.contextmanager
@@ -430,7 +677,7 @@ def alone():
 def answer():
     config = d.load(d.CONFIG, {})
     sent = [{"id": p.stem, "sent": int(p.stat().st_mtime), "body": d.read(p, BYTES)} for p in SENT.glob("*.json")]
-    return {"send": wanted(), "told": config.get("told") is True, "sent": sorted(sent, key=lambda r: -r["sent"]), "waiting": len(waiting())}
+    return {"send": wanted(), "told": config.get("told") is True and (heard() or not wanted()), "sent": sorted(sent, key=lambda r: -r["sent"]), "waiting": len(waiting())}
 
 
 def default_choice():
@@ -458,7 +705,7 @@ def failed(asked):
 def set_choice(**what):
     """What broke before this moment is never told"""
     agreed = wanted() and d.load(d.CONFIG, {}).get("told") is True
-    choose(told=True, **what, **({} if agreed else {"since": int(time.time())}))
+    choose(told=True, heard=SENTENCE, **what, **({} if agreed else {"since": int(time.time())}))
     with alone():
         if not wanted():
             empty()

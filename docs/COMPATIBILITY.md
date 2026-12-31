@@ -2,7 +2,7 @@
 States: **ok** = tested here, **read** = the parts are there, by reading only, **fixed** = was missing, **open** = known fault, **unknown** = nobody looked.
 |What|State|How it works, what is left|
 |---|---|---|
-|Program icons|fixed|One lookup, `services/AppIcons.qml` + `app_icons.py`: theme of the style, its parents, breeze, Papirus, Adwaita, hicolor, pixmaps, Flatpak and Snap folders, then any other installed theme, then a neutral picture. All 146 programs of the test machine have one. Test: `tests/offscreen/app-icons`|
+|Program icons|fixed|One lookup, `shell/profiles/services/AppIcons.qml` asks a list that `plugins/muda-core` (`icons.rs`) writes: theme of the style, its parents, breeze, Papirus, Adwaita, hicolor, pixmaps, Flatpak and Snap folders, then any other installed theme, then a neutral picture. All 146 programs of the test machine have one. Test: `tests/offscreen/app-icons`|
 |Icon a window brings itself|open|Only for programs without a `.desktop` file. Hyprland does not pass it on|
 |Window to program|fixed|By id, `StartupWMClass`, last part of the id, program file, name. Steam games by number, web apps of Chromium browsers by class. Tested with made-up entries; Wine, Java and Electron programs unknown|
 |New program while running|ok|Its icon is there about 4 s after the installation (`tests/offscreen/app-icons`)|

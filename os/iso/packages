@@ -50,7 +50,7 @@ for layer in "$root" "$work/tools"; do
     find "$layer" \( -name '*.pacnew' -o -name '*.pacsave' -o -name '*.pacorig' \) -delete
 done
 
-mksquashfs "$root" "$to/airootfs.sfs" -noappend -no-progress -comp zstd -Xcompression-level 19 -b 1M
-mksquashfs "$work/tools" "$to/tools.sfs" -noappend -no-progress -comp zstd -Xcompression-level 3 -xattrs-exclude '^trusted[.]overlay[.]'
+mksquashfs "$root" "$to/airootfs.sfs" -noappend -no-progress -mem 2G -comp zstd -Xcompression-level 19 -b 1M
+mksquashfs "$work/tools" "$to/tools.sfs" -noappend -no-progress -mem 2G -comp zstd -Xcompression-level 3 -xattrs-exclude '^trusted[.]overlay[.]'
 (cd "$to" && sha512sum airootfs.sfs >airootfs.sha512)
 rm -rf "$work"

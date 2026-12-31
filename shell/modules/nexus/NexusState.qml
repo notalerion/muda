@@ -10,8 +10,6 @@ QtObject {
     property list<int> subPageIdxStack
     property bool searchOpen
     property string searchText
-    // A page of the style did not load: show ours, not its replacement again
-    property bool plainPages
 
     // The page before was left with the keyboard: it goes on in the new one
     property bool intoPage

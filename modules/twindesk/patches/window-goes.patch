@@ -1,0 +1,72 @@
+diff --git a/linux/mesh/main.js b/linux/mesh/main.js
+index 05242ee..9b91414 100644
+--- a/linux/mesh/main.js
++++ b/linux/mesh/main.js
+@@ -875,7 +875,7 @@ function start() {
+   });
+ 
+   createTray();
+-  createMainWindow();
++  if (!startHidden) createMainWindow(); // in the tray: made when it's first opened
+   if (!openPhoneLink(process.argv) && !sendTo.handle(process.argv) && !shareFolderArg(process.argv)) openMacAppArg(process.argv);
+   checkFirewall();
+   if (process.argv.includes('--test-monitor')) screen.open(true); // dev: ?test=1 pattern
+@@ -1943,7 +1943,8 @@ function statusLine(s) {
+ function windowIcon() { return Look.logoFile(path.join(__dirname, '..', 'assets'), settings.ui.logo) || path.join(__dirname, '..', 'assets', 'icon.png'); }
+ function applyLogo() { if (mainWin && !mainWin.isDestroyed()) mainWin.setIcon(windowIcon()); }
+ 
+-function createMainWindow() {
++// muda: as in linux/main.js, the main window exists only while it's open: closing it frees its page
++function createMainWindow(tab) {
+   const b = settings.windows.main || {};
+   mainWin = new BrowserWindow({
+     width: b.width || 900,
+@@ -1965,14 +1966,14 @@ function createMainWindow() {
+   });
+   mainWin.loadFile(path.join(__dirname, 'app.html'), { query: { language: i18n.locale, line: i18n.t('All your computers and phones as one workspace'), by: `${i18n.t('by inukaasith')}\nv${app.getVersion()}`, look: Look.style(settings.ui.style), backdrop: Look.backdrop(settings.ui.backdrop), accent: Look.view(settings.ui, systemPreferences).color, off: modulesAtStart.join(','), ...(plugins && plugins.query()) } });
+   const win = mainWin;
+-  for (const ev of ['show', 'hide', 'minimize', 'restore']) mainWin.on(ev, () => applyBle()); // Bluetooth looks only while it's open
+-  mainWin.on('show', () => lookForPhones());
+-  mainWin.on('close', (e) => {
+-    saveBounds();
+-    if (!quitting && tray) { // no tray on this desktop: closing quits, or nothing would bring it back
+-      e.preventDefault();
+-      mainWin.hide();
+-    }
++  if (tab) win.webContents.once('did-finish-load', () => { if (!win.isDestroyed()) win.webContents.send('go', tab); });
++  for (const ev of ['show', 'hide', 'minimize', 'restore']) win.on(ev, () => applyBle()); // Bluetooth looks only while it's open
++  win.on('show', () => lookForPhones());
++  // No tray on this desktop: closing quits (window-all-closed), or nothing would bring it back.
++  win.on('close', () => saveBounds());
++  win.on('closed', () => {
++    if (mainWin === win) mainWin = null;
++    applyBle();
+   });
+   // As soon as its page is there, before the page's scripts have run: the first thing it paints is TwinDesk's icon
+   // (shared/boot.css), over which the rest loads.
+@@ -1980,7 +1981,8 @@ function createMainWindow() {
+   const show = () => {
+     if (shown || win.isDestroyed()) return;
+     shown = true;
+-    if (!startHidden) win.show();
++    win.show();
++    win.focus();
+   };
+   win.webContents.once('did-navigate', show);
+   win.webContents.once('did-finish-load', show);
+@@ -2014,12 +2016,13 @@ function openPhoneLink(argv) {
+ }
+ 
+ function goTab(tab) {
++  if (!mainWin || mainWin.isDestroyed()) return void createMainWindow(tab); // goes there once loaded
+   showMain();
+-  if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.send('go', tab);
++  mainWin.webContents.send('go', tab);
+ }
+ 
+ function showMain() {
+-  if (!mainWin || mainWin.isDestroyed()) return;
++  if (!mainWin || mainWin.isDestroyed()) return void createMainWindow();
+   if (mainWin.isMinimized()) mainWin.restore();
+   mainWin.show();
+   mainWin.focus();

@@ -17,7 +17,7 @@ Item {
     property string sharedUrl // of the page that is open; "" when it is not one for all styles
 
     function loadPage(idx: int): void {
-        const own = nState.plainPages ? -1 : SettingsKit.replacement(idx);
+        const own = SettingsKit.replacement(idx);
         if (own >= 0) {
             // Not from inside the change that brought us here
             Qt.callLater(() => {
@@ -105,7 +105,7 @@ Item {
         function onKitChanged(): void {
             if (root.nState.currentPageIdx >= SettingsKit.firstKitPage && !SettingsKit.pageUrl(root.nState.currentPageIdx))
                 root.nState.currentPageIdx = Math.max(0, SettingsKit.homePage);
-            else if (!root.nState.plainPages && SettingsKit.replacement(root.nState.currentPageIdx) >= 0)
+            else if (SettingsKit.replacement(root.nState.currentPageIdx) >= 0)
                 root.nState.currentPageIdx = SettingsKit.replacement(root.nState.currentPageIdx);
             else if (root.currentItem && SettingsKit.sharedUrl(root.nState.currentPageIdx) !== root.sharedUrl)
                 root.loadPage(root.nState.currentPageIdx);

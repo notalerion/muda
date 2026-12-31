@@ -106,16 +106,7 @@ AppButton {
         }
         root.hoverPreviewDismissed();
         if (root.toplevels.length === 1) {
-            const win = root.toplevels[0];
-            const addr = String(win?.address ?? "");
-            if (addr !== "") {
-                if (win.isMinimized)
-                    root.services.wm.restoreWindow(addr);
-                else if (win.activated)
-                    root.services.wm.minimizeWindow(addr);
-                else
-                    root.services.wm.focusWindow(addr);
-            }
+            root.services.wm.pressWindow(String(root.toplevels[0]?.address ?? ""));
         } else {
             root.services.apps.launch(String(root.appEntry?.appId ?? ""));
         }

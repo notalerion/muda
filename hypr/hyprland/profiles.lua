@@ -30,6 +30,7 @@ local active = {
     replaced_rules     = {},
     keybinds           = {},
     replaced_binds     = {},
+    shipped_binds      = {},
     subscriptions      = {},
 }
 
@@ -341,15 +342,43 @@ local function add_tracked_bind(key, action, flags, about)
     return kb
 end
 
--- Binds a key for the style and silences what keybinds.lua has on it until the style goes
-local function replace_tracked_bind(key, action, flags, about)
+local function silence(bind)
+    bind:set_enabled(false)
+    active.replaced_binds[#active.replaced_binds + 1] = bind
+end
+
+local function shipped_binds_by_id()
+    local by_id = {}
     for _, own in ipairs(_G._muda_keybinds or {}) do
-        if keymap.id(own.key) == keymap.id(key) and own.bind and own.bind.set_enabled then
-            own.bind:set_enabled(false)
-            active.replaced_binds[#active.replaced_binds + 1] = own.bind
+        if own.bind and own.bind.set_enabled then
+            local id = keymap.id(own.key)
+            by_id[id] = by_id[id] or {}
+            table.insert(by_id[id], own.bind)
         end
     end
+    return by_id
+end
+
+local function shipped_binds(key)
+    return active.shipped_binds[keymap.id(key)] or {}
+end
+
+local function replace_tracked_bind(key, action, flags, about)
+    for _, bind in ipairs(shipped_binds(key)) do
+        silence(bind)
+    end
     return add_tracked_bind(key, action, flags, about)
+end
+
+local function drop_binds_until_undo(keys)
+    for _, key in ipairs(keys) do
+        for _, bind in ipairs(shipped_binds(key)) do
+            local moved_by_user = bind.now ~= bind.key
+            if not moved_by_user then
+                silence(bind)
+            end
+        end
+    end
 end
 
 local function add_tracked_event(event, cb)
@@ -478,6 +507,7 @@ end
 local function apply_spec(resolved_file, spec, look)
     active.resolved_file = resolved_file
     active.spec          = spec
+    active.shipped_binds = shipped_binds_by_id()
     active.ctx           = {
         state              = {},
         look               = normalize_look(look),
@@ -488,6 +518,7 @@ local function apply_spec(resolved_file, spec, look)
         add_layer_rule     = function(rule, key) return add_tracked_rule("layer", rule, key or rule.name) end,
         bind               = add_tracked_bind,
         replace_bind       = replace_tracked_bind,
+        drop_binds         = drop_binds_until_undo,
         on                 = add_tracked_event,
     }
 
@@ -529,6 +560,10 @@ local function apply_spec(resolved_file, spec, look)
 
     return true
 end
+
+-- Hyprland stops an eval after 250 ms, a slow computer needs longer for a style; a reload has 1500 ms:
+-- https://github.com/hyprwm/Hyprland/blob/v0.57.2/src/config/lua/LuaCaller.hpp#L36
+local reading_config = true
 
 local function apply(name, fallback, look)
     if not is_safe_name(name) then
@@ -587,7 +622,8 @@ local function apply(name, fallback, look)
         end
         return done, why
     end)
-    if not ok then
+    local needs_reload = not ok and not reading_config and tostring(err):find("execution timed out", 1, true) ~= nil
+    if not ok and not needs_reload then
         active.name     = prev_name
         active.fallback = prev_fallback
         active.look     = prev_look
@@ -598,6 +634,9 @@ local function apply(name, fallback, look)
     active.fallback = fallback
     active.look     = next_look
     save_state()
+    if needs_reload then
+        hl.exec_cmd("hyprctl reload")
+    end
     return true
 end
 
@@ -621,6 +660,8 @@ if saved_name and saved_name ~= DEFAULT_PROFILE then
         })
     end
 end
+
+reading_config = false
 
 return {
     apply   = apply,

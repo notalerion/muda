@@ -27,14 +27,12 @@ Stage {
         const path = root.service.forScreen(root.screenName);
         return root.service.isShipped(path) ? root.own : path;
     }
-    readonly property var folders: ["", ...new Set(root.service.entries.map(e => e.category).filter(c => c !== ""))]
+    readonly property var folders: ["", ...root.service.groups]
 
     property string query: ""
     property string folder: ""
     property string shape: ""
-    readonly property var files: root.service.search(root.query)
-        .filter(e => (root.folder === "" || e.category === root.folder) && (root.shape === "" || e.orientation === root.shape))
-        .map(e => e.path)
+    readonly property var files: root.service.find(root.query, root.folder, root.shape).map(e => e.path)
     readonly property bool searching: root.query !== "" || root.folder !== "" || root.shape !== ""
     readonly property var list: [...(root.searching ? [] : [root.own]), ...(root.searching || root.live === root.own || root.files.includes(root.live) ? [] : [root.live]), ...root.files]
 
@@ -73,17 +71,17 @@ Stage {
         root.options.set("wallLook", root.look);
         root.options.set("wallPitch", root.pitch);
         root.options.set("wallBright", root.bright);
-        if (!root.onlyHere) {
-            for (const s of Quickshell.screens.filter(s => root.service.hasScreenOverride(s.name)))
-                root.service.clearScreen(s.name, false);
-        }
-        root.service.setWallpaper(root.pick === root.own ? root.service.shipped : root.pick, root.onlyHere ? root.screenName : "", true);
+        const path = root.pick === root.own ? root.service.shipped : root.pick;
+        if (root.onlyHere)
+            root.service.setWallpaper(path, root.screenName, true);
+        else
+            root.service.wearEverywhere(path);
         root.closed();
     }
 
     function movePicture(): void {
         root.apply();
-        root.services.widgets.engine.adjusting = true;
+        root.service.adjust();
     }
 
     property real pos: root.sel

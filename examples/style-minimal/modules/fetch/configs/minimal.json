@@ -1,0 +1,15 @@
+{
+  "logo": {
+    "type": "file",
+    "source": "__LOGO_DIR__/minimal.txt",
+    "color": { "1": "#f2b84b", "2": "#7cc4b0" },
+    "padding": { "left": 2, "right": 4 }
+  },
+  "display": { "separator": "  " },
+  "modules": [
+    { "id": "cpu", "type": "cpu", "key": "CPU" },
+    { "id": "memory", "type": "memory", "key": "Memory" },
+    { "id": "disk", "type": "disk", "key": "Disk", "folders": "/" },
+    { "id": "uptime", "type": "uptime", "key": "Uptime" }
+  ]
+}

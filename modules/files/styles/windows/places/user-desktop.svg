@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+<!-- From: https://github.com/yeyushengfan258/Win11-icon-theme a5b460a407da143b32f19a503d7fcebb3edf2371, GPL-3.0:  colours and parts of places/scalable/user-desktop.svg at 16 px -->
+<defs><linearGradient id="g" x1="0" y1="0" x2="16" y2="16" gradientUnits="userSpaceOnUse"><stop stop-color="#37d4e1"/><stop offset="1" stop-color="#086ebd"/></linearGradient></defs>
+<rect y="2" width="16" height="12" rx="1.5" fill="url(#g)"/>
+<path d="M0 12h16v.5a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 0 12.500z" fill="#0f4f68"/>
+<path d="M2 4h2v2H2zM2 7h2v2H2zM11 12.500h1v1h-1zM13 12.500h1v1h-1z" fill="#e9fefe"/>
+</svg>

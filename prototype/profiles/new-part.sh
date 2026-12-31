@@ -9,8 +9,8 @@ fi
 SLOT="$1"
 NAME="$2"
 
-if [[ ! "$SLOT" =~ ^[a-z0-9_-]+$ ]] || [[ ! "$NAME" =~ ^[a-z0-9_-]+$ ]]; then
-    echo "ERROR: SLOT and NAME must match ^[a-z0-9_-]+$" >&2
+if [[ ! "$SLOT" =~ ^[a-zA-Z0-9_-]+$ ]] || [[ ! "$NAME" =~ ^[a-z0-9_-]+$ ]]; then
+    echo "ERROR: SLOT is one of the names in docs/SLOTS.md, NAME has small letters, digits, - and _" >&2
     exit 2
 fi
 

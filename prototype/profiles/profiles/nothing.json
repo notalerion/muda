@@ -22,6 +22,47 @@
       "programs": true
     }
   },
+  "look": {
+    "face": "nothing",
+    "ownTitle": false,
+    "borders": false,
+    "dots": true,
+    "icons": "dots",
+    "colours": {
+      "base": ["#000000", "#e9e9e9", "greys.bg"],
+      "content": ["#0e0e0e", "#ffffff", "greys.surface"],
+      "card": ["#0e0e0e", "#ffffff", "greys.surface"],
+      "cardLine": ["#2a2a2a", "#d9d9d9", "greys.border"],
+      "cardHover": ["#2a2a2a", "#e2e2e2", "greys.border"],
+      "sheet": ["#0e0e0e", "#ffffff", "greys.surface"],
+      "tile": ["#1a1a1a", "#f1f1f1", "greys.raised"],
+      "control": ["#1a1a1a", "#dedede", "greys.raised"],
+      "stroke": ["#262626", "#d0d0d0", "greys.border"],
+      "line": ["#262626", "#d0d0d0", "greys.border"],
+      "menu": ["#0e0e0e", "#ffffff", "greys.surface"],
+      "text": ["#f2f2f2", "#0b0b0b", "greys.fg"],
+      "dim": ["#8c8c8c", "#666666", "greys.muted"],
+      "off": ["#5a5a5a", "#a6a6a6", "greys.quiet"],
+      "quiet": ["#4a4a4a", "#a6a6a6", "greys.quiet"],
+      "hover": ["#1a1a1a", "#dedede", "greys.raised"],
+      "pressed": ["#262626", "#d0d0d0", "greys.border"],
+      "accent": ["#f2f2f2", "#0b0b0b", "greys.fg"],
+      "accentInk": ["#000000", "#ffffff", "greys.bg"],
+      "mark": ["#d71921", "#d71921", "accent"],
+      "bad": "#d71921",
+      "good": ["#f2f2f2", "#0b0b0b", "greys.fg"],
+      "dotOff": ["#1c1c1c", "#d6d6d6", "greys.border"]
+    },
+    "fonts": {
+      "text": ["nothing/fonts/SpaceGrotesk-Medium.otf", "Space Grotesk", "Noto Sans"],
+      "titles": ["nothing/fonts/Doto[ROND,wght].ttf", "Doto"],
+      "numbers": ["nothing/fonts/Doto[ROND,wght].ttf", "Doto"],
+      "labels": ["nothing/fonts/SpaceMono-Regular.ttf", "Space Mono"],
+      "cards": ["nothing/fonts/SpaceGrotesk-Medium.otf", "Space Grotesk", "Noto Sans"],
+      "mono": ["nothing/fonts/SpaceMono-Regular.ttf", "Space Mono", "Cascadia Mono", "CaskaydiaCove Nerd Font", "Noto Sans Mono"]
+    },
+    "shape": {"panel": 24, "card": 24, "row": 16, "field": 18, "small": 12, "tile": 12, "button": 99, "control": 38, "text": 14, "title": 40, "margin": 26}
+  },
   "slots": {
     "bar": {
       "impl": "nothing",

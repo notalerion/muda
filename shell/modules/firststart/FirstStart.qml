@@ -990,11 +990,11 @@ Item {
 
                                         width: (parent.width - 6) / 2
                                         box: true
-                                        enabled: !modelData.installed && !root.service.installing
+                                        enabled: !modelData.installed && !modelData.coming && !root.service.installing
                                         opacity: enabled ? 1 : 0.55
-                                        chosen: modelData.installed || root.service.chosen.includes(modelData.package)
+                                        chosen: modelData.installed || modelData.coming || root.service.chosen.includes(modelData.package)
                                         title: modelData.name
-                                        sub: modelData.installed ? Tr.tr("Installed") : Tr.tr(modelData.about)
+                                        sub: modelData.installed ? Tr.tr("Installed") : modelData.coming ? Tr.tr("Chosen during the installation, comes by itself") : Tr.tr(modelData.about)
                                         onClicked: root.service.choose(modelData.package, !chosen)
                                     }
                                 }

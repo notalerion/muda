@@ -20,33 +20,12 @@ PageBase {
     readonly property var pads: root.game?.pads ?? []
     readonly property var pad: root.game?.pad ?? null
     readonly property var now: root.game?.now ?? null
-    readonly property var down: root.now?.down ?? []
-    // What is written on the four buttons
-    readonly property var letters: ({
-            playstation: { north: "△", east: "○", south: "✕", west: "□" },
-            nintendo: { north: "X", east: "A", south: "B", west: "Y" }
-        })[root.pad?.make ?? ""] ?? ({ north: "Y", east: "B", south: "A", west: "X" })
-
-    function takeFirst(): void {
-        if (root.pads.length > 0 && !root.pad)
-            root.game.watch(root.pads[0].id);
-    }
-
-    onPadsChanged: root.takeFirst()
+    readonly property var down: root.game?.down ?? []
 
     title: Tr.tr("Game controllers")
     isSubPage: true
-    Component.onCompleted: {
-        if (!root.game)
-            return;
-        root.game.shown = "";
-        root.game.hold(true);
-        root.takeFirst();
-    }
-    Component.onDestruction: {
-        root.game?.rest();
-        root.game?.hold(false);
-    }
+    Component.onCompleted: root.game?.hold(true)
+    Component.onDestruction: root.game?.hold(false)
 
     component Key: StyledRect {
         id: key
@@ -223,7 +202,7 @@ PageBase {
                     Cross {
                         visible: root.pad?.buttons.includes("south") ?? false
                         keys: ({ north: "north", east: "east", south: "south", west: "west" })
-                        words: root.letters
+                        words: root.game?.letters ?? ({})
                     }
                 }
 
@@ -248,24 +227,13 @@ PageBase {
                     spacing: Tokens.spacing.small
 
                     Repeater {
-                        model: [["l1", "L1"], ["r1", "R1"], ["l2", "L2"], ["r2", "R2"], ["l3", "L3"], ["r3", "R3"], ["select", Tr.tr("Select")], ["start", Tr.tr("Start")], ["home", Tr.tr("Home")]].filter(b => root.pad?.buttons.includes(b[0]))
+                        model: root.game?.keys ?? []
 
                         Key {
                             required property var modelData
 
-                            name: modelData[1]
-                            lit: root.down.includes(modelData[0])
-                        }
-                    }
-
-                    Repeater {
-                        model: root.pad?.more ?? 0
-
-                        Key {
-                            required property int index
-
-                            name: String(index + 1)
-                            lit: root.down.includes(`+${index + 1}`)
+                            name: modelData.name
+                            lit: root.down.includes(modelData.key)
                         }
                     }
                 }

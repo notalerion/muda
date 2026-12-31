@@ -207,6 +207,8 @@ Scope {
             }
             if (task.accent)
                 cmd.push("--accent", task.accent);
+            if (root.stylePointers.length > 0)
+                cmd.push("--pointer", [task.name, ...root.stylePointers].join(","));
             if (task.tint > 0)
                 cmd.push("--tint", String(task.tint), "--hue", task.hue);
         }
@@ -325,13 +327,14 @@ Scope {
     // The pointer too, and "default" is no profile here but the lack of one. At the start both pass by in a moment
     readonly property string wornStyle: manager.active ? manager.currentProfile : "default"
     onWornStyleChanged: pointerSoon.restart()
+    readonly property var stylePointers: manager.active ? [].concat(manager.currentSpec?.tokens?.pointer ?? []).map(String) : []
 
     Timer {
         id: pointerSoon
 
         interval: 700
         running: true
-        onTriggered: shellServices.access.wear(root.wornStyle, manager.active ? manager.currentSpec?.parentName ?? "" : "")
+        onTriggered: shellServices.access.wear(root.wornStyle, manager.active ? manager.currentSpec?.parentName ?? "" : "", root.stylePointers)
     }
 
     // The fonts of programs are part of their theme

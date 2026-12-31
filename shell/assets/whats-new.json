@@ -1,26 +1,26 @@
 {
-  "number": 3,
+  "number": 4,
   "points": [
     {
-      "icon": "monitor",
-      "title": "Choose the screens with Super + P",
-      "text": "This screen, both or only the second one; without an answer it goes back by itself. Keeping a window on top is now Super + Ctrl + T.",
-      "button": "Open displays",
-      "open": "page:display"
+      "icon": "devices",
+      "title": "Arrange your computers as they stand",
+      "text": "Drag each computer to where its screens really are, in their real size; the mouse goes over where they touch.",
+      "button": "Open shared desk",
+      "open": "page:shared-desk"
     },
     {
-      "icon": "search",
-      "title": "The search answers sums and finds settings",
-      "text": "Press Super and type 18*24, 5 km in miles or the name of a setting; Enter copies the answer or opens the page.",
-      "button": "Open language",
-      "open": "page:language"
-    },
-    {
-      "icon": "dashboard",
-      "title": "Snap a window and choose the next",
-      "text": "In the style Windows the free part of the screen shows your other windows; press one and it goes there.",
+      "icon": "open_with",
+      "title": "Windows stay where you let them go",
+      "text": "In the style Windows nothing pulls them any more, also over two screens; places are offered only at the very edge and can be switched off.",
       "button": "Open multitasking",
       "open": "page:multitasking"
+    },
+    {
+      "icon": "update",
+      "title": "New versions are told at once",
+      "text": "The first page of the updates shows a new Muda before the packages have answered, and says who it still waits for.",
+      "button": "Open updates",
+      "open": "page:updates"
     }
   ]
 }

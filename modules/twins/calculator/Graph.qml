@@ -245,6 +245,10 @@ FocusScope {
                             root.lines = root.lines.concat([""]);
                         fields.itemAt(row.index + 1)?.input.forceActiveFocus();
                     }
+
+                    HoverHandler {
+                        cursorShape: Qt.IBeamCursor
+                    }
                 }
 
                 IconButton {

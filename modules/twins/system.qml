@@ -457,6 +457,10 @@ ShellRoot {
                 font.family: window.font
                 font.pixelSize: 12
                 renderType: Text.NativeRendering
+
+                HoverHandler {
+                    cursorShape: Qt.IBeamCursor
+                }
             }
         }
 

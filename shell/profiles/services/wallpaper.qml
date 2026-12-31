@@ -16,6 +16,7 @@ QtObject {
     id: root
 
     property bool active: false
+    property var widgets: null
     property string activeProfile: ""
     property string mode: "dark"
 
@@ -306,6 +307,28 @@ QtObject {
                 out.push(item);
         }
         return [...out, ...root.searchBrought(q)];
+    }
+
+    readonly property Component choice: Component {
+        WallpaperChoice {
+            wallpaper: root
+        }
+    }
+    readonly property var groups: [...new Set(root.entries.map(e => e.category).filter(c => c !== ""))]
+
+    function find(query: string, group: string, shape: string): var {
+        return root.search(query).filter(e => (group === "" || e.category === group) && (shape === "" || e.orientation === shape));
+    }
+
+    function wearEverywhere(path: string): void {
+        for (const s of Quickshell.screens.filter(s => root.hasScreenOverride(s.name)))
+            root.clearScreen(s.name, false);
+        root.setWallpaper(path, "", true);
+    }
+
+    function adjust(): void {
+        if (root.widgets?.engine)
+            root.widgets.engine.adjusting = true;
     }
 
     function searchBrought(query: string): var {

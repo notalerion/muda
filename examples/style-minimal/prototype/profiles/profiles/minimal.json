@@ -1,0 +1,24 @@
+{
+  "name": "minimal",
+  "extends": "nothing",
+  "mode": "dark",
+  "tokens": {
+    "bg": "#14201d",
+    "surface": "#1d2c28",
+    "raised": "#273a35",
+    "border": "#3a514a",
+    "quiet": "#5f736c",
+    "muted": "#9db0a9",
+    "fg": "#eef3ef",
+    "accent": "#f2b84b",
+    "fontFamily": "Rubik",
+    "sounds": ["minimal", "muda-soft"],
+    "pointer": ["Bibata-Modern-Amber", "Muda-Fluent"]
+  },
+  "slots": {
+    "bar": { "impl": "minimal", "tokens": { "thickness": 40 } },
+    "launcher": { "impl": "minimal", "tokens": { "width": 520, "radius": 16 } },
+    "notifications": { "impl": "minimal", "tokens": { "radius": 16 } },
+    "lock": { "impl": "minimal" }
+  }
+}

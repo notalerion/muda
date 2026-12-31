@@ -39,6 +39,8 @@ Scope {
     readonly property alias run: runService
     readonly property alias hotspot: hotspotService
     readonly property alias multitasking: multitaskingService
+    readonly property alias switcher: switcherService
+    readonly property alias overview: overviewService
     readonly property alias emoji: emojiService
     readonly property alias layouts: layoutsService
     readonly property alias shortcuts: shortcutsService
@@ -88,7 +90,7 @@ Scope {
     DisplaysService { id: displaysService }
     TaskbarService { id: taskbarService; displays: displaysService; wm: wmService; apps: appsService }
     PolkitService { id: polkitService }
-    WallpaperService { id: wallpaperService; activeProfile: profileService.name }
+    WallpaperService { id: wallpaperService; activeProfile: profileService.name; widgets: widgetsService }
     I18nService { id: i18nService }
     CaptureService { id: captureService }
     WeatherService { id: weatherService }
@@ -97,6 +99,8 @@ Scope {
     RunService { id: runService }
     HotspotService { id: hotspotService }
     MultitaskingService { id: multitaskingService }
+    SwitcherService { id: switcherService; wm: wmService; multitasking: multitaskingService }
+    OverviewService { id: overviewService; wm: wmService; multitasking: multitaskingService }
 
     EmojiService {
         id: emojiService

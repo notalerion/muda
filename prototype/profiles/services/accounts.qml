@@ -18,6 +18,7 @@ Scope {
     readonly property var others: root.users.filter(u => u.uid !== root.me?.uid && !(root.special.guest && u.name === "guest"))
     // Guest and limits: { can, why, guest: is there one, limits: { name: { week, weekend, programs } } }
     property var special: ({ can: false, why: "", guest: false, limits: ({}) })
+    readonly property bool guestOffered: root.special.can || root.special.guest
     // The limits being edited; one password at the end, not one for each row. null = nobody's
     property var draft: null
     readonly property var draftRows: [0, 1, 2, 3, 4, 5].map(i => ({ part: i < 3 ? "week" : "weekend", key: ["from", "to", "minutes"][i % 3] }))
@@ -111,6 +112,10 @@ Scope {
 
     function limited(user: var): bool {
         return Boolean(root.special.limits[user?.name]);
+    }
+
+    function limitsOffered(user: var): bool {
+        return Boolean(user) && !user.admin && (root.special.can || root.limited(user));
     }
 
     // week, weekend: { from, to, minutes }, minutes of the day; programs: ids that may be used, null = all

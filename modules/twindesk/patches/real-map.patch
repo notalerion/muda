@@ -1,0 +1,220 @@
+diff --git a/linux/mesh/app.html b/linux/mesh/app.html
+index 88c5413..05c3cd3 100644
+--- a/linux/mesh/app.html
++++ b/linux/mesh/app.html
+@@ -145,6 +145,7 @@
+   <script src="ui-about.js"></script>
+   <script src="ui-setup.js"></script>
+   <script src="../shared/layout-world.js"></script>
++  <script src="../shared/realsize.js"></script>
+   <script src="../shared/ui-monitor-map.js"></script>
+   <script src="../shared/ui-matrix.js"></script>
+   <script src="../shared/ui-term-mesh.js"></script>
+diff --git a/linux/mesh/main.js b/linux/mesh/main.js
+index e99dfde..05242ee 100644
+--- a/linux/mesh/main.js
++++ b/linux/mesh/main.js
+@@ -485,7 +485,7 @@ function start() {
+     endsChain: (pid) => { const s = hub.sessions.get(pid); if (s) return P.isPhoneOs(s.peerOs); const k = hub.mesh.known().find((x) => x.id === pid); return !!k && P.isPhoneOs(k.os); },
+     // The monitor map (#225): ours from Electron, the others' kept for when they are offline.
+     online: (pid) => { const p = hub.peers({ indirect: true }).find((x) => x.id === pid); return !!p && (p.state === 'connected' || p.state === 'via'); },
+-    myDisplays: () => require('../../shared/screen-mesh.js').fromElectron(require('electron').screen),
++    myDisplays: () => require('../mmsizes.js').withSizes(require('../../shared/screen-mesh.js').fromElectron(require('electron').screen)),
+     // The phones connected here, at their real size and way round (#375; their phone.info display)
+     phoneDisplays: () => {
+       const out = {};
+@@ -504,7 +504,8 @@ function start() {
+   });
+   noteLayoutWrite = () => layoutWatch.noteWrite();
+   layoutWatch.start();
+-  for (const ev of ['display-added', 'display-removed', 'display-metrics-changed']) require('electron').screen.on(ev, () => layoutSync.displaysChanged());
++  for (const ev of ['display-added', 'display-removed', 'display-metrics-changed']) require('electron').screen.on(ev, () => { layoutSync.displaysChanged(); require('../mmsizes.js').look(() => layoutSync.displaysChanged()); });
++  require('../mmsizes.js').look(() => layoutSync.displaysChanged());
+   kvm = new Kvm({ hub, layoutSync, helper, clip, fileDrop, fileRecv, dragRecv, settings, save: saveSettings, onChange: onKvmChange });
+   // Flick (shared/flick.js, docs/flick.md): the animation where files leave or come in over an edge. It only listens until then.
+   if (modulesAtStart.includes('edgeflick')) require('../../shared/flick-land.js').turnOff(); // General › Modules
+@@ -817,6 +818,7 @@ function start() {
+   // Multi-device tab's matrix. The features whose pair each device's features read (shared/consent.js).
+   meshLayoutApi = require('../../shared/mesh-layout-api.js').createMeshLayoutApi({
+     layoutSync: () => layoutSync,
++    calls: ipc.calls,
+     consent: () => consent,
+     hub,
+     syncAction: (f, dir, on) => { const p = PAIR_FEATURES[f] && PAIR_FEATURES[f][dir]; if (p) ipc.set(p[0], { [p[1]]: on }); },
+diff --git b/linux/mmsizes.js b/linux/mmsizes.js
+new file mode 100644
+index 0000000..bedc20a
+--- /dev/null
++++ b/linux/mmsizes.js
+@@ -0,0 +1,25 @@
++// muda: how large the monitors of this computer are, in mm. Electron does not say it, Hyprland does.
++'use strict';
++
++const { execFile } = require('child_process');
++
++let monitors = [];
++
++const upright = (m) => m.transform % 2 === 1;
++const sizeOf = (m) => (upright(m) ? { w: m.physicalHeight, h: m.physicalWidth } : { w: m.physicalWidth, h: m.physicalHeight });
++
++function look(done) {
++  if (!process.env.HYPRLAND_INSTANCE_SIGNATURE) return;
++  execFile('hyprctl', ['monitors', '-j'], { timeout: 3000 }, (err, out) => {
++    if (err) return void console.error('[mm] ' + err.message);
++    try { monitors = JSON.parse(out); } catch (e) { return void console.error('[mm] ' + e.message); }
++    done();
++  });
++}
++
++const withSizes = (displays) => displays.map((d) => {
++  const m = monitors.find((x) => x.x === d.x && x.y === d.y);
++  return m && m.physicalWidth > 0 && m.physicalHeight > 0 ? { ...d, mm: sizeOf(m) } : d;
++});
++
++module.exports = { look, withSizes };
+diff --git a/shared/layout-world.js b/shared/layout-world.js
+index e0a248d..efbddc7 100644
+--- a/shared/layout-world.js
++++ b/shared/layout-world.js
+@@ -98,7 +98,7 @@
+       if (!at) continue;
+       const list = screensOf(displays, dev, phone(dev));
+       const b = bounds(list);
+-      for (const d of list) out.push({ dev, id: d.id, x: at.x + d.x - b.x, y: at.y + d.y - b.y, w: d.w, h: d.h });
++      for (const d of list) out.push({ dev, id: d.id, x: at.x + d.x - b.x, y: at.y + d.y - b.y, w: d.w, h: d.h, ...(d.mm ? { mm: d.mm } : {}), ...(d.scale ? { scale: d.scale } : {}) });
+     }
+     return out;
+   }
+diff --git a/shared/mesh-layout-api.js b/shared/mesh-layout-api.js
+index aef9012..97e5b6c 100644
+--- a/shared/mesh-layout-api.js
++++ b/shared/mesh-layout-api.js
+@@ -5,21 +5,39 @@
+ const LAPI = require('./layout-api.js');
+ const { setPair } = require('./mesh-control-api.js');
+ 
+-function createMeshLayoutApi({ layoutSync, consent, hub, syncAction, selfId, knownIds }) {
++// muda: the monitor map, with where the edges of every device lead, for Settings > Shared desk
++function mapOf(sync) {
++  const { world, monitors, online, blocked } = sync.state().map;
++  const ways = Object.keys(world).filter((id) => online[id]).flatMap((id) => Object.entries(sync.stretches(id))
++    .flatMap(([side, list]) => list.map((w) => ({ id, side, at: w.at, from: w.from, to: w.to, open: true }))));
++  const shut = blocked.map((w) => ({ id: w.by, side: w.side, at: w.at, from: w.from, to: w.to, open: false }));
++  return { world, monitors, ways: [...ways, ...shut] };
++}
++
++function createMeshLayoutApi({ layoutSync, consent, hub, syncAction, selfId, knownIds, calls }) {
+   // One switch the way the Multi-device tab sets it (shared/mesh-control-api.js); consent is a getter.
+   const syncCursor = (id, on) => {
+     setPair({ hub, consent, syncAction }, id, 'cursor', 'out', on);
+     setPair({ hub, consent, syncAction }, id, 'cursor', 'in', on);
+   };
++  const moved = ({ id, x, y, snap }) => (calls.moveOnMap(id, x, y, snap) ? { ok: true, body: { map: mapOf(layoutSync()) } } : { ok: false, status: 400, error: 'move' });
++  const forgotten = (id) => {
++    if (id === selfId || !knownIds().includes(id)) return { ok: false, status: 400, error: 'unknown device' };
++    calls.forgetPeer(id);
++    return { ok: true, body: { map: mapOf(layoutSync()) } };
++  };
+   return {
+-    get: () => LAPI.getLayoutResponse(layoutSync(), consent && consent()),
+-    post: (body) => LAPI.postLayout(body, {
++    get: () => {
++      const v = LAPI.getLayoutResponse(layoutSync(), consent && consent());
++      return v.error ? v : { ...v, map: mapOf(layoutSync()) };
++    },
++    post: (body) => (body.move ? moved(body.move) : typeof body.forget === 'string' ? forgotten(body.forget) : LAPI.postLayout(body, {
+       layoutSync: layoutSync(),
+       consent: consent && consent(),
+       syncCursor,
+       knownIds: knownIds(),
+       selfId,
+-    }),
++    })),
+   };
+ }
+ 
+diff --git a/shared/screen-mesh.js b/shared/screen-mesh.js
+index 9b7f129..2194360 100644
+--- a/shared/screen-mesh.js
++++ b/shared/screen-mesh.js
+@@ -55,6 +55,7 @@ function normalizeDisplays(list) {
+       h: d.h,
+       scale,
+       primary: d.primary === true,
++      ...(d.mm && isInt(d.mm.w, 1, 10000) && isInt(d.mm.h, 1, 10000) ? { mm: { w: d.mm.w, h: d.mm.h } } : {}),
+     });
+   }
+   if (out.length && !out.some((d) => d.primary)) {
+diff --git a/shared/ui-monitor-map.js b/shared/ui-monitor-map.js
+index aed1085..d382370 100644
+--- a/shared/ui-monitor-map.js
++++ b/shared/ui-monitor-map.js
+@@ -11,7 +11,6 @@
+ (function () {
+   const HEIGHT = 260; // the map's height in the page; its width is the card's
+   const PAD = 0.12; // room around the devices, of the larger side
+-  const SNAP_PX = 10; // how close (on screen) an edge lines up with another one when dropped
+   const STEP_PX = 12; // an arrow key moves a device this far on screen
+ 
+   function create(opts) {
+@@ -32,7 +31,7 @@
+       if (drag) return; // after the drop
+       if (!map || !Array.isArray(map.monitors)) return void stage.replaceChildren();
+       const width = el.clientWidth || 520;
+-      const mons = map.monitors;
++      const mons = drawnScreens(map.monitors); // muda: as large as they are (shared/realsize.js)
+       if (!mons.length) return void stage.replaceChildren();
+       let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+       for (const m of mons) {
+@@ -43,7 +42,7 @@
+       const bw = x1 - x0 + 2 * pad, bh = y1 - y0 + 2 * pad;
+       const scale = Math.min(width / bw, HEIGHT / bh);
+       // centred in the map
+-      view = { scale, world: map.world || {}, ox: x0 - pad - (width / scale - bw) / 2, oy: y0 - pad - (HEIGHT / scale - bh) / 2 };
++      view = { scale, monitors: map.monitors, mons, world: map.world || {}, ox: x0 - pad - (width / scale - bw) / 2, oy: y0 - pad - (HEIGHT / scale - bh) / 2 };
+       el.style.height = HEIGHT + 'px';
+ 
+       const byDev = new Map();
+@@ -105,7 +104,8 @@
+       }
+       // Our edges where the pointer crosses (map.edges: side, from-to along it, at = the edge's line), and
+       // in red where a computer that isn't connected stops it (map.blocked).
+-      const lines = [...(map.edges || []), ...(map.blocked || []).map((e) => ({ ...e, blocked: true }))];
++      const lines = [...(map.edges || []), ...(map.blocked || []).map((e) => ({ ...e, blocked: true }))]
++        .map((e) => drawnEdge(map.monitors, mons, (m) => m.dev === (e.by || selfId), e)).filter(Boolean);
+       for (const e of lines) {
+         if (!Number.isFinite(e.at)) continue;
+         const line = document.createElement('span');
+@@ -124,6 +124,10 @@
+       if (focused) { const f = nodes.find((n) => n.dataset && n.dataset.dev === focused); if (f) f.focus({ preventScroll: true }); } // arrow keys go on
+     }
+ 
++    function shifted(dev, dx, dy) {
++      return droppedBy(view.monitors, view.mons, (m) => m.dev === dev, { x: dx / view.scale, y: dy / view.scale }) || { x: 0, y: 0 };
++    }
++
+     function onDown(e, dev, g) {
+       if (opts.pick && !opts.move) { // pick mode: a click picks the device, nothing moves
+         if (e.button === 0) { e.preventDefault(); opts.picked = dev; opts.pick(dev); if (lastArgs) draw(...lastArgs); }
+@@ -152,7 +156,8 @@
+         g.classList.remove('dragging');
+         if (ev.type === 'pointerup' && Math.hypot(d.dx, d.dy) >= 3) {
+           const w = view.world[dev];
+-          opts.move(dev, Math.round(w.x + d.dx / view.scale), Math.round(w.y + d.dy / view.scale), Math.round(SNAP_PX / view.scale));
++          const by = shifted(dev, d.dx, d.dy);
++          opts.move(dev, Math.round(w.x + by.x), Math.round(w.y + by.y), 0); // droppedBy lines edges up
+         } else g.style.transform = '';
+         if (lastArgs) draw(...lastArgs); // the old place until the new state comes
+       };
+@@ -168,9 +173,9 @@
+       if (!dir || !view || !view.world[dev]) return;
+       e.preventDefault();
+       const w = view.world[dev];
+-      const step = STEP_PX / view.scale;
++      const by = shifted(dev, dir[0] * STEP_PX, dir[1] * STEP_PX);
+       // snap 0: one step at a time, it only lines up when it gets there
+-      opts.move(dev, Math.round(w.x + dir[0] * step), Math.round(w.y + dir[1] * step), 0);
++      opts.move(dev, Math.round(w.x + by.x), Math.round(w.y + by.y), 0);
+     }
+ 
+     // The card's width changed: draw again at the new size.

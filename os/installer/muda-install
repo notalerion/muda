@@ -3,7 +3,7 @@
 """Puts Muda on the disks, as os/installer/PLAN.md says. No window: ui/ shows what this tells. Only runs as root in the
 live system of the USB, which has the file /run/muda-live.
 
-  muda-install disks                        JSON list of the disks: { name, serial, size, table, text: what is on it in words, windows, free, gaps,
+  muda-install disks                        JSON list of the disks: { name, serial, size, table, text: what is on it in words, windows, free, gaps, how: how it is connected,
                                             whole, beside, second: "" when it can be used that way, else the reason in words, partitions }
   muda-install check PLAN.json              { ok, erased, stays, muda } in sentences, or { ok: false, why }
   muda-install steps FILE                   the advanced way: what a list of steps would do (PLAN.md, advanced.py)
@@ -235,6 +235,13 @@ def outside(node):
     return node["tran"] == "usb" or pluggable(node["name"])
 
 
+def connected(node):
+    """How it hangs on the PC, in words"""
+    if node["tran"] == "usb" or "/usb" in str(pathlib.Path("/sys/class/block", node["name"]).resolve()):
+        return "By USB"
+    return "Plugged in from outside" if outside(node) else {"nvme": "Inside, on the board (NVMe)", "sata": "Inside, by cable (SATA)"}.get(node["tran"], "Inside")
+
+
 def bare(whole):
     """What lies on a disk without partitions, in words"""
     return kind({"type": "", "fs": whole["TYPE"]}) if "TYPE" in whole else "no files that are known" if "PTTYPE" in whole else "something that Muda does not know"
@@ -301,7 +308,7 @@ def read_disk(node):
     whole = probe(path)
     disk["gpt"] = whole.get("PTTYPE") == "gpt"
     disk["empty"] = not whole and blank(path, size)
-    disk["bare"], disk["outside"] = bare(whole), outside(node)
+    disk["bare"], disk["outside"], disk["how"] = bare(whole), outside(node), connected(node)
     disk["_uuids"], disk["_efi"] = {whole["UUID"]} if "UUID" in whole else set(), {}
     kinds = {whole.get("TYPE", "")}
     listed = {}
@@ -351,7 +358,7 @@ def read_disk(node):
 
 def unreadable(node):
     return {"path": node["path"], "name": (node["model"] or "Disk without a name").strip(), "serial": (node["serial"] or node["wwn"] or "").strip(), "size": int(node["size"]),
-            "sector": int(node["log-sec"]), "table": "", "partitions": [], "gaps": [], "windows": False, "gpt": False, "empty": False, "bare": bare({}), "outside": outside(node), "odd": False, "free": 0,
+            "sector": int(node["log-sec"]), "table": "", "partitions": [], "gaps": [], "windows": False, "gpt": False, "empty": False, "bare": bare({}), "outside": outside(node), "how": connected(node), "odd": False, "free": 0,
             "_uuids": set(), "_efi": {}, "_windows": False, "_range": (0, 0), "text": "Nothing that is known",
             "why": "It cannot be read. It is damaged, or its partition table is of a kind that Muda does not know"}
 
@@ -369,8 +376,8 @@ def disks():
             found.append(unreadable(node))
     for disk in found:
         others = [d for d in found if d is not disk]
-        if not disk["why"] and any(d["serial"] == disk["serial"] and d["size"] == disk["size"] for d in others):
-            disk["why"] = "Another disk has the same serial number and size"
+        if not disk["why"] and any(d["serial"] == disk["serial"] for d in others):
+            disk["why"] = "Another disk has the same serial number"
         if not disk["why"] and any(d["_uuids"] & disk["_uuids"] for d in others):
             disk["why"] = "It shares its files with another disk"
         disk["whole"] = disk["why"] or ("It is too small: Muda needs 60 GB" if disk["size"] < SMALLEST else "")
@@ -1053,7 +1060,7 @@ class Install:
         self.write("etc/sudoers.d/10-muda", "%wheel ALL=(ALL:ALL) ALL\n", 0o440)
         links = []
         for place, name in PLACES.items():
-            if os.path.lexists(home / name) or place == "memory":
+            if os.path.lexists(home / name) or place in ("memory", "backups"):
                 continue
             if place in job["places"] or place == "machines":
                 (home / name).symlink_to(f"/data/{place}")

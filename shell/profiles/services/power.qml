@@ -10,6 +10,7 @@ QtObject {
     property bool active: false
     // hardware.qml. A computer with fan modes of its own is set there, both at once
     property var fans: null
+    property var tr: text => text
     readonly property bool ownModes: root.fans?.fans.own === true
 
     readonly property bool hasBattery: root.active ? Power.hasBattery : false
@@ -71,6 +72,11 @@ QtObject {
     readonly property var awakePrograms: Power.awakePrograms
     // Programs with a window, to choose from; read at holdReasons(true)
     readonly property var openPrograms: Power.openPrograms
+
+    readonly property PowerChoices choices: PowerChoices {
+        power: root
+        tr: root.tr
+    }
 
     function shortTime(minutes) {
         if (minutes < 0)

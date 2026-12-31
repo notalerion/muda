@@ -58,6 +58,7 @@ bash_syntax() {
 export -f bash_syntax
 
 places=$(nproc)
+[[ $mode != --release ]] || check 120 names tools/names
 if [[ $mode != --release ]]; then
     check 30 bash-syntax bash -c 'set -e; bash_syntax'
     check 60 hypr lua5.4 tests/hypr/run.lua

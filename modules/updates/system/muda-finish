@@ -6,9 +6,12 @@ may be cut off at any time and run again.
 
   /var/lib/muda/finish.json   what is left, written by os/installer/muda-install; gone when all is done. Any key may be missing:
       { "packages": [], "choices": ["code"], "services": ["x.service"], "groups": [], "chwd": true }
+  /var/lib/muda/finished.json how it ended, for modules/diagnostics/reports.py: { format, t, ok, cause, minutes, missing, restart, boot }.
+                              No names of packages: missing has only kinds of things
   /run/muda/finish.json       how far it is, for the desktop (services/updates.qml): state is waiting, working, done or failed
 """
 
+import contextlib
 import fcntl
 import glob
 import importlib.machinery
@@ -18,10 +21,13 @@ import os
 import re
 import socket
 import sys
+import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 JOB, STATE = Path("/var/lib/muda/finish.json"), Path("/run/muda/finish.json")
+ENDED = JOB.with_name("finished.json")
+KINDS = {"packages": "programs", "choices": "choices", "chwd": "graphics driver", "services": "services", "groups": "groups"}
 LISTS = HERE.parents[2] / "os/packages"
 AGAIN = 75  # muda-finish.service starts this once more after a pause that grows
 
@@ -75,7 +81,7 @@ def packages(job):
         if not gone:
             raise update.trouble(text)
         wanted = [n for n in wanted if n not in gone]
-        job["missing"] = [*job.get("missing", []), *gone]
+        job["missing"] = list(dict.fromkeys([*job.get("missing", []), *gone]))
 
 
 def drivers(job):
@@ -94,7 +100,7 @@ def units(job):
     tell(step="finish", name="", done=0, total=0)
     for unit in job.get("services") or []:
         if update.run("systemctl", "enable", "--now", "--", unit)[0]:
-            job["missing"] = [*job.get("missing", []), unit]
+            job["missing"] = list(dict.fromkeys([*job.get("missing", []), unit]))
 
 
 def groups(job):
@@ -112,6 +118,13 @@ def save(job):
         os.fsync(f.fileno())
 
 
+def ended(job, cause="", restart=False):
+    left = [kind for key, kind in KINDS.items() if job.get(key)]
+    gone = ["services" if re.search(r"\.(?:service|socket|timer|path|target)$", name) else "programs" for name in job.get("missing", [])]
+    update.write(ENDED, {"format": 1, "t": int(time.time()), "ok": not cause, "cause": cause, "minutes": round(job.get("spent", 0) / 60),
+                         "missing": list(dict.fromkeys([*left, *gone])), "restart": restart, "boot": Path("/proc/sys/kernel/random/boot_id").read_text().strip()})
+
+
 def finish():
     job = json.loads(JOB.read_text())
     if not any(job.get(k) for k in ("packages", "choices", "chwd", "services", "groups")):
@@ -122,15 +135,27 @@ def finish():
     if not online():
         return
     tell(state="working", step="start")
+    before, began = job.get("spent", 0), time.monotonic()
     # Each part leaves the list as soon as it is done
-    for part, keys in ((packages, ("packages", "choices")), (drivers, ("chwd",)), (units, ("services",)), (groups, ("groups",))):
-        if any(job.get(k) for k in keys):
-            part(job)
-            for key in keys:
-                job.pop(key, None)
+    try:
+        for part, keys in ((packages, ("packages", "choices")), (drivers, ("chwd",)), (units, ("services",)), (groups, ("groups",))):
+            if any(job.get(k) for k in keys):
+                part(job)
+                for key in keys:
+                    job.pop(key, None)
+                job["spent"] = before + round(time.monotonic() - began)
+                save(job)
+    except Exception as e:
+        job["spent"], cause = before + round(time.monotonic() - began), e.word if isinstance(e, Problem) else "other"
+        with contextlib.suppress(OSError):  # a full disk: what is told is why it stopped, not this
             save(job)
+            if cause not in ("offline", "locked"):
+                ended(job, cause)
+        raise
     restart = bool(job.get("restart")) or not Path("/usr/lib/modules", os.uname().release).is_dir()
     tell(state="done", step="", name="", missing=job.get("missing", []), restart=restart)
+    with contextlib.suppress(OSError):
+        ended(job, restart=restart)
     JOB.unlink()
 
 

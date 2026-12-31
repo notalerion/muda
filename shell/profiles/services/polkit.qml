@@ -243,9 +243,9 @@ Scope {
     onActiveChanged: root.told = ""
 
     readonly property string error: {
-        if (!active)
+        const f = root.flow;
+        if (!f)
             return "";
-        const f = root.polkitAgent.flow;
         if (f.supplementaryIsError && f.supplementaryMessage)
             return String(f.supplementaryMessage);
         if (root.told !== "")

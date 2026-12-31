@@ -39,6 +39,10 @@ Item {
         font.pixelSize: 12
         renderType: Text.NativeRendering
         onActiveFocusChanged: if (!activeFocus) cursorPosition = 0
+
+        HoverHandler {
+            cursorShape: Qt.IBeamCursor
+        }
     }
 
     TextMetrics {

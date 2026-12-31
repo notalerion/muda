@@ -37,6 +37,7 @@ RUN, KEPT = Path("/run/muda-update"), Path("/var/lib/muda-update")
 STATUS, POINTS, LOG = RUN / "status.json", KEPT / "points.json", Path("/var/log/muda-update.log")
 CUT = KEPT / "cut.json"  # what an installation that was cut off had touched, until it is whole again
 MENDED = KEPT / "mended"  # its time is when that last was so: the desktop then tries everything again (session in bin/muda)
+SEEN = KEPT / "needs.json"  # names of os/packages/muda.txt that this computer has had
 SYNC, LOCK, PACLOG = Path("/var/lib/pacman/sync"), Path("/var/lib/pacman/db.lck"), Path("/var/log/pacman.log")
 TITLE = "Muda: before the update"
 MUDA = Path("/usr/lib/muda/current")  # the copy for root, there on a computer that was installed with Muda
@@ -551,6 +552,10 @@ def held():
     return False
 
 
+def offered(names):
+    return [n for n in names if not run("pacman", "-Si", "--", n)[0]]
+
+
 def mend():
     """An installation that was cut off, by a power cut or the end of its service, leaves the lock of pacman behind, packages whose
     hooks never ran (so /boot may have the kernel of before) and maybe one that is half there: files, but no description.
@@ -573,14 +578,13 @@ def mend():
     elif not CUT.exists():
         return False
     tell(step="start", mending=True)
-    known = lambda names: [n for n in names if not run("pacman", "-Si", "--", n)[0]]
     # Over what is there, but this package alone: pacman began to write it only after it had seen that none of its files
     # belongs to somebody else, so what lies there now is its own. Settings files that were changed stay (.pacnew)
-    if half := known(cut["half"]):
+    if half := offered(cut["half"]):
         over = ("-dd", "--overwrite", "*", "--", *half)
         if pacman("-S", *over)[0]:
             pacman("-Sy", *over)
-    names = known(cut["names"])
+    names = offered(cut["names"])
     code, text = pacman("-Su", "--", *names)
     if code:  # not all of it is in the cache, or the servers have newer ones by now
         code, text, _ = upgrade("--", *names)
@@ -590,6 +594,27 @@ def mend():
     CUT.unlink()
     tell(step="start", name="", done=0, total=0, mending=False)
     return True
+
+
+def complete(env):
+    """What this Muda needs and the one of the installation did not. After the update and apart from it: a package that
+    cannot come never holds back the others. Each name is brought once: what somebody removes later stays away"""
+    needs = MUDA / "os/packages/muda.txt"
+    if not needs.is_file():
+        return
+    seen = set(json.loads(SEEN.read_text())) if SEEN.exists() else set()
+    fresh = {x.strip() for x in needs.read_text().splitlines() if x.strip() and not x.startswith("#")} - seen
+    if not fresh:
+        return
+    absent = set(run("pacman", "-T", "--", *sorted(fresh))[1].split())
+    new = offered(sorted(absent))
+    if new:
+        code, text = pacman("-S", "--needed", "--", *new, env=env)
+        if code:
+            print(f"not installed, the next update tries again: {' '.join(new)}\n{trouble(text).detail}", file=sys.stderr)
+            return
+        tell(changed=True)
+    write(SEEN, sorted(seen | fresh - (absent - set(new))))
 
 
 def install(with_point):
@@ -617,6 +642,7 @@ def install(with_point):
     tell(changed=began or said.get("changed", False))
     if code:
         raise trouble(text)
+    complete(quiet)
 
 
 def undo():

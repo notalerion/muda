@@ -172,10 +172,23 @@ end
 
 -- ── Moving ────────────────────────────────────────────────────
 
+-- Hyprland throws the pointer to the middle of the screen a shown desktop goes to, also with cursor:no_warps:
+-- https://github.com/hyprwm/Hyprland/blob/v0.57.2/src/state/workspace/PlacementController.cpp#L366
+local function keeping_pointer(run)
+    local hand = hl.get_config("cursor.no_warps") and hl.get_cursor_pos()
+    run()
+    local now = hand and hl.get_cursor_pos()
+    if now and (now.x ~= hand.x or now.y ~= hand.y) then
+        hl.dispatch(hl.dsp.cursor.move({ x = hand.x, y = hand.y }))
+    end
+end
+
 local function place(id, mon)
     local ws = hl.get_workspace(tostring(id))
     if ws and ws.monitor and ws.monitor.name ~= mon.name then
-        hl.dispatch(hl.dsp.workspace.move({ workspace = tostring(id), monitor = mon.name }))
+        keeping_pointer(function()
+            hl.dispatch(hl.dsp.workspace.move({ workspace = tostring(id), monitor = mon.name }))
+        end)
     end
 end
 

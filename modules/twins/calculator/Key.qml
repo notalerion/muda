@@ -83,7 +83,7 @@ Rectangle {
         anchors.centerIn: parent
         visible: root.icon !== "" && root.sign === ""
         size: 16
-        name: root.icon
+        name: root.sign === "" ? root.icon : ""
         color: root.ink
     }
 

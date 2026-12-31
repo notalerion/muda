@@ -250,19 +250,24 @@ Singleton {
             dispatch(cmd);
     }
 
+    // Also from the minimized ones, and from those away for the desktop
     function focusWindow(addr: string): void {
         const selector = windowAddress(addr);
         if (selector)
-            extras.message(`eval hl.dispatch(hl.dsp.focus({ window = ${luaString(selector)} }))\nhl.dispatch(hl.dsp.window.alter_zorder({ mode = "top", window = ${luaString(selector)} }))`);
+            extras.message(`eval require("hyprland.minimize").show(${luaString(selector)})`);
     }
 
-    function bringWindow(addr: string, minimized: bool): void {
+    // The one in use is minimized, any other comes to the front
+    function pressWindow(addr: string): void {
         const selector = windowAddress(addr);
-        if (!selector)
-            return;
-        const target = luaString(selector);
-        const come = minimized ? `require("hyprland.minimize").restore(${target})` : `hl.dispatch(hl.dsp.focus({ window = ${target} })) hl.dispatch(hl.dsp.window.alter_zorder({ mode = "top", window = ${target} }))`;
-        extras.message(`eval local still = hl.get_config("cursor.no_warps") hl.config({ cursor = { no_warps = true } }) pcall(function() ${come} end) hl.config({ cursor = { no_warps = still } })`);
+        if (selector)
+            extras.message(`eval require("hyprland.minimize").press(${luaString(selector)})`);
+    }
+
+    function bringWindow(addr: string): void {
+        const selector = windowAddress(addr);
+        if (selector)
+            extras.message(`eval local still = hl.get_config("cursor.no_warps") hl.config({ cursor = { no_warps = true } }) pcall(function() require("hyprland.minimize").show(${luaString(selector)}) end) hl.config({ cursor = { no_warps = still } })`);
     }
 
     function minimizeWindow(addr = ""): void {

@@ -17,13 +17,9 @@ Scope {
 
     property bool open: false
     property bool panelActive: false
-    property bool backdropDue: false
     property bool warmed: false
     property int pendingInitialStep: 1
     property bool pendingHoldAlt: false
-    property var mruStamps: ({})
-    property int mruSeq: 0
-    property string lastActiveAddress: ""
     property string pendingActivateAddr: ""
     property bool pendingActivateMinimized: false
 
@@ -37,38 +33,6 @@ Scope {
     readonly property bool isFocusedScreen: {
         const fm = String(root.services?.wm?.focusedMonitor ?? "");
         return fm === "" || fm === root.screenName;
-    }
-
-    function recordFocusedAddress(addr: string): void {
-        if (addr === "" || addr === root.lastActiveAddress)
-            return;
-        root.lastActiveAddress = addr;
-        root.mruSeq += 1;
-        const next = Object.assign({}, root.mruStamps);
-        next[addr] = root.mruSeq;
-        root.mruStamps = next;
-    }
-
-    function syncActiveToplevel(): void {
-        if (root.open)
-            return;
-        const list = root.services?.wm?.toplevels ?? [];
-        if (Object.keys(root.mruStamps).length > list.length + 8) {
-            const live = ({});
-            for (let i = 0; i < list.length; i++) {
-                const a = String(list[i]?.address ?? "");
-                if (a !== "" && root.mruStamps[a] !== undefined)
-                    live[a] = root.mruStamps[a];
-            }
-            root.mruStamps = live;
-        }
-        for (let i = 0; i < list.length; i++) {
-            const item = list[i];
-            if (item && Boolean(item.activated)) {
-                root.recordFocusedAddress(String(item.address ?? ""));
-                return;
-            }
-        }
     }
 
     function syncTheme(): void {
@@ -88,8 +52,6 @@ Scope {
     }
 
     function commitAndActivate(addr: string, isMinimized: bool): void {
-        if (addr !== "")
-            root.recordFocusedAddress(addr);
         root.pendingActivateAddr = addr;
         root.pendingActivateMinimized = isMinimized;
         root.open = false;
@@ -114,10 +76,7 @@ Scope {
             root.panelActive = false;
     }
 
-    Component.onCompleted: {
-        syncTheme();
-        syncActiveToplevel();
-    }
+    Component.onCompleted: syncTheme()
     onTokensChanged: syncTheme()
 
     onCommittedChanged: {
@@ -136,14 +95,6 @@ Scope {
         showing: root.panelActive
         onBuild: root.warmed = true
         onRelease: root.warmed = false
-    }
-
-    Connections {
-        target: root.services?.wm ?? null
-
-        function onToplevelsChanged(): void {
-            root.syncActiveToplevel();
-        }
     }
 
     Connections {
@@ -200,26 +151,30 @@ Scope {
                 const delta = topic === "altTab.prev" ? -1 : 1;
                 const holdAlt = Boolean(payload?.holdAlt);
                 if (root.open) {
-                    const view = (cardLoader.item as CardWindow)?.loadedView;
-                    if (view)
-                        view.stepSelection(delta, holdAlt);
+                    root.services.switcher.step(delta, holdAlt);
                 } else if ((screenName !== "" || root.isFocusedScreen) && !root.anyScreenHasAltTabOpen()) {
                     root.pendingInitialStep = delta;
                     root.pendingHoldAlt = holdAlt;
                     root.bus.open("altTab", root.screenName);
                 }
             } else if (topic === "altTab.commit") {
-                if (!root.open)
-                    return;
-                const view = (cardLoader.item as CardWindow)?.loadedView;
-                if (view)
-                    view.commitSelection();
-                else
-                    root.closeSlot();
+                if (root.open)
+                    root.services.switcher.commit();
             } else if (topic === "altTab.cancel") {
                 if (root.open)
                     root.closeSlot();
             }
+        }
+    }
+
+    Connections {
+        target: root.open ? root.services?.switcher ?? null : null
+
+        function onPicked(address: string, minimized: bool): void {
+            root.commitAndActivate(address, minimized);
+        }
+        function onDismissed(): void {
+            root.closeSlot();
         }
     }
 
@@ -254,18 +209,15 @@ Scope {
         }
     }
 
-    // What catches the clicks beside the panel is a window as large as the screen: made after the way in, not during it
-    onPanelActiveChanged: root.backdropDue = false
+    Backdrop {
+        readonly property CardWindow card: cardLoader.item as CardWindow
 
-    Timer {
-        interval: 300
-        running: root.panelActive
-        onTriggered: root.backdropDue = root.panelActive
-    }
-
-    Loader {
-        active: root.committed && root.panelActive && root.backdropDue
-        sourceComponent: BackdropWindow {}
+        screen: root.screen
+        bus: root.bus
+        slot: "altTab"
+        open: root.committed && root.open && root.panelActive
+        panel: Qt.rect(Math.round((area.width - (card?.width ?? 0)) / 2), Math.round((area.height - (card?.height ?? 0)) / 2), card?.width ?? 0, card?.height ?? 0)
+        onPressed: root.closeSlot()
     }
 
     Loader {
@@ -274,51 +226,6 @@ Scope {
         asynchronous: !root.panelActive
         active: root.committed && (root.warmed || root.panelActive)
         sourceComponent: CardWindow {}
-    }
-
-    // qmllint disable uncreatable-type
-    component BackdropWindow: PanelWindow {
-        // qmllint enable uncreatable-type
-        id: backdropWin
-
-        readonly property int cardW: (cardLoader.item as CardWindow)?.width ?? 0
-        readonly property int cardH: (cardLoader.item as CardWindow)?.height ?? 0
-
-        screen: root.screen
-        visible: root.committed && root.panelActive
-        color: "transparent"
-        exclusiveZone: 0
-
-        // Not where the panel is: which of the two windows lies on top is up to the compositor
-        mask: Region {
-            width: backdropWin.width
-            height: backdropWin.height
-
-            Region {
-                x: Math.round((backdropWin.width - backdropWin.cardW) / 2)
-                y: Math.round((backdropWin.height - backdropWin.cardH) / 2)
-                width: backdropWin.cardW
-                height: backdropWin.cardH
-                intersection: Intersection.Subtract
-            }
-        }
-
-        anchors {
-            top: true
-            bottom: true
-            left: true
-            right: true
-        }
-
-        WlrLayershell.namespace: "muda-proto-altTab-backdrop-windows"
-        WlrLayershell.layer: WlrLayer.Overlay
-        WlrLayershell.exclusionMode: ExclusionMode.Normal
-        WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
-
-        MouseArea {
-            anchors.fill: parent
-            onClicked: root.closeSlot()
-        }
     }
 
     // qmllint disable uncreatable-type
@@ -352,9 +259,7 @@ Scope {
             availableHeight: root.screen ? root.screen.height : 1032
             initialStep: root.pendingInitialStep
             initialAltHeld: root.pendingHoldAlt
-            mruStamps: root.mruStamps
 
-            onCommitWindowRequested: (addr, isMin) => root.commitAndActivate(addr, isMin)
             onCloseRequested: root.closeSlot()
             onClosed: {
                 if (!root.open)

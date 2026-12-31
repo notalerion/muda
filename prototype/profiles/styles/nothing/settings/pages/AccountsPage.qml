@@ -399,7 +399,7 @@ Column {
                     }
                     Line {
                         kit: root.kit
-                        visible: !person.modelData.admin && root.accounts.draft?.name !== person.modelData.name
+                        visible: root.accounts.limitsOffered(person.modelData) && root.accounts.draft?.name !== person.modelData.name
                         title: root.tr("Time limits and programs")
                         value: root.accounts.limited(person.modelData) ? root.tr("On") : ""
                         actions: [{ text: root.tr("Choose"), run: () => root.accounts.editLimits(person.modelData) }]
@@ -432,6 +432,7 @@ Column {
         }
         Toggle {
             kit: root.kit
+            visible: Boolean(root.accounts?.guestOffered)
             enabled: root.can && root.accounts.special.can
             title: root.tr("Guest account")
             sub: root.accounts?.special.why ? root.tr(root.accounts.special.why) : root.tr("Signs in without a password. Files and settings are forgotten at sign-out")

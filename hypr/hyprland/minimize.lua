@@ -832,6 +832,32 @@ local function close_at_cursor(bar_height)
     return true
 end
 
+--- Brings a window to the front from wherever it is: minimized, away for the desktop, or behind others
+local function show(target)
+    local win = resolve_window_and_key(target)
+    if not win then
+        return false
+    end
+    if on_minimized_ws(win) then
+        return restore(win)
+    end
+    require("hyprland.floating").unpark(win)
+    hl.dispatch(hl.dsp.focus({ window = win }))
+    hl.dispatch(hl.dsp.window.alter_zorder({ mode = "top", window = win }))
+    return true
+end
+
+--- A press on the program in the taskbar: the window in use goes, any other comes. Decided here and not in the
+--- shell, which hears of a change later than the second of two quick presses
+local function press(target)
+    local win, key = resolve_window_and_key(target)
+    local active = hl.get_active_window and hl.get_active_window() or nil
+    if win and active and window_key(active) == key and not (win.workspace and win.workspace.special) then
+        return minimize(win)
+    end
+    return show(win)
+end
+
 -- Recover persisted state (survives config reloads).
 load_state()
 
@@ -844,6 +870,32 @@ hl.on("window.minimize", function(win, on)
         restore(win)
     elseif on then
         minimize(win)
+    end
+end)
+
+local function hidden_room_in_sight(win)
+    local name = win and win.workspace and win.workspace.name or nil
+    local open = win and win.monitor and win.monitor.active_special_workspace or nil
+    local hidden = name == SPECIAL_WS or name == "special:muda-desktop"
+    return hidden and open and open.name == name and name or nil
+end
+
+local answering = false
+local function answer_program_that_asks()
+    answering = false
+    local win = hl.get_active_window()
+    local room = hidden_room_in_sight(win)
+    if room then
+        hl.dispatch(hl.dsp.workspace.toggle_special((room:gsub("^special:", ""))))
+        show(win)
+    end
+end
+
+hl.on("window.active", function(win)
+    local name = win and win.workspace and win.workspace.name or nil
+    if not in_transition and not answering and hl.timer and (name == SPECIAL_WS or name == "special:muda-desktop") then
+        answering = true
+        hl.timer(answer_program_that_asks, { timeout = 1, type = "oneshot" })
     end
 end)
 
@@ -868,6 +920,8 @@ return {
     minimize           = minimize,
     restore            = restore,
     restore_last       = restore_last,
+    show               = show,
+    press              = press,
     is_minimized       = is_minimized,
     window_at_cursor   = window_at_cursor,
     minimize_at_cursor = minimize_at_cursor,

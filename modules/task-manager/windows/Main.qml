@@ -9,6 +9,7 @@ FocusScope {
     id: main
 
     property var monitor: null
+    readonly property string programIcon: Qt.resolvedUrl("icons/program.svg")
     property var win: null
     property bool dark: true
     property string accent: ""
@@ -89,8 +90,16 @@ FocusScope {
 
         MouseArea {
             anchors.fill: parent
-            onPressed: main.win.startSystemMove()
             onDoubleClicked: main.fill()
+
+            DragHandler {
+                target: null
+                dragThreshold: 4
+                onActiveChanged: {
+                    if (active)
+                        main.win.startSystemMove();
+                }
+            }
         }
 
         Image {

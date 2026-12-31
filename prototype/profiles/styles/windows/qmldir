@@ -12,6 +12,7 @@ AcrylicRectangle 1.0 AcrylicRectangle.qml
 AirplaneToggle 1.0 toggles/AirplaneToggle.qml
 AudioToggle 1.0 toggles/AudioToggle.qml
 BluetoothToggle 1.0 toggles/BluetoothToggle.qml
+Backdrop 1.0 Backdrop.qml
 BodyRectangle 1.0 BodyRectangle.qml
 CalendarView 1.0 CalendarView.qml
 Circle 1.0 Circle.qml
@@ -56,17 +57,15 @@ WBorderedButton 1.0 WBorderedButton.qml
 WBorderlessButton 1.0 WBorderlessButton.qml
 WButton 1.0 WButton.qml
 WChoiceButton 1.0 WChoiceButton.qml
-WContextMenu 1.0 WContextMenu.qml
 WeekRow 1.0 WeekRow.qml
 WFadeLoader 1.0 WFadeLoader.qml
 WIndeterminateProgressBar 1.0 WIndeterminateProgressBar.qml
 WListView 1.0 WListView.qml
 WMenu 1.0 WMenu.qml
-WMenuFlyout 1.0 WMenuFlyout.qml
 WMenuItem 1.0 WMenuItem.qml
 WMenuSeparator 1.0 WMenuSeparator.qml
 WMouseAreaButton 1.0 WMouseAreaButton.qml
-WNotificationDismissAnim 1.0 WNotificationDismissAnim.qml
+WNotificationList 1.0 WNotificationList.qml
 WPane 1.0 WPane.qml
 WPanelIconButton 1.0 WPanelIconButton.qml
 WPanelPageColumn 1.0 WPanelPageColumn.qml

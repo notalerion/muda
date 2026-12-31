@@ -9,6 +9,7 @@ import Caelestia.Scheme
 import qs.components.controls
 import qs.modules.nexus
 import qs.modules.nexus.common
+import qs.pieces
 
 // Standard Nexus settings page for Shared Desk (docs/tasks/57-shared-desk.md).
 // Uses only core Nexus controls + SettingsKit tokens so it takes the active style
@@ -21,8 +22,7 @@ PageBase {
 
     readonly property var desk: SharedDesk
     readonly property bool twin: desk.twin
-    property string draggingFp: ""
-    property string hoverEdge: ""
+    readonly property var gone: root.twin && root.desk.deskEnabled ? root.desk.peers.filter(p => !p.connected) : []
 
     readonly property list<MenuItem> programItems: [
         MenuItem {
@@ -65,25 +65,9 @@ PageBase {
         ? SettingsKit.colorValue("cardBorderColor", Colours.palette.outlineVariant)
         : Colours.palette.outlineVariant
 
-    function edgeLabel(side: string): string {
-        if (side === "left")
-            return Tr.tr("Left");
-        if (side === "right")
-            return Tr.tr("Right");
-        if (side === "top")
-            return Tr.tr("Top");
-        return Tr.tr("Bottom");
-    }
-
     function roleLabel(r: string): string {
         const idx = roleValues.indexOf(r);
         return idx >= 0 ? roleItems[idx].text : roleItems[0].text;
-    }
-
-    function nearestEdge(dx: real, dy: real): string {
-        if (Math.abs(dx) >= Math.abs(dy))
-            return dx < 0 ? "left" : "right";
-        return dy < 0 ? "top" : "bottom";
     }
 
     Component.onCompleted: root.desk.hold(true)
@@ -100,212 +84,115 @@ PageBase {
             first: true
         }
 
-        // Visual drag-to-arrange desk layout canvas
+        NoteText {
+            text: [Tr.tr("Drag a computer to where it stands. The pointer goes over where screens touch, at the lit edges."), Tr.tr("No computer is the main one: whichever mouse you move goes over the edge to the other.")].join("\n")
+        }
+
         ConnectedRect {
             useKitChrome: true
             first: true
             last: true
             Layout.fillWidth: true
-            implicitHeight: 240
+            implicitHeight: 300
 
-            Item {
-                id: deskCanvas
+            DeskMap {
+                id: map
+
+                readonly property real cardRadius: SettingsKit.active ? SettingsKit.numberValue("cardRadius", 8) : 12
 
                 anchors.fill: parent
-                anchors.margins: 12
+                computers: root.desk.computers
+                ways: root.desk.ways
+                movable: !root.twin || root.desk.deskEnabled
+                ink: root.fgColor
+                soft: root.subfgColor
+                face: SettingsKit.active ? SettingsKit.colorValue("inputBg", root.tileBg) : root.tileBg
+                faceLit: Qt.tint(map.face, Qt.alpha(root.fgColor, 0.08))
+                line: root.tileBorder
+                accent: root.accentColor
+                myFace: SettingsKit.active ? root.fgColor : Colours.palette.primaryContainer
+                myInk: SettingsKit.active ? SettingsKit.colorValue("ink", Colours.palette.surface) : Colours.palette.onPrimaryContainer
+                radius: Math.min(12, map.cardRadius)
+                family: SettingsKit.active ? SettingsKit.kit.fontFamily : Tokens.font.body.small.family
+                hereText: Tr.tr("This computer")
+                onText: Tr.tr("Connected")
+                offText: Tr.tr("Not connected")
+                onMoved: (id, x, y) => root.desk.moveComputer(id, x, y)
+            }
 
-                readonly property real cx: width / 2
-                readonly property real cy: height / 2
-                readonly property int tileW: 112
-                readonly property int tileH: 64
+            Text {
+                visible: text !== ""
+                anchors.horizontalCenter: parent.horizontalCenter
+                y: root.desk.computers.length > 0 ? parent.height - 30 : (parent.height - height) / 2
+                text: root.desk.computers.length > 1 ? "" : root.twin && !root.desk.deskEnabled ? Tr.tr("Turn on shared desk to arrange your computers") : root.desk.computers.length === 1 ? Tr.tr("No other computers yet") : root.desk.old ? "" : Tr.tr("Waiting for TwinDesk")
+                color: root.subfgColor
+                font.family: map.family
+                font.pixelSize: 13
+            }
+        }
 
-                function slotPos(side: string): var {
-                    const pad = 14;
-                    if (side === "left")
-                        return { x: Math.max(8, cx - tileW * 1.5 - pad), y: cy - tileH / 2 };
-                    if (side === "right")
-                        return { x: Math.min(width - tileW - 8, cx + tileW * 0.5 + pad), y: cy - tileH / 2 };
-                    if (side === "top")
-                        return { x: cx - tileW / 2, y: Math.max(8, cy - tileH * 1.5 - pad) };
-                    return { x: cx - tileW / 2, y: Math.min(height - tileH - 8, cy + tileH * 0.5 + pad) };
-                }
+        Repeater {
+            model: root.gone
 
-                // Subtle edge drop zones shown while dragging a paired computer
-                Repeater {
-                    model: ["left", "right", "top", "bottom"]
+            ConfirmRow {
+                id: goneRow
 
-                    delegate: Rectangle {
-                        id: dropZone
+                required property var modelData
 
-                        required property string modelData
-                        readonly property var pos: deskCanvas.slotPos(dropZone.modelData)
-
-                        x: pos.x
-                        y: pos.y
-                        width: deskCanvas.tileW
-                        height: deskCanvas.tileH
-                        radius: 8
-                        visible: root.draggingFp !== ""
-                        color: root.hoverEdge === dropZone.modelData ? Qt.alpha(root.accentColor, 0.18) : "transparent"
-                        border.width: root.hoverEdge === dropZone.modelData ? 2 : 1
-                        border.color: root.hoverEdge === dropZone.modelData ? root.accentColor : root.tileBorder
-
-                        Text {
-                            anchors.centerIn: parent
-                            text: root.edgeLabel(dropZone.modelData)
-                            color: root.subfgColor
-                            font.pixelSize: 11
-                        }
-                    }
-                }
-
-                // Center tile: This computer
-                Rectangle {
-                    id: localTile
-
-                    x: Math.round(deskCanvas.cx - width / 2)
-                    y: Math.round(deskCanvas.cy - height / 2)
-                    width: deskCanvas.tileW
-                    height: deskCanvas.tileH
-                    radius: 8
-                    color: Qt.alpha(root.accentColor, 0.16)
-                    border.width: 2
-                    border.color: root.accentColor
-
-                    Column {
-                        anchors.centerIn: parent
-                        width: parent.width - 10
-                        spacing: 2
-
-                        Text {
-                            width: parent.width
-                            horizontalAlignment: Text.AlignHCenter
-                            elide: Text.ElideRight
-                            text: Tr.tr("This computer")
-                            color: root.fgColor
-                            font.pixelSize: 12
-                            font.weight: Font.DemiBold
-                        }
-
-                        Text {
-                            width: parent.width
-                            horizontalAlignment: Text.AlignHCenter
-                            elide: Text.ElideRight
-                            text: root.twin ? (root.desk.deskEnabled ? Tr.tr("On") : Tr.tr("Off")) : root.roleLabel(root.desk.role)
-                            color: root.subfgColor
-                            font.pixelSize: 10
-                        }
-                    }
-                }
-
-                // Draggable paired peer tiles
-                Repeater {
-                    model: root.desk.peers
-
-                    delegate: Rectangle {
-                        id: peerTile
-
-                        required property var modelData
-                        readonly property string fp: String(peerTile.modelData?.fingerprint ?? "")
-                        readonly property string side: String(peerTile.modelData?.position ?? "right")
-                        readonly property string labelText: String(peerTile.modelData?.label || peerTile.fp.slice(0, 11))
-                        readonly property var restPos: deskCanvas.slotPos(peerTile.side)
-
-                        x: restPos.x
-                        y: restPos.y
-                        width: deskCanvas.tileW
-                        height: deskCanvas.tileH
-                        radius: 8
-                        z: dragArea.drag.active ? 10 : 2
-                        color: root.tileBg
-                        border.width: dragArea.drag.active ? 2 : 1
-                        border.color: dragArea.drag.active ? root.accentColor : root.tileBorder
-
-                        Column {
-                            anchors.centerIn: parent
-                            width: parent.width - 12
-                            spacing: 2
-
-                            Text {
-                                width: parent.width
-                                horizontalAlignment: Text.AlignHCenter
-                                elide: Text.ElideRight
-                                text: peerTile.labelText
-                                color: root.fgColor
-                                font.pixelSize: 12
-                                font.weight: Font.Medium
-                            }
-
-                            Text {
-                                width: parent.width
-                                horizontalAlignment: Text.AlignHCenter
-                                elide: Text.ElideRight
-                                text: !root.twin ? root.edgeLabel(peerTile.side) : peerTile.modelData.connected ? Tr.tr("Connected") : Tr.tr("Not connected")
-                                color: root.subfgColor
-                                font.pixelSize: 10
-                            }
-                        }
-
-                        MouseArea {
-                            id: dragArea
-
-                            anchors.fill: parent
-                            enabled: !root.twin || root.desk.deskEnabled
-                            cursorShape: drag.active ? Qt.ClosedHandCursor : Qt.OpenHandCursor
-                            drag.target: peerTile
-                            drag.minimumX: 4
-                            drag.maximumX: deskCanvas.width - peerTile.width - 4
-                            drag.minimumY: 4
-                            drag.maximumY: deskCanvas.height - peerTile.height - 4
-
-                            onPressed: {
-                                root.draggingFp = peerTile.fp;
-                                root.hoverEdge = peerTile.side;
-                            }
-
-                            onPositionChanged: {
-                                if (!drag.active)
-                                    return;
-                                const dx = (peerTile.x + peerTile.width / 2) - deskCanvas.cx;
-                                const dy = (peerTile.y + peerTile.height / 2) - deskCanvas.cy;
-                                root.hoverEdge = root.nearestEdge(dx, dy);
-                            }
-
-                            onReleased: {
-                                const targetSide = root.hoverEdge || peerTile.side;
-                                root.draggingFp = "";
-                                root.hoverEdge = "";
-                                if (targetSide !== peerTile.side)
-                                    root.desk.movePeer(peerTile.fp, targetSide);
-                                else {
-                                    peerTile.x = peerTile.restPos.x;
-                                    peerTile.y = peerTile.restPos.y;
-                                }
-                            }
-                        }
-                    }
-                }
-
-                Text {
-                    visible: root.desk.peers.length === 0
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    anchors.bottom: parent.bottom
-                    text: root.twin ? Tr.tr("Pair a computer or a phone, then drag it to its place") : Tr.tr("Add a paired computer to drag and arrange its edge")
-                    color: root.subfgColor
-                    font.pixelSize: 11
-                }
+                first: true
+                last: true
+                Layout.topMargin: Tokens.spacing.small
+                action: Tr.tr("Remove %1").arg(goneRow.modelData.label)
+                question: Tr.tr("Press again to remove %1").arg(goneRow.modelData.label)
+                subtext: Tr.tr("Not connected. To use it here again, both computers have to be connected anew")
+                disabled: root.desk.busy
+                onConfirmed: root.desk.removeComputer(goneRow.modelData.fingerprint)
             }
         }
 
         RowButton {
-            visible: root.twin && (!root.desk.built || root.desk.building)
+            visible: root.twin && (!root.desk.built || root.desk.old || root.desk.building)
             first: true
             last: true
             Layout.topMargin: Tokens.spacing.small
             icon: "build"
-            text: root.desk.building ? Tr.tr("Building TwinDesk. Click to cancel") : Tr.tr("Build TwinDesk")
-            subtext: root.desk.building ? root.desk.buildStep : Tr.tr("It is not built yet: downloads about 118 MB from github.com and npmjs.org, compiles it and turns the shared desk on")
+            text: root.desk.building ? Tr.tr("Building TwinDesk. Click to cancel") : root.desk.old ? Tr.tr("Build TwinDesk again") : Tr.tr("Build TwinDesk")
+            subtext: root.desk.building ? root.desk.buildStep : root.desk.old ? Tr.tr("Needed once: until then your computers cannot be arranged here") : Tr.tr("It is not built yet: downloads about 118 MB from github.com and npmjs.org, compiles it and turns the shared desk on")
             onClicked: root.desk.building ? root.desk.stopBuild() : root.desk.build()
+        }
+
+        RowButton {
+            visible: root.twin && root.desk.deskEnabled && !root.desk.access
+            first: true
+            last: true
+            Layout.topMargin: Tokens.spacing.small
+            icon: "keyboard"
+            text: Tr.tr("Allow mouse and keyboard")
+            subtext: Tr.tr("Asks for your password. Only the helper of TwinDesk gets this right, not your whole account")
+            disabled: root.desk.busy
+            onClicked: root.desk.giveAccess()
+        }
+
+        RowButton {
+            visible: root.twin && root.desk.deskEnabled && root.desk.canOpenWall
+            first: true
+            last: true
+            Layout.topMargin: Tokens.spacing.small
+            icon: "shield"
+            text: Tr.tr("Let your computers in")
+            subtext: root.desk.wallText
+            disabled: root.desk.busy
+            onClicked: root.desk.fitWall()
+        }
+
+        Text {
+            visible: root.twin && root.desk.deskEnabled && root.desk.wallText !== "" && !root.desk.canOpenWall
+            Layout.fillWidth: true
+            Layout.topMargin: Tokens.spacing.small
+            text: root.desk.wallText
+            color: root.subfgColor
+            wrapMode: Text.Wrap
+            font.pixelSize: 13
         }
 
         // What TwinDesk does not let others do from outside happens in its own window
@@ -362,7 +249,7 @@ PageBase {
         ToggleRow {
             last: !root.twin
             text: root.twin ? Tr.tr("Share files") : Tr.tr("Share copied files")
-            subtext: root.twin ? Tr.tr("Ctrl+Alt+C copies files, Ctrl+Alt+V pastes them on the other computer; they never replace or open anything") : Tr.tr("Off by default; every copied file is sent at once (max 20 files within the total limit), saved in one folder, never overwritten or opened")
+            subtext: root.twin ? Tr.tr("Drag a file against the edge and keep pushing, or copy it with Ctrl+Alt+C and paste it there with Ctrl+Alt+V. It lands in the open folder or on the desktop under the pointer, else in Downloads; a folder inside a window cannot be aimed at. Nothing is replaced or opened") : Tr.tr("Off by default; every copied file is sent at once (max 20 files within the total limit), saved in one folder, never overwritten or opened")
             checked: root.desk.filesEnabled
             onToggled: root.desk.setSetting("files", checked)
         }

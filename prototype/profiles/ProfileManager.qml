@@ -10,7 +10,7 @@ Scope {
     property var engineHosts: ({})
 
     readonly property int switchTimeoutMs: 2000
-    readonly property var allowedProfileKeys: ["name", "extends", "mode", "tokens", "slots"]
+    readonly property var allowedProfileKeys: ["name", "extends", "mode", "tokens", "look", "slots"]
     readonly property var allowedSlotKeys: ["impl", "tokens"]
     readonly property var allowedSlotMetaKeys: ["scope", "mustMap", "engineHosted"]
 

@@ -1,10 +1,12 @@
 import QtQuick
+import Quickshell
 import Quickshell.Io
 
 QtObject {
     id: root
 
     property string activeProfile: ""
+    property var widgets: null
     property string _trackedProfileKey: "default"
     property bool _internalWrite: false
 
@@ -103,6 +105,28 @@ QtObject {
             || String(e.relativePath ?? "").toLowerCase().includes(q)
             || String(e.category ?? "").toLowerCase().includes(q)
         );
+    }
+
+    readonly property Component choice: Component {
+        WallpaperChoice {
+            wallpaper: root
+        }
+    }
+    readonly property var groups: [...new Set(root.entries.map(e => e.category).filter(c => Boolean(c)))]
+
+    function find(query, group, shape) {
+        return root.search(query).filter(e => (group === "" || e.category === group) && (shape === "" || e.orientation === shape));
+    }
+
+    function wearEverywhere(path) {
+        for (const s of Quickshell.screens.filter(s => root.hasScreenOverride(s.name)))
+            root.clearScreen(s.name, false);
+        root.setWallpaper(path, "", true);
+    }
+
+    function adjust() {
+        if (root.widgets?.engine)
+            root.widgets.engine.adjusting = true;
     }
 
     function setWallpaper(path, screenName, doCommit) {

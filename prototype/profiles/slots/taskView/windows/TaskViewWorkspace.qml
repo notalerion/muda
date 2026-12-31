@@ -137,6 +137,10 @@ WMouseAreaButton {
                     height: 2
                     color: Looks.colors.accent
                 }
+
+                HoverHandler {
+                    cursorShape: Qt.IBeamCursor
+                }
             }
 
             CloseButton {

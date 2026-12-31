@@ -48,7 +48,7 @@ FooterRectangle {
     }
 
     // Tall enough for every group; the centre limits it to the room there is
-    readonly property real wantedHeight: headerRow.implicitHeight + groupList.contentHeight + contentLayout.spacing + 16
+    readonly property real wantedHeight: headerRow.implicitHeight + groupList.shownHeight + contentLayout.spacing + 16
 
     implicitHeight: 230
 
@@ -96,7 +96,7 @@ FooterRectangle {
             }
         }
 
-        WListView {
+        WNotificationList {
             id: groupList
 
             Layout.fillWidth: true

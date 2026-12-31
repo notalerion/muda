@@ -18,23 +18,23 @@ FocusScope {
     readonly property color accentColor: look.accentColor
     readonly property color accentInk: look.accentInk
     readonly property color base: look.base
-    readonly property color content: dark ? "#191919" : "#ffffff"
-    readonly property color strip: dark ? "#272727" : "#ffffff"
-    readonly property color card: dark ? "#2b2b2b" : "#fbfbfb"
+    readonly property color content: look.sheet
+    readonly property color strip: look.content
+    readonly property color card: look.card
     readonly property color cardStroke: dark ? "#1affffff" : "#0f000000"
-    readonly property color line: dark ? "#303030" : "#e9e9e9"
+    readonly property color line: Qt.alpha(look.text, 0.1)
     readonly property color text: look.text
     readonly property color dim: look.dim
     readonly property color off: look.off
     readonly property color hover: look.hover
     readonly property color pressed: look.pressed
-    readonly property color selection: dark ? "#2f3b46" : "#dfe8f5"
+    readonly property color selection: Qt.tint(look.content, Qt.alpha(look.accentColor, 0.14))
     readonly property color menu: look.menu
     readonly property color stroke: look.stroke
     readonly property color strokeStrong: dark ? "#9a9a9a" : "#868686"
     readonly property color control: look.control
-    readonly property color controlHover: dark ? "#333333" : "#f5f5f5"
-    readonly property color controlStroke: dark ? "#3a3a3a" : "#dddddd"
+    readonly property color controlHover: Qt.tint(look.control, Qt.alpha(look.text, 0.03))
+    readonly property color controlStroke: look.cardLine
     // System colours of WinUI: critical, caution, success
     readonly property color bad: look.bad
     readonly property color badBack: dark ? "#442726" : "#fde7e9"
@@ -221,8 +221,16 @@ FocusScope {
 
         MouseArea {
             anchors.fill: parent
-            onPressed: root.win.startSystemMove()
             onDoubleClicked: root.fill()
+
+            DragHandler {
+                target: null
+                dragThreshold: 4
+                onActiveChanged: {
+                    if (active)
+                        root.win.startSystemMove();
+                }
+            }
         }
 
         Image {

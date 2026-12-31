@@ -53,6 +53,7 @@ jobs:
         run: |
           git remote set-url origin "https://github.com/$GITHUB_REPOSITORY.git"
           version=$(os/iso/release number "$WANTED")
+          [[ $GITHUB_REF_NAME == ci || $(<version) == "$version" ]] || { echo "the file version says $(<version), not $version: installed computers go by it"; exit 1; }
           echo "version=$version" >>"$GITHUB_OUTPUT"
           echo "Muda $version from ${GITHUB_SHA:0:10}" | tee -a "$GITHUB_STEP_SUMMARY"
 

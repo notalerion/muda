@@ -2,7 +2,7 @@
 A Qt style on top of Breeze, loaded only by the `launch` and `open` of `modules/files`. Three keys: `muda-explorer` (windows, all below),
 `muda-files` (nothing: This PC, names, menu and toolbars) and `muda-plain` (default: only This PC and names, in the user's own Dolphin). Dolphin itself is not patched; classes are found by name, and a part that is not found is left as Dolphin has it. Without this file the module falls back to Breeze and `dolphin.qss`.
 
-- Tabs on top (a second bar that mirrors Dolphin's, which is hidden), "+" opens Home
+- Title row, measured on Explorer at 100 %: 40 px, tabs of 240 x 32 that stand on the row below (a second bar that mirrors Dolphin's, which is hidden), "+" opens Home, a free part to move the window, the three buttons of 46 x 30. The window says over Wayland that it draws its own frame, so hyprbars leaves it alone, and all of it works without any plugin of Hyprland
 - Search box in the address row; Enter hands the words to Dolphin's own search
 - Left pane: Home, Dolphin's Places, below them This PC with a tree that marks the open folder
 - Home (`recentlyused:/files`): Quick access tiles above Dolphin's list of recent files

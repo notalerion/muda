@@ -22,7 +22,8 @@ diagnostics.json (https; "" sends nowhere). `inbox` fetches what others sent to 
 STATE/muda/diagnostics/2026-12-30.jsonl   one record in each line, `k` says what it is:
   sample                       t, version, style, shell and hyprland: { mem: MB (Pss), cpu: % of one core since the sample before }
   start                        t, version, ready: seconds from start to ready
-  qml crash safe gpu module    id, first, last, n, version, what, where, detail, and context: the style, what was open and the last
+  qml crash safe gpu module config
+  update unit programs slow    id, first, last, n, version, what, where, detail, and context: the style, what was open and the last
                                things done in the shell before it, by name (services/diagnostics.qml writes them to TRAIL)
 STATE/muda/feedback/ID.json    { format, id, state: kept or sent, made, sent, kind, body }; body is what is sent, word for word
 A new source of errors is one more function in SOURCES that gives such records.
@@ -63,6 +64,7 @@ DAYS = 30
 BYTES = 20 * 1024 * 1024
 CHUNK = 4 * 1024 * 1024  # a log that floods costs no more than this in one run
 WEEK = 7 * 86400
+SLOW_TIMES = 6
 
 
 def read(path, limit=-1):
@@ -178,7 +180,7 @@ def before(trail, when):
 # --- Where errors come from: each gives records newer than what `state` says, and moves it on ---
 
 LINE = re.compile(r"^(?:(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\S*)?\s*(WARN|ERROR|FATAL|CRITICAL|INFO)\s?([\w.]*): ?(.*)$")
-PLACE = re.compile(r"^(?:QML [^\[:]+ at )?(\S+\.(?:qml|js|mjs))(?:\[|:)(-?\d+)(?::-?\d+)?\]?:? ?(.*)$")
+PLACE = re.compile(r"^(?:QML [^\[:]+ at )?(\S+\.(?:qml|js|mjs|py|lua))(?:\[|:)(-?\d+)(?::-?\d+)?\]?:? ?(.*)$")
 # What these say may name a network, a device or a town
 CLOSED = re.compile(r"(?i)vpn|nmcli|network|near|weather|hotspot|bluetooth")
 
@@ -190,6 +192,12 @@ def moment(text):
         return time.time()
 
 
+def placed(place):
+    """(FILE:LINE as seen from the release, what is said there) of a match of PLACE"""
+    file = re.sub(r"^(?:qs:)?@?(?:/qs/)?|^qrc:/qt/qml/", "", re.sub(rf"^(?:file://)?{re.escape(RELEASES)}[^/]+/", "", place[1]))
+    return f"{scrub(os.path.normpath(file) if '/../' in file else file)}:{place[2].lstrip('-')}", place[3]
+
+
 def shell_line(level, topic, text):
     """(what, where) of a line that is an error of ours, None for what Qt and drivers say among themselves"""
     place = PLACE.match(text)
@@ -197,8 +205,7 @@ def shell_line(level, topic, text):
         return None
     where = ""
     if place:
-        file = re.sub(r"^(?:qs:)?@?(?:/qs/)?|^qrc:/qt/qml/", "", re.sub(rf"^(?:file://)?{re.escape(RELEASES)}[^/]+/", "", place[1]))
-        where, text = f"{scrub(file)}:{place[2].lstrip('-')}", place[3]
+        where, text = placed(place)
     elif CLOSED.search(topic) or CLOSED.match(text):
         text = text.split(":")[0]
     return scrub(text), where
@@ -250,7 +257,7 @@ def shell_logs(state):
             got = shell_line(level, topic, text)
             if not got or not got[0]:
                 continue
-            new = record("qml", moment(when), *got, version=version)
+            new = record("qml", moment(when), *got, version=version) | ({"topic": topic} if topic else {})
             old = found.setdefault(new["id"], new)
             if old is not new:
                 old["n"] += 1
@@ -381,6 +388,38 @@ def updates(state):
     return out
 
 
+def programs(state):
+    """Those of the first start that could not be installed: modules/first-start/programs.py writes the step and the cause, never which"""
+    told = load(STATE / "first-start-failed.json", {})
+    if not isinstance(told.get("t"), int) or told["t"] == state.get("programs"):
+        return []
+    state["programs"] = told["t"]
+    word = lambda name: re.sub(r"[^a-z]", "", str(told.get(name)))
+    return [record("programs", told["t"], word("step"), detail=word("cause"))]
+
+
+def slow(state):
+    """Slow for long: of what was opened and closed in the last half hour at least half, and SLOW_TIMES, had to wait for the shell.
+    services/diagnostics.qml measures only then and writes `late` (ms) to that step of TRAIL. Once a day"""
+    today, now = str(datetime.date.today()), time.time()
+    if state.get("slow") == today:
+        return []
+    steps = [s for s in load(TRAIL, []) if now - 1800 < s["t"] <= now and s["did"].startswith(("opened ", "closed "))]
+    late = [s for s in steps if s.get("late")]
+    if len(late) < SLOW_TIMES or len(late) * 2 < len(steps) or late[-1]["t"] - late[0]["t"] < 120:
+        return []
+    state["slow"] = today
+
+    def ran(path):
+        with contextlib.suppress(OSError):
+            return load(path, {}).get("state") == "working" or path.stat().st_mtime >= late[0]["t"]
+        return False
+
+    beside = next((name for name, path in (("finish", Path("/run/muda/finish.json")), ("update", STATE / "updates" / "run.json")) if ran(path)), "nothing known")
+    middle = sorted(s["late"] for s in late)[len(late) // 2]
+    return [record("slow", late[-1]["t"], "the desktop", detail=f"{middle} ms late, beside it: {beside}", count=len(late))]
+
+
 def units(state):
     """Our own services that ended with a fault"""
     ask = ("list-units", "--state=failed", "--plain", "--no-legend", "--no-pager", "muda-*")
@@ -390,7 +429,19 @@ def units(state):
     return [record("unit", time.time(), name) for name in new]
 
 
-SOURCES = [shell_logs, crashes, gpu, safe_mode, modules, updates, units]
+def compositor(state):
+    """What Hyprland says against its configuration, ours and that of the user"""
+    if not os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"):
+        return []
+    said = [line.strip() for line in run("hyprctl", "configerrors").splitlines() if line.strip()]
+    marks = [hashlib.sha1(line.encode()).hexdigest()[:10] for line in said]
+    known, state["config"] = state.get("config", []), marks
+    fresh = [PLACE.match(line) or line for line, mark in zip(said, marks) if mark not in known]
+    parts = [(line, "") if isinstance(line, str) else tuple(reversed(placed(line))) for line in fresh]
+    return [record("config", time.time(), scrub(what), where) for what, where in parts]
+
+
+SOURCES = [shell_logs, crashes, gpu, safe_mode, modules, updates, programs, slow, units, compositor]
 
 
 # --- Numbers ---
@@ -459,6 +510,7 @@ def collect(style=None, keep=True):
                 records += source(state)
             except Exception as error:  # one source that changed its format does not stop the others
                 print(f"{source.__name__}: {type(error).__name__}", file=sys.stderr)
+                records.append(record("module", time.time(), "diagnostics", detail=f"{source.__name__}: {type(error).__name__}"))
         trail = load(TRAIL, [])
         for r in records:
             if "at" in r and (context := before(trail, r.pop("at"))):
@@ -468,6 +520,9 @@ def collect(style=None, keep=True):
         if keep:
             store(records)
         write(STORE / "state.json", state)
+    if keep and any(r["k"] not in ("sample", "start") for r in records):
+        import reports as by_itself
+        by_itself.remember(records)
     return records
 
 
@@ -524,7 +579,8 @@ def documents():
 
 
 def title(e):
-    return {"crash": "{} crashed", "safe": "Started in safe mode {}", "gpu": "Graphics card: {}", "module": "Module {} does not work", "update": "The update stopped at {}", "unit": "The service {} failed"}.get(e["k"], "{}").format(e["what"])
+    return {"crash": "{} crashed", "safe": "Started in safe mode {}", "gpu": "Graphics card: {}", "module": "Module {} does not work", "update": "The update stopped at {}", "unit": "The service {} failed", "config": "Hyprland configuration: {}",
+            "programs": "Programs of the first start could not be installed ({})", "slow": "Slow for long: {}"}.get(e["k"], "{}").format(e["what"])
 
 
 def as_text(errors):
@@ -829,7 +885,8 @@ def main(argv):
     if action == "sample":
         if switched_on():
             import reports as by_itself
-            by_itself.sample(collect(argv[1] if len(argv) > 1 else ""))
+            collect(argv[1] if len(argv) > 1 else "")
+            by_itself.sample()
         last = INBOX / ".last"
         if load(CONFIG, {}).get("collect") and (not last.exists() or time.time() - last.stat().st_mtime > 3600):
             with contextlib.suppress(OSError):

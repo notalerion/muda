@@ -194,6 +194,10 @@ FocusScope {
                     onAccepted: root.submit()
                     Keys.onDownPressed: root.step(1)
                     Keys.onUpPressed: root.step(-1)
+
+                    HoverHandler {
+                        cursorShape: Qt.IBeamCursor
+                    }
                 }
 
                 FluentIcon {

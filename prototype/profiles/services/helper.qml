@@ -63,6 +63,8 @@ Scope {
             return;
         proc.task = Object.assign({ ended: false }, root.queue[0]);
         proc.last = { ok: false, error: "No answer" };
+        proc.fellAt = "";
+        proc.fellWith = "";
         root.queue = root.queue.slice(1);
         root.running = proc.task.args[0];
         const program = Qt.resolvedUrl(root.script).toString().replace(/^file:\/\//, "");
@@ -77,6 +79,9 @@ Scope {
 
         property var task: null
         property var last: ({})
+        // The last line of ours in what Python says when it falls, and the kind of error
+        property string fellAt: ""
+        property string fellWith: ""
 
         stdout: SplitParser {
             onRead: text => {
@@ -88,7 +93,20 @@ Scope {
                 }
             }
         }
-        onExited: root.finish() // qmllint disable signal-handler-parameters
+        stderr: SplitParser {
+            onRead: text => {
+                const at = /^\s+File "([^"]+\.py)", line (\d+)/.exec(text);
+                if (at && !at[1].startsWith("/usr/lib/python"))
+                    proc.fellAt = `${at[1]}:${at[2]}`;
+                else if (/^[A-Z]\w+(:|$)/.test(text))
+                    proc.fellWith = text.split(":")[0];
+            }
+        }
+        onExited: code => { // qmllint disable signal-handler-parameters
+            if (code !== 0 && proc.fellAt !== "")
+                console.warn(`${proc.fellAt}: ${proc.fellWith}`);
+            root.finish();
+        }
         onRunningChanged: {
             if (!running)
                 Qt.callLater(root.finishUnstarted);

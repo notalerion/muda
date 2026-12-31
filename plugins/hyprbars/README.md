@@ -57,6 +57,18 @@ not apply, the build stops and the old `.so` is not loaded by the new Hyprland. 
 
 Work on it in a copy of the sources, then write the patch again with `git diff`.
 
+## Our patch: `patches/pointer.patch`
+
+All of it off unless the profile asks; only `windows` does.
+
+- `edges = true`: the frame of a loose window is the window with its bar. Each edge and corner
+  shows the right two-headed arrow and pulls in its own direction only (Hyprland takes the nearest
+  corner, so the left edge also changed the height, and it shows no arrow above or beside the bar).
+  Set `general:hover_icon_on_border = false` with it: then Hyprland does not draw a second one.
+- `move_cursor = "left_ptr"`: the pointer while a window is moved, for every way of moving it.
+- `hl.plugin.hyprbars.set_own_buttons(window, height)`: for a client that draws the three buttons
+  itself and is not told of the pointer (kitty): the plugin lights them and keeps the arrow.
+
 ## Build
 
 ```sh

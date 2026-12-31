@@ -36,8 +36,11 @@ Scope {
     // What the installation of the system could not do without internet: modules/updates/system/muda-finish does it as a
     // service and writes this. While it works it is the run, of the kind "rest"
     property var rest: ({})
-    readonly property bool looking: helper.running === "look"
-    readonly property bool busy: root.running || helper.busy || slow.busy
+    readonly property bool looking: looker.busy
+    // Who did not answer the look of now yet
+    property var unanswered: []
+    readonly property bool working: root.running || helper.busy || slow.busy
+    readonly property bool busy: root.working || root.looking
     readonly property bool buildsMuda: slow.running === "muda" || root.running && run.step === "muda"
     property int buildMinutes: 0
     readonly property string buildTime: root.buildMinutes > 0 ? root.tr("%1 min so far").arg(root.buildMinutes) : ""
@@ -57,9 +60,13 @@ Scope {
     readonly property var warnings: news.filter(n => n.hand && !n.read)
     readonly property var newMuda: muda.release && found.muda?.new ? found.muda : null
     readonly property bool looked: (found.at ?? 0) > 0
-    readonly property int count: system.length + (settings.aur ? aur.length : 0) + (settings.flatpak ? flatpak.length : 0)
+    readonly property bool mudaWaits: root.newMuda !== null && root.newMuda.signed !== "no"
+    readonly property int packages: system.length + (settings.aur ? aur.length : 0) + (settings.flatpak ? flatpak.length : 0)
+    readonly property int count: root.packages + (root.mudaWaits ? 1 : 0)
+    // Of Muda and the system, who gave no answer at the last look
+    readonly property var silent: [found.errors?.system ? root.tr("System") : "", muda.release && found.errors?.muda ? "Muda" : ""].filter(Boolean)
     readonly property real size: system.reduce((sum, p) => sum + p.size, 0)
-    readonly property bool canInstall: root.count > 0 && !root.busy && root.warnings.length === 0 && !state.low
+    readonly property bool canInstall: root.count > 0 && !root.working && (root.packages === 0 || root.warnings.length === 0) && !state.low
     readonly property bool paused: (settings.pausedUntil ?? 0) * 1000 > Date.now()
 
     // Groups with something in them: [{ key, title, items: [{ name, from, to, size, kind }] }]
@@ -69,10 +76,10 @@ Scope {
         { key: "flatpak", title: root.tr("Flatpak"), items: root.flatpak }
     ].filter(g => g.items.length > 0)
 
-    // One of: working, building, broken, failed, restart, session, warning, waiting, fine, unknown, none
+    // One of: working, building, broken, failed, restart, session, warning, waiting, partly, fine, unknown, none
     readonly property string level: !root.available || root.ready && !tools.pacman ? "none" : root.running ? "working" : root.buildsMuda ? "building" : (root.broken ?? []).length > 0 ? "broken"
-        : run.state === "failed" && !root.seen ? "failed" : restart.need === "restart" ? "restart" : root.warnings.length > 0 && root.count > 0 ? "warning"
-        : root.count > 0 ? "waiting" : restart.need === "session" ? "session" : root.looked ? "fine" : "unknown"
+        : run.state === "failed" && !root.seen ? "failed" : restart.need === "restart" && !root.mudaWaits ? "restart" : root.warnings.length > 0 && root.packages > 0 ? "warning"
+        : root.count > 0 ? "waiting" : restart.need === "session" ? "session" : root.silent.length > 0 || root.newMuda ? "partly" : root.looked ? "fine" : "unknown"
     // The failure was read
     property bool seen: false
 
@@ -85,12 +92,15 @@ Scope {
             restart: root.tr("Restart needed"),
             session: root.tr("Sign out to finish"),
             warning: root.tr("Read this first"),
-            waiting: root.count === 1 ? root.tr("1 update available") : root.tr("%1 updates available").arg(root.count),
+            waiting: root.mudaWaits && root.packages === 0 ? root.tr("A new version of Muda is there") : root.count === 1 ? root.tr("1 update available") : root.tr("%1 updates available").arg(root.count),
+            partly: root.silent.length > 0 ? root.tr("Not everybody answered") : root.tr("A new version of Muda is there"),
             fine: root.tr("You're up to date"),
             unknown: root.tr("Check for the latest updates")
         })[root.level]
 
     readonly property string sentence: {
+        if (root.looking && !root.running)
+            return [root.mudaWaits ? root.mudaText : "", root.waitsText].filter(Boolean).join(" · ");
         switch (root.level) {
         case "working":
             return [root.stepText, root.buildsMuda ? root.buildTime : "", root.amountText, root.run.name ?? ""].filter(Boolean).join(" · ");
@@ -106,11 +116,17 @@ Scope {
         case "warning":
             return root.tr("Arch asks for something by hand before this update.");
         case "waiting":
-            return [root.size > 0 ? root.tr("%1 to download").arg(root.sizeText(root.size)) : "", root.restartAfter ? root.tr("needs a restart") : "", root.lookedText].filter(Boolean).join(" · ");
+            return [root.mudaWaits ? root.mudaText : "", root.size > 0 ? root.tr("%1 to download").arg(root.sizeText(root.size)) : "", root.restartAfter || root.restart.need === "restart" ? root.tr("needs a restart") : "", root.lookedText].filter(Boolean).join(" · ");
+        case "partly":
+            return [root.silent.length > 0 ? root.tr("No answer from: %1").arg(root.silent.join(", ")) : "", root.newMuda ? root.mudaText : "", root.lookedText].filter(Boolean).join(" · ");
         case "none":
             return "";
         }
         return [root.lookedText, root.last > 0 ? root.tr("Last update: %1").arg(root.dayText(root.last)) : ""].filter(Boolean).join(" · ");
+    }
+    readonly property string waitsText: {
+        const names = { muda: "Muda", system: root.tr("the package servers"), aur: root.tr("AUR"), flatpak: root.tr("Flatpak"), firmware: root.tr("Firmware"), news: root.tr("News of Arch") };
+        return root.unanswered.length > 0 ? root.tr("Waiting for: %1").arg(root.unanswered.map(w => names[w] ?? w).join(", ")) : "";
     }
     readonly property real last: state.last ?? 0
     readonly property string lookedText: root.looked ? root.tr("Last checked: %1").arg(root.timeText(found.at)) : ""
@@ -334,7 +350,34 @@ Scope {
 
     function look(): void {
         root.seen = true;
-        root.ask(["look"], null);
+        root.error = "";
+        root.lookNow(() => root.load());
+    }
+
+    function lookNow(then: var): void {
+        if (root.looking)
+            return;
+        root.unanswered = [];
+        looker.call(["look"], said => {
+            root.unanswered = [];
+            root.error = said.ok ? "" : root.explain(said.error, said.detail ?? "");
+            then();
+        }, said => {
+            const muda = root.unanswered.includes("muda") && !said.waits?.includes("muda");
+            root.unanswered = said.waits ?? [];
+            if (muda && root.unanswered.length > 0)
+                root.load();
+        });
+    }
+
+    // What was answered so far stays
+    function stopLooking(): void {
+        if (!root.looking)
+            return;
+        root.triedAt = Date.now();
+        looker.stop();
+        root.unanswered = [];
+        root.load();
     }
 
     function start(args: var): void {
@@ -350,8 +393,10 @@ Scope {
     }
 
     function install(): void {
-        if (root.canInstall)
-            root.start([]);
+        if (!root.canInstall)
+            return;
+        root.stopLooking();
+        root.start(root.packages > 0 ? [] : ["muda"]);
     }
 
     function undoLast(): void {
@@ -400,6 +445,7 @@ Scope {
     }
 
     function updateMuda(): void {
+        root.stopLooking();
         root.start(["muda"]);
     }
 
@@ -452,7 +498,7 @@ Scope {
     function followRest(now: var): void {
         const before = root.rest.state ?? "";
         root.rest = now;
-        waiting.running = now.state === "waiting" && now.error !== "locked";
+        waiting.running = now.state === "waiting" && now.error !== "locked" && !waiting.told;
         if (now.state === "working")
             root.run = { kind: "rest", state: "working", step: "system", phase: now.step, steps: [{ name: "system", state: "now" }], name: now.name, done: now.done, total: now.total, point: now.point };
         else if (before === "working")
@@ -519,19 +565,20 @@ Scope {
             return;
         }
         root.triedAt = now.getTime();
-        const before = root.count;
-        helper.call(["look"], () => {
+        const count = () => root.packages + (root.mudaWaits && !root.settings.autoMuda ? 1 : 0);
+        const before = count();
+        root.lookNow(() => {
             helper.call(["status"], said => {
                 if (!said.ok)
                     return;
                 root.state = said;
                 root.plan();
-                if (root.settings.every > 0 && root.count > 0 && root.count !== before || root.warnings.length > 0)
+                if (root.settings.every > 0 && count() > 0 && count() !== before || root.warnings.length > 0)
                     notice.tell(root.headline, root.sentence, root.tr("Show"), "show");
                 if (root.settings.autoMuda && root.newMuda && root.newMuda.signed !== "no" && !said.low)
                     root.askSlow(["muda"], () => notice.tellNewMuda());
             }, null);
-        }, null);
+        });
     }
 
     Timer {
@@ -587,8 +634,13 @@ Scope {
     Timer {
         id: waiting
 
+        property bool told: false
+
         interval: 60000
-        onTriggered: notice.tell(root.tr("Something is still missing"), [root.rest.drivers ? root.tr("The driver of the graphics card comes with the first internet connection.") : "", (root.rest.choices ?? []).length > 0 || !root.rest.drivers ? root.tr("Your programs come with the first internet connection.") : ""].filter(Boolean).join(" "), "", "")
+        onTriggered: {
+            waiting.told = true;
+            notice.tell(root.tr("Something is still missing"), [root.rest.drivers ? root.tr("The driver of the graphics card comes with the first internet connection.") : "", (root.rest.choices ?? []).length > 0 || !root.rest.drivers ? root.tr("Your programs come with the first internet connection.") : ""].filter(Boolean).join(" "), "", "");
+        }
     }
 
     property string stateBefore: ""
@@ -627,6 +679,12 @@ Scope {
 
     HelperProcess {
         id: helper
+
+        script: `file://${root.program}`
+    }
+
+    HelperProcess {
+        id: looker
 
         script: `file://${root.program}`
     }

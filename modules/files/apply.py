@@ -69,6 +69,17 @@ USER_NOTE_FILENAME = "files-user-note.json"
 PLACES_REL = "user-places.xbel"
 VIEW_REL = "dolphin/view_properties/global/.directory"
 HIDDEN_PLACE_GROUPS = ("Remote", "RecentlySaved", "SearchFor", "Tags")
+SMALL_PLACES = {
+    "user-desktop": ("folder-desktop",),
+    "folder-documents": ("folder-document",),
+    "folder-download": ("folder-downloads",),
+    "folder-music": ("folder-sound",),
+    "folder-pictures": ("folder-images", "folder-image"),
+    "folder-videos": ("folder-video",),
+}
+SMALL_SIZES = ("16", "22", "24")
+DISK_ROOT, PLACES_ONE_MAY_ENTER = "/data/", ("projects", "machines")
+PLACES_OF_INSTALLER = {*PLACES_ONE_MAY_ENTER, "backups", "memory"}
 DESKTOP_ID = "muda-files.desktop"
 MARKER_FILENAME = ".muda-files-managed"
 
@@ -485,26 +496,67 @@ def build_user_places_xbel(config_dir: Path, home: Path) -> str:
         "  </metadata>",
         " </info>",
     ]
-    for path, title, icon in entries:
-        href = file_uri(path)
-        parts.extend(
-            [
-                f' <bookmark href="{xml_escape(href)}">',
-                f"  <title>{title}</title>",
-                "  <info>",
-                '   <metadata owner="http://freedesktop.org">',
-                f'    <bookmark:icon name="{icon}"/>',
-                "   </metadata>",
-                '   <metadata owner="http://www.kde.org">',
-                f"    <ID>muda-{title.lower()}</ID>",
-                "    <isSystemItem>true</isSystemItem>",
-                "   </metadata>",
-                "  </info>",
-                " </bookmark>",
-            ]
-        )
+    parts.extend(place_xml(*entry) for entry in entries)
     parts.append("</xbel>\n")
     return "\n".join(parts)
+
+
+def place_xml(path: Path, title: str, icon: str, system: bool = True) -> str:
+    lines = [
+        f' <bookmark href="{xml_escape(file_uri(path))}">',
+        f"  <title>{title}</title>",
+        "  <info>",
+        '   <metadata owner="http://freedesktop.org">',
+        f'    <bookmark:icon name="{icon}"/>',
+        "   </metadata>",
+        '   <metadata owner="http://www.kde.org">',
+        f"    <ID>muda-{title.lower()}</ID>",
+        *(["    <isSystemItem>true</isSystemItem>"] if system else []),
+        "   </metadata>",
+        "  </info>",
+        " </bookmark>",
+    ]
+    return "\n".join(lines)
+
+
+def second_disk(etc: Path = Path("/etc"), dev: Path = Path("/dev")) -> tuple[dict[str, str], Path | None]:
+    """The disks whose place KDE would choose wrongly, { uuid: name of the device }, and where a person may enter.
+
+    Several places of one btrfs are one device for KDE, and it opens the first by name: /data/backups, of root alone.
+    """
+    try:
+        rows = [line.split() for line in (etc / "fstab").read_text(encoding="utf-8").splitlines()]
+    except (OSError, ValueError):
+        return {}, None
+    rows = [row for row in rows if len(row) > 2 and not row[0].startswith("#")]
+    system = {row[0] for row in rows if row[1] == "/"}
+    disks: dict[str, set[str]] = {}
+    for source, at, *_ in rows:
+        if at.startswith(DISK_ROOT) and source not in system:
+            disks.setdefault(source, set()).add(at[len(DISK_ROOT):])
+    found: dict[str, str] = {}
+    enter = None
+    for source, places in disks.items():
+        inside = next((Path(DISK_ROOT, p) for p in PLACES_ONE_MAY_ENTER if p in places), None)
+        if len(places) == 1 or not places <= PLACES_OF_INSTALLER or not inside:
+            continue
+        name = source.rpartition("/")[2]
+        nodes = [dev / "disk/by-uuid" / source[5:]] if source.startswith("UUID=") else [Path(source), dev / "disk/by-partlabel" / name]
+        real = {node.resolve() for node in nodes if node.exists()}
+        with contextlib.suppress(OSError):
+            found |= {link.name: link.resolve().name for link in (dev / "disk/by-uuid").iterdir() if link.resolve() in real}
+        enter = enter or inside
+    return found, enter
+
+
+def device_xml(uuid: str, device: str) -> str:
+    """As KDE notes a drive, but not shown"""
+    udi = "/org/freedesktop/UDisks2/block_devices/" + re.sub(r"[^A-Za-z0-9]", lambda m: f"_{ord(m[0]):02x}", device)
+    return (
+        ' <separator>\n  <info>\n   <metadata owner="http://www.kde.org">\n'
+        f"    <UDI>{udi}</UDI>\n    <isSystemItem>true</isSystemItem>\n    <uuid>{xml_escape(uuid)}</uuid>\n"
+        "    <IsHidden>true</IsHidden>\n   </metadata>\n  </info>\n </separator>"
+    )
 
 
 def build_dolphinrc(style: str, settings: dict[str, Any], icon_theme: str = "") -> str:
@@ -1329,6 +1381,85 @@ def _own_places(text: str) -> list[tuple[str, str]] | None:
     return places
 
 
+def _pin_block(name: str) -> re.Pattern[str]:
+    return re.compile(rf"[ \t]*<bookmark\b(?:(?!</bookmark>).)*<ID>muda-{name}</ID>(?:(?!</bookmark>).)*</bookmark>\n?", re.S)
+
+
+def _device_block(uuid: str) -> re.Pattern[str]:
+    return re.compile(rf"[ \t]*<separator\b(?:(?!</separator>).)*<uuid>{re.escape(uuid)}</uuid>(?:(?!</separator>).)*</separator>\n?", re.S)
+
+
+def pin_places(data_dir: Path, state_dir: Path, base: str, home: Path, disk: tuple[dict[str, str], Path | None]) -> list[str]:
+    """Projects, and one entry for the second disk in place of KDE's. Each is put there once and noted:
+    what the user takes out, renames or shows again stays so. In every style."""
+    warnings: list[str] = []
+    note_path = state_dir / "muda" / USER_NOTE_FILENAME
+    if note_path.exists() and read_json(note_path) is None:
+        return []
+    note = read_json(note_path) or {}
+    done = set(note.get("pins", []))
+    hide, enter = disk
+    projects = home / "Projects"
+    pins = [("projects", projects, "Projects", "folder")] if projects.is_symlink() or projects.is_dir() else []
+    if hide and enter:
+        pins.append(("data", enter, "Data", "drive-harddisk"))
+    pins = [p for p in pins if p[0] not in done]
+    hide = {uuid: device for uuid, device in hide.items() if uuid not in done}
+    if not pins and not hide:
+        return []
+    try:
+        now = _read_user_file(data_dir, PLACES_REL, warnings)
+    except (OSError, ValueError):
+        return warnings
+    if now is None:
+        now = base
+        note[PLACES_REL] = {"created": base}
+    if "</xbel>" not in now:
+        return [*warnings, f"{PLACES_REL} is not readable; left as it is"]
+    new = []
+    for _, path, title, icon in pins:
+        if f'href="{xml_escape(file_uri(path))}"' not in now:
+            new.append(place_xml(path, title, icon, system=False))
+    for uuid, device in hide.items():
+        block = _device_block(uuid)
+        found = block.search(now)
+        if found:
+            shown = re.sub(r"\s*<IsHidden>\w*</IsHidden>", "", found[0])
+            now = now.replace(found[0], shown.replace("</uuid>", "</uuid>\n    <IsHidden>true</IsHidden>"))
+        else:
+            new.append(device_xml(uuid, device))
+    head, _, tail = now.rpartition("</xbel>")
+    note["pins"] = sorted(done | {p[0] for p in pins} | set(hide))
+    atomic_write_json(note_path, note)
+    atomic_write_text(data_dir / PLACES_REL, head + "".join(f"{x}\n" for x in new) + "</xbel>" + tail)
+    return warnings
+
+
+def drop_closed_link(home: Path, state_dir: Path) -> None:
+    """The installer of 0.0.3 made ~/Backups, a link to a folder of root alone. Only that link goes, once."""
+    link, target = home / "Backups", "/data/backups"
+    note_path = state_dir / "muda" / USER_NOTE_FILENAME
+    note = read_json(note_path)
+    if note is None and note_path.exists() or (note or {}).get("backupsLink"):
+        return
+    with contextlib.suppress(OSError):
+        if link.is_symlink() and os.readlink(link) == target and os.path.isdir(target) and not os.access(target, os.R_OK | os.X_OK):
+            link.unlink()
+            atomic_write_json(note_path, {**(note or {}), "backupsLink": "removed"})
+
+
+def unpin_places(text: str, pins: list[str]) -> tuple[str, list[str]]:
+    """The text without ours, and what the user has taken out or shown again, which stays noted"""
+    kept = []
+    for pin in pins:
+        found = (_pin_block(pin) if pin in ("projects", "data") else _device_block(pin)).search(text)
+        if not found or (pin not in ("projects", "data") and "<IsHidden>true" not in found[0]):
+            kept.append(pin)
+            continue
+        text = text.replace(found[0], "")
+    return text, kept
+
+
 def _read_user_file(data_dir: Path, rel: str, warnings: list[str]) -> str | None:
     """Text of the file, None if there is none; raises OSError or ValueError when it must be left alone."""
     link = find_symlink_in_relpath(data_dir, rel)
@@ -1375,12 +1506,22 @@ def apply_user_data(data_dir: Path, state_dir: Path, wanted: dict[str, str], con
     return warnings
 
 
-def revert_user_data(data_dir: Path, state_dir: Path, warnings: list[str], only: set[str] | None = None) -> None:
+def revert_user_data(data_dir: Path, state_dir: Path, warnings: list[str], only: set[str] | None = None, keep_pins: bool = False) -> None:
     note_path = state_dir / "muda" / USER_NOTE_FILENAME
     note = read_json(note_path)
     if note is None:
         return
+    if note.get("pins") and not keep_pins and (only is None or PLACES_REL in only):
+        with contextlib.suppress(OSError, ValueError):
+            now = _read_user_file(data_dir, PLACES_REL, warnings)
+            text, note["pins"] = unpin_places(now or "", note["pins"])
+            if now is not None and text != now:
+                atomic_write_text(data_dir / PLACES_REL, text)
+        if not note["pins"]:
+            del note["pins"]
     for rel in sorted(set(note) & {PLACES_REL, VIEW_REL}):
+        if keep_pins and rel == PLACES_REL and note.get("pins") and "created" in note[rel]:
+            continue
         if only is not None and rel not in only:
             continue
         rec = note[rel]
@@ -1438,10 +1579,15 @@ def apply_style(
     eff_style = resolve_effective_style(style, fallback)
 
     with state_lock(sdir):
+        drop_closed_link(resolve_user_home(cdir), sdir)
         if eff_style is None:
             warnings: list[str] = []
             revert_mime_default(cdir, sdir, warnings)
-            revert_user_data(ddir, sdir, warnings)
+            pinned = PLACES_REL in (user_data_consent or set())
+            revert_user_data(ddir, sdir, warnings, keep_pins=pinned)
+            if pinned:
+                home = resolve_user_home(cdir)
+                warnings += pin_places(ddir, sdir, build_user_places_xbel(cdir, home), home, second_disk())
             remove_managed_files_only(config_dir=cdir, data_dir=ddir, state_dir=sdir)
             (sdir / "muda" / STATE_FILENAME).unlink(missing_ok=True)
             return {
@@ -1484,6 +1630,13 @@ def apply_style(
             dst = data_out / "icons" / "hicolor" / "scalable" / "actions" / src.name
             atomic_write_text(dst, src.read_text(encoding="utf-8"))
             written_files.add(dst)
+        for src in sorted((style_src / "places").glob("*.svg")):
+            for theme in ("Win11", "Win11-dark"):
+                for size in (f"{at}/{px}" for at in ("places", "places@2x") for px in SMALL_SIZES):
+                    for name in (src.stem, *SMALL_PLACES[src.stem]):
+                        dst = data_out / "icons" / theme / size / f"{name}.svg"
+                        atomic_write_text(dst, src.read_text(encoding="utf-8"))
+                        written_files.add(dst)
         # First view of folders; `launch` puts it where Dolphin of this style keeps its views
         dst = cfg_profile / "view.directory"
         atomic_write_text(dst, build_view_properties(eff_style, eff_settings))
@@ -1567,6 +1720,8 @@ def apply_style(
             },
             user_data_consent or set(),
         )
+        if PLACES_REL in (user_data_consent or set()):
+            warnings += pin_places(ddir, sdir, build_user_places_xbel(cdir, home), home, second_disk())
 
         state_payload = {
             "format": 1,

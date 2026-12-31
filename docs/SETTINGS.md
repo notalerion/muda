@@ -4,6 +4,8 @@ Every settings page lives **once** in `shell/modules/nexus/pages/` and declares 
 
 ## 1. Folder Layout & Discovery (Zero Edits per New Style)
 
+The shipped kits lie in `prototype/profiles/styles/{windows,nothing}/settings/`; `styles/<style>/` below is short for a style's folder.
+
 |Path|Role|Imports allowed|
 |---|---|---|
 |`shell/modules/nexus/SettingsKit.qml`|Singleton holding active `kit`, `tokens`, `strings` (translated via `Caelestia.I18n`), `activeStyle`, `componentUrl(name)`, `icon(materialName)`|Caelestia `shell/` internal|
@@ -12,7 +14,7 @@ Every settings page lives **once** in `shell/modules/nexus/pages/` and declares 
 |`styles/<style>/settings/<Control>.qml`|Any subset of kit control overrides (partial kits allowed; omitted controls fall back to Caelestia)|Same as `Kit.qml`|
 |`styles/<style>/settings/qmldir`|Lists every `.qml` in `styles/<style>/settings/` (required by Quickshell)|n/a|
 
-Adding a new style's settings look (shipped or user-installed under `~/.config/muda/styles/<name>/settings/` via S3) adds files only—no edits to `shell/modules/nexus/**`. `SettingsKit` loads `Kit.qml` on active profile switch (zero work when no kit exists) and falls back cleanly to `kit = null` on any load error. There is **no** duplicate settings page under `slots/settings/`.
+Adding a new style's settings look (shipped or user-installed under `~/.config/muda/styles/<name>/settings/`) adds files only—no edits to `shell/modules/nexus/**`. `SettingsKit` loads `Kit.qml` on active profile switch (zero work when no kit exists) and falls back cleanly to `kit = null` on any load error. There is **no** duplicate settings page under `slots/settings/`.
 
 ## 2. Chrome & Control Contracts (`shell/modules/nexus/`)
 
@@ -40,14 +42,8 @@ Every control keeps its existing public properties, signals, and critical aliase
 |`DialogRowButton`, `ListEditor`, `WallItem`, `AnimatedLogo`|Optional|Existing properties/signals (`DialogRowButton` covers `DialogSelectButton`)|Keep Caelestia chrome until kit overrides them|
 |`StackPage`, `NavRow`, `BlobPopup`, `NetworkList`, `EthernetSection`, `DialogSelectButton`|Composed|n/a|Logic or thin wrappers over core controls|
 
-## 3. Icons, Translations & S2 Integration
+## 3. Icons, Translations & the Styles page
 
 - **Icons**: Nexus pages pass Material icon names (`"volume_up"`, `"wifi"`, `"palette"`, etc.). Each `Kit.qml` implements `icon(materialName)` to map known names to style-native icons and returns `""` for unknown names (which draws nothing rather than a misleading fallback glyph).
 - **Translations**: Kits never hardcode user-visible English strings (`"Settings"`, `"Find a setting"`, `"On"`, `"Off"`, `"Default"`). `SettingsKit.strings` passes `Tr.tr(...)`-translated labels into kit components.
-- **S2 ("Styles" page)**: adds one standard Nexus page (`shell/modules/nexus/pages/StylesPage.qml` + entries in `PageRegistry.qml`/`PageCompRegistry.qml`) using the same core controls and `ProfileManager.list()` (S3). Because it is a regular Nexus page, it automatically takes the look of the active profile.
-
-## 4. Rollout Plan
-
-1. **Proof (one real page, Audio)**: `SettingsKit.qml`, `ProfileHost.qml` hook, `Nexus.qml` chrome delegation, core controls for `AudioPage.qml` (`ConnectedRect`, `PageBase`, `SectionHeader`, `SliderRow`, `ToggleRow`, `RowButton`, `ItemList`, `AudioDeviceList`/`OptionRow` — zero edits to `AudioPage.qml`), and Windows 11 kit in `styles/windows/settings/`, verified in the nested compiled shell (dark, light, opposite Caelestia scheme, and live `windows -> default` switch) → `@review-` sign-off.
-2. **Full `windows` kit**: delegate remaining core controls (`InfoRow`, `SelectRow`, `StepperRow`, `TextFieldRow`, `PopupRow`), complete icon map (~50 page icons), and verify Windows 11 Settings across pages in the nested shell.
-3. **`nothing` kit**: add `styles/nothing/settings/` (Glyph monochrome look), verified in the nested shell.
+- **"Styles" page**: one standard Nexus page (`shell/modules/nexus/pages/StylesPage.qml` + entries in `PageRegistry.qml`/`PageCompRegistry.qml`) using the same core controls and `ProfileManager.list()` . Because it is a regular Nexus page, it automatically takes the look of the active profile.

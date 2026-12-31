@@ -4,7 +4,7 @@ pragma Singleton
 
 import QtQuick
 import Quickshell
-import "Tint.js" as Tint
+import qs.pieces
 
 Singleton {
     id: root

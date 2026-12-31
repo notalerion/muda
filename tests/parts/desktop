@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Part test: Windows 11 Desktop icons and right-click menu (slots/desktop/windows/**,
+# Part test: Windows 11 Desktop icons and right-click menu (shell/pieces/desktop/**,
 # services/files.qml, tools/desktop-files).
 #
 # Runs alone inside tools/nested/session (<60 s):
@@ -32,14 +32,14 @@ fail() {
 
 # 1. Static QML lint (0 warnings/errors) & zero-cost-at-rest check
 lint_out=$(/usr/lib/qt6/bin/qmllint \
-    "$root/prototype/profiles/slots/desktop/windows/Surface.qml" \
-    "$root/prototype/profiles/slots/desktop/windows/DesktopIconTile.qml" \
-    "$root/prototype/profiles/slots/desktop/windows/DesktopContextMenu.qml" \
+    "$root/shell/pieces/desktop/DesktopIcons.qml" \
+    "$root/shell/pieces/desktop/IconTile.qml" \
+    "$root/shell/pieces/desktop/IconsMenu.qml" \
     "$root/prototype/profiles/services/files.qml" \
     "$root/shell/profiles/services/files.qml" 2>&1 || true)
 [[ -z "$lint_out" ]] || fail "qmllint reported issues:\n$lint_out"
 
-if grep -rnE '\bTimer\s*\{' "$root/prototype/profiles/slots/desktop/windows/" "$root/prototype/profiles/services/files.qml" "$root/shell/profiles/services/files.qml"; then
+if grep -rnE '\bTimer\s*\{' "$root/shell/pieces/desktop/" "$root/prototype/profiles/services/files.qml" "$root/shell/profiles/services/files.qml"; then
     fail "desktop slot or files service uses a Timer (must have zero cost at rest)"
 fi
 

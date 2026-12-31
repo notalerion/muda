@@ -23,7 +23,7 @@ Item {
         { id: "work", title: "Installing Muda", sub: "You can leave. It says so here when it is ready, nothing restarts by itself." },
         { id: "ready", title: "Muda is ready", sub: "Take out the USB, then restart." },
         { id: "fault", title: "It did not work", sub: "Muda is not installed yet." }
-    ].filter(s => s.id === "key" ? root.locked : s.id === "disks" ? root.custom : s.id === "protect" ? !root.custom || root.locked : s.id !== "storage" || !root.custom && !root.shrink && root.other)
+    ].filter(s => s.id === "key" ? root.locked : s.id === "disks" ? root.custom : s.id === "protect" ? !root.custom || root.locked : s.id !== "storage" || !root.custom && !root.shrink && root.others.length)
 
     // The answers; order() makes the plan of them
     property bool beside: true
@@ -44,7 +44,7 @@ Item {
     property var made: null
     property string cramped
     readonly property var job: root.custom ? root.past[root.past.length - 1] ?? null : root.shrink ? root.made : null
-    readonly property var says: root.job ? Steps.says(root.disks, root.job, root.human, root.content) : []
+    readonly property var says: root.job ? Steps.says(root.disks, root.job, root.human, root.content, root.named) : []
     // One question at a time: { steps, mounts } or { room, lock }; the answer goes to `reply`
     property bool asking
     signal ask(question: var)
@@ -166,9 +166,9 @@ Item {
     readonly property var usable: root.disks.filter(d => !d.beside || !d.whole)
     property string homeSerial
     property string otherSerial
-    readonly property var home: root.usable.find(d => d.serial === root.homeSerial) ?? root.usable[0] ?? null
+    readonly property var home: root.usable.find(d => d.serial === root.homeSerial) ?? (root.usable.length === 1 && !root.homeSerial ? root.usable[0] : null)
     readonly property var others: root.disks.filter(d => d !== root.home && !d.second)
-    readonly property var other: root.others.find(d => d.serial === root.otherSerial) ?? root.others[0] ?? null
+    readonly property var other: root.others.find(d => d.serial === root.otherSerial) ?? (root.others.length === 1 && !root.otherSerial ? root.others[0] : null)
     property bool second: false
     property string lock: "all"
     property bool ownPassword: false
@@ -216,7 +216,12 @@ Item {
     readonly property string keyboardName: Places.keyboards.find(k => k.value === root.keyboard)?.name ?? root.keyboard
     // The list that is open on the language page: "", "keyboard" or "zone"
     property string choosing
-    property var choices: ["code"]
+    property var choices: []
+    readonly property var offers: [
+        { id: "code", name: "Programming", text: "Java 21 (Adoptium), Rust, Python, Node, Git tools" },
+        { id: "office", name: "Office", text: "LibreOffice: texts, tables and slides" },
+        { id: "studio", name: "Pictures and video", text: "GIMP, Kdenlive and OBS Studio" }
+    ]
     // From "muda-install hardware"
     property var pc: null
     property var places: [
@@ -238,9 +243,14 @@ Item {
     function human(size: real): string {
         return T.human(size);
     }
+    function twin(disk: var): string {
+        return root.disks.some(d => d.serial !== disk?.serial && d.name === disk?.name) ? T.tr(", serial number %1", disk.serial) : "";
+    }
+    function named(disk: var): string {
+        return disk ? disk.name + root.twin(disk) : "";
+    }
     function called(disk: var): string {
-        const twin = root.disks.some(d => d.serial !== disk?.serial && d.name === disk?.name && d.size === disk.size);
-        return disk ? `${disk.name}, ${root.human(disk.size)}` + (twin ? T.tr(", serial number %1", disk.serial) : "") : "";
+        return disk ? `${disk.name}, ${root.human(disk.size)}${root.twin(disk)}` : "";
     }
     // What would be lost with it
     function content(disk: var): string {
@@ -310,7 +320,7 @@ Item {
             return null;
         if (root.shrink)
             return root.made ? null : { text: T.tr(root.cramped) };
-        return !root.home ? { text: "" } : (root.beside ? root.home.beside : root.home.whole) ? { text: T.tr("Choose where Muda goes") } : null;
+        return !root.home ? { text: root.usable.length ? T.tr("Choose a disk") : "" } : (root.beside ? root.home.beside : root.home.whole) ? { text: T.tr("Choose where Muda goes") } : null;
     }
     function wrongKey(): var {
         const typed = root.confirmed.trim().toLowerCase();
@@ -403,7 +413,11 @@ Item {
         root.space = null;
         root.cramped = "";
         root.second = false;
+        root.otherSerial = "";
         root.beside = true;
+        const gone = !root.homeId;
+        if (gone && !root.custom && root.number > root.steps.findIndex(s => s.id === "disk") && !["work", "ready", "fault"].includes(root.at))
+            root.at = "disk";
     }
     onOtherIdChanged: root.second = false
     onSecondChanged: {
@@ -1030,11 +1044,7 @@ Item {
                 text: T.tr("LibreWolf (protected browser), Files, Terminal, Photos, Video, Calculator, Kate and Zed")
             }
             Repeater {
-                model: [
-                    { id: "code", name: "Programming", text: "Java 21 (Adoptium), Rust, Python, Node, Git tools" },
-                    { id: "office", name: "Office", text: "LibreOffice: texts, tables and slides" },
-                    { id: "studio", name: "Pictures and video", text: "GIMP, Kdenlive and OBS Studio" }
-                ]
+                model: root.offers
 
                 Choice {
                     required property var modelData
@@ -1048,16 +1058,54 @@ Item {
             }
         }
     }
+    component DiskCard: Choice {
+        id: card
+
+        required property var modelData
+
+        title: `${modelData.name}, ${root.human(modelData.size)}`
+        text: `${T.tr(modelData.how)}. ${root.content(modelData)}`
+
+        Column {
+            width: parent.width
+            spacing: 4
+
+            Words {
+                visible: card.off
+                width: parent.width
+                text: T.tr(card.modelData.whole || card.modelData.beside)
+                color: "#a5a5aa"
+                font.pixelSize: 14
+            }
+            Words {
+                text: T.tr("Serial number %1", card.modelData.serial || "–")
+                color: "#8f8f94"
+                font.pixelSize: 12
+            }
+        }
+    }
     Component {
         id: disk
 
         Column {
             spacing: 12
 
+            Repeater {
+                model: root.usable.length > 1 || root.usable.length && !root.home ? root.disks : []
+
+                DiskCard {
+                    off: !!modelData.whole && !!modelData.beside
+                    chosen: !off && modelData.serial === root.homeId
+                    onPicked: {
+                        root.homeSerial = modelData.serial;
+                        Qt.callLater(() => scroll.contentY = Math.max(0, scroll.contentHeight - scroll.height));
+                    }
+                }
+            }
             // Nowhere to go: each disk with its reason
             Choice {
                 fixed: true
-                visible: !root.home
+                visible: !root.usable.length
                 title: T.tr(!root.found && !root.blind ? "Looking at the disks…" : root.blind || root.disks.length ? "None of the disks can be used" : "No disk was found")
                 text: root.blind ? T.tr(root.blind) : root.disks.map(d => `${root.called(d)}: ${T.tr(d.whole || d.beside)}`).join("\n")
                 chosen: true
@@ -1161,15 +1209,9 @@ Item {
             }
             Words {
                 topPadding: 4
-                visible: root.usable.length === 1
+                visible: !!root.home
                 text: T.tr("Disk %1", 1) + ":  " + root.called(root.home)
                 color: "#c4c4c8"
-            }
-            Pick {
-                visible: root.usable.length > 1
-                options: root.usable.map(d => root.called(d))
-                at: root.usable.indexOf(root.home)
-                onPicked: i => root.homeSerial = root.usable[i].serial
             }
         }
     }
@@ -1187,21 +1229,34 @@ Item {
         id: storage
 
         Column {
+            id: list
+
+            readonly property bool several: root.others.length > 1 || !root.other
+
             spacing: 12
 
             Choice {
-                title: T.tr("Leave it as it is")
-                text: T.tr("Disk 2, %1. Nothing on it is touched.", root.called(root.other))
+                title: T.tr(list.several ? "Leave them as they are" : "Leave it as it is")
+                text: list.several ? T.tr("Nothing on them is touched.") : T.tr("Disk 2, %1. Nothing on it is touched.", root.called(root.other))
                 chosen: !root.second
-                onPicked: root.second = false
+                onPicked: {
+                    root.second = false;
+                    root.otherSerial = "";
+                }
             }
-            Pick {
-                visible: root.others.length > 1
-                options: root.others.map(d => root.called(d))
-                at: root.others.indexOf(root.other)
-                onPicked: i => root.otherSerial = root.others[i].serial
+            Repeater {
+                model: list.several ? root.others : []
+
+                DiskCard {
+                    chosen: root.second && modelData.serial === root.otherId
+                    onPicked: {
+                        root.otherSerial = modelData.serial;
+                        root.second = true;
+                    }
+                }
             }
             Choice {
+                visible: !list.several || root.second
                 title: T.tr("Use it for Muda")
                 text: root.other?.empty ? T.tr("Disk 2 is empty. The places share its space.") : T.tr("Erases Disk 2.") + " " + root.content(root.other)
                 chosen: root.second
@@ -1418,7 +1473,7 @@ Item {
                 fixed: true
                 visible: !root.custom
                 title: T.tr("Will be erased")
-                text: [root.beside ? null : root.home, root.second ? root.other : null].filter(d => d).map(d => `${root.called(d)}${d.windows ? T.tr(", with Windows") : ""}. ${root.content(d)}`).join("\n") || T.tr("Nothing")
+                text: [root.beside ? null : root.home, root.second ? root.other : null].filter(d => d).map(d => `${T.tr("%1, serial number %2", `${d.name}, ${root.human(d.size)}`, d.serial)}${d.windows ? T.tr(", with Windows") : ""}. ${root.content(d)}`).join("\n") || T.tr("Nothing")
                 chosen: !root.beside || root.second
                 mark: "!"
             }
@@ -1429,13 +1484,13 @@ Item {
                 visible: kept.length > 0
                 title: T.tr("Stays as it is")
                 // Of a disk with steps, each part whose files are still there
-                text: kept.map(d => root.job?.steps.some(t => t.disk === d.serial) ? T.tr("%1 on %2", d.partitions.filter(p => !p.fresh).map(p => `${p.label || T.tr(p.what)} (${root.human(p.size)})`).join(", "), d.name) : `${root.called(d)}. ${root.content(d)}`).join("\n")
+                text: kept.map(d => root.job?.steps.some(t => t.disk === d.serial) ? T.tr("%1 on %2", d.partitions.filter(p => !p.fresh).map(p => `${p.label || T.tr(p.what)} (${root.human(p.size)})`).join(", "), root.named(d)) : `${root.called(d)}. ${root.content(d)}`).join("\n")
             }
             Choice {
                 fixed: true
                 visible: !root.custom
                 title: T.tr("Muda")
-                text: T.tr("%1 on %2", root.human((root.beside ? root.taken : root.all) * 1e9), root.home?.name) + (root.moved.length ? ".  " + T.tr("On %1: %2", root.other?.name, root.moved.map(n => T.tr(n)).join(", ")) : "")
+                text: T.tr("%1 on %2", root.human((root.beside ? root.taken : root.all) * 1e9), root.named(root.home)) + (root.moved.length ? ".  " + T.tr("On %1: %2", root.named(root.other), root.moved.map(n => T.tr(n)).join(", ")) : "")
 
                 DiskBar {
                     parts: root.diskOne
@@ -1446,6 +1501,11 @@ Item {
                 visible: !root.custom
                 title: T.tr("Lock")
                 text: T.tr(({ all: root.second ? "Both disks, with a password at the start" : "The system, with a password at the start", second: "Only Disk 2", none: "None. The files can be read by anybody with the disk" })[root.lock])
+            }
+            Choice {
+                fixed: true
+                title: T.tr("Programs that come too")
+                text: root.offers.filter(o => root.choices.includes(o.id)).map(o => `${T.tr(o.name)}: ${T.tr(o.text)}`).join("\n") || T.tr("Nothing")
             }
             Choice {
                 visible: root.risky

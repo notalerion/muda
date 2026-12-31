@@ -23,6 +23,7 @@ Scope {
     readonly property string pointerPicker: `file://${root.pointerFolder}/PointerPicker.qml`
     // The program that draws the on-screen keyboard, "" when there is none
     property string keyboard: ""
+    property var stylePointers: []
     // Text of programs: { font, font_size, mono_font, mono_font_size }, and what of it the user chose
     property var fonts: ({ font: "", font_size: 10, mono_font: "", mono_font_size: 10 })
     property var ownFonts: ({})
@@ -37,12 +38,13 @@ Scope {
             root.point(["list", root.style]);
     }
 
-    // The style that is worn now. Its parent's pointer when it is made from another
-    function wear(name: string, parent: string): void {
-        const next = ["windows", "nothing", "default"].includes(name) ? name : parent || name;
-        if (next === root.style)
+    // The style that is worn now. Its parent's pointer when it is made from another and names none of its own
+    function wear(name: string, parent: string, own: var): void {
+        const next = own.length > 0 || ["windows", "nothing", "default"].includes(name) ? name : parent || name;
+        if (next === root.style && String(own) === String(root.stylePointers))
             return;
         root.style = next;
+        root.stylePointers = own;
         root.point(["wear", next]);
     }
 
@@ -122,7 +124,7 @@ Scope {
         property var next: null
 
         function go(): void {
-            pointer.command = ["python3", "-B", `${root.pointerFolder}/pointers.py`, ...pointer.next];
+            pointer.command = ["python3", "-B", `${root.pointerFolder}/pointers.py`, ...pointer.next, ...root.stylePointers];
             pointer.next = null;
             pointer.running = true;
         }

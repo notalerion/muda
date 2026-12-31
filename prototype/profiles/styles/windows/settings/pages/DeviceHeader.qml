@@ -99,6 +99,10 @@ Item {
                 font.pixelSize: 14
                 onAccepted: save.clicked()
                 Keys.onEscapePressed: root.editing = false
+
+                HoverHandler {
+                    cursorShape: Qt.IBeamCursor
+                }
             }
         }
 
@@ -134,9 +138,10 @@ Item {
 
         Status {
             icon: "network"
+            picture: root.net?.link === "ethernet" ? root.page.devicePicture("ethernet", "") : ""
             off: !root.net?.connected
             title: root.net?.connected ? (root.net.type === "ethernet" ? root.page.tr("Ethernet") : root.net.ssid || root.page.tr("Wi-Fi")) : root.page.tr("Not connected")
-            sub: root.net?.connected ? root.page.tr("Connected") : root.page.tr("No internet")
+            sub: root.net?.online ? root.page.tr("Connected") : root.page.tr("No internet")
             onOpened: root.page.go(1003, -1)
         }
 
@@ -152,6 +157,7 @@ Item {
         id: status
 
         property string icon
+        property string picture
         property bool off: false
         property string title
         property string sub
@@ -166,7 +172,18 @@ Item {
             page: root.page
             name: status.icon
             size: 22
-            visible: !status.off
+            visible: !status.off && status.picture === ""
+        }
+
+        Image {
+            anchors.verticalCenter: parent.verticalCenter
+            width: 22
+            height: 22
+            sourceSize.width: 44
+            sourceSize.height: 44
+            fillMode: Image.PreserveAspectFit
+            source: status.picture
+            visible: !status.off && status.picture !== ""
         }
 
         // Windows shows a plain globe without a connection

@@ -12,6 +12,12 @@ StackView {
     property list<real> bezierCurve: Looks.transition.easing.bezierCurve.easeIn
     property list<real> fadeBezierCurve: Looks.transition.easing.bezierCurve.easeInOut
 
+    function home(): void {
+        root.pop(null, StackView.Immediate);
+        root.currentItem.opacity = 1;
+        root.currentItem.x = 0;
+    }
+
     clip: true
     background: null
 

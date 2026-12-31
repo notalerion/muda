@@ -107,7 +107,7 @@ Page {
         title: root.tr("Position of the picture")
         sub: root.tr("Drag it on each display to the part you want to see")
         button: root.tr("Adjust")
-        onPressed: root.services.widgets.engine.adjusting = true
+        onPressed: root.wall.adjust()
     }
 
     ButtonRow {

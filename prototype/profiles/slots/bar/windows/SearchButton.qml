@@ -28,6 +28,6 @@ AppButton {
     BarToolTip {
         barAtBottom: root.barAtBottom
         text: root.services.i18n.tr("Search")
-        extraVisibleCondition: root.shouldShowTooltip
+        extraVisibleCondition: root.shouldShowTooltip && !root.checked
     }
 }

@@ -193,7 +193,7 @@ def validate_desktop_child(desktop_dir: Path | None, target_str: str) -> Path:
     base = os.path.basename(candidate)
     validate_name(base, allow_backslash=True)
     if os.path.realpath(parent) != desktop_real:
-        raise ValueError("Target must be directly inside the Desktop folder")
+        raise ValueError("This works only with what lies on the desktop itself")
     return Path(desktop_real) / base
 
 

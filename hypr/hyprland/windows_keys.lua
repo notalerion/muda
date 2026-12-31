@@ -38,6 +38,29 @@ end
 
 local M = { shared = shared }
 
+function M.tiling_keys_unknown_to_windows()
+    local keys = {
+        "SUPER + mouse:272", "SUPER + mouse:273",
+        "SUPER + mouse_down", "SUPER + mouse_up", "SUPER + Page_Down", "SUPER + Page_Up",
+        "CTRL + SUPER + mouse_down", "CTRL + SUPER + mouse_up",
+        "SUPER + ALT + mouse_down", "SUPER + ALT + mouse_up", "SUPER + ALT + Page_Down", "SUPER + ALT + Page_Up",
+        "CTRL + SUPER + SHIFT + Right", "CTRL + SUPER + SHIFT + Left", "CTRL + SUPER + ALT + Right", "CTRL + SUPER + ALT + Left",
+        "SUPER + ALT + S", "CTRL + SUPER + SHIFT + Up", "CTRL + SUPER + SHIFT + Down",
+        "CTRL + ALT + TAB", "CTRL + SHIFT + ALT + TAB", "SUPER + SHIFT + Comma",
+        "SUPER + SHIFT + Up", "SUPER + SHIFT + Down",
+        "SUPER + ALT + Left", "SUPER + ALT + Right", "SUPER + ALT + Up", "SUPER + ALT + Down",
+        "SUPER + SHIFT + Minus", "SUPER + SHIFT + Equal",
+        "CTRL + SUPER + Backslash", "CTRL + SUPER + ALT + Backslash", "SUPER + ALT + Backslash",
+        "CTRL + SUPER + T", "SUPER + F", "SUPER + ALT + F", "SUPER + ALT + Space", "SUPER + H", "SUPER + SHIFT + H",
+    }
+    for i = 0, 9 do
+        for _, mods in ipairs({ "CTRL + SUPER", "SUPER + ALT", "CTRL + SUPER + ALT" }) do
+            keys[#keys + 1] = mods .. " + " .. i
+        end
+    end
+    return keys
+end
+
 --- List of { key, action, flags, "Group|What it does" }
 function M.windows(snap, floating)
     local keys = shared()
@@ -84,9 +107,6 @@ function M.windows(snap, floating)
     add("SUPER + SHIFT + left", function() tools.to_screen(-1, snap) end, nil, "Windows|To the screen at the left")
     add("SUPER + SHIFT + right", function() tools.to_screen(1, snap) end, nil, "Windows|To the screen at the right")
     local about = { left = "Snap to the left", right = "Snap to the right", up = "Maximize", down = "Restore, then minimize" }
-    for key, by in pairs({ Left = -1, Right = 1 }) do -- the window to the other screen
-        keys[#keys + 1] = { "SUPER + SHIFT + " .. key, function() require("hyprland.desktops").window_to_screen(nil, by) end }
-    end
     for _, direction in ipairs({ "left", "right", "up", "down" }) do
         add("SUPER + " .. direction, function() snap.arrow(direction) end, nil, "Windows|" .. about[direction])
     end
@@ -101,6 +121,11 @@ function M.windows(snap, floating)
                 hl.dispatch(shell("event>>taskbar.open " .. i))
             end
         end, nil, "Taskbar|Program " .. i .. " of the taskbar, or desktop " .. i)
+        add("SUPER + SHIFT + " .. i % 10, function()
+            if tools.numbers() == "desktops" then
+                desktops.move(i)
+            end
+        end)
     end
     return keys
 end

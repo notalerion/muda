@@ -46,9 +46,12 @@ Rectangle {
     readonly property bool ownWindow: Boolean(root.nState?.isWindow)
     readonly property var hostWindow: root.ownWindow ? root.QsWindow.window : null
 
+    // Hyprland calls every window maximized; the size tells the truth
+    readonly property bool filled: root.hostWindow?.screen ? root.width >= root.hostWindow.screen.width - 24 : false
+
     function toggleMaximized(): void {
         if (root.hostWindow)
-            root.hostWindow.maximized = !root.hostWindow.maximized;
+            Looks.services?.wm?.toggleMaximizeWindow("");
         else
             root.popOutRequested();
     }
@@ -82,8 +85,16 @@ Rectangle {
 
             MouseArea {
                 anchors.fill: parent
-                onPressed: root.hostWindow?.startSystemMove()
                 onDoubleClicked: root.toggleMaximized()
+
+                DragHandler {
+                    target: null
+                    dragThreshold: 4
+                    onActiveChanged: {
+                        if (active)
+                            root.hostWindow?.startSystemMove();
+                    }
+                }
             }
 
             RowLayout {
@@ -154,97 +165,51 @@ Rectangle {
                 }
             }
 
-            // Flush top-right Windows 11 caption button strip (46x32 px, 10px 1px-stroke glyphs)
+            // Caption buttons of Windows 11, 46x32, in the corner
             Row {
                 anchors.top: parent.top
                 anchors.right: parent.right
                 spacing: 0
 
-                // Minimize (46x32)
-                Rectangle {
-                    width: 46
-                    height: 32
-                    color: minArea.containsMouse ? root.navHover : "transparent"
+                Repeater {
+                    model: ["minimize", "maximize", "close"]
 
                     Rectangle {
-                        anchors.centerIn: parent
-                        width: 10
-                        height: 1
-                        color: root.fgColor
-                    }
+                        id: caption
 
-                    MouseArea {
-                        id: minArea
+                        required property string modelData
+                        readonly property bool closes: modelData === "close"
 
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        onClicked: {
-                            if (root.ownWindow)
-                                Quickshell.execDetached(["hyprctl", "eval", "require('hyprland.minimize').minimize()"]);
+                        function use(): void {
+                            if (caption.closes)
+                                root.closeRequested();
+                            else if (caption.modelData === "maximize")
+                                root.toggleMaximized();
+                            else if (root.ownWindow)
+                                Looks.services?.wm?.minimizeWindow("");
                             else
                                 root.closeRequested();
                         }
-                    }
-                }
 
-                // Maximize / Pop-out (46x32)
-                Rectangle {
-                    width: 46
-                    height: 32
-                    color: maxArea.containsMouse ? root.navHover : "transparent"
+                        width: 46
+                        height: 32
+                        topRightRadius: closes ? root.radius : 0
+                        color: !captionArea.containsMouse ? "transparent" : closes ? (captionArea.pressed ? "#b62d1f" : root.closeHover) : captionArea.pressed ? Qt.alpha(root.navHover, 0.67) : root.navHover
 
-                    Rectangle {
-                        anchors.centerIn: parent
-                        width: 10
-                        height: 10
-                        color: "transparent"
-                        border.width: 1
-                        border.color: root.fgColor
-                        radius: 1
-                    }
-
-                    MouseArea {
-                        id: maxArea
-
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        onClicked: root.toggleMaximized()
-                    }
-                }
-
-                // Close (46x32, #C42B1C hover, white 10px 1px-stroke X, 8px top-right radius)
-                Rectangle {
-                    width: 46
-                    height: 32
-                    topRightRadius: root.radius
-                    color: closeArea.containsMouse ? root.closeHover : "transparent"
-
-                    Canvas {
-                        anchors.centerIn: parent
-                        width: 10
-                        height: 10
-                        property color strokeCol: closeArea.containsMouse ? "#ffffff" : root.fgColor
-                        onStrokeColChanged: requestPaint()
-                        onPaint: {
-                            const ctx = getContext("2d");
-                            ctx.clearRect(0, 0, width, height);
-                            ctx.strokeStyle = strokeCol;
-                            ctx.lineWidth = 1;
-                            ctx.beginPath();
-                            ctx.moveTo(0.5, 0.5);
-                            ctx.lineTo(9.5, 9.5);
-                            ctx.moveTo(9.5, 0.5);
-                            ctx.lineTo(0.5, 9.5);
-                            ctx.stroke();
+                        FluentIcon {
+                            anchors.centerIn: parent
+                            icon: `caption-${caption.modelData === "maximize" && root.filled ? "restore" : caption.modelData}`
+                            implicitSize: 16 // 10 of them are drawn
+                            color: caption.closes && captionArea.containsMouse ? "#ffffff" : root.fgColor
                         }
-                    }
 
-                    MouseArea {
-                        id: closeArea
+                        MouseArea {
+                            id: captionArea
 
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        onClicked: root.closeRequested()
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            onClicked: caption.use()
+                        }
                     }
                 }
             }

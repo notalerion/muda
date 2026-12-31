@@ -20,8 +20,8 @@ FocusScope {
     readonly property color line: look.line
     readonly property color text: look.text
     readonly property color dim: look.dim
-    readonly property color red: look.red
-    readonly property color point: look.frame?.accent || look.red
+    readonly property color red: look.bad
+    readonly property color point: look.mark
     readonly property color quiet: look.quiet
     readonly property string font: look.font
     readonly property string monoFont: look.monoFont

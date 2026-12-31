@@ -78,6 +78,7 @@ PanelWindow {
         services: root.services
         keep: true
         delay: 350
+        content: menuLoader.item
         onBuild: root.warmed = true
         onRelease: root.warmed = false
     }
@@ -130,6 +131,10 @@ PanelWindow {
         right: true
     }
 
+    mask: Region {
+        width: root.open ? root.width : 0
+        height: root.open ? root.height : 0
+    }
     WlrLayershell.namespace: "muda-proto-launcher-windows"
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.exclusionMode: ExclusionMode.Normal // the taskbar stays usable while the menu is open
@@ -143,6 +148,15 @@ PanelWindow {
             if (!root.open)
                 root.resetClosedRequested();
         }
+    }
+
+    Backdrop {
+        screen: root.screen
+        bus: root.bus
+        slot: "launcher"
+        wholeScreen: true
+        open: root.committed && root.open
+        onPressed: root.bus.close("launcher", root.screenName)
     }
 
     Loader {

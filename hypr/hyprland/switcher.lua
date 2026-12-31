@@ -42,15 +42,6 @@ local function last_used_first()
     return out
 end
 
-local function go(win)
-    if minimize.is_minimized(win) then
-        minimize.restore(win)
-        return
-    end
-    hl.dispatch(hl.dsp.focus({ window = win }))
-    hl.dispatch(hl.dsp.window.alter_zorder({ mode = "top", window = win }))
-end
-
 local function layer_holds_keyboard()
     for _, layer in ipairs(hl.get_layers()) do
         if layer.mapped and layer.keyboard_interactivity == EXCLUSIVE then return true end
@@ -108,7 +99,7 @@ function M.release()
     for _, by in ipairs(steps) do sum = sum + by end
     steps = nil
     local list = last_used_first()
-    if #list > 0 then go(list[sum % #list + 1]) end
+    if #list > 0 then minimize.show(list[sum % #list + 1]) end
 end
 
 return M

@@ -506,6 +506,11 @@ private:
             if (m_model->isDevice(at) && !m_model->isHidden(at) && !isRoot(m_model->url(at)))
                 add(at.data(KFilePlacesModel::IconNameRole).toString().isEmpty() ? QIcon::fromTheme(at.data(KFilePlacesModel::FixedDeviceRole).toBool() ? "drive-harddisk" : "drive-removable-media") : m_model->icon(at), neutral(m_model->text(at)), m_model->url(at), at, true);
         }
+        for (int i = 0; i < m_model->rowCount(); ++i) {
+            const QModelIndex at = m_model->index(i, 0);
+            if (!m_model->isDevice(at) && !m_model->isHidden(at) && m_model->url(at).isLocalFile() && at.data(KFilePlacesModel::IconNameRole).toString() == "drive-harddisk")
+                add(m_model->icon(at), m_model->text(at), m_model->url(at), at, true);
+        }
         group("network");
         for (int i = 0; i < m_model->rowCount(); ++i) {
             const QModelIndex at = m_model->index(i, 0);
@@ -649,6 +654,166 @@ void openAgain(QMainWindow *window, const QUrl &url)
     open.setArguments({env.value("MUDA_FILES_OPEN"), "--instead-of", QString::number(QCoreApplication::applicationPid()), page});
     if (open.startDetached()) QTimer::singleShot(1500, window, &QWidget::close);
 }
+
+// --- The title row ---
+
+const int tabFoot = 4;
+
+void hyprland(const QString &code) { QProcess::startDetached(QStringLiteral("hyprctl"), {QStringLiteral("eval"), code}); }
+
+// From: modules/twins/kit/Frame.qml, fill() and filled
+void fillScreen() { hyprland(QStringLiteral("hl.dispatch(hl.dsp.window.fullscreen({ mode = 'maximized' }))")); }
+
+bool fillsScreen(const QWidget *window) { return window->screen() && window->width() >= window->screen()->geometry().width() - 24; }
+
+void drawGlyph(QPainter *p, const QRect &room, const char *picture, const QColor &ink)
+{
+    const qreal scale = p->device()->devicePixelRatio();
+    QPixmap glyph = QIcon::fromTheme(QLatin1String(picture)).pixmap(QSize(16, 16), scale);
+    QPainter tint(&glyph);
+    tint.setCompositionMode(QPainter::CompositionMode_SourceIn);
+    tint.fillRect(QRect(0, 0, 16, 16), ink);
+    tint.end();
+    p->drawPixmap(room.x() + (room.width() - 16) / 2, room.y() + (room.height() - 16) / 2, glyph);
+}
+
+class Tabs : public QTabBar
+{
+    Q_OBJECT
+public:
+    using QTabBar::QTabBar;
+
+    void draw(const QStyleOptionTab *o, QPainter *p) const
+    {
+        const bool on = o->state & QStyle::State_Selected, over = o->state & QStyle::State_MouseOver;
+        const QRectF r = QRectF(o->rect).adjusted(tabFoot, 0, -tabFoot, 0);
+        p->save();
+        p->setRenderHint(QPainter::Antialiasing);
+        p->setPen(Qt::NoPen);
+        if (on || over) {
+            const qreal round = 8, end = r.bottom();
+            QPainterPath shape(QPointF(r.left() - tabFoot, end));
+            shape.quadTo(r.left(), end, r.left(), end - tabFoot);
+            shape.lineTo(r.left(), r.top() + round);
+            shape.arcTo(r.left(), r.top(), 2 * round, 2 * round, 180, -90);
+            shape.arcTo(r.right() - 2 * round, r.top(), 2 * round, 2 * round, 90, -90);
+            shape.lineTo(r.right(), end - tabFoot);
+            shape.quadTo(r.right(), end, r.right() + tabFoot, end);
+            shape.closeSubpath();
+            p->fillPath(shape, on ? palette().color(QPalette::Button) : veil(palette(), 0.06));
+        } else if (o->position != QStyleOptionTab::End && o->position != QStyleOptionTab::OnlyOneTab && o->selectedPosition != QStyleOptionTab::NextIsSelected) {
+            p->fillRect(QRectF(o->rect.right(), r.top() + 8, 1, r.height() - 16), veil(palette(), 0.2));
+        }
+        o->icon.paint(p, QRect(int(r.left()) + 9, o->rect.center().y() - 7, 16, 16));
+        QFont font = this->font();
+        font.setPixelSize(12);
+        if (on) font.setWeight(QFont::DemiBold);
+        p->setFont(font);
+        p->setPen(palette().color(QPalette::WindowText));
+        const QRect words(int(r.left()) + 35, o->rect.top(), int(r.width()) - 35 - 38, o->rect.height());
+        QString text = o->text;
+        text.remove('&');
+        if (words.width() > 8) p->drawText(words, Qt::AlignLeft | Qt::AlignVCenter, p->fontMetrics().elidedText(text, Qt::ElideRight, words.width()));
+        p->restore();
+    }
+
+    static const Tabs *around(const QWidget *w) // the row itself, or the X in it: a style sheet hands on the row in its place
+    {
+        const auto *row = qobject_cast<const Tabs *>(w);
+        return row || !w ? row : qobject_cast<const Tabs *>(w->parentWidget());
+    }
+
+    static QRect cross(const QRect &tab) { return QRect(tab.right() + 1 - tabFoot - 38, tab.top() + (tab.height() - 24) / 2, 32, 24); }
+
+protected:
+    QSize tabSizeHint(int) const override { return {240 + 2 * tabFoot, 32}; }
+    QSize minimumTabSizeHint(int) const override { return {140, 32}; }
+};
+
+class Caption : public QAbstractButton
+{
+    Q_OBJECT
+public:
+    enum Kind { Minimize, Maximize, Close };
+    Caption(Kind kind, QWidget *parent) : QAbstractButton(parent), m_kind(kind)
+    {
+        setFixedSize(46, 30);
+        setFocusPolicy(Qt::NoFocus);
+        setAttribute(Qt::WA_Hover);
+        connect(this, &QAbstractButton::clicked, this, [this] {
+            if (m_kind == Close) window()->close();
+            else if (m_kind == Maximize) fillScreen();
+            else hyprland(QStringLiteral("require('hyprland.minimize').minimize()"));
+        });
+    }
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter p(this);
+        const bool over = underMouse(), closes = m_kind == Close;
+        if (over) p.fillRect(rect(), closes ? QColor(isDown() ? 0xb62d1f : 0xc42b1c) : veil(palette(), isDown() ? 0.04 : 0.07));
+        static const char *const pictures[] = {"muda-files-minimize", "muda-files-maximize", "muda-files-close"};
+        const QColor ink = over && closes ? QColor(Qt::white) : isActiveWindow() ? palette().color(QPalette::WindowText) : veil(palette(), 0.5);
+        drawGlyph(&p, rect(), m_kind == Maximize && fillsScreen(window()) ? "muda-files-restore" : pictures[m_kind], ink);
+    }
+
+private:
+    Kind m_kind;
+};
+
+class TitleRow : public QWidget
+{
+    Q_OBJECT
+public:
+    TitleRow(Tabs *tabs, QToolButton *plus, bool frame, QWidget *parent) : QWidget(parent), m_frame(frame)
+    {
+        setProperty("_kde_no_window_grab", true); // Breeze would move it too
+        setFixedHeight(40);
+        setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        auto *row = new QHBoxLayout(this);
+        row->setContentsMargins(8 - tabFoot, 0, 0, 0);
+        row->setSpacing(0);
+        tabs->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+        row->addWidget(tabs, 0, Qt::AlignBottom);
+        row->addSpacing(2);
+        row->addWidget(plus, 0, Qt::AlignBottom);
+        row->addSpacing(40);
+        row->addStretch(1);
+        if (!frame) return;
+        for (auto kind : {Caption::Minimize, Caption::Maximize, Caption::Close}) row->addWidget(new Caption(kind, this), 0, Qt::AlignTop);
+    }
+
+protected:
+    void mousePressEvent(QMouseEvent *e) override
+    {
+        m_held = e->button() == Qt::LeftButton;
+        m_from = e->position().toPoint();
+        if (m_frame && e->button() == Qt::RightButton)
+            hyprland(QStringLiteral("local w = hl.get_active_window(); if w then require('hyprland.window_menu').open(w.address) end"));
+    }
+    void mouseMoveEvent(QMouseEvent *e) override
+    {
+        if (!m_held || (e->position().toPoint() - m_from).manhattanLength() < 4) return;
+        m_held = false;
+        if (QWindow *handle = window()->windowHandle()) handle->startSystemMove();
+    }
+    void mouseReleaseEvent(QMouseEvent *) override { m_held = false; }
+    void mouseDoubleClickEvent(QMouseEvent *e) override
+    {
+        m_held = false;
+        if (m_frame && e->button() == Qt::LeftButton) fillScreen();
+    }
+    void changeEvent(QEvent *e) override
+    {
+        if (e->type() == QEvent::ActivationChange) update();
+        QWidget::changeEvent(e);
+    }
+
+private:
+    bool m_frame, m_held = false;
+    QPoint m_from;
+};
 
 // --- One window ---
 
@@ -846,23 +1011,31 @@ private:
     {
         m_tabRow = new QToolBar(m_window);
         m_tabRow->setObjectName("mudaTabs");
+        m_tabRow->layout()->setContentsMargins(0, 0, 0, 0); // read from the style sheet before it had this name
         m_tabRow->setMovable(false);
         m_tabRow->toggleViewAction()->setVisible(false);
-        m_tabs = new QTabBar(m_tabRow);
+        auto *tabs = new Tabs(m_tabRow);
+        m_tabs = tabs;
         m_tabs->setObjectName("mudaTabBar");
         m_tabs->setDrawBase(false);
         m_tabs->setExpanding(false);
         m_tabs->setTabsClosable(true);
         m_tabs->setMovable(true);
-        m_tabs->setElideMode(Qt::ElideRight);
+        m_tabs->setUsesScrollButtons(true);
+        m_tabs->setElideMode(Qt::ElideNone);
         m_tabs->setIconSize({16, 16});
         m_tabs->setFocusPolicy(Qt::NoFocus);
-        m_tabRow->addWidget(m_tabs);
         auto *plus = new QToolButton(m_tabRow);
         plus->setIcon(QIcon::fromTheme("list-add"));
         plus->setToolTip(name("newtab"));
         connect(plus, &QToolButton::clicked, this, [this] { QMetaObject::invokeMethod(m_window, "openNewTabAndActivate", Q_ARG(QUrl, homePage)); });
-        m_tabRow->addWidget(plus);
+        // The window says itself that it draws its frame, so no title bar is put above it, with or without our plugin for Hyprland
+        const bool frame = qEnvironmentVariableIsSet("HYPRLAND_INSTANCE_SIGNATURE");
+        m_tabRow->addWidget(new TitleRow(tabs, plus, frame, m_tabRow));
+        if (frame) {
+            m_window->overrideWindowFlags(m_window->windowFlags() | Qt::FramelessWindowHint);
+            if (QWindow *handle = m_window->windowHandle()) handle->setFlag(Qt::FramelessWindowHint);
+        }
 
         QTabBar *real = m_pages->tabBar();
         real->setAutoHide(false);
@@ -1040,7 +1213,7 @@ private:
                 const QString ours = pageName(url);
                 m_tabs->setTabText(i, ours.isEmpty() ? real->tabText(i) : ours);
                 m_tabs->setTabToolTip(i, ours.isEmpty() ? url.toDisplayString(QUrl::PreferLocalFile) : ours);
-                m_tabs->setTabIcon(i, QIcon::fromTheme(isPc(url) ? QStringLiteral("computer") : isHome(url) ? QStringLiteral("user-home") : isRoot(url) ? QStringLiteral("drive-harddisk") : KIO::iconNameForUrl(url)));
+                m_tabs->setTabIcon(i, QIcon::fromTheme(url.isEmpty() ? QStringLiteral("folder") : isPc(url) ? QStringLiteral("computer") : isHome(url) ? QStringLiteral("user-home") : isRoot(url) ? QStringLiteral("drive-harddisk") : KIO::iconNameForUrl(url)));
             }
             m_tabs->setCurrentIndex(real->currentIndex());
             m_syncing = false;
@@ -1515,6 +1688,17 @@ public:
             return;
         }
         if (look != Look::Windows) return QProxyStyle::drawPrimitive(e, o, p, w);
+        if (const Tabs *tabs = e == PE_IndicatorTabClose ? Tabs::around(w) : nullptr) {
+            if (o->state & (State_Raised | State_Sunken)) {
+                p->save();
+                p->setRenderHint(QPainter::Antialiasing);
+                p->setPen(Qt::NoPen);
+                p->setBrush(veil(o->palette, o->state & State_Sunken ? 0.04 : 0.08));
+                p->drawRoundedRect(o->rect, 4, 4);
+                p->restore();
+            }
+            return drawGlyph(p, o->rect, "muda-files-close", tabs->palette().color(QPalette::WindowText));
+        }
         if (e == PE_PanelItemViewItem) {
             const bool selected = o->state & State_Selected, hover = o->state & State_MouseOver && o->state & State_Enabled;
             if (!selected && !hover) return;
@@ -1557,6 +1741,8 @@ public:
             if (e == CE_MenuEmptyArea) return;
             if (const auto *item = qstyleoption_cast<const QStyleOptionMenuItem *>(o); e == CE_MenuItem && item) return drawRow(item, p);
         }
+        if (const auto *tab = qstyleoption_cast<const QStyleOptionTab *>(o); e == CE_TabBarTab && tab)
+            if (const auto *bar = qobject_cast<const Tabs *>(w)) return bar->draw(tab, p);
         const auto *h = qstyleoption_cast<const QStyleOptionHeader *>(o);
         if (look != Look::Windows || e != CE_Header || !h || !inFiles(w))
             return QProxyStyle::drawControl(e, o, p, w);
@@ -1605,7 +1791,16 @@ public:
             if (m == PM_MenuPanelWidth || m == PM_MenuHMargin) return 1;
             if (m == PM_MenuVMargin) return look == Look::Windows ? 3 : 6;
         }
+        if (m == PM_TabBarScrollButtonWidth && Tabs::around(w)) return 32;
+        if ((m == PM_TabCloseIndicatorWidth || m == PM_TabCloseIndicatorHeight) && Tabs::around(w))
+            return m == PM_TabCloseIndicatorWidth ? 32 : 24;
         return QProxyStyle::pixelMetric(m, o, w);
+    }
+
+    QRect subElementRect(SubElement e, const QStyleOption *o, const QWidget *w) const override
+    {
+        if (e == SE_TabBarTabRightButton && qobject_cast<const Tabs *>(w)) return Tabs::cross(o->rect);
+        return QProxyStyle::subElementRect(e, o, w);
     }
 
 protected:

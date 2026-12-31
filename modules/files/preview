@@ -23,14 +23,14 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 MODULES = HERE.parent
-FONTS = MODULES.parent / "prototype/profiles/styles/nothing/fonts"
+PROFILES = MODULES.parent / "prototype/profiles"
 RUNTIME = Path(os.environ["XDG_RUNTIME_DIR"])
 HOME = Path.home()
 STATE = Path(os.environ.get("XDG_STATE_HOME") or HOME / ".local/state")
 DATA = Path(os.environ.get("XDG_DATA_HOME") or HOME / ".local/share")
 CACHE = Path(os.environ.get("XDG_CACHE_HOME") or HOME / ".cache")
+USER = Path(os.environ.get("MUDA_USER_DIR") or Path(os.environ.get("XDG_CONFIG_HOME") or HOME / ".config") / "muda")
 TOLD = RUNTIME / "muda-preview"
-STYLES = ("windows", "nothing", "default")
 KINDS = {".mkv": "video/x-matroska", ".flac": "audio/flac", ".opus": "audio/ogg", ".m4a": "audio/mp4", ".webp": "image/webp",
          ".avif": "image/avif", ".heic": "image/heif", ".jxl": "image/jxl", ".ts": "text/plain", ".eps": "text/plain"}
 FOLDER_LIMIT = 10000
@@ -38,14 +38,12 @@ CARD = ("/dev/dri", "/dev/nvidia0", "/dev/nvidiactl", "/dev/nvidia-modeset", "/d
 MEMORY_LIMIT = 4 << 30  # of each process that decodes; a normal film stays far below
 
 
-def look():
+def state():
     usual = RUNTIME / "hypr" / os.environ.get("HYPRLAND_INSTANCE_SIGNATURE", "") / "muda-profile.json"
     try:
-        state = json.loads(Path(os.environ.get("MUDA_HYPR_PROFILE_STATE") or usual).read_text())
+        return {"state": json.loads(Path(os.environ.get("MUDA_HYPR_PROFILE_STATE") or usual).read_text())}
     except (OSError, ValueError):
-        state = {}
-    style = next((s for s in (state.get("name"), state.get("fallback")) if s in STYLES), "default")
-    return {"style": style, "look": state.get("look") or {}}
+        return {"state": {}}
 
 
 def kind_of(path):
@@ -103,9 +101,10 @@ def sandbox(shared, card):
         command += ["--dev-bind-try", path, path]
     if os.path.exists("/usr/bin/gs"):  # KDE's EPS reader would run PostScript with it
         command += ["--ro-bind", "/dev/null", "/usr/bin/gs"]
-    for path in (HERE, MODULES / "twins/kit", MODULES / "services", FONTS):
+    for path in (HERE, MODULES / "twins/kit", PROFILES / "profiles", PROFILES / "styles/nothing/fonts"):
         command += ["--ro-bind-try", str(path), str(path)]
     command += ["--ro-bind-try", str(RUNTIME / "pipewire-0"), "/run/muda/pipewire-0", "--ro-bind", str(wayland), "/run/muda/wayland-0",
+                "--ro-bind-try", str(USER / "profiles"), "/tmp/home/.config/muda/profiles",
                 "--ro-bind-try", str(DATA / "fonts"), "/tmp/home/.local/share/fonts",
                 "--ro-bind-try", str(icons), "/tmp/icons.ttf",
                 "--ro-bind-try", str(CACHE / "fontconfig"), "/tmp/home/.cache/fontconfig",
@@ -142,7 +141,7 @@ def show(path, viewer, shared, card):
     target = Path(os.path.realpath(path))
     film = said["type"] == "file" and said["mime"].startswith("video/")
     wanted = shared_part(target) if said["type"] == "file" else shared or HERE
-    tell(look() | said | {"file": f"/shown/{target.name}" if said["type"] == "file" else ""})
+    tell(state() | said | {"file": f"/shown/{target.name}" if said["type"] == "file" else ""})
     if viewer and viewer.poll() is None and wanted == shared and (card or not film):
         return viewer, shared, card
     end(viewer)

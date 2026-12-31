@@ -61,6 +61,10 @@ QtObject {
     // Programs with a window, to choose from; read at holdReasons(true)
     property var openPrograms: ["blender", "firefox"]
 
+    readonly property PowerChoices choices: PowerChoices {
+        power: root
+    }
+
     function shortTime(minutes) {
         if (minutes < 0)
             return "";

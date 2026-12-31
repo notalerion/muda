@@ -75,6 +75,15 @@ PanelWindow {
         }
     }
 
+    Backdrop {
+        screen: root.screen
+        bus: root.bus
+        slot: "titlebar-menu"
+        wholeScreen: true
+        open: root.visible
+        onPressed: root.close()
+    }
+
     Item {
         anchors.fill: parent
 

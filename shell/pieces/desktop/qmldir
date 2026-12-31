@@ -1,0 +1,11 @@
+DesktopIcons 1.0 DesktopIcons.qml
+DesktopSkin 1.0 DesktopSkin.qml
+IconTile 1.0 IconTile.qml
+IconsMenu 1.0 IconsMenu.qml
+ContextMenu 1.0 ContextMenu.qml
+MenuPane 1.0 MenuPane.qml
+Question 1.0 Question.qml
+AppChooser 1.0 AppChooser.qml
+ShortcutDialog 1.0 ShortcutDialog.qml
+Shade 1.0 Shade.qml
+BusyLine 1.0 BusyLine.qml

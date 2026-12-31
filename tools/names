@@ -1,0 +1,73 @@
+#!/usr/bin/env python3
+"""No name of a private list in what becomes public. From: git cat-file --batch; New: gitleaks and git-secrets know keys, not names
+
+  tools/names          the files of this tree, as committed; docs/*/ stays at home
+  tools/names REPO     a repository that is pushed: every branch and tag, all their commits, authors, messages, names of files
+
+The list is never in git: .agents-out/other-names.txt beside build/, or MUDA_NAMES; one name a line, large or small.
+Ordinary words that contain one stand in other-names-fine.txt beside it. It says where, never which name.
+"""
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent.parent
+LIST = Path(os.environ.get("MUDA_NAMES") or (HERE / "build").resolve().parent / ".agents-out/other-names.txt")
+SHOWN = 40
+
+
+def words(path):
+    return [line.strip() for line in path.read_text(encoding="utf-8").splitlines() if line.strip()] if path.is_file() else []
+
+
+def pattern(found):
+    both = {form for word in found for form in (word.encode(), word.encode("utf-16-le"))}
+    return re.compile(b"|".join(re.escape(form) for form in sorted(both, key=len, reverse=True)), re.I)
+
+
+def git(repo, *what, given=None):
+    return subprocess.run(["git", "-C", repo, *what], input=given, capture_output=True, check=True).stdout
+
+
+def blobs(repo, ids):
+    data, at = git(repo, "cat-file", "--batch", given="".join(f"{i}\n" for i in ids).encode()), 0
+    while at < len(data):
+        end = data.index(b"\n", at)
+        ident, _, size = data[at:end].split()
+        yield ident.decode(), data[end + 1:end + 1 + int(size)]
+        at = end + 2 + int(size)
+
+
+def of_the_tree(repo):
+    lines = [line.split(b"\t", 1) for line in git(repo, "ls-tree", "-rz", "HEAD").split(b"\0") if line]
+    return {entry.split()[2].decode(): path.decode(errors="replace") for entry, path in lines
+            if entry.split()[1] == b"blob" and not re.match(rb"docs/[^/]+/", path)}, []
+
+
+def of_all_commits(repo):
+    listed = git(repo, "rev-list", "--all", "--objects").decode(errors="replace").splitlines()
+    kinds = git(repo, "cat-file", "--batch-check=%(objecttype)", given="".join(f"{line.split(' ')[0]}\n" for line in listed).encode()).decode().split()
+    files = {line.split(" ")[0]: line.partition(" ")[2] for line, kind in zip(listed, kinds) if kind == "blob"}
+    return files, [line.split(" ")[0] for line, kind in zip(listed, kinds) if kind != "blob"]  # a tree has the names of files
+
+
+def main():
+    names = words(LIST)
+    if not names:
+        sys.exit(f"names: the private list is missing or empty ({LIST.name} in .agents-out, or MUDA_NAMES): nothing was looked at")
+    fine = words(LIST.with_name(f"{LIST.stem}-fine.txt"))
+    bad, ordinary = pattern(names), pattern(fine) if fine else None
+    named = lambda data: bad.search(ordinary.sub(b" ", data) if ordinary else data)
+    repo = sys.argv[1] if len(sys.argv) > 1 else str(HERE)
+    files, commits = of_all_commits(repo) if len(sys.argv) > 1 else of_the_tree(repo)
+    where = [f"name of a file  {path}" for path in sorted(set(files.values())) if named(path.encode())]
+    where += [f"branch or tag   {i}" for i, ref in enumerate(git(repo, "for-each-ref", "--format=%(refname)").splitlines()) if len(sys.argv) > 1 and named(ref)]
+    where += [f"in a file       {files[ident]} ({ident[:10]})" for ident, data in blobs(repo, files) if named(data)]
+    where += [f"commit or folder {ident[:10]}" for ident, data in blobs(repo, dict.fromkeys(commits)) if named(data)]
+    print("\n".join(where[:SHOWN] + ([f"and {len(where) - SHOWN} more"] if len(where) > SHOWN else [])) if where else f"names: none in {len(files)} files and {len(set(commits))} commits and folders")
+    sys.exit(bool(where))
+
+
+main()

@@ -7,6 +7,7 @@ kitty, so each step is tried first: when anything is missing or fails, kitty's o
 stays, and the window keeps the title bar of the desktop, because only a window whose row
 could be drawn asks Hyprland to leave that bar out (tag muda-own-frame).
 """
+import json
 import os
 import socket
 import subprocess
@@ -15,7 +16,7 @@ from functools import lru_cache, wraps
 from kitty import tab_bar as tb
 from kitty import tabs as tabs_module
 from kitty.borders import Border, BorderColor
-from kitty.fast_data_types import add_timer, get_boss, get_options, pt_to_px, set_tab_bar_render_data, truncate_point_for_length, viewport_for_window, wcswidth
+from kitty.fast_data_types import add_timer, get_boss, get_options, pt_to_px, remove_timer, set_tab_bar_render_data, truncate_point_for_length, viewport_for_window, wcswidth
 from kitty.types import WindowGeometry
 from kitty.utils import color_as_int, log_error
 
@@ -51,9 +52,25 @@ def tell_hyprland(code):
     subprocess.Popen(["hyprctl", "eval", code], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
-def own_frame(on):
-    tell_hyprland(f"for _, w in ipairs(hl.get_windows()) do if w.pid == {os.getpid()} then "
-                  f"hl.dispatch(hl.dsp.window.tag({{ tag = '{'+' if on else '-'}muda-own-frame', window = w }})) end end")
+def own_frame(on, height=0):
+    """The plugin lights the caption buttons, because kitty is not told of a pointer that only passes"""
+    tell_hyprland(f"local bars = hl.plugin and hl.plugin.hyprbars; for _, w in ipairs(hl.get_windows()) do if w.pid == {os.getpid()} then "
+                  f"hl.dispatch(hl.dsp.window.tag({{ tag = '{'+' if on else '-'}muda-own-frame', window = w }})) "
+                  f"if bars and bars.set_own_buttons then bars.set_own_buttons(w, {height if on else 0:.2f}) end end end")
+
+
+def is_maximized(width, height):
+    """kitty is told it is maximized all the time, so Hyprland is asked. Of several windows the one of this shape"""
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+            s.settimeout(0.5)
+            s.connect(f"{os.environ['XDG_RUNTIME_DIR']}/hypr/{os.environ['HYPRLAND_INSTANCE_SIGNATURE']}/.socket.sock")
+            s.sendall(b"j/clients")
+            text = b"".join(iter(lambda: s.recv(65536), b""))
+        mine = [w for w in json.loads(text) if w["pid"] == os.getpid() and w["size"][1] > 0]
+        return min(mine, key=lambda w: abs(w["size"][0] / w["size"][1] - width / height))["fullscreen"] == 1
+    except (OSError, KeyError, ValueError):
+        return False
 
 
 class Row:
@@ -66,15 +83,35 @@ class Row:
         self.parts = {}         # name -> (left, right)
         self.tabs = []          # (tab id, left, right)
         self.broken = False
+        self.filled = False
+        self.asked = None
+        self.size = None
         self._paint_key = None
         self._paint_rects = ()
 
     def px(self, n):
         return max(1, round(pt_to_px(n * 0.75, self.id)))
 
+    def ask_maximized(self, timer_id):
+        self.asked = None
+        manager = get_boss().os_window_map.get(self.id)
+        filled = is_maximized(*self.size)
+        if manager is not None and filled != self.filled:
+            self.filled = filled
+            redraw(manager)
+
+    def points(self):
+        """Height without the scale of the screen"""
+        return getattr(self, "height", 0) * 100 / pt_to_px(75, self.id)
+
     def layout(self, bar):
         central, region, vw, vh, cw, ch = viewport_for_window(self.id)
         self.width, self.height, self.cw, self.ch = vw, central.top, cw, ch
+        if self.size != (vw, vh):
+            self.size = (vw, vh)
+            if self.asked is not None:
+                remove_timer(self.asked)
+            self.asked = add_timer(self.ask_maximized, 0.15, False)
         px = self.px
         count = max(1, len(bar.last_laid_out_tabs))
         button = px(46)
@@ -118,7 +155,7 @@ class Row:
         shown = {t.tab_id: t for t in bar.last_laid_out_tabs}
         key = (self.width, self.height, bg, sheet, ink,
                tuple((tid, a, b, shown[tid].is_active) for tid, a, b in self.tabs),
-               self.over, self.down)
+               self.over, self.down, self.filled)
         if key == self._paint_key:
             bar.blank_rects = self._paint_rects
             return
@@ -174,22 +211,25 @@ class Row:
             line(shape, ink, back, (a + b) // 2 - half, middle - half)
         for name in ("minimize", "maximize", "close"):
             a, b = self.parts[name]
-            back = tone(name, bg)
             colour = ink
-            if name == "close" and self.over == name:
-                back, colour = (0xB62D1F if self.down == name else 0xC42B1C), 0xFFFFFF
-            if back != bg:
-                rect(a, 0, b, self.height, back)
             x, y, size, w = (a + b) // 2 - half, self.height // 2 - half, px(10), px(1)
             if name == "minimize":
                 rect(x, y + size // 2, x + size, y + size // 2 + w, colour)
+            elif name == "maximize" and self.filled:
+                step = px(2)
+                rect(x + step, y, x + size, y + w, colour)
+                rect(x + size - w, y, x + size, y + size - step, colour)
+                rect(x, y + step, x + size - step, y + step + w, colour)
+                rect(x, y + size - w, x + size - step, y + size, colour)
+                rect(x, y + step, x + w, y + size, colour)
+                rect(x + size - step - w, y + step, x + size - step, y + size, colour)
             elif name == "maximize":
                 rect(x, y, x + size, y + w, colour)
                 rect(x, y + size - w, x + size, y + size, colour)
                 rect(x, y, x + w, y + size, colour)
                 rect(x + size - w, y, x + size, y + size, colour)
             else:
-                line(((0, 0, 1, 1), (0, 1, 1, 0)), colour, back, x, y)
+                line(((0, 0, 1, 1), (0, 1, 1, 0)), colour, bg, x, y)
         self._paint_key = key
         self._paint_rects = bar.blank_rects = tuple(out)
 
@@ -298,6 +338,13 @@ def redraw(manager):
     row.paint(manager.tab_bar)
     if manager.active_tab is not None:
         manager.active_tab.relayout_borders()
+
+
+def dim(manager, row):
+    """A release beside the row never arrives here"""
+    if rows.get(row.id) is row:
+        row.over = None
+        redraw(manager)
 
 
 def press(manager, row, what):
@@ -425,6 +472,8 @@ def install():
                     tell_hyprland("local bars = hl.plugin and hl.plugin.hyprbars; if bars and bars.start_move then bars.start_move(hl.get_active_window()) end")
             else:
                 redraw(self)
+                if kind in ("new", "menu"):
+                    add_timer(lambda _: dim(self, row), 0.2, False)
         elif action == 0:
             was, row.down = row.down, None
             redraw(self)
@@ -442,7 +491,8 @@ def install():
         old_apply(self)
         self.tab_bar_hidden = False if active() else self.tab_bar_hidden
         self.tab_bar.layout()
-        own_frame(mine(self.tab_bar))
+        row = row_of(self.tab_bar)
+        own_frame(mine(self.tab_bar), row.points())
     Manager.apply_options = apply_options
 
     old_destroy = Manager.destroy
@@ -473,4 +523,4 @@ def on_resize(boss, window, data):
     if manager is not None and active() and not row_of(manager.tab_bar).broken:
         manager.layout_tab_bar()
         redraw(manager)
-        own_frame(True)
+        own_frame(True, row_of(manager.tab_bar).points())

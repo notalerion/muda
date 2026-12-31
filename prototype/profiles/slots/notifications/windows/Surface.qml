@@ -33,7 +33,6 @@ Scope {
 
     property bool centerOpen: false
     property bool centerActive: false
-    property bool backdropDue: false
     property bool warmed: false
     // Folded stays folded the next time, as in Windows
     property bool calendarCollapsed: false
@@ -63,10 +62,11 @@ Scope {
         }
         return result;
     }
+    property bool popupsKept: false
     readonly property bool popupsVisible: root.committed && root.isFocusedScreen && !root.centerOpen
         && !(root.services?.session?.locked ?? false)
         && !(root.services?.notifications?.dnd ?? false)
-        && root.popupEntries.length > 0
+        && root.popupsKept
 
     readonly property bool visible: root.committed && (root.centerActive || root.popupsVisible)
     readonly property bool backingWindowVisible: Boolean((centerLoader.item as CenterWindow)?.backingWindowVisible || (popupLoader.item as PopupWindow)?.backingWindowVisible)
@@ -75,8 +75,27 @@ Scope {
         Looks.sync(root.tokens, root.services, root.bus);
     }
 
+    function keepPopups(): void {
+        if (root.popupEntries.length > 0) {
+            lastOut.stop();
+            root.popupsKept = true;
+        } else if (root.popupsKept) {
+            lastOut.restart();
+        }
+    }
+
+    onPopupEntriesChanged: root.keepPopups()
+
+    Timer {
+        id: lastOut
+
+        interval: Motion.move + 50
+        onTriggered: root.popupsKept = false
+    }
+
     Component.onCompleted: {
         syncTheme();
+        root.keepPopups();
         if (root.bus && root.bus.isOpen("notifications", root.myScreenName)) {
             root.centerOpen = true;
             root.centerActive = true;
@@ -99,6 +118,7 @@ Scope {
         committed: root.committed
         built: root.warmed
         showing: root.centerActive
+        content: centerLoader.item
         onBuild: root.warmed = true
         onRelease: root.warmed = false
     }
@@ -141,59 +161,15 @@ Scope {
         }
     }
 
-    // What catches the clicks beside the panel is a window as large as the screen: made after the way in, not during it
-    onCenterActiveChanged: root.backdropDue = false
+    Backdrop {
+        readonly property CenterWindow card: centerLoader.item as CenterWindow
 
-    Timer {
-        interval: 300
-        running: root.centerActive
-        onTriggered: root.backdropDue = root.centerActive
-    }
-
-    Loader {
-        active: root.committed && root.centerActive && root.backdropDue
-
-        // qmllint disable uncreatable-type
-        sourceComponent: PanelWindow {
-            // qmllint enable uncreatable-type
-            id: backdropWin
-
-            screen: root.screen
-            visible: root.committed && root.centerActive
-            color: "transparent"
-            exclusiveZone: 0
-
-            // Not where the panel is: which of the two windows lies on top is up to the compositor
-            mask: Region {
-                width: backdropWin.width
-                height: backdropWin.height
-
-                Region {
-                    x: backdropWin.width - width
-                    y: 0
-                    width: (centerLoader.item as CenterWindow)?.width ?? 0
-                    height: backdropWin.height
-                    intersection: Intersection.Subtract
-                }
-            }
-
-            WlrLayershell.namespace: "muda-proto-notifications-backdrop-windows"
-            WlrLayershell.layer: WlrLayer.Overlay
-            WlrLayershell.exclusionMode: ExclusionMode.Normal
-            WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
-
-            anchors {
-                top: true
-                bottom: true
-                left: true
-                right: true
-            }
-
-            MouseArea {
-                anchors.fill: parent
-                onClicked: root.bus.close("notifications", root.myScreenName)
-            }
-        }
+        screen: root.screen
+        bus: root.bus
+        slot: "notifications"
+        open: root.committed && root.centerOpen && root.centerActive
+        panel: Qt.rect(area.width - (card?.width ?? 0), 0, card?.width ?? 0, area.height)
+        onPressed: root.bus.close("notifications", root.myScreenName)
     }
 
     Loader {
@@ -297,12 +273,19 @@ Scope {
         }
 
         mask: Region {
-            item: popupList.contentItem
+            item: popupArea
         }
 
         implicitWidth: popupList.implicitWidth
 
-        WListView {
+        Item {
+            id: popupArea
+
+            anchors.fill: popupList
+            anchors.margins: popupList.topMargin
+        }
+
+        WNotificationList {
             id: popupList
 
             anchors {
@@ -318,7 +301,7 @@ Scope {
             bottomMargin: 16
 
             implicitWidth: 396
-            height: Math.min(contentHeight + topMargin + bottomMargin, parent.height)
+            height: Math.min(shownHeight + topMargin + bottomMargin, parent.height)
             spacing: 12
 
             // A toast comes in from the right edge
@@ -333,13 +316,6 @@ Scope {
                 }
             }
             populate: popupList.add
-            remove: Transition {
-                NumberAnimation {
-                    property: "opacity"
-                    to: 0
-                    duration: Motion.panelOut
-                }
-            }
 
             model: ScriptModel {
                 values: root.popupEntries

@@ -345,6 +345,10 @@ Page {
 
         visible: false
         textFormat: TextEdit.PlainText
+
+        HoverHandler {
+            cursorShape: Qt.IBeamCursor
+        }
     }
 
     function isAddress(text: string): bool {

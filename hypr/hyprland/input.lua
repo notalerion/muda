@@ -42,6 +42,23 @@ local function layouts()
 end
 local layout, variant = layouts()
 
+-- Aquamarine leaves out the hot spot for drivers without atomic, so the pointer clicks above its tip:
+-- https://github.com/hyprwm/aquamarine/blob/v0.16.0/src/backend/drm/impl/Legacy.cpp
+local SOFTWARE, AUTOMATIC = 1, 2
+local MISPLACED_BY = { nouveau = true, radeon = true }
+
+local function hardware_misplaces_pointer()
+    for card = 0, 15 do
+        local file = io.open("/sys/class/drm/card" .. card .. "/device/uevent")
+        if file then
+            local text = file:read("a") or ""
+            file:close()
+            if MISPLACED_BY[text:match("DRIVER=([%w_%-]+)")] then return true end
+        end
+    end
+    return false
+end
+
 hl.config({
     input = {
         kb_layout          = layout,
@@ -64,5 +81,6 @@ hl.config({
 
     cursor = {
         hotspot_padding = 1,
+        no_hardware_cursors = hardware_misplaces_pointer() and SOFTWARE or AUTOMATIC,
     },
 })

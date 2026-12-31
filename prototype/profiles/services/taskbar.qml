@@ -247,7 +247,7 @@ QtObject {
 
     function bringWindow(w: var): void {
         if (w)
-            root.wm.bringWindow(w.address, w.isMinimized);
+            root.wm.bringWindow(w.address);
     }
 
     function openWindow(w: var): void {

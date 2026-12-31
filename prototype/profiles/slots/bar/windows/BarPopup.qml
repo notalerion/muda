@@ -27,7 +27,7 @@ Loader {
 
     // The press on its own button has already closed it: then a click must not open it again
     function toggle(): void {
-        if (root.active || Date.now() - root.closedAt < 250)
+        if ((root.active && !root.closing) || Date.now() - root.closedAt < 250)
             root.close();
         else
             root.open();
@@ -65,7 +65,6 @@ Loader {
     function finishClose(): void {
         if (OpenPopup.current === root)
             OpenPopup.current = null;
-        root.closedAt = Date.now();
         root.closing = false;
         root.active = false;
         root.closed();
@@ -115,12 +114,15 @@ Loader {
             target: popupWindow.grab
 
             function onCleared(): void {
+                root.closedAt = Date.now();
                 root.close();
             }
         }
         onVisibleChanged: {
-            if (!popupWindow.visible && root.active)
+            if (!popupWindow.visible && root.active) {
+                root.closedAt = Date.now();
                 Qt.callLater(root.finishClose);
+            }
         }
         color: "transparent"
         implicitWidth: realContent.implicitWidth + (root.ambientShadowWidth * 2) + (root.visualMargin * 2)

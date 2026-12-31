@@ -61,6 +61,8 @@ Scope {
     readonly property alias run: runService
     readonly property alias hotspot: hotspotService
     readonly property alias multitasking: multitaskingService
+    readonly property alias switcher: switcherService
+    readonly property alias overview: overviewService
     readonly property alias emoji: emojiService
     readonly property alias layouts: layoutsService
     readonly property alias shortcuts: shortcutsService
@@ -232,6 +234,7 @@ Scope {
         id: displaysService
 
         slowed: Live.Saver.before?.rate ?? null
+        styleHolds: root.tokens?.holdWindows ?? true
     }
 
     // Every style, also without a profile
@@ -300,6 +303,7 @@ Scope {
         id: powerService
 
         fans: hardwareService
+        tr: Tr.tr
 
         active: root.active
     }
@@ -372,6 +376,7 @@ Scope {
         id: wallpaperService
 
         chooser: () => wallpaperPicker.open()
+        widgets: widgetsService
         active: root.active
         activeProfile: root.active ? profileService.name : ""
         mode: profileService.mode
@@ -420,6 +425,20 @@ Scope {
 
     MultitaskingService {
         id: multitaskingService
+    }
+
+    OverviewService {
+        id: overviewService
+
+        wm: wmService
+        multitasking: multitaskingService
+    }
+
+    SwitcherService {
+        id: switcherService
+
+        wm: wmService
+        multitasking: multitaskingService
     }
 
     EmojiService {
@@ -591,6 +610,8 @@ Scope {
 
     GamepadsService {
         id: gamepadsService
+
+        tr: Tr.tr
     }
 
     OpenersService {
@@ -700,7 +721,14 @@ Scope {
 
         NewScreen {
             known: knownService
-            style: root.active ? profileService.name : ""
+        }
+    }
+
+    Variants {
+        model: ["1", "2"].includes(Quickshell.env("MUDA_SAFE")) && !SessionManager.locked ? Quickshell.screens : []
+
+        SafeStrip {
+            level: Quickshell.env("MUDA_SAFE")
         }
     }
 }

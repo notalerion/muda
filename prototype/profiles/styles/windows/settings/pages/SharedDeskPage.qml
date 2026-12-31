@@ -2,6 +2,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import qs.pieces
 
 // Mouse, keyboard, copied text and files across computers. What it shows and does: sys.desk
 Page {
@@ -11,14 +12,10 @@ Page {
     readonly property bool on: Boolean(root.desk?.deskEnabled)
     readonly property bool twin: Boolean(root.desk?.twin)
     readonly property var peers: root.desk?.peers ?? []
-    // The computer in the hand, and the side it would go to
-    property string held: ""
-    property string wanted: ""
+    readonly property var computers: root.desk?.computers ?? []
+    readonly property var gone: root.twin && root.on ? root.peers.filter(p => !p.connected) : []
+    property var leaving: null
     property var holding: null
-
-    function sideName(side: string): string {
-        return ({ left: root.tr("Left"), right: root.tr("Right"), top: root.tr("Above") })[side] ?? root.tr("Below");
-    }
 
     function hold(): void {
         if (root.holding === root.desk)
@@ -49,10 +46,10 @@ Page {
     LinkRow {
         page: root
         arrow: false
-        visible: root.twin && (root.desk?.built === false || Boolean(root.desk?.building))
+        visible: root.twin && (root.desk?.built === false || Boolean(root.desk?.old) || Boolean(root.desk?.building))
         icon: "build"
-        title: root.desk?.building ? root.tr("Building TwinDesk") : root.tr("TwinDesk is not built yet")
-        sub: root.desk?.building ? root.desk.buildStep : root.tr("The program behind this. It is downloaded and compiled once, about 118 MB")
+        title: root.desk?.building ? root.tr("Building TwinDesk") : root.desk?.old ? root.tr("TwinDesk has to be built again once") : root.tr("TwinDesk is not built yet")
+        sub: root.desk?.building ? root.desk.buildStep : root.desk?.old ? root.tr("Until then your computers cannot be arranged here") : root.tr("The program behind this. It is downloaded and compiled once, about 118 MB")
 
         Rectangle {
             visible: Boolean(root.desk?.building)
@@ -107,6 +104,53 @@ Page {
         text: [root.tr("Running"), root.tr("Stopped"), root.tr("TwinDesk is not built yet")].includes(root.desk?.statusMessage) ? "" : (root.desk?.statusMessage ?? "")
     }
 
+    LinkRow {
+        page: root
+        arrow: false
+        visible: root.twin && root.on && root.desk?.access === false
+        icon: "keyboard"
+        title: root.tr("Allow mouse and keyboard")
+        sub: root.tr("Asks for your password. Only the helper of TwinDesk gets this right, not your whole account")
+
+        PushButton {
+            page: root
+            anchors.right: parent.right
+            anchors.rightMargin: 16
+            anchors.verticalCenter: parent.verticalCenter
+            enabled: !root.desk?.busy
+            text: root.tr("Allow")
+            onClicked: root.desk.giveAccess()
+        }
+    }
+
+    LinkRow {
+        page: root
+        arrow: false
+        visible: root.twin && root.on && root.desk?.canOpenWall === true
+        icon: "shield"
+        title: root.tr("Let your computers in")
+        sub: root.desk?.wallText ?? ""
+
+        PushButton {
+            page: root
+            anchors.right: parent.right
+            anchors.rightMargin: 16
+            anchors.verticalCenter: parent.verticalCenter
+            enabled: !root.desk?.busy
+            text: root.tr("Allow")
+            onClicked: root.desk.fitWall()
+        }
+    }
+    Label {
+        page: root
+        visible: root.twin && root.on && text !== "" && !root.desk?.canOpenWall
+        width: root.width
+        topPadding: 8
+        wrapMode: Text.Wrap
+        soft: true
+        text: root.desk?.wallText ?? ""
+    }
+
     Heading {
         page: root
         text: root.tr("Arrange your computers")
@@ -117,161 +161,87 @@ Page {
         bottomPadding: 8
         wrapMode: Text.Wrap
         soft: true
-        text: root.tr("Drag a computer to the side where it stands. The pointer goes over that edge of the screen.")
+        text: [root.tr("Drag a computer to where it stands. The pointer goes over where screens touch, at the lit edges."), root.tr("No computer is the main one: whichever mouse you move goes over the edge to the other.")].join("\n")
     }
     Rectangle {
-        id: map
-
-        readonly property int tileW: 132
-        readonly property int tileH: 76
-
-        function place(side: string): point {
-            const x = (map.width - map.tileW) / 2;
-            const y = (map.height - map.tileH) / 2;
-            return ({
-                    left: Qt.point(x - map.tileW - 4, y),
-                    right: Qt.point(x + map.tileW + 4, y),
-                    top: Qt.point(x, y - map.tileH - 4)
-                })[side] ?? Qt.point(x, y + map.tileH + 4);
-        }
-
         width: root.width
-        height: 280
-        radius: 4
+        height: map.height
+        radius: root.kit?.cardRadius ?? 4
         color: root.kit?.cardColor ?? "#2b2b2b"
         border.width: 1
         border.color: root.kit?.cardBorderColor ?? "#353535"
 
-        // Where the one in the hand would land
-        Rectangle {
-            readonly property point at: map.place(root.wanted)
+        DeskMap {
+            id: map
 
-            visible: root.held !== ""
-            x: at.x
-            y: at.y
-            width: map.tileW
-            height: map.tileH
-            radius: 4
-            color: "transparent"
-            border.width: 2
-            border.color: root.kit?.accent ?? "#4cc2ff"
+            width: parent.width
+            height: 300
+            computers: root.computers
+            ways: root.desk?.ways ?? []
+            movable: !root.twin || root.on
+            ink: root.kit?.fg ?? "#ffffff"
+            soft: root.kit?.subfg ?? "#c5c5c5"
+            face: root.kit?.inputBg ?? "#2d2d2d"
+            faceLit: root.kit?.cardHover ?? "#323232"
+            line: root.kit?.inputBottomBorder ?? "#9a9a9a"
+            accent: root.kit?.accent ?? "#4cc2ff"
+            myInk: root.kit?.accentFg ?? "#000000"
+            family: root.kit?.fontFamily ?? "Noto Sans"
+            hereText: root.tr("This PC")
+            onText: root.tr("Connected")
+            offText: root.tr("Not connected")
+            onMoved: (id, x, y) => root.desk.moveComputer(id, x, y)
         }
+        Label {
+            page: root
+            visible: text !== ""
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: root.computers.length > 0 ? parent.height - 30 : (parent.height - height) / 2
+            soft: true
+            text: root.computers.length > 1 ? "" : root.twin && !root.on ? root.tr("Turn on shared desk to arrange your computers") : root.computers.length === 1 ? root.tr("No other computers yet") : root.desk?.old ? "" : root.tr("Waiting for TwinDesk")
+        }
+    }
+    Repeater {
+        model: root.gone
 
-        Rectangle {
-            readonly property point at: Qt.point((map.width - width) / 2, (map.height - height) / 2)
+        LinkRow {
+            id: goneRow
 
-            x: at.x
-            y: at.y
-            width: map.tileW
-            height: map.tileH
-            radius: 4
-            color: root.kit?.accent ?? "#4cc2ff"
+            required property var modelData
 
-            Label {
+            page: root
+            arrow: false
+            icon: "monitor"
+            title: goneRow.modelData.label
+            sub: root.tr("Not connected")
+
+            PushButton {
                 page: root
-                anchors.centerIn: parent
-                width: parent.width - 16
-                horizontalAlignment: Text.AlignHCenter
-                text: root.tr("This PC")
-                font.weight: Font.DemiBold
-                color: root.kit?.accentFg ?? "#000000"
-            }
-        }
-
-        Repeater {
-            model: root.peers
-
-            Rectangle {
-                id: tile
-
-                required property var modelData
-                readonly property string side: String(tile.modelData.position ?? "right")
-                readonly property point home: map.place(tile.side)
-
-                function goHome(): void {
-                    tile.x = Qt.binding(() => tile.home.x);
-                    tile.y = Qt.binding(() => tile.home.y);
-                }
-
-                x: tile.home.x
-                y: tile.home.y
-                z: hand.drag.active ? 2 : 1
-                width: map.tileW
-                height: map.tileH
-                radius: 4
-                color: (hand.containsMouse ? root.kit?.cardHover : root.kit?.inputBg) ?? "#2d2d2d"
-                border.width: 1
-                border.color: root.kit?.inputBottomBorder ?? "#9a9a9a"
-
-                Column {
-                    anchors.centerIn: parent
-                    width: parent.width - 16
-
-                    Label {
-                        page: root
-                        width: parent.width
-                        horizontalAlignment: Text.AlignHCenter
-                        text: String(tile.modelData.label || tile.modelData.fingerprint)
-                        textFormat: Text.PlainText
-                        font.weight: Font.DemiBold
-                    }
-                    Label {
-                        page: root
-                        width: parent.width
-                        horizontalAlignment: Text.AlignHCenter
-                        soft: true
-                        font.pixelSize: 12
-                        text: tile.modelData.connected === undefined ? root.sideName(tile.side) : tile.modelData.connected ? root.tr("Connected") : root.tr("Not connected")
-                    }
-                }
-
-                MouseArea {
-                    id: hand
-
-                    anchors.fill: parent
-                    enabled: !root.twin || root.on
-                    hoverEnabled: true
-                    preventStealing: true
-                    cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
-                    drag.target: tile
-                    drag.minimumX: 0
-                    drag.maximumX: map.width - tile.width
-                    drag.minimumY: 0
-                    drag.maximumY: map.height - tile.height
-                    onPressed: {
-                        root.wanted = tile.side;
-                        root.held = String(tile.modelData.fingerprint);
-                    }
-                    onPositionChanged: {
-                        if (!drag.active)
-                            return;
-                        const dx = (tile.x + tile.width / 2 - map.width / 2) / tile.width;
-                        const dy = (tile.y + tile.height / 2 - map.height / 2) / tile.height;
-                        root.wanted = Math.abs(dx) >= Math.abs(dy) ? (dx < 0 ? "left" : "right") : dy < 0 ? "top" : "bottom";
-                    }
-                    onReleased: {
-                        const side = root.wanted;
-                        const id = root.held;
-                        root.held = "";
-                        tile.goHome();
-                        if (side !== tile.side)
-                            root.desk.movePeer(id, side);
-                    }
-                    onCanceled: {
-                        root.held = "";
-                        tile.goHome();
-                    }
+                anchors.right: parent.right
+                anchors.rightMargin: 16
+                anchors.verticalCenter: parent.verticalCenter
+                enabled: !root.desk?.busy
+                text: root.tr("Remove")
+                onClicked: {
+                    root.leaving = goneRow.modelData;
+                    remove.open();
                 }
             }
         }
+    }
+    Dialog {
+        id: remove
+
+        page: root
+        title: root.tr("Remove %1?").arg(root.leaving?.label ?? "")
+        accept: root.tr("Remove")
+        onAccepted: root.desk.removeComputer(root.leaving.fingerprint)
 
         Label {
             page: root
-            visible: root.peers.length === 0
-            anchors.horizontalCenter: parent.horizontalCenter
-            y: map.height - 48
-            soft: true
-            text: root.tr("No other computers yet")
+            width: parent.width
+            wrapMode: Text.Wrap
+            text: root.tr("It leaves this map. To use it here again, both computers have to be connected anew with the same number.")
         }
     }
     LinkRow {
@@ -309,7 +279,7 @@ Page {
         page: root
         icon: "folder"
         title: root.tr("Files")
-        sub: root.twin ? root.tr("Ctrl+Alt+C copies files, Ctrl+Alt+V pastes them on the other computer") : root.tr("Every copied file is sent at once, saved in one folder and never opened")
+        sub: root.twin ? root.tr("Drag a file against the edge and keep pushing, or copy it with Ctrl+Alt+C and paste it there with Ctrl+Alt+V. It lands in the open folder or on the desktop under the pointer, else in Downloads; a folder inside a window cannot be aimed at") : root.tr("Every copied file is sent at once, saved in one folder and never opened")
         on: Boolean(root.desk?.filesEnabled)
         onMoved: on => root.desk.setSetting("files", on)
     }

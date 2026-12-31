@@ -52,19 +52,9 @@ MouseArea {
         for (let i = 0; i < list.length; i++) {
             const notif = list[i];
             const nid = notif?.id ?? notif?.notificationId ?? "";
-            if (nid !== "" && root.services?.notifications?.dismiss) {
-                Qt.callLater(() => {
-                    root.services.notifications.dismiss(nid);
-                });
-            }
+            if (nid !== "" && root.services?.notifications?.dismiss)
+                root.services.notifications.dismiss(nid);
         }
-        removeAnimation.start();
-    }
-
-    WNotificationDismissAnim {
-        id: removeAnimation
-
-        target: root
     }
 
     drag {
@@ -101,13 +91,16 @@ MouseArea {
             Layout.bottomMargin: 6
         }
 
-        WListView {
+        WNotificationList {
+            id: cards
+
             Layout.leftMargin: 5
             Layout.rightMargin: 5
             Layout.bottomMargin: 4
             Layout.fillWidth: true
             implicitWidth: notifHeader.implicitWidth
-            implicitHeight: contentHeight
+            implicitHeight: cards.shownHeight
+            clip: cards.slack !== 0
             interactive: false
             spacing: 4
 

@@ -236,10 +236,14 @@ PageBase {
         }
 
         SectionHeader {
+            visible: guest.visible
             text: Tr.tr("Guest")
         }
 
         ToggleRow {
+            id: guest
+
+            visible: Boolean(root.accounts?.guestOffered)
             first: true
             last: true
             disabled: !root.can || !root.accounts.special.can

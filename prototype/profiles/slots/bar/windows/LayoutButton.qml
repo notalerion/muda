@@ -46,7 +46,7 @@ BarButton {
 
     BarToolTip {
         barAtBottom: root.barAtBottom
-        extraVisibleCondition: root.shouldShowTooltip && !menu.active
+        extraVisibleCondition: root.shouldShowTooltip && !root.checked && !menu.active
         text: `${root.board.active?.name ?? ""}\n\n${root.services.i18n.tr("To switch input methods, press Win + Space.")}`
     }
 }

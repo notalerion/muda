@@ -3,7 +3,7 @@
 """Updates of the system, of programs, of firmware and of Muda. What needs the administrator is asked of system/muda-update.
 
   updates.py status                 what is known now, without the network
-  updates.py look                   asks everybody for new versions; writes found.json
+  updates.py look                   asks everybody for new versions; writes found.json. A line for each answer: { waits: [who did not answer yet] }
   updates.py run [undo | back ID | point | muda]   does it, in the background of the caller; how far: run.json
   updates.py follow                 goes on with a run whose program ended
   updates.py set KEY VALUE          one setting (JSON)
@@ -25,6 +25,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -52,17 +53,64 @@ loader = importlib.machinery.SourceFileLoader("muda_update", str(SYSTEM))
 system = importlib.util.module_from_spec(importlib.util.spec_from_loader("muda_update", loader))
 loader.exec_module(system)
 Problem = system.Problem
+RUNNING = set()
 
 
-def run(*args, wait=60, env=None):
+def run(*args, wait=60, env=None, still=None):
     try:
-        done = subprocess.run(args, capture_output=True, text=True, errors="replace", timeout=wait, stdin=subprocess.DEVNULL,
-                              env={**os.environ, "LC_ALL": "C.UTF-8", "LANGUAGE": "", **(env or {})})
-        return done.returncode, re.sub(r"\x1b\[[0-9;]*m", "", done.stdout).strip(), done.stderr.strip()
+        proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace", stdin=subprocess.DEVNULL,
+                                start_new_session=True, env={**os.environ, "LC_ALL": "C.UTF-8", "LANGUAGE": "", **(env or {})})
     except FileNotFoundError:
         return 127, "", "missing"
-    except (OSError, subprocess.TimeoutExpired) as e:
+    except OSError as e:
         return 1, "", str(e)
+    RUNNING.add(proc)
+    try:
+        out, err = finished(proc, wait, still)
+    except subprocess.TimeoutExpired as e:
+        end(proc)
+        return 1, "", str(e)
+    finally:
+        RUNNING.discard(proc)
+    return proc.returncode, re.sub(r"\x1b\[[0-9;]*m", "", out).strip(), err.strip()
+
+
+def finished(proc, wait, still):
+    """Its output. `wait` seconds at most, and with `still` = (seconds, measure) only that long without a change of measure()"""
+    begun = moved = time.monotonic()
+    before = None
+    while True:
+        left = begun + wait - time.monotonic()
+        try:
+            return proc.communicate(timeout=max(0, min(left, 2) if still else left))
+        except subprocess.TimeoutExpired:
+            now = time.monotonic()
+            if still and (size := still[1]()) != before:
+                before, moved = size, now
+            if now >= begun + wait or still and now >= moved + still[0]:
+                raise
+
+
+def end(proc):
+    """The program and all it started: one that is left would hold the pipe, and with it us"""
+    for sign in (signal.SIGTERM, signal.SIGKILL):
+        try:
+            os.killpg(proc.pid, sign)
+            proc.communicate(timeout=3)
+            return
+        except subprocess.TimeoutExpired:
+            continue
+        except OSError:
+            return
+
+
+def leave(*_):
+    for proc in list(RUNNING):
+        try:
+            os.killpg(proc.pid, signal.SIGTERM)
+        except OSError:
+            pass
+    os._exit(0)
 
 
 def read(path):
@@ -117,13 +165,24 @@ def helper():
     return next((h for h in ("paru", "yay") if shutil.which(h)), "")
 
 
+def arrived(base):
+    size = 0
+    for folder, _, files in os.walk(base):
+        for name in files:
+            try:
+                size += os.stat(os.path.join(folder, name)).st_size
+            except OSError:
+                pass
+    return size
+
+
 def look_system():
     """(list, trouble): what `pacman -Syu` would do, from a database of its own"""
     if not shutil.which("checkupdates") or not shutil.which("fakeroot"):
         raise Problem("contrib")
     base = CACHE / "pacman"
     base.mkdir(parents=True, exist_ok=True)
-    code, out, err = run("checkupdates", "--nocolor", wait=300, env={"CHECKUPDATES_DB": str(base)})
+    code, out, err = run("checkupdates", "--nocolor", wait=1200, env={"CHECKUPDATES_DB": str(base)}, still=(60, lambda: arrived(base)))
     if code == 2:
         return [], ""
     if code:
@@ -227,21 +286,35 @@ def stamp(text):
         return 0
 
 
+def tell_waits(names):
+    print(json.dumps({"ok": True, "waits": names}), flush=True)
+
+
 def look():
-    from concurrent.futures import ThreadPoolExecutor  # here and not above: `status` is asked often and must be quick
+    from concurrent.futures import ThreadPoolExecutor, as_completed  # here and not above: `status` is asked often and must be quick
     done = last_updates()
     since = max(stamp(done[-1]["at"]) if done else 0, time.time() - 60 * 86400)
     jobs = {"system": look_system, "aur": look_aur, "flatpak": look_flatpak, "firmware": look_firmware, "news": lambda: look_news(since), "muda": look_muda}
     found = {"format": 1, "at": int(time.time()), "errors": {}, "trouble": ""}
     old = read(FOUND)
-    with ThreadPoolExecutor(6) as pool:
-        for name, job in {n: pool.submit(j) for n, j in jobs.items()}.items():
+    waits = list(jobs)
+    signal.signal(signal.SIGTERM, leave)
+    tell_waits(waits)
+    with ThreadPoolExecutor(len(jobs)) as pool:
+        asked = {pool.submit(j): n for n, j in jobs.items()}
+        for job in as_completed(asked):
+            name = asked[job]
             try:
                 found[name] = job.result()
             except Problem as e:
                 found[name], found["errors"][name] = old.get(name, {} if name == "muda" else []), e.word
             except Exception as e:
                 found[name], found["errors"][name] = old.get(name, {} if name == "muda" else []), f"{type(e).__name__}: {e}"
+            waits.remove(name)
+            if name == "muda" and waits:
+                errors = {k: v for k, v in {**old.get("errors", {}), **found["errors"]}.items() if k != "muda" or k in found["errors"]}
+                write(FOUND, {**old, "errors": errors, "muda": found["muda"]})
+            tell_waits(waits)
     if isinstance(found["system"], tuple):
         found["system"], found["trouble"] = found["system"]
     if "system" in found["errors"]:

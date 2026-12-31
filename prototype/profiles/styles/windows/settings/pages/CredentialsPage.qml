@@ -159,6 +159,10 @@ Page {
                 selectionColor: root.kit?.accent ?? "#4cc2ff"
                 font.family: "monospace"
                 font.pixelSize: 14
+
+                HoverHandler {
+                    cursorShape: Qt.IBeamCursor
+                }
             }
             Item {
                 width: parent.width

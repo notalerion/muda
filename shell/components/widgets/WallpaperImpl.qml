@@ -21,34 +21,37 @@ Item {
     property string source: Wallpapers.current
     property string screenName
     property bool playing: true
-    property ShaderEffectSource currentCapture: capture1
-    property Item transitionFrom: null
+    property ShaderEffectSource coming: null
+    property ShaderEffectSource transitionFrom: null
     property real transitionProgress: 1
     readonly property bool arrived: live.ready && live.source === root.source
 
     onSourceChanged: {
         transitionAnim.stop();
 
-        if (transitionProgress < 1 && transitionLoader.item) {
-            currentCapture = currentCapture === capture1 ? capture2 : capture1;
-            currentCapture.sourceItem = transitionLoader.item;
-        } else {
-            currentCapture.sourceItem = live;
-        }
-
-        currentCapture.textureSize = Qt.size(0, 0);
-        currentCapture.visible = true;
-        currentCapture.scheduleUpdate();
+        coming?.destroy();
+        coming = copy.createObject(root, {
+            sourceItem: transitionProgress < 1 && transitionLoader.item ? transitionLoader.item : live
+        });
+        coming.scheduleUpdate();
     }
 
-    onTransitionProgressChanged: {
-        if (transitionProgress >= 1) {
-            transitionFrom = null;
-            capture1.sourceItem = null;
-            capture1.textureSize = Qt.size(1, 1);
-            capture2.sourceItem = null;
-            capture2.textureSize = Qt.size(1, 1);
+    function swap(next: ShaderEffectSource): void {
+        const last = transitionFrom;
+        transitionFrom = next;
+        if (last) {
+            last.parent = null;
+            last.destroy();
         }
+    }
+
+    function changeFrom(old: ShaderEffectSource): void {
+        coming = null;
+        swap(old);
+        transitionProgress = 0;
+        live.source = source;
+        if (live.ready)
+            transitionAnim.start();
     }
 
     Component.onCompleted: live.source = source
@@ -62,39 +65,20 @@ Item {
         to: 1
     }
 
-    ShaderEffectSource {
-        id: capture1
+    Component {
+        id: copy
 
-        anchors.fill: parent
-        textureSize: Qt.size(1, 1)
-        live: false
-        visible: false
+        ShaderEffectSource {
+            id: taken
 
-        onScheduledUpdateCompleted: {
-            visible = false;
-            root.transitionFrom = this;
-            root.transitionProgress = 0;
-            live.source = root.source;
-            if (live.ready)
-                transitionAnim.start();
-        }
-    }
+            anchors.fill: parent
+            z: -1
+            live: false
 
-    ShaderEffectSource {
-        id: capture2
-
-        anchors.fill: parent
-        textureSize: Qt.size(1, 1)
-        live: false
-        visible: false
-
-        onScheduledUpdateCompleted: {
-            visible = false;
-            root.transitionFrom = this;
-            root.transitionProgress = 0;
-            live.source = root.source;
-            if (live.ready)
-                transitionAnim.start();
+            onScheduledUpdateCompleted: {
+                visible = false;
+                root.changeFrom(taken);
+            }
         }
     }
 
@@ -119,6 +103,10 @@ Item {
 
         anchors.fill: parent
         active: root.transitionProgress < 1
+        onItemChanged: {
+            if (!item)
+                root.swap(null);
+        }
 
         sourceComponent: ShaderEffect {
             property Item from: root.transitionFrom

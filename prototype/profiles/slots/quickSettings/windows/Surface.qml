@@ -26,7 +26,6 @@ Scope {
 
     property bool open: false
     property bool panelActive: false
-    property bool backdropDue: false
     property bool warmed: false
 
     readonly property bool visible: root.committed && root.panelActive
@@ -63,6 +62,7 @@ Scope {
         services: root.services
         keep: true
         delay: 450
+        content: cardLoader.item
         onBuild: root.warmed = true
         onRelease: root.warmed = false
     }
@@ -105,18 +105,15 @@ Scope {
         }
     }
 
-    // What catches the clicks beside the panel is a window as large as the screen: made after the way in, not during it
-    onPanelActiveChanged: root.backdropDue = false
+    Backdrop {
+        readonly property CardWindow card: cardLoader.item as CardWindow
 
-    Timer {
-        interval: 300
-        running: root.panelActive
-        onTriggered: root.backdropDue = root.panelActive
-    }
-
-    Loader {
-        active: root.committed && root.panelActive && root.backdropDue
-        sourceComponent: BackdropWindow {}
+        screen: root.screen
+        bus: root.bus
+        slot: "quickSettings"
+        open: root.committed && root.open && root.panelActive
+        panel: Qt.rect(area.width - (card?.width ?? 0), root.barAtBottom ? area.height - (card?.height ?? 0) : 0, card?.width ?? 0, card?.height ?? 0)
+        onPressed: root.bus.close("quickSettings", root.myScreenName)
     }
 
     Loader {
@@ -125,51 +122,6 @@ Scope {
         asynchronous: !root.panelActive
         active: root.committed && (root.warmed || root.panelActive)
         sourceComponent: CardWindow {}
-    }
-
-    // qmllint disable uncreatable-type
-    component BackdropWindow: PanelWindow {
-        // qmllint enable uncreatable-type
-        id: backdropWin
-
-        readonly property int cardW: (cardLoader.item as CardWindow)?.width ?? 0
-        readonly property int cardH: (cardLoader.item as CardWindow)?.height ?? 0
-
-        screen: root.screen
-        visible: root.committed && root.panelActive
-        color: "transparent"
-        exclusiveZone: 0
-
-        // Not where the panel is: which of the two windows lies on top is up to the compositor
-        mask: Region {
-            width: backdropWin.width
-            height: backdropWin.height
-
-            Region {
-                x: backdropWin.width - backdropWin.cardW
-                y: root.barAtBottom ? backdropWin.height - backdropWin.cardH : 0
-                width: backdropWin.cardW
-                height: backdropWin.cardH
-                intersection: Intersection.Subtract
-            }
-        }
-
-        WlrLayershell.namespace: "muda-proto-quickSettings-backdrop-windows"
-        WlrLayershell.layer: WlrLayer.Overlay
-        WlrLayershell.exclusionMode: ExclusionMode.Normal
-        WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
-
-        anchors {
-            top: true
-            bottom: true
-            left: true
-            right: true
-        }
-
-        MouseArea {
-            anchors.fill: parent
-            onClicked: root.bus.close("quickSettings", root.myScreenName)
-        }
     }
 
     // qmllint disable uncreatable-type

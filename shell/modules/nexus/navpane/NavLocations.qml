@@ -18,6 +18,8 @@ VerticalFadeFlickable {
         const kinds = ["appearance", "connectivity", "system", "shell", "about"];
         const words = root.nState.searchText.toLowerCase().split(/\s+/).filter(Boolean);
         return PageRegistry.pages.map((page, at) => ({ page, at })).filter(p => {
+            if (p.page.underConstruction)
+                return false;
             const text = `${p.page.label} ${p.page.description} ${p.page.words ?? ""}`.toLowerCase();
             return words.every(w => text.includes(w));
         }).sort((a, b) => kinds.indexOf(a.page.category) - kinds.indexOf(b.page.category) || a.at - b.at);

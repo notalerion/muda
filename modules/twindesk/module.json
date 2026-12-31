@@ -21,9 +21,9 @@
     {
       "key": "files",
       "type": "bool",
-      "default": false,
+      "default": true,
       "label": "Share files",
-      "description": "Received files go to Downloads; they never replace one that is there and are never opened"
+      "description": "Received files go to the folder they are dropped on, else to Downloads; they never replace one that is there and are never opened"
     },
     {
       "key": "phone",

@@ -61,7 +61,7 @@ QtObject {
         { index: 1054, name: "taskbar", file: "TaskbarPage.qml", label: tr("Taskbar"), parent: 1004 },
         { index: 1055, name: "fonts", file: "FontsPage.qml", label: tr("Fonts"), parent: 1004 },
         { index: 1056, name: "language", file: "LanguagePage.qml", label: tr("Language & region"), parent: 1007 },
-        { index: 1057, name: "shared-desk", file: "SharedDeskPage.qml", label: tr("Shared desk"), parent: 1001 },
+        { index: 1057, name: "shared-desk", file: "SharedDeskPage.qml", label: tr("Shared desk"), parent: 1001, words: "twindesk mouse keyboard two computers share kvm" },
         { index: 1058, name: "sign-in-options", file: "SignInPage.qml", label: tr("Sign-in options"), parent: 1006, words: "password lock automatic fingerprint" },
         { index: 1065, name: "your-info", file: "YourInfoPage.qml", label: tr("Your info"), parent: 1006, words: "photo picture camera name email" },
         { index: 1066, name: "other-users", file: "OtherUsersPage.qml", label: tr("Other users"), parent: 1006, words: "add account family administrator remove" },

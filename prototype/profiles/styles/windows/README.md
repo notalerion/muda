@@ -111,7 +111,7 @@ Connections {
 - **`CalendarView.qml`** (+ **`WeekRow.qml`**): `Component delegate`, `int paddingWeeks: 2`, `var locale: Qt.locale()`, `int weeksPerScroll: 1`, `real targetWeekDiff: 0`, `real weekDiff`, `int contentWeekDiff`, `bool scrolling`, `date todayDate`, `date dateInFirstWeek`, `date focusedDate`, `int focusedMonth`, `real verticalPadding: 0`, `real buttonSize: 40`, `real buttonSpacing: 2`, `real buttonVerticalSpacing`, `scrollMonthsAndSnap(int x)`
 - **`FullscreenPolkitWindow.qml`**: `Scope` (`required Component contentComponent`, `var services: Looks.services`, `bool active: services?.polkit?.active ?? false`)
 - **`NotificationHeaderButton.qml`**: `WBorderlessButton` (`real implicitSize: 16`)
-- **`WNotificationDismissAnim.qml`**: `SequentialAnimation` (`required var target`)
+- **`WNotificationList.qml`**: `WListView` for notifications: a closed one slides out while the others take its place (`readonly real shownHeight`: the height in step with them)
 - **`WSingleNotification.qml`**: `MouseArea` (`required var notification`, `bool expanded`, `string groupExpandControlMessage`, `readonly bool isPopup`, `real dragDismissThreshold: 100`, `var services: Looks.services`, `var bus: Looks.bus`, `string screenName: ""`, `dismiss()`, signal `groupExpandToggle()`)
 - **`IndexModel.qml`**: `ScriptModel` (`required int count`, `values: [0..count-1]`)
 - **`LauncherSearchResult.qml`**: `QtObject` (`enum IconType { Material, Text, System, None }`, `enum FontType { Normal, Monospace }`, `type`, `fontType`, `name`, `rawValue`, `iconName`, `iconType`, `verb`, `blurImage`, `execute`, `actions`, `id`, `shown`, `comment`, `runInTerminal`, `genericName`, `keywords`, `category`)
@@ -128,9 +128,9 @@ Studied on real captures of Windows 11 (Wi-Fi and Bluetooth flyouts, Bluetooth &
 - Each reason for an empty list has its own sentence: `wifiProblemText`, `problemText` of the services.
 Reused: the lists of end-4's waffle (GPL-3.0-only, adapted). Icons: `fluentui-system-icons` regular (MIT): `airplane`, `globe-prohibited`, `globe-warning`, `info`, `xbox-controller`, `headset`, `phone-laptop`, `smartwatch`, `print`, `cursor`, `inking-tool`. That set has no mouse (tried Mouse, Cursor, Mouse Scroll): the cursor stands for it; no monitor with a cable (tried Ethernet, Network Adapter, Desktop Flow): `ethernet` is Plug Connected; and no monitor with a warning: no internet over cable is the globe with one.
 
-## Right-click menus: `WContextMenu.qml`
+## Right-click menus: `shell/pieces/desktop/ContextMenu.qml`
 
-One menu for every part: rows in, `triggered(id)` out. `WMenuFlyout.qml` is one pane of it. Row format and use are in the head of each file.
+One menu for every part: rows in, `triggered(id)` out. `MenuPane.qml` is one pane of it; its colours come from the `DesktopSkin` in `slots/desktop/windows/Surface.qml`. Row format and use are in the head of each file.
 What the real one is (dark capture of 23H2 at 100 %, light captures of 2025/26, WinUI's `MenuFlyout_themeresources.xaml`, MIT):
 - Acrylic pane, 8 px corners, 1 px outline. Rows 32 px, hover plate 4 px inside with 4 px corners, separators from edge to edge (9 px step).
 - Picture at 15 px, text at 42 px (Body 14), shortcuts Caption 12 in grey in one left-aligned column. As wide as its texts need.
@@ -139,4 +139,4 @@ What the real one is (dark capture of 23H2 at 100 %, light captures of 2025/26, 
 - Opens from half its height in 250 ms (0,0,0,1), fades in 83 ms. No room below: opens upwards, with the button row at the bottom.
 - Keys: arrows, Home/End, Enter, Escape one level back, right and left for sub menus, first letter.
 
-Pictures: `icons/menu-icons.js`, path data of files-community/Files (`ThemedIcon`, made in this look), fluentui-system-icons and Phosphor (the brush), all MIT: `icons/LICENSE-MIT-menu-icons.txt`.
+Pictures: `shell/pieces/desktop/signs.js`, path data of files-community/Files (`ThemedIcon`, made in this look), fluentui-system-icons and Phosphor (the brush), all MIT: `LICENSE-MIT-signs.txt` beside it.

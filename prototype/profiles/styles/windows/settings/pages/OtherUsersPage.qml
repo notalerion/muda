@@ -82,7 +82,7 @@ Page {
             }
             InnerRow {
                 page: root
-                visible: !person.modelData.admin
+                visible: root.accounts.limitsOffered(person.modelData)
                 title: root.tr("Time limits and programs")
                 sub: root.accounts.limited(person.modelData) ? root.tr("On") : root.tr(root.accounts.special.why)
 
@@ -128,10 +128,14 @@ Page {
     }
     Heading {
         page: root
+        visible: guest.visible
         text: root.tr("Guest")
     }
     SwitchRow {
+        id: guest
+
         page: root
+        visible: Boolean(root.accounts?.guestOffered)
         icon: "person"
         enabled: root.can && root.accounts.special.can
         title: root.tr("Guest account")

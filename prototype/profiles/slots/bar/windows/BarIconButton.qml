@@ -41,6 +41,6 @@ BarButton {
     BarToolTip {
         id: tooltip
 
-        extraVisibleCondition: root.shouldShowTooltip && tooltip.text !== ""
+        extraVisibleCondition: root.shouldShowTooltip && !root.checked && tooltip.text !== ""
     }
 }

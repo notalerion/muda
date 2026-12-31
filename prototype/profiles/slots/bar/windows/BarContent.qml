@@ -194,7 +194,7 @@ Item {
             if (event.button === Qt.RightButton)
                 root.openBarMenu(event.x);
             else
-                root.bus.closeAll(root.screenName);
+                root.bus.closeAll("");
         }
     }
 
@@ -329,7 +329,7 @@ Item {
             services: root.services
             barAtBottom: root.barAtBottom
             maxAvailableWidth: root.availableTasksWidth
-            onAppClicked: root.bus.closeAll(root.screenName)
+            onAppClicked: root.bus.closeAll("")
         }
     }
 

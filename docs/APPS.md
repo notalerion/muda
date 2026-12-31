@@ -23,9 +23,9 @@ machine; uninstalled optional candidates are marked `(optional)`.
 
 | Role | Preferred / Candidate App | License | Maintained | Installed Size | `windows` Name & Fidelity | `nothing` Name & Fidelity | Shot |
 |---|---|---|---|---|---|---|---|
-| `files` | **Dolphin** (`org.kde.dolphin`, owned by `@idle-` in `docs/FILES.md`) | LGPL-2.0-or-later | Active (KDE 26.08) | 16.3 MiB | **File Explorer** (`system-file-manager`) — High (Explorer layout via `@idle-` + Fluent Kvantum) | **Files** — High (clean monochrome via Breeze/Nothing palette) | `build/shots/apps-windows.png`, `apps-nothing.png` |
-| `terminal` | **kitty** (`kitty`, themed by `@screens-` in `modules/terminal/`) | GPL-3.0-only | Active (0.50.0) | 81.3 MiB | **Terminal** (`utilities-terminal`) — High (Fluent tabs, PowerShell prompt, hyprbars title bar) | **Terminal** — High (pure black/white/red prompt + theme) | `build/shots/apps-windows.png`, `apps-nothing.png` |
-| `settings` | **muda Nexus** (`muda-settings`, styled by `@win-` in `docs/SETTINGS.md`) | GPL-3.0-or-later | Active (in-repo) | built-in | **Settings** (`preferences-system`) — High (Windows 11 Settings kit) | **Settings** — High (Glyph monochrome kit) | `build/shots/apps-windows.png` |
+| `files` | **Dolphin** (`org.kde.dolphin`, see `docs/FILES.md`) | LGPL-2.0-or-later | Active (KDE 26.08) | 16.3 MiB | **File Explorer** (`system-file-manager`) — High (Explorer layout of `modules/files`) | **Files** — High (clean monochrome via Breeze/Nothing palette) | `build/shots/apps-windows.png`, `apps-nothing.png` |
+| `terminal` | **kitty** (`kitty`, see `modules/terminal/`) | GPL-3.0-only | Active (0.50.0) | 81.3 MiB | **Terminal** (`utilities-terminal`) — High (Fluent tabs, PowerShell prompt, hyprbars title bar) | **Terminal** — High (pure black/white/red prompt + theme) | `build/shots/apps-windows.png`, `apps-nothing.png` |
+| `settings` | **muda Nexus** (`muda-settings`, see `docs/SETTINGS.md`) | GPL-3.0-or-later | Active (in-repo) | built-in | **Settings** (`preferences-system`) — High (Windows 11 Settings kit) | **Settings** — High (Glyph monochrome kit) | `build/shots/apps-windows.png` |
 | `text-editor` | windows: **our Notepad** (`muda-notepad`, section 1b). Else **KWrite** / **Kate** (`org.kde.kwrite`, `org.kde.kate`) | GPL-2.0 / LGPL-2.0 | Active (KDE 26.08) | 36.1 MiB (shared) | **Notepad** (`accessories-text-editor`) — High (`configs/windows/kwriterc`: menu+tabs+wrap, no toolbar/minimap) | **Notes** — High (clean minimal editor) | `build/shots/apps-windows.png`, `apps-nothing.png` |
 | `calculator` | windows: **our Calculator** (`muda-calculator`). Else **KCalc** (`org.kde.kcalc`) | GPL-2.0 / LGPL-2.0 | Active (KDE 26.08) | 3.0 MiB | **Calculator** (`accessories-calculator`) — Medium-High (`configs/windows/kcalcrc`: Standard mode, no menu/status bar) | **Calculator** — High (compact monochrome keypad) | `build/shots/apps-windows.png`, `apps-nothing.png` |
 | `photos` | **Gwenview** (`org.kde.gwenview`) | GPL-2.0 / LGPL-2.0 | Active (KDE 26.08) | 11.5 MiB | **Photos** (`accessories-image-viewer`) — Medium-High (`configs/windows/gwenviewrc`: sidebar & status hidden) | **Gallery** — High (edge-to-edge monochrome viewer) | `build/shots/apps-windows.png` |
@@ -85,7 +85,7 @@ open their files there, unless the user chose another program (`mimeapps.list` o
      reflects a live `apply.py apply nothing` switch (`Files`, `Notes`) with zero
      restart. `reset` removes all generated files and the `current` symlink.
 3. **Qt/GTK Look & App Layout Overlays**:
-   - Qt style engine via `themes/` (`@idle-`): `kvantum` (`Fluent-roundDark` /
+   - Qt style engine via `themes/`: `kvantum` (`Fluent-roundDark` /
      `Fluent-round`) for `windows`, `Breeze` for `nothing`, Caelestia's wallpaper
      scheme for `default`. Missing Kvantum or Qt ABI mismatch falls back cleanly
      to `Breeze` then `Fusion`.

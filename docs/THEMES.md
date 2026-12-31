@@ -1,11 +1,12 @@
-# Make a theme
+# Themes: the reference
 
 Muda is two things. The **system** does the work: network, sound, screens, windows, notifications, updates, search,
-settings, widgets. A **theme** only decides how all of it looks and where it stands. `default`, `nothing` and `windows`
-are three themes on one system. A new one is made here, in the code: files with its name, next to those of the others.
+settings, widgets. A **theme** (in Settings also: a style) only decides how all of it looks and where it stands. `default`,
+`nothing` and `windows` are three themes on one system.
 
-The way below was walked once with a theme called `ember`, made from `windows`. Take the name you like: small letters,
-digits, `-` and `_`.
+**You want to make one: [CREATE-A-STYLE.md](CREATE-A-STYLE.md)** leads through it step by step. This page holds what that
+one leaves out: setups, every file of a theme, the key `look`, and how to copy a whole part. What a part gets from the
+system: [SLOTS.md](SLOTS.md). The theme in the examples here is called `ember` and is made from `windows`.
 
 ## Setups: what is on a theme
 A theme is how everything is drawn; a **setup** is what you put on it: widgets, wallpaper, colours, pointer and taskbar.
@@ -13,32 +14,17 @@ Each theme wears one setup, and whatever you change is kept in the one it wears.
 windows) makes, names, links and removes them; the editor of the desktop widgets switches among them. A part that is
 switched off in a setup stays as it was when the setup is put on.
 
-    qs ipc call setups list | next | wear NAME | create NAME
+```sh
+call() { qs ipc --pid "$(cat "$XDG_RUNTIME_DIR/muda-shell.up")" call "$@"; }
+call setups list         # or: next, wear NAME, create NAME
+```
 
 They live in `~/.config/muda/setups.json`; the code is `shell/profiles/services/setups.qml`.
 
-## 1. Start small
+## Every file of a theme
 
-`prototype/profiles/profiles/ember.json`
-
-```json
-{
-  "name": "ember",
-  "extends": "windows",
-  "tokens": { "accent": "#ff7a1a" }
-}
-```
-
-    tools/live/put && muda shell restart      puts your files in the installed release
-    Settings > Personalization > Themes, or:
-    qs -p ~/.local/share/muda/current/build/prefix/etc/xdg/quickshell/caelestia ipc call profile switchTo ember
-
-That is a whole theme already. Everything you do not make comes from the one in `extends`. `default` is the plainest to
-start from, `windows` and `nothing` have the most parts.
-
-## 2. What a theme can have of its own
-
-Make only what you want to be different. Copy the file of the theme you extend, give it your name, change it.
+Make only what you want to be different; the rest comes from the theme in `extends`. How to begin:
+[A style in ten minutes](CREATE-A-STYLE.md#a-style-in-ten-minutes).
 
 |What|File|
 |-|-|
@@ -52,17 +38,88 @@ Make only what you want to be different. Copy the file of the theme you extend, 
 |**The picture and facts of a new terminal** (fastfetch)|`modules/fetch/configs/ember.json`, `modules/fetch/logos/ember.txt`|
 |Names and icons of programs, which one opens for what|`modules/apps/styles/ember.json`|
 |Icons, pointer, letters and colours of other programs (GTK, Qt), and under `terminal` the letters, edge and opacity in foot, Alacritty, WezTerm and Ghostty|`themes/profiles/ember.json`|
-|The file manager|`modules/files/styles/`|
+|The file manager: only the shipped themes, see below|`modules/files/styles/`|
 
-The terminal, the line and fastfetch fall back to `default`, not to the theme you extend: a theme made from `windows`
-that should keep its terminal needs copies of those files.
+Three of these do not come from the theme you extend when you leave them out: terminal colours, the line and fastfetch are then
+those of `default`. So a theme made from `windows` that should keep its terminal needs copies of those files. The file manager
+has no file of yours yet: it looks as in `windows` or `nothing` when you extend one of them, else as Dolphin comes.
 
-## 3. A part of the screen
+More than the guide says:
 
-The parts: `bar` `launcher` `quickSettings` `notifications` `osd` `lock` `power` `taskView` `altTab` `snap` `polkit`
-`screenshot` `recorder` `widgets` `wallpaper` `desktop` `clipboard` `run` `emoji` `layouts` `shortcuts` `magnifier` `project`.
+- **Windows** (`hypr/profiles/ember.lua`): besides `config`, `apply` and `restyle` there are `animations`, `layer_rules`,
+  `window_rules`, `titlebar_height` and `undo`. The tables are put back by themselves; what else `apply` does, `undo` undoes.
+- **The line you type in**: `$_MUDA_LAST_DURATION` is how long the last command took. If your file changes more than `PROMPT`
+  and `RPROMPT`, a function `_muda_prompt_leave` puts it back.
+- **fastfetch**: a line with an `"id"` can be switched off or renamed in Settings.
 
-From nothing: `bash prototype/profiles/new-part.sh bar ember`. From one that exists:
+## The look of programs: the key `look`
+
+Services, Store, the file tools, the widgets and the small windows of the shell read what they look like from the key
+`look` of `prototype/profiles/profiles/<theme>.json`. No program asks which theme is on.
+
+```json
+{
+  "name": "ember",
+  "extends": "windows",
+  "tokens": { "accent": "#ff7a1a" },
+  "look": {
+    "colours": { "base": ["#1c1210", "#fff6f0"], "text": "#ffe9dc" },
+    "shape": { "card": 14 }
+  }
+}
+```
+
+Write only what is different. What is missing comes from the theme in `extends`, and in the end from `default`; a colour
+that is not `#rrggbb` or `#aarrggbb` counts as missing.
+
+|Key|What|
+|-|-|
+|`face`|which ready drawing of a program's window is used: `default`, `nothing` or `windows`|
+|`colours`|the colours, table below|
+|`accents`|`{ "#0078d4": ["#4cc2ff", "#0067c0"] }`: for this accent exactly these shades, dark and light, where the source is `accent.readable`|
+|`fonts`|`text`, `titles`, `numbers`, `labels`, `cards` (widgets), `mono`: each a list, a file below `styles/` first (`"nothing/fonts/SpaceMono-Regular.ttf"`), then families (`"Rubik"`), the first that is there. All but `mono` fall back to `text`|
+|`shape`|numbers, table below|
+|`ownTitle`|`true`: the title stands in the frame of the window, not large inside it|
+|`borders`|`true`: cards, buttons and fields have a thin line, and small controls are square rather than pills|
+|`dots`|`true`: titles and numbers in heavy letters, labels in small capitals, main buttons in the colour of the text|
+|`icons`|`fluent`, `dots`, or `""` for the symbols of Caelestia|
+
+A colour is `"#rrggbb"`, or `[dark, light]`, or `[dark, light, source]`. The source, when it is there, wins over the two:
+
+|Source|What|
+|-|-|
+|`accent`|the accent the user chose, else that of the theme|
+|`accent.readable`|the same, lighter on dark and darker on light|
+|`greys.NAME`|the palette chosen in Settings: `bg` `surface` `raised` `border` `quiet` `muted` `fg`|
+|`scheme.NAME`|the palette Caelestia makes from the wallpaper, as `scheme.surface`. Only while `base` has such a source too, so that own and foreign colours do not mix|
+
+`"scheme.onSurface 8%"` is that colour, 8 % opaque.
+
+|Colour|For|
+|-|-|
+|`base`, `content`, `sheet`|the window, an area in it, and the area that holds a long list|
+|`card`, `cardLine`, `cardHover`|a card, its edge, a row or button on it under the pointer|
+|`tile`|a plate inside a card|
+|`control`, `stroke`|a field or button, and its edge|
+|`line`|between two rows or areas|
+|`menu`|menus and what lies over the window|
+|`text`, `dim`, `off`, `quiet`|words: normal, less important, switched off, hardly there|
+|`hover`, `pressed`|laid over a row; may be see-through|
+|`accent`, `accentInk`|the main button and what is chosen, and the words on it|
+|`mark`|the one point of colour: a tick, a number, a weather sign|
+|`bad`, `good`|failed, in order|
+|`dotOff`|a dot that is not lit|
+
+|Shape|For|
+|-|-|
+|`panel`, `card`, `row`, `tile`, `field`, `small`, `button`|corners: widget, card, row, plate in a card, field, small part, button (99: round)|
+|`control`|height of a button or field|
+|`text`, `title`|size of the letters and of the large title|
+|`margin`|from the edge of the window to what is in it|
+
+## Copy a whole part
+
+The guide makes [a part from nothing](CREATE-A-STYLE.md#a-part-of-the-screen). To start from a finished one instead:
 
     cd prototype/profiles
     cp -r styles/windows styles/ember
@@ -76,14 +133,11 @@ and in `ember.json`
 "slots": { "bar": { "impl": "ember", "tokens": { "thickness": 60, "radius": 4, "showWidgets": true } } }
 ```
 
-- A part with a new `impl` does **not** take over the `tokens` of the old one. Write down all you need.
 - Do not leave a path to `styles/windows` behind: colours would come from two places and the bar stays blue.
-- A part draws. It does not find out things by itself: everything is in `services` (`network`, `audio`, `apps`, `wm`,
-  `media`, `system` ...). What a part gets and gives: `docs/SLOTS.md`.
-- The lock screen only draws; the password stays with the system. If yours breaks, the built-in one comes.
-- A part that fails to load is refused and the theme before stays on. The answer of `switchTo` says file and line.
+- A part with a new `impl` does not take over the `tokens` of the old one: write down all you need.
+- The names of all parts: [SLOTS.md](SLOTS.md#the-slots).
 
-## 4. The Settings app
+## Copy the Settings app
 
 `styles/<theme>/settings/Kit.qml` is the start: colours, letters, measures, icons, `accentColors`. Changing it alone gives
 the same pages another face. Beside it:
@@ -95,39 +149,24 @@ the same pages another face. Beside it:
 |`pages/PageTable.qml`|which pages there are|
 |`pages/*.qml`|the pages|
 
-Copy `styles/windows` or `styles/nothing` as above. With no `settings/` of its own, a theme shows that of the theme it
-extends; `default` shows the Settings of Caelestia. Settings come from the services, so a page of yours works the same
-everywhere: `docs/SETTINGS.md`.
+Copy `styles/windows` or `styles/nothing` as above. A small kit from nothing, and what comes when there is none:
+[The Settings app](CREATE-A-STYLE.md#the-settings-app). Every piece and what it gets: [SETTINGS.md](SETTINGS.md).
 
-## 5. Terminal
-
-- `ember.conf` is a normal kitty theme (`background`, `foreground`, `color0` to `color15`, `cursor`).
-- `ember.zsh` needs one function, `_muda_prompt_render`, which sets `PROMPT` and `RPROMPT`. Ready to use:
-  `$_MUDA_GIT_BRANCH`, `$_MUDA_LAST_STATUS`, `$_MUDA_LAST_DURATION`. If it changes anything else, `_muda_prompt_leave` puts it back.
-- `configs/ember.json` is a normal fastfetch config; `__LOGO_DIR__/ember.txt` is your picture. A line with an `"id"` can
-  be switched off or renamed in Settings.
-
-## 6. Windows
-
-`hypr/profiles/ember.lua` returns a table: `config`, `animations`, `layer_rules`, `window_rules`, `titlebar_height`, and the
-functions `restyle`, `apply` and `undo`. The tables are put back when another theme comes; what `apply` does, `undo` undoes. `hypr/profiles/nothing.lua` is the shorter one to read.
-
-## 7. Where names are still written in the code
+## Where names are still written in the code
 
 A theme works without these. For one that shall be complete, look here:
 
 |Where|What|
 |-|-|
-|`modules/widgets/engine/Look.qml`|widgets look like `windows` or `nothing` if the name contains it, else like `default`|
 |`modules/files/apply.py`, `SUPPORTED_STYLES`|the file manager|
-|`modules/task-manager/shell.qml`|the task manager takes the theme you extend|
 |`modules/icons/apply.py`|drawing icons as dots belongs to `nothing`|
 |`shell/modules/firststart/FirstStart.qml`|the three cards of the first start|
 
-## 8. Before you share it
+The whole list, with what is still to do: [LAYERS.md](LAYERS.md#over-the-border-and-why).
 
-    bash prototype/profiles/check.sh | grep ember      nothing should come out (our own parts share some files and are named)
-    qs ... ipc call profile status         what is on, and what went wrong
+## Before you share it
 
-Change to `default` and back twice: nothing of yours may stay behind. Look at it light and dark, and on two screens.
-Icons and letters only with a licence that lets you pass them on; put the licence beside them.
+Checking and what went wrong: [When something is wrong](CREATE-A-STYLE.md#when-something-is-wrong). Then:
+
+- Change to `default` and back twice: nothing of yours may stay behind. Look at it light and dark, and on two screens.
+- Icons and letters only with a licence that lets you pass them on; put the licence beside them.

@@ -97,7 +97,7 @@ How versions and updates work: [`docs/LTS.md`](docs/LTS.md).
 ## Make it yours
 | To make | Read |
 |---|---|
-| A whole theme | [`docs/THEMES.md`](docs/THEMES.md) |
+| A style of your own, step by step | [`docs/CREATE-A-STYLE.md`](docs/CREATE-A-STYLE.md) |
 | A widget | [`docs/WIDGETS.md`](docs/WIDGETS.md) |
 | A part of a style, such as a bar | [`docs/SLOTS.md`](docs/SLOTS.md) |
 | A function that can be switched off | [`docs/MODULES.md`](docs/MODULES.md) |

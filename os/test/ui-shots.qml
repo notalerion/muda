@@ -50,11 +50,12 @@ Window {
         Component.onCompleted: {
             T.lang = Qt.application.arguments.join().match(/\/(es|pt|de)$/)?.[1] ?? "en";
             seen([
-                { name: "Samsung SSD 980", serial: "EXAMPLE-1", table: "", size: 1000204886016, gpt: true, why: "", empty: false, windows: true, whole: "", second: "", beside: "", gaps: [{ start: 619199856640, size: 381003563008 }],
+                { name: "Samsung SSD 980", how: "Inside, on the board (NVMe)", serial: "EXAMPLE-1", table: "", size: 1000204886016, gpt: true, why: "", empty: false, windows: true, whole: "", second: "", beside: "", gaps: [{ start: 619199856640, size: 381003563008 }],
                     partitions: [win.part("a1", 1048576, 104857600, { what: "Start files", fs: "vfat", used: 33000000, cannot: { delete: "", format: "", resize: "Only NTFS, ext4 and btrfs can be resized" } }), win.part("a2", 105906176, 619093950464, { what: "Windows files", label: "Windows", fs: "ntfs", used: 412000000000, windows: true })] },
-                { name: "Crucial P3", serial: "EXAMPLE-2", table: "", size: 2000398934016, gpt: true, why: "", empty: false, windows: false, whole: "", second: "", beside: "It has no free space of 60 GB or more. Make room for Muda here, or make Windows smaller in its Disk Management", gaps: [],
+                { name: "Crucial P3", how: "Inside, on the board (NVMe)", serial: "EXAMPLE-2", table: "", size: 2000398934016, gpt: true, why: "", empty: false, windows: false, whole: "", second: "", beside: "It has no free space of 60 GB or more. Make room for Muda here, or make Windows smaller in its Disk Management", gaps: [],
                     partitions: [win.part("b1", 1048576, 1199999877120, { what: "Windows files", label: "Photos", fs: "ntfs", used: 940000000000 }), win.part("b2", 1200000925696, 800396476416, { what: "Windows files", label: "Films", fs: "ntfs", used: 610000000000 })] }
             ]);
+            homeSerial = "EXAMPLE-1";
             second = true;
             win.pages = [...steps.map(s => s.id), "disks"];
         }

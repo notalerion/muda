@@ -107,8 +107,16 @@ FloatingWindow {
 
             MouseArea {
                 anchors.fill: parent
-                onPressed: root.startSystemMove()
                 onDoubleClicked: if (root.captions.includes("maximize")) root.fill()
+
+                DragHandler {
+                    target: null
+                    dragThreshold: 4
+                    onActiveChanged: {
+                        if (active)
+                            root.startSystemMove();
+                    }
+                }
             }
 
             Image {

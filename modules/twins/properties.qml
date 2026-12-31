@@ -434,6 +434,10 @@ ShellRoot {
                                         nameField.text = window.kind === "drive" ? window.driveName : window.item.name;
                                 }
                             }
+
+                            HoverHandler {
+                                cursorShape: Qt.IBeamCursor
+                            }
                         }
                     }
 

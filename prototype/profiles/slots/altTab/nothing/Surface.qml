@@ -195,24 +195,30 @@ Scope {
                 const delta = topic === "altTab.prev" ? -1 : 1;
                 const holdAlt = Boolean(payload?.holdAlt);
                 if (root.open) {
-                    (winLoader.item as AltTabWindow)?.view?.stepSelection(delta, holdAlt);
+                    root.services.switcher.step(delta, holdAlt);
                 } else if ((screenName !== "" || root.isFocusedScreen) && !root.anyScreenHasAltTabOpen()) {
                     root.pendingInitialStep = delta;
                     root.pendingHoldAlt = holdAlt;
                     root.bus.open("altTab", root.screenName);
                 }
             } else if (topic === "altTab.commit") {
-                if (!root.open)
-                    return;
-                const view = (winLoader.item as AltTabWindow)?.view;
-                if (view)
-                    view.commitSelection();
-                else
-                    root.closeSlot();
+                if (root.open)
+                    root.services.switcher.commit();
             } else if (topic === "altTab.cancel") {
                 if (root.open)
                     root.closeSlot();
             }
+        }
+    }
+
+    Connections {
+        target: root.open ? root.services?.switcher ?? null : null
+
+        function onPicked(address: string, minimized: bool): void {
+            root.activateAndClose(address, minimized);
+        }
+        function onDismissed(): void {
+            root.closeSlot();
         }
     }
 
@@ -243,8 +249,6 @@ Scope {
     component AltTabWindow: PanelWindow {
         // qmllint enable uncreatable-type
         id: win
-
-        readonly property alias view: altTabView
 
         function requestOpen(step: int, holdAlt: bool): void {
             altTabView.open(step, holdAlt);
@@ -283,7 +287,6 @@ Scope {
             initialStep: root.pendingInitialStep
             initialAltHeld: root.pendingHoldAlt
 
-            onActivateWindowRequested: (addr, minimized) => root.activateAndClose(addr, minimized)
             onCloseRequested: root.closeSlot()
             onClosed: {
                 if (!root.open)

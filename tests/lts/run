@@ -75,7 +75,7 @@ chmod +x "$T"/bin/*
 src=$T/src
 mkdir -p "$src"/{bin,tools/build,plugins/broken,hypr,themes,prototype/profiles}
 cp "$root/bin/muda" "$src/bin/"
-cp -r "$root"/themes/{apply.py,profiles} "$src/themes/"
+cp -r "$root"/themes/{*.py,profiles} "$src/themes/"
 echo 'all: ; false' >"$src/plugins/broken/Makefile"
 touch "$src/hypr/hyprland.lua" "$src/prototype/profiles/x"
 printf '/build/\n' >"$src/.gitignore"
@@ -221,7 +221,15 @@ says "with the plugins" yes muda session
 touch -d "30 seconds ago" "$st/starting"; muda ended
 login black
 says "a desktop that never came and was switched off in order gets less" "SAFE 1" muda doctor
-muda ended; rm -f "$st/safe"; login s5e
+muda ended; rm -f "$st"/{safe,starting}
+login slow1; MUDA_SETTLE=60 muda shell start >/dev/null 2>&1
+touch -d "40 seconds ago" "$st/starting"; muda ended
+login slow2
+says "a shell that lives is no failed start, also a minute after it" "starts with everything" muda doctor
+MUDA_SETTLE=60 muda shell start >/dev/null 2>&1
+touch -d "40 seconds ago" "$st/starting"; kill "$(ps -o ppid= -p "$(cat "$T/pid.four")")"
+ok "nor when the shutdown ends the shell first" gone "$st/starting"
+login s5e
 muda shell start >/dev/null 2>&1; gone "$st/starting"
 says "has the plugins" yes muda session
 first=$(cat "$T/pid.four"); kill "$first"

@@ -69,9 +69,10 @@ Scope {
 
     // What goes by itself (reports.py). Nothing does before toldAlone: a person has seen the sentence with the switch
     readonly property string aloneTitle: root.tr("Report what breaks")
-    readonly property string aloneText: root.tr("Which part of Muda failed, the model of this computer, its graphics card and Wi-Fi chip. No names, no files, nothing you wrote. It goes by itself to a public box at ntfy.sh that anybody can read, and that service sees your internet address.")
+    readonly property string aloneText: root.tr("When a part of Muda fails, this computer tells it by itself: which part, the line in our program, how often, and how the installation and updates went. With it go the version and style of Muda, the model of this computer, its graphics card and Wi-Fi chip. Never your name, your files, your windows, your networks or anything you wrote. It goes to a public box at ntfy.sh that anybody can read, and that service sees your internet address. This switch turns all of it off.")
     property bool sendsAlone: false
     property bool toldAlone: true
+    readonly property int sentence: 3
     property var sentAlone: []
     property int waitingAlone: 0
     property bool telling: false
@@ -238,6 +239,27 @@ Scope {
             root.opened = root.opened.filter(p => p !== called);
         root.trail = [...root.trail.slice(-59), { t: Date.now() / 1000, did: `${what} ${called}`, style: root.style, open: root.opened }];
         trailFile.setText(JSON.stringify(root.trail));
+        if ((what === "opened" || what === "closed") && !lateness.running) {
+            lateness.step = root.trail[root.trail.length - 1].t;
+            lateness.began = Date.now();
+            lateness.start();
+        }
+    }
+
+    Timer {
+        id: lateness
+
+        property real step: 0
+        property real began: 0
+
+        interval: 100
+        onTriggered: {
+            const late = Date.now() - lateness.began - lateness.interval;
+            if (late < 250 || late > 60000)
+                return;
+            root.trail = root.trail.map(s => s.t === lateness.step ? Object.assign({}, s, { late: Math.round(late) }) : s);
+            trailFile.setText(JSON.stringify(root.trail));
+        }
     }
 
     onStyleChanged: {
@@ -394,6 +416,12 @@ Scope {
             return root.tr("The update stopped at %1").arg(error.what);
         if (error.k === "unit")
             return root.tr("The service %1 failed").arg(error.what);
+        if (error.k === "config")
+            return root.tr("Hyprland configuration: %1").arg(error.what);
+        if (error.k === "programs")
+            return root.tr("Programs of the first start could not be installed");
+        if (error.k === "slow")
+            return root.tr("The desktop was slow for long");
         return error.what;
     }
 
@@ -482,7 +510,7 @@ Scope {
             try {
                 const kept = JSON.parse(text());
                 root.on = kept.on !== false;
-                root.toldAlone = kept.told === true;
+                root.toldAlone = kept.told === true && (kept.send === false || kept.heard >= root.sentence);
             } catch (e) {}
         }
         onLoadFailed: root.toldAlone = false

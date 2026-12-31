@@ -34,19 +34,26 @@ FloatingWindow {
         return Number.isFinite(n) ? Math.max(0, Math.min(PageRegistry.pages.length - 1, Math.floor(n))) : -1;
     }
 
-    // Known before the window is there: its size is that of the screen it opens on
-    screen: Quickshell.screens.find(s => s.name === Hypr.focusedMonitor?.name) ?? Quickshell.screens[0]
     color: SettingsKit.active ? SettingsKit.colorValue("windowBase", SettingsKit.colorValue("bg", Colours.tPalette.surface)) : Colours.tPalette.surface
     surfaceFormat.opaque: false
-    fullscreen: Boolean(SettingsKit.kit?.wholeScreen)
+    readonly property bool wholeScreen: Boolean(SettingsKit.kit?.wholeScreen)
+    readonly property string shownOn: WindowFactory.toplevelOf(win)?.monitor?.name ?? ""
+    readonly property bool screenAgreed: shownOn !== "" && shownOn === nexus.Screen.name
+    property bool placed: false
+    onScreenAgreedChanged: placed = placed || screenAgreed
+    fullscreen: wholeScreen && placed
 
-    onVisibleChanged: {
-        if (!visible)
-            destroy();
+    onResourcesLost: destroy()
+    Connections {
+        target: nexus.Window.window
+
+        function onClosing(): void {
+            win.destroy();
+        }
     }
 
-    implicitWidth: nexus.implicitWidth
-    implicitHeight: nexus.implicitHeight
+    implicitWidth: wholeScreen && screen ? screen.width : nexus.implicitWidth
+    implicitHeight: wholeScreen && screen ? screen.height : nexus.implicitHeight
 
     minimumSize.width: Math.min(contentItem.Tokens.sizes.nexus.minWidth, 520, nexus.implicitWidth)
     minimumSize.height: Math.min(contentItem.Tokens.sizes.nexus.minHeight, nexus.implicitHeight)

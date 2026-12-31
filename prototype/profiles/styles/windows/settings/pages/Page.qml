@@ -38,6 +38,7 @@ Column {
             [/phone/, "phone", "phone"],
             [/printer/, "printer", "printer"],
             [/hdmi|displayport|monitor|video-display/, "monitor", "video-display"],
+            [/ethernet/, "computer", "network-wired"],
             [/computer|laptop/, "computer", "computer"],
             [/bluez.*speaker|audio-card/, "speaker-bluetooth", "audio-speakers"],
             [/usb.*speaker/, "speaker-usb", "audio-speakers"],

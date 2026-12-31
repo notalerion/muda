@@ -4,6 +4,7 @@
 # Hyprland, home, name and fake keyboard, mouse and touchpad. Then runs desk.js.
 #
 #   tools/nested/session modules/twindesk/tests/desk/two TEST...     tests: see desk.js
+#   tools/nested/session env DESK_APP=BUILD modules/twindesk/tests/desk/two TEST...     another build than build/twindesk/current
 #
 # Computer a is the sandbox itself (two monitors, the second upright), b is made here.
 . "$(dirname "$(realpath "$0")")/../../../../tools/nested/guard.sh"
@@ -63,6 +64,7 @@ for _ in {1..200}; do [[ -s $desk/b/env ]] && break; kill -0 $b || break; sleep 
 [[ -s $desk/b/env ]] || { echo "two: computer b did not start" >&2; tail -n 20 $desk/logs/*.log >&2; exit 1; }
 
 export DESK_B=$b DESK_APP=${DESK_APP:-$root/build/twindesk/current}
+[[ $(cat "$DESK_APP/muda-stamp") == "$("$root/modules/twindesk/build" --stamp)" ]] || echo "two: $DESK_APP is not built from the patches of this tree: run modules/twindesk/build first" >&2
 python3 -I "$here/cable.py" $desk/cable.log &
 nsenter -t $b --net python3 -I "$here/cable.py" --names-only $desk/cable-b.log &
 ELECTRON_RUN_AS_NODE=1 "$DESK_APP/twindesk" "$here/desk.js" "$@"

@@ -2,19 +2,22 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import qs.pieces
 
-// The numbered screens as they stand; drag one to its place
+// The numbered screens as they stand, in their real size; drag one to its place
 Item {
     id: root
 
     required property var page
     readonly property var kit: root.page.kit
     readonly property var list: root.page.shown
-    readonly property real minX: Math.min(...root.list.map(s => s.x))
-    readonly property real minY: Math.min(...root.list.map(s => s.y))
-    readonly property real wide: Math.max(...root.list.map(s => s.x + s.w)) - minX
-    readonly property real tall: Math.max(...root.list.map(s => s.y + s.h)) - minY
-    readonly property real zoom: Math.min(0.1, (width - 80) / wide, (height - 40) / tall)
+    readonly property var drawn: RealSize.drawnScreens(root.list)
+    readonly property real minX: Math.min(...root.drawn.map(s => s.x))
+    readonly property real minY: Math.min(...root.drawn.map(s => s.y))
+    readonly property real wide: Math.max(...root.drawn.map(s => s.x + s.w)) - minX
+    readonly property real tall: Math.max(...root.drawn.map(s => s.y + s.h)) - minY
+    readonly property real largest: 192 / Math.max(...root.drawn.map(s => Math.max(s.w, s.h)))
+    readonly property real zoom: Math.min(largest, (width - 80) / wide, (height - 40) / tall)
     readonly property real offX: (width - wide * zoom) / 2
     readonly property real offY: (height - tall * zoom) / 2
 
@@ -28,7 +31,7 @@ Item {
 
             required property int index
             readonly property var screen: root.page.screens[tile.index] ?? null
-            readonly property var spot: root.list.find(s => s.name === tile.screen?.name) ?? null
+            readonly property var spot: root.drawn.find(s => s.name === tile.screen?.name) ?? null
             readonly property bool selected: tile.screen !== null && tile.screen.name === root.page.screen?.name
 
             x: root.offX + ((tile.spot?.x ?? 0) - root.minX) * root.zoom + 2
@@ -71,13 +74,15 @@ Item {
                 onReleased: {
                     if (!drag.active)
                         return;
-                    const s = tile.spot;
-                    const x = root.minX + (tile.x - 2 - root.offX) / root.zoom;
-                    const y = root.minY + (tile.y - 2 - root.offY) / root.zoom;
+                    const name = tile.screen.name;
+                    const by = { x: (tile.x - 2 - root.offX) / root.zoom + root.minX - tile.spot.x, y: (tile.y - 2 - root.offY) / root.zoom + root.minY - tile.spot.y };
+                    const shift = RealSize.droppedBy(root.list, root.drawn, s => s.name === name, by);
+                    const from = root.list.find(s => s.name === name);
                     // The drag took the place of the bindings
                     tile.x = Qt.binding(() => root.offX + ((tile.spot?.x ?? 0) - root.minX) * root.zoom + 2);
                     tile.y = Qt.binding(() => root.offY + ((tile.spot?.y ?? 0) - root.minY) * root.zoom + 2);
-                    root.page.drop(s.name, x, y);
+                    if (shift && (shift.x !== 0 || shift.y !== 0))
+                        root.page.drop(name, from.x + shift.x, from.y + shift.y);
                 }
             }
         }

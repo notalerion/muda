@@ -6,6 +6,8 @@
     pointers.py wear STYLE                 puts on the pointer of the style; fetches or makes it when it is not here. Answers like list
     pointers.py set STYLE THEME SIZE       chooses it for that style ("" as THEME: the style's own again). Answers like list
 
+More words at the end: the pointers the style names itself (tokens.pointer of its profile), the best first.
+
 The choice is in access.json: {"pointers": {style: {"theme", "size"}}, "pointerTheme", "pointerSize"}; the last two are what is worn
 now, for the next login (hypr/variables.lua) and for themes/apply.py.
 """
@@ -380,6 +382,9 @@ def everything(style):
 
 def main():
     what, style, *rest = sys.argv[1:]
+    named = rest[2:] if what == "set" else rest
+    if named:
+        OWN[style] = (named, 24)
     if what == "set":
         data = stored()
         all_ = data.setdefault("pointers", {})

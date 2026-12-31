@@ -33,12 +33,12 @@ Button {
         }
     }
 
-    // The button stretches its content, so the 10 px glyph sits in an item of its own
+    // The button stretches its content, so the glyph sits in an item of its own; 10 of its 16 px are drawn
     contentItem: Item {
         FluentIcon {
             anchors.centerIn: parent
             icon: "caption-close"
-            implicitSize: 10
+            implicitSize: 16
             color: root.hovered ? "#FFFFFF" : Looks.colors.fg
         }
     }

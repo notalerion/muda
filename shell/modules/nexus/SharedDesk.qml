@@ -23,6 +23,15 @@ Singleton {
     property bool picked: false
 
     property bool built: true
+    property bool old: false
+    property bool access: true
+    property string wall: ""
+    readonly property bool canOpenWall: wall === "shut"
+    readonly property string wallText: ({
+            "": "",
+            shut: Tr.tr("The firewall keeps your other computers out."),
+            home: Tr.tr("The firewall lets other computers in only at home. Is this your own network? Then mark it as home in Settings, Privacy & security.")
+        })[wall] ?? Tr.tr("%1 is on here and may keep your other computers out. If they do not find each other, open the ports 47800 (TCP) and 47801 (UDP) in it, on each computer.").arg(wall)
     // "3/5 Compiling" while TwinDesk is being built, else ""
     property string buildStep: ""
     property real buildPart: 0
@@ -30,15 +39,20 @@ Singleton {
     property bool deskEnabled: false
     property bool pointerEnabled: true
     property bool clipboardEnabled: true
-    property bool filesEnabled: false
+    property bool filesEnabled: true
     property bool phoneEnabled: false
     property string role: "both"
     property int clipboardMaxMb: 10
     property int fileMaxMb: 25
     property string fileReceiveDir: ""
     property string localFingerprint: ""
-    // [{ fingerprint, label, position, connected, phone }]; the last two only from TwinDesk
+    // [{ fingerprint, label, connected, phone }], lan-mouse: [{ fingerprint, label, position }]
     property var peers: []
+    // [{ id, name, me, connected, x, y, screens: [{ x, y, w, h, mm: { w, h } or null, size }] }] in one plane of pixels,
+    // and where the pointer goes over: [{ id, side, at, from, to, open }]; not open: that computer is not there now
+    property var computers: []
+    property var ways: []
+    readonly property bool arranging: cmdQueue.some(job => job.kind === "move") || activeKind === "move"
     property string statusMessage: ""
     readonly property bool busy: cliProc.running && !["list", "status"].includes(activeKind)
 
@@ -73,6 +87,8 @@ Singleton {
         module = name;
         picked = true;
         peers = [];
+        computers = [];
+        ways = [];
         statusMessage = "";
         if (wasOn)
             setDeskEnabled(true);
@@ -107,9 +123,44 @@ Singleton {
         buildProc.running = false;
     }
 
-    function movePeer(fp: string, side: string): void {
-        if (fp && side)
-            runCli("move", twin ? ["place", fp, side] : ["peer", "move", fp, side]);
+    function moveComputer(id: string, x: real, y: real): void {
+        const it = computers.find(c => c.id === id);
+        if (!it)
+            return;
+        const by = { x: Math.round(x) - it.x, y: Math.round(y) - it.y };
+        computers = computers.map(c => c === it ? Object.assign({}, c, { x: c.x + by.x, y: c.y + by.y, screens: c.screens.map(s => Object.assign({}, s, { x: s.x + by.x, y: s.y + by.y })) }) : c);
+        ways = [];
+        runCli("move", twin ? ["move", id, String(it.x + by.x), String(it.y + by.y)] : ["peer", "move", id, sideOf(it.x + by.x, it.y + by.y)]);
+    }
+
+    function removeComputer(id: string): void {
+        if (twin)
+            runCli("remove", ["remove", id]);
+    }
+
+    // lan-mouse knows only sides: every computer is drawn as one usual screen around this one
+    readonly property var usual: ({ w: 1920, h: 1080 })
+
+    function sideOf(x: real, y: real): string {
+        if (Math.abs(x / usual.w) >= Math.abs(y / usual.h))
+            return x < 0 ? "left" : "right";
+        return y < 0 ? "top" : "bottom";
+    }
+
+    function aroundMe(list: var): var {
+        const steps = { left: [-1, 0], right: [1, 0], top: [0, -1], bottom: [0, 1] };
+        const count = { left: 0, right: 0, top: 0, bottom: 0 };
+        const one = (id, name, me, x, y) => ({ id, name, me, connected: undefined, x, y, screens: [{ x, y, w: usual.w, h: usual.h, mm: null, size: "" }] });
+        return [one("", Tr.tr("This computer"), true, 0, 0), ...list.map(p => {
+            const side = steps[p.position] ? p.position : "right";
+            const far = ++count[side];
+            return one(p.fingerprint, p.label || String(p.fingerprint).slice(0, 11), false, steps[side][0] * far * usual.w, steps[side][1] * far * usual.h);
+        })];
+    }
+
+    function waysAround(list: var): var {
+        const edges = { left: [0, usual.h], right: [usual.w, usual.h], top: [0, usual.w], bottom: [usual.h, usual.w] };
+        return [...new Set(list.map(p => edges[p.position] ? p.position : "right"))].map(side => ({ id: "", side, at: edges[side][0], from: 0, to: edges[side][1], open: true }));
     }
 
     // TwinDesk's own window: pairing has no way in from outside
@@ -118,17 +169,27 @@ Singleton {
             runCli("window", ["window"]);
     }
 
+    function giveAccess(): void {
+        if (twin)
+            runCli("access", ["access"]);
+    }
+
+    function fitWall(): void {
+        enqueueProc("wall", ["python3", `${modulesRoot()}/security/security.py`, "ports"]);
+    }
+
     function refreshStatus(): void {
         runEngine("list", ["list", "--json"]);
         runCli("status", ["status"]);
     }
 
     function resolveCliPath(): string {
-        const script = programs.find(p => p.module === module).script;
+        return `${modulesRoot()}/${programs.find(p => p.module === module).script}`;
+    }
+
+    function modulesRoot(): string {
         const envDir = String(Quickshell.env("MUDA_MODULES_ROOT") || "").trim();
-        if (envDir !== "")
-            return `${envDir.replace(/\/+$/, "")}/${script}`;
-        return Quickshell.shellPath(`../modules/${script}`);
+        return envDir !== "" ? envDir.replace(/\/+$/, "") : Quickshell.shellPath("../modules");
     }
 
     function resolveEnginePath(): string {
@@ -199,7 +260,10 @@ Singleton {
         let list;
         if (twin) {
             built = Boolean(status.built);
-            list = (status.devices ?? []).map(d => ({ fingerprint: d.id, label: d.name, position: d.side || "right", connected: d.connected, phone: d.phone }));
+            old = Boolean(status.old);
+            access = status.access ?? true;
+            wall = status.wall ?? "";
+            list = (status.devices ?? []).map(d => ({ fingerprint: d.id, label: d.name, connected: d.connected, phone: d.phone }));
             if (!built)
                 statusMessage = Tr.tr("TwinDesk is not built yet");
             else
@@ -207,12 +271,20 @@ Singleton {
         } else {
             localFingerprint = String(status.fingerprint || "");
             list = Array.isArray(status.peers) ? status.peers : [];
+            old = false;
             if (["", Tr.tr("Running"), Tr.tr("Stopped")].includes(statusMessage))
                 statusMessage = status.active ? Tr.tr("Running") : Tr.tr("Stopped");
         }
-        // Only a change: new tiles would jump under the hand
-        if (JSON.stringify(list) !== JSON.stringify(peers))
-            peers = list;
+        const next = {
+            peers: list,
+            computers: twin ? status.computers ?? [] : aroundMe(list),
+            ways: twin ? status.ways ?? [] : waysAround(list)
+        };
+        // Only a change: new tiles would jump under the hand. While one is moved, older answers do not count
+        for (const key of arranging ? ["peers"] : Object.keys(next)) {
+            if (JSON.stringify(next[key]) !== JSON.stringify(root[key]))
+                root[key] = next[key];
+        }
     }
 
     Process {
@@ -277,10 +349,14 @@ Singleton {
                 if (cliProc.module === root.module)
                     root.readStatus(parsed);
             } else if (parsed && kind !== "status") {
+                if (kind === "move" && parsed.ok && parsed.computers && cliProc.module === root.module)
+                    root.readStatus(parsed);
                 if (parsed.ok === false && (parsed.error || parsed.message))
                     root.statusMessage = String(parsed.error || parsed.message);
                 else if (parsed.ok === true)
                     root.statusMessage = "";
+                if (parsed.ok === true && ["enable", "disable"].includes(kind))
+                    root.fitWall();
                 root.refreshStatus();
             } else if (code !== 0) {
                 root.statusMessage = cliProc.errBuf.trim() || Tr.tr("Command failed");

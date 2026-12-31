@@ -16,9 +16,7 @@ name=${2:-}
 [[ -z $name || $name =~ ^[A-Za-z0-9_-]+$ ]] || { echo "tree: a name has letters, digits, - and _" >&2; exit 2; }
 
 in_use() { # has a process its folder there?
-    local p
-    for p in /proc/[0-9]*/cwd; do [[ $(readlink "$p" 2>/dev/null)/ != "$trees/$1"/* ]] || return 0; done
-    return 1
+    { readlink /proc/[0-9]*/cwd 2>/dev/null || true; } | awk -v t="$trees/$1/" 'index($0 "/", t) == 1 { f = 1 } END { exit !f }'
 }
 end() {
     local t=$trees/$1 left

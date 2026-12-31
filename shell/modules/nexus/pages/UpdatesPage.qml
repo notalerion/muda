@@ -124,7 +124,14 @@ PageBase {
                     }
 
                     TextButton {
-                        visible: root.level !== "none" && !root.updates?.running
+                        visible: Boolean(root.updates?.looking && !root.updates.running)
+                        type: TextButton.Tonal
+                        text: Tr.tr("Stop")
+                        onClicked: root.updates.stopLooking()
+                    }
+
+                    TextButton {
+                        visible: root.level !== "none" && !root.updates?.running && !root.updates?.looking
                         type: TextButton.Tonal
                         enabled: !root.updates?.busy
                         opacity: enabled ? 1 : 0.5

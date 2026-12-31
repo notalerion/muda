@@ -17,7 +17,7 @@ ShellRoot {
 
     settings.watchFiles: false
 
-    property var shown: ({ style: "default", look: {}, type: "gone" })
+    property var shown: ({ state: {}, type: "gone" })
     property var skin: ({ corner: 8, titleHeight: 40, signs: "fluent", titleSize: 12, border: 1 })
     property int step: 0
     readonly property var ways: {
@@ -62,25 +62,9 @@ ShellRoot {
     }
 
     FileView {
-        path: Qt.resolvedUrl(`viewer/skins/${root.shown.style}.json`).toString().replace("file://", "")
+        path: Qt.resolvedUrl(`viewer/skins/${look.face}.json`).toString().replace("file://", "")
         blockLoading: true
         onLoaded: root.skin = JSON.parse(text())
-    }
-
-    QtObject {
-        id: frame
-
-        readonly property bool dark: root.shown.look.mode !== "light"
-        readonly property string ramp: root.shown.look.ramp ?? ""
-        readonly property color accentColor: {
-            const own = root.shown.look.accent;
-            if (!own)
-                return frame.dark ? "#4cc2ff" : "#0067c0";
-            const c = Qt.color(own);
-            return Qt.hsla(c.hslHue, c.hslSaturation, frame.dark ? Math.max(c.hslLightness, 0.65) : Math.min(c.hslLightness, 0.38), 1);
-        }
-        readonly property color accentInk: frame.dark ? "#000000" : "#ffffff"
-        readonly property string font: Kit.Glyphs.uiFont
     }
 
     PanelWindow {
@@ -107,11 +91,11 @@ ShellRoot {
         WlrLayershell.layer: WlrLayer.Top
         WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
 
-        Look {
+        Kit.Look {
             id: look
 
-            style: root.shown.style
-            frame: frame
+            statePath: ""
+            state: root.shown.state
         }
 
         Rectangle {

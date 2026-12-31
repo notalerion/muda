@@ -15,7 +15,7 @@ Scope {
 
     readonly property bool active: currentProfile !== ""
     readonly property int switchTimeoutMs: 2000
-    readonly property var allowedProfileKeys: ["name", "extends", "mode", "tokens", "slots"]
+    readonly property var allowedProfileKeys: ["name", "extends", "mode", "tokens", "look", "slots"]
     readonly property var allowedSlotKeys: ["impl", "tokens"]
     readonly property var allowedSlotMetaKeys: ["scope", "mustMap", "engineHosted"]
 
@@ -525,6 +525,7 @@ Scope {
                 extendsName: parsed.extends ?? "",
                 mode: parsed.mode,
                 tokens: profileTokens,
+                look: isPlainObject(parsed.look) ? parsed.look : ({}),
                 slots: validatedSlots
             }
         };
@@ -550,6 +551,13 @@ Scope {
         return merged;
     }
 
+    function mergeLooks(under, over) {
+        const out = Object.assign({}, under, over);
+        for (const group of ["colours", "accents", "fonts", "shape"])
+            out[group] = Object.assign({}, under[group], isPlainObject(over[group]) ? over[group] : {});
+        return out;
+    }
+
     function resolveChain(rootDir, name, chain, shippedOnly) {
         const link = shippedOnly ? `${name} (shipped)` : name;
         if (chain.includes(link))
@@ -560,7 +568,7 @@ Scope {
             return loaded;
 
         const raw = loaded.raw;
-        let base = { parentName: "", mode: "dark", profileTokens: ({}), rawSlots: ({}) };
+        let base = { parentName: "", mode: "dark", profileTokens: ({}), look: ({}), rawSlots: ({}) };
 
         if (raw.extendsName !== "") {
             let parent = resolveChain(rootDir, raw.extendsName, chain.concat([link]), shippedOnly || (raw.fromUser && raw.extendsName === name)); // a user "windows" may extend ours
@@ -578,6 +586,7 @@ Scope {
                 parentName: raw.extendsName !== "" ? raw.extendsName : (base.parentName || ""),
                 mode: raw.mode !== undefined ? raw.mode : base.mode,
                 profileTokens: Object.assign({}, base.profileTokens, raw.tokens),
+                look: mergeLooks(base.look, raw.look),
                 rawSlots: mergeSlotMaps(base.rawSlots, raw.slots)
             }
         };
@@ -597,6 +606,7 @@ Scope {
                 defRes = resolveChain(rootDir, "default", [], true);
             if (!defRes.ok)
                 return defRes;
+            resolved.look = mergeLooks(defRes.resolved.look, resolved.look);
             const defSlots = defRes.resolved.rawSlots;
             const defKeys = Object.keys(defSlots);
             for (let i = 0; i < defKeys.length; i++) {
@@ -653,6 +663,7 @@ Scope {
                 mode: mode,
                 tokens: Object.assign({}, resolved.profileTokens, chosenTokens),
                 shippedAccent: shippedAccent,
+                look: resolved.look,
                 slots: finalizedSlots
             }
         };
@@ -759,6 +770,7 @@ Scope {
         lastError = "";
         if (root.services && root.services.profile)
             root.services.profile.name = "";
+            root.services.profile.look = ({});
         if (root.services && root.services.apps && typeof root.services.apps.loadIdentityMap === "function")
             root.services.apps.loadIdentityMap("", "", "");
         root.profileUnloaded();
@@ -1011,6 +1023,7 @@ Scope {
         pendingTx = null;
 
         if (root.services && root.services.profile) {
+            root.services.profile.look = currentSpec.look;
             root.services.profile.name = currentProfile;
             root.services.profile.mode = currentSpec.mode;
         }

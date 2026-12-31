@@ -70,13 +70,18 @@ pub fn list() -> Vec<App> {
             if !only.is_empty() && only.is_disjoint(&here) || !never.is_disjoint(&here) || text("Exec").is_empty() {
                 return None;
             }
+            let on = text("Hidden").to_lowercase() != "true" && text("X-GNOME-Autostart-enabled").to_lowercase() != "false";
+            let part_of_system = !own && text("NoDisplay").to_lowercase() == "true";
+            if part_of_system && on {
+                return None;
+            }
             Some(App {
                 name: keys.get("Name").cloned().unwrap_or_else(|| id.strip_suffix(".desktop").unwrap_or(&id).to_owned()),
                 icon: text("Icon"),
                 comment: text("Comment"),
                 command: text("Exec"),
                 own,
-                on: text("Hidden").to_lowercase() != "true" && text("X-GNOME-Autostart-enabled").to_lowercase() != "false",
+                on,
                 id,
             })
         })

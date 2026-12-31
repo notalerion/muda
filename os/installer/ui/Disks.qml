@@ -28,7 +28,7 @@ Item {
     Component.onCompleted: {
         const all = root.app.now.reduce((list, d) => list.concat(root.rows(d).map(p => ({ disk: d.serial, start: p.start, size: p.free ? p.size : 0 }))), []);
         const best = all.reduce((a, b) => b.size > a.size ? b : a, all[0] ?? null);
-        if (best)
+        if (best && root.app.usable.length < 2)
             root.choose(best.disk, best.start);
     }
 

@@ -56,7 +56,7 @@ local ABOUT = {
     kbMinimizeWindow = "Windows|Minimize", kbRestoreMinimized = "Windows|Bring the last minimized window back", kbCloseWindow = "Windows|Close the window",
     kbTerminal = "Programs|Terminal", kbBrowser = "Programs|Browser", kbEditor = "Programs|Editor", kbFileExplorer = "Programs|Files",
     kbSystemMonitorWs = "System|Task manager", kbAudioSettings = "System|Sound settings", kbLauncher = "System|Start",
-    kbSession = "System|Lock, sign out, shut down", kbShowSidebar = "System|Notifications", kbClearNotifs = "System|Clear notifications",
+    kbSettings = "System|Settings", kbSession = "System|Lock, sign out, shut down", kbShowSidebar = "System|Notifications", kbClearNotifs = "System|Clear notifications",
     kbLock = "System|Lock", kbSleep = "System|Sleep", kbScreenshot = "System|Screenshot", kbScreenshotRegion = "System|Screenshot of a part of the screen",
     kbRecord = "System|Record the screen", kbRecordSound = "System|Record the screen with sound", kbRecordRegion = "System|Record a part of the screen",
     kbColorPicker = "System|Pick a colour", kbVolumeMute = "Media|Mute", kbMediaToggle = "Media|Play or pause", kbMediaNext = "Media|Next track", kbMediaPrev = "Media|Previous track",
@@ -100,6 +100,7 @@ create_bind(
 
 -- Misc
 create_bind(vars.kbSession, hl.dsp.global("caelestia:session"))
+create_bind(vars.kbSettings, hl.dsp.global("caelestia:nexus"))
 create_bind(vars.kbShowSidebar, hl.dsp.global("caelestia:sidebar"))
 create_bind(vars.kbClearNotifs, hl.dsp.global("caelestia:clearNotifs"), locked)
 create_bind(vars.kbShowPanels, hl.dsp.global("caelestia:showall"))

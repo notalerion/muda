@@ -35,40 +35,9 @@ _muda_own_prompt() {
     RPROMPT=""
 }
 
-# Powerlevel10k, when it is on this computer and set up (`p10k configure`): the user's own prompt goes before ours.
-_muda_p10k() {
-    (( ${_MUDA_OPT_P10K:-1} )) && [[ -r ~/.p10k.zsh ]] || return 1
-    if (( ! $+functions[prompt_powerlevel9k_setup] )); then
-        local dir
-        for dir in ${POWERLEVEL9K_INSTALLATION_DIR:-} ~/.local/share/powerlevel10k ~/Herramientas/powerlevel10k ~/powerlevel10k \
-            ${ZSH_CUSTOM:-~/.oh-my-zsh/custom}/themes/powerlevel10k /usr/share/zsh-theme-powerlevel10k; do
-            [[ -r $dir/powerlevel10k.zsh-theme ]] && break
-            dir=""
-        done
-        [[ -n $dir ]] || return 1
-        source $dir/powerlevel10k.zsh-theme
-        source ~/.p10k.zsh
-        typeset -g POWERLEVEL9K_INSTANT_PROMPT=off # it would fight the picture at the top
-        typeset -g POWERLEVEL9K_OS_ICON_CONTENT_EXPANSION='●' # not the name of the system
-    else
-        prompt_powerlevel9k_setup
-    fi
-    # When we are in the middle of the hooks, its own would run only at the next prompt
-    if [[ -n ${1:-} ]]; then
-        local hook
-        for hook in ${(M)precmd_functions:#_p9k_*}; do $hook; done
-    fi
-    return 0
-}
-
-if _muda_p10k "$_MUDA_LOADED_PROMPT"; then
-    _muda_prompt_render() { : }
-    # Another style takes over: give everything back
-    _muda_prompt_leave() {
-        prompt_powerlevel9k_teardown
-        PROMPT="" RPROMPT=""
-        unfunction _muda_prompt_leave
-    }
+# The user's own `p10k configure` goes before the look that comes with it
+if [[ -r ~/.p10k.zsh ]] && _muda_p10k ~/.p10k.zsh || _muda_p10k rainbow; then
+    :
 else
     _muda_prompt_render() { _muda_own_prompt }
 fi

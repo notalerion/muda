@@ -15,4 +15,8 @@ TextInput {
         pixelSize: Looks.font.pixelSize.large
         weight: Looks.font.weight.regular
     }
+
+    HoverHandler {
+        cursorShape: Qt.IBeamCursor
+    }
 }

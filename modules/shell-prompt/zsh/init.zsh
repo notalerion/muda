@@ -268,6 +268,46 @@ _muda_read_git_branch() {
     fi
 }
 
+# Powerlevel10k for a style: `_muda_p10k CONFIG [LOOK]`. CONFIG is a file, or the name of one that comes with it (rainbow,
+# lean); LOOK is a function that sets what the style changes. Fails when it is off or not there: then the style's own prompt.
+# From: https://github.com/romkatv/powerlevel10k
+_muda_p10k() {
+    (( ${_MUDA_OPT_P10K:-1} )) || return 1
+    local dir config="$1" hook
+    [[ "$config" == /* ]] || _muda_is_utf8 || return 1
+    for dir in ${POWERLEVEL9K_INSTALLATION_DIR:-} ~/.local/share/powerlevel10k ~/Herramientas/powerlevel10k ~/powerlevel10k \
+        ${ZSH_CUSTOM:-~/.oh-my-zsh/custom}/themes/powerlevel10k /usr/share/zsh-theme-powerlevel10k; do
+        [[ -r $dir/powerlevel10k.zsh-theme ]] && break
+        dir=""
+    done
+    [[ -n $dir ]] || return 1
+    [[ "$config" == /* ]] || config="$dir/config/p10k-$config.zsh"
+    [[ -r $config ]] || return 1
+    if (( $+functions[prompt_powerlevel9k_setup] )); then
+        source $config
+    else
+        source $dir/powerlevel10k.zsh-theme
+        source $config
+    fi
+    typeset -g POWERLEVEL9K_CONFIG_FILE=~/.p10k.zsh # where `p10k configure` writes, never the file of the package
+    typeset -g POWERLEVEL9K_INSTANT_PROMPT=off # it would fight the picture at the top
+    typeset -g POWERLEVEL9K_OS_ICON_CONTENT_EXPANSION='●' # not the name of the system
+    [[ -z ${2:-} ]] || $2
+    # Another style takes over: give everything back
+    _muda_prompt_leave() {
+        prompt_powerlevel9k_teardown
+        PROMPT="" RPROMPT=""
+        unfunction _muda_prompt_leave
+    }
+    _muda_prompt_render() { : }
+    # When we are in the middle of the hooks, its own would run only at the next prompt
+    if [[ -n "$_MUDA_LOADED_PROMPT" ]]; then
+        prompt_powerlevel9k_setup
+        for hook in ${(M)precmd_functions:#_p9k_*}; do $hook; done
+    fi
+    return 0
+}
+
 typeset -g _MUDA_CACHED_PROFILE=""
 typeset -gi _MUDA_PROFILE_MTIME=-2
 
@@ -368,6 +408,9 @@ if [[ -n "${MUDA_FETCH_SHOWN:-}" && -o zle && -d "${XDG_RUNTIME_DIR:-}" ]] && ((
         local REPLY
         _muda_detect_profile
         [[ -e "$_MUDA_UNUSED" && "$REPLY" != "$_MUDA_LOADED_PROMPT" ]] || return 0
+        # The window may change its size meanwhile, and zsh draws the prompt again: not one that is half taken down
+        (( $+functions[_muda_prompt_leave] )) && _muda_prompt_leave
+        PROMPT="" RPROMPT=""
         zle -I
         print -n '\e[H\e[2J\e[3J'
         fastfetch

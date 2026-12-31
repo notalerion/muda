@@ -74,7 +74,7 @@ PanelWindow {
     WlrLayershell.namespace: "muda-proto-taskView-windows"
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.exclusionMode: ExclusionMode.Normal // the taskbar stays visible and usable
-    WlrLayershell.keyboardFocus: root.visible ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
+    WlrLayershell.keyboardFocus: root.open ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
 
     Connections {
         target: root.services?.profile ?? null

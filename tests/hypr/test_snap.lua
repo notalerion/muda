@@ -146,36 +146,24 @@ local function run(t)
             local mr1 = snap.monitor_rect(m1)
             local mr2 = snap.monitor_rect(m2)
             local mons = { mr1, mr2 }
-            local a1 = snap.usable_area(mr1, 4, 0)
-            local a2 = snap.usable_area(mr2, 4, 0)
 
             -- Shared seam: right edge of DP-1 and left edge of DP-2 must NOT arm edge snap
-            t.eq(snap.snap_zone(nil, a1, mr1, { x = 1915, y = 500 }, mons), "")
-            t.eq(snap.snap_zone(nil, a2, mr2, { x = 1925, y = 500 }, mons), "")
+            t.eq(snap.snap_zone(mr1, { x = 1915, y = 500 }, mons), "")
+            t.eq(snap.snap_zone(mr2, { x = 1925, y = 500 }, mons), "")
 
             -- Outer edges & corners MUST arm properly
-            t.eq(snap.snap_zone(nil, a1, mr1, { x = 4, y = 500 }, mons), "left")
-            t.eq(snap.snap_zone(nil, a2, mr2, { x = 3835, y = 500 }, mons), "right")
-            t.eq(snap.snap_zone(nil, a1, mr1, { x = 960, y = 6 }, mons), "maximize")
-            t.eq(snap.snap_zone(nil, a1, mr1, { x = 10, y = 10 }, mons), "top-left")
-            t.eq(snap.snap_zone(nil, a2, mr2, { x = 3830, y = 10 }, mons), "top-right")
-            t.eq(snap.snap_zone(nil, a1, mr1, { x = 10, y = 1024 }, mons), "bottom-left")
+            t.eq(snap.snap_zone(mr1, { x = 0, y = 500 }, mons), "left")
+            t.eq(snap.snap_zone(mr2, { x = 3839, y = 500 }, mons), "right")
+            t.eq(snap.snap_zone(mr1, { x = 960, y = 0 }, mons), "maximize")
+            t.eq(snap.snap_zone(mr1, { x = 0, y = 10 }, mons), "top-left")
+            t.eq(snap.snap_zone(mr2, { x = 3839, y = 10 }, mons), "top-right")
+            t.eq(snap.snap_zone(mr1, { x = 0, y = 1024 }, mons), "bottom-left")
 
-            -- Dragging by center of title bar pushes window body well past screen edge
-            -- (raw.x = -295 on left, raw.x = 1620+600=2220 on right): cursor at edge
-            -- MUST still arm snap zone (regression for real pointer edge drag).
-            local raw_left = { x = -295, y = 300, w = 600, h = 400 }
-            t.eq(snap.snap_zone(raw_left, a1, mr1, { x = 5, y = 500 }, mons), "left")
-            local raw_right = { x = 3535, y = 300, w = 600, h = 400 }
-            t.eq(snap.snap_zone(raw_right, a2, mr2, { x = 3835, y = 500 }, mons), "right")
-
-            -- Top edge snap uses visual screen top (NOT shifted +30px by hyprbars inset)
-            local a1_bar = snap.usable_area(mr1, 4, 30)
-            t.eq(snap.snap_zone(nil, a1_bar, mr1, { x = 960, y = 40 }, mons), "")
-            t.eq(snap.snap_zone(nil, a1_bar, mr1, { x = 960, y = 10 }, mons), "maximize")
+            t.eq(snap.snap_zone(mr1, { x = 960, y = 10 }, mons), "")
+            t.eq(snap.snap_zone(mr1, { x = 10, y = 500 }, mons), "")
 
             -- Bottom center on landscape does NOT fight the taskbar
-            t.eq(snap.snap_zone(nil, a1, mr1, { x = 960, y = 1026 }, mons), "")
+            t.eq(snap.snap_zone(mr1, { x = 960, y = 1026 }, mons), "")
         end)
     end)
 
@@ -258,8 +246,9 @@ local function run(t)
 
             -- Simulate Hyprland moving window near left edge while cursor hits left edge
             win.at = { x = 10, y = 200 }
-            env.cursor_pos = { x = 5, y = 400 }
+            env.cursor_pos = { x = 0, y = 400 }
             snap._on_drag_tick()
+            env.timers[#env.timers].cb()
             t.ok(#env.events >= 1, "expected preview event")
             t.ok(env.events[#env.events]:match("^muda%-snap>>preview>>DP%-1,left,") ~= nil, "expected left preview")
 
@@ -289,68 +278,6 @@ local function run(t)
             env.cursor_pos = { x = 500, y = 210 }
             snap._on_button_press()
             t.eq(env.timers[1]:is_enabled(), false)
-        end)
-    end)
-
-    t.case("snap: double-click uses oneshot timer (slow clicks ignored) and yields to hyprbars.on_double_click", function()
-        with_fresh_snap(function(env, snap)
-            local m1 = env:add_monitor({ name = "DP-1", x = 0, y = 0, width = 1920, height = 1080, reserved = { 0, 0, 0, 48 } })
-            local ws1 = env:add_workspace({ id = 1, monitor = m1 })
-            env.loaded_plugins[#env.loaded_plugins + 1] = { name = "hyprbars" }
-            env.hl.config({ plugin = { hyprbars = { bar_height = 30 } } })
-
-            local win = env:add_window({
-                address = "0x303", class = "foot", floating = true, workspace = ws1, monitor = m1,
-                at = { x = 300, y = 200 }, size = { x = 700, y = 450 },
-            })
-
-            snap.enable()
-
-            -- Slow click: oneshot timer fires before second click -> must NOT maximize
-            env.cursor_pos = { x = 450, y = 185 }
-            snap._on_button_press()
-            snap._on_button_release()
-            local click_timer = nil
-            for i = #env.timers, 1, -1 do
-                if env.timers[i].opts and env.timers[i].opts.type == "oneshot" then
-                    click_timer = env.timers[i]
-                    break
-                end
-            end
-            t.ok(click_timer ~= nil, "expected oneshot double-click timer")
-            click_timer.cb() -- simulate 350 ms elapsed
-            snap._on_button_press()
-            snap._on_button_release()
-            t.eq(snap.is_maximized(win), false)
-
-            -- Fast double-click (before oneshot expires) -> maximizes
-            snap._on_button_press()
-            snap._on_button_release()
-            t.eq(snap.is_maximized(win), true)
-
-            -- When plugin.hyprbars.on_double_click is set, snap.lua must NOT double-toggle
-            env.hl.config({ plugin = { hyprbars = { on_double_click = "hyprctl dispatch fullscreen 1" } } })
-            env.cursor_pos = { x = 450, y = win.at.y - 12 }
-            snap._on_button_press()
-            snap._on_button_release()
-            snap._on_button_press()
-            snap._on_button_release()
-            t.eq(snap.is_maximized(win), true)
-
-            -- Clicking within 138px caption button strip (3 x 46px) must NOT trigger double-click maximize
-            env.hl.config({ plugin = { hyprbars = { on_double_click = "" } } })
-            local w_btn = env:add_window({
-                address = "0x304", class = "foot", floating = true, workspace = ws1, monitor = m1,
-                at = { x = 300, y = 200 }, size = { x = 700, y = 450 },
-            })
-            env.active_window = w_btn
-            -- 120px from right edge (inside Minimize button at 92..138px) -> ignored
-            env.cursor_pos = { x = 300 + 700 - 120, y = 185 }
-            snap._on_button_press()
-            snap._on_button_release()
-            snap._on_button_press()
-            snap._on_button_release()
-            t.eq(snap.is_maximized(w_btn), false)
         end)
     end)
 
@@ -388,8 +315,9 @@ local function run(t)
             env.cursor_pos = { x = 700, y = 235 }
             drag_hook("press", ssd)
             ssd.at = { x = -295, y = 415 }
-            env.cursor_pos = { x = 5, y = 400 }
+            env.cursor_pos = { x = 0, y = 400 }
             snap._on_drag_tick()
+            env.timers[#env.timers].cb()
 
             -- Visual preview starts at y=4 (full frame including titlebar), not y=34
             local last_ev = env.events[#env.events]

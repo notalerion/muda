@@ -4,8 +4,10 @@
 
   twindesk.py apply|undo|check      module hooks; the engine's JSON on the standard input
   twindesk.py status                what the settings page shows, as JSON
-  twindesk.py place ID SIDE         put a paired device left, right, above or below this computer
+  twindesk.py move ID X Y           put a computer with its top left there on the map of all screens; answers like status
+  twindesk.py remove ID             forget a paired device that is gone
   twindesk.py window                open TwinDesk's own window: pairing, phones, looking for updates
+  twindesk.py access                TwinDesk's Fix: its helper alone may read mouse and keyboard; asks for the password
   twindesk.py run                   what the service runs: waits for the compositor, then starts it
   twindesk.py forget                delete its data: pairings, keys, settings
 
@@ -13,6 +15,8 @@ The program is built by `build` next to this file and runs as a transient unit o
 systemd, so no file of ours is left in the user's configuration. All its data is in one folder.
 """
 
+import filecmp
+import grp
 import json
 import os
 import pathlib
@@ -20,6 +24,7 @@ import re
 import shutil
 import signal
 import socket
+import stat
 import subprocess
 import sys
 import tempfile
@@ -29,11 +34,17 @@ import urllib.request
 
 HERE = pathlib.Path(__file__).resolve().parent
 UNIT = "muda-twindesk.service"
-SWITCHES = {"pointer": True, "clipboard": True, "files": False, "phone": False}
-SIDES = {"left": (-1, 0), "right": (1, 0), "top": (0, -1), "bottom": (0, 1)}
+SWITCHES = {"pointer": True, "clipboard": True, "files": True, "phone": False}
+HELPER = "macshare-linuxhelper"
+SCOPED = pathlib.Path("/usr/local/libexec/twindesk")
+PORTS = {"tcp": 47800, "udp": 47801}
+WALL = pathlib.Path("/run/muda-net/status.json")
 # Switch -> what TwinDesk calls it in its pairs. Off here stays off, whatever a paired computer says
 # (patches/off-is-off.patch)
 PAIRED = {"pointer": "cursor", "clipboard": "clipboard", "files": "files"}
+FLAGS = {"pointer": ("kvm", ("mouse", "keyboard", "driveOther", "beDriven")), "clipboard": ("clipboard", ("enabled", "send", "receive", "images")),
+         "files": ("files", ("shortcuts", "dropToMac", "acceptFromMac", "edgeDrag"))}
+PAGES = {"pointer": {"cursor", "keyboard"}, "clipboard": {"clipboard"}, "files": {"files"}}
 PHONES = ("android", "ios")
 # Pages of TwinDesk that belong to what we use; every other module of it is off and not loaded
 KEEP = {"cursor", "keyboard", "clipboard", "files", "multi"}
@@ -97,6 +108,7 @@ def wanted(switches, look):
     """settings.json and multi.json for these switches (its linux/settings.js has the meaning)."""
     on = {**SWITCHES, **{k: v for k, v in switches.items() if k in SWITCHES and isinstance(v, bool)}}
     phone = on["phone"]
+    gone = set().union(*(PAGES[s] for s in PAGES if not on[s]))
     settings = {
         "kvm": {"mouse": on["pointer"], "keyboard": on["pointer"], "driveOther": on["pointer"], "beDriven": on["pointer"]},
         "clipboard": {"enabled": on["clipboard"], "send": on["clipboard"], "receive": on["clipboard"], "images": on["clipboard"], "skipConcealed": True, "historySize": 0,
@@ -108,7 +120,7 @@ def wanted(switches, look):
         "updates": {"auto": False, "remind": False, "install": False},
         "app": {"localApi": True, "keepAwake": False, "keepAwakeAlways": False},
         "setup": {"done": True},
-        "modules": {"off": [m for m in ALL if m not in KEEP and not (phone and m == "mirror")], "was": []},
+        "modules": {"off": [m for m in ALL if m in gone or m not in KEEP and not (phone and m == "mirror")], "was": []},
         "terminal": {"enabled": False, "allowMac": False},
         "remote": {"allow": phone},
         "web": {"on": False},
@@ -185,13 +197,67 @@ def compositor_answers():
         return False
 
 
+def lets_in(ranges, port):
+    return any(int(low) <= port <= int(high or low) for low, _, high in (r.partition("-") for r in ranges))
+
+
+def wall():
+    """What may keep the other computer out: "home" (Muda's firewall, and this is no home network), "shut" (Muda's firewall),
+    the name of a foreign firewall, or ''. A foreign one is not asked whether it lets us in: it wants a password for that."""
+    for unit in ("firewalld", "ufw"):
+        if subprocess.run(["systemctl", "is-active", "--quiet", unit], timeout=8).returncode == 0:
+            return unit
+    try:
+        state = json.loads(WALL.read_text(encoding="utf-8"))["state"]
+        if not state["firewall"]:
+            return ""
+        shown = subprocess.run(["nmcli", "-t", "-f", "UUID,TYPE", "connection", "show", "--active"], capture_output=True, text=True, timeout=8)
+        here = {u for u, _, kind in (line.partition(":") for line in shown.stdout.splitlines()) if kind in ("802-3-ethernet", "802-11-wireless")}
+        if not state["home"] or not here & set(state["trusted"]):
+            return "home"
+        return "" if all(lets_in(state[k], port) for k, port in PORTS.items()) else "shut"
+    except (OSError, ValueError, KeyError, TypeError):
+        return ""
+
+
+def helper_group():
+    """The group of the helper alone (Fix in TwinDesk, inputAccess in its linux/system.js), or None. The account is not in it."""
+    copy = SCOPED / str(os.getuid()) / HELPER
+    try:
+        group, found = grp.getgrnam("input").gr_gid, copy.stat()
+        ours = stat.S_ISREG(found.st_mode) and found.st_mode & stat.S_ISGID and found.st_gid == group and found.st_uid in (0, os.getuid())
+        same = ours and filecmp.cmp(copy, app_dir().resolve() / "resources/app/linux-helper/bin" / HELPER, shallow=False)
+    except (KeyError, OSError):
+        return None
+    return group if same else None
+
+
+def hands():
+    """The keyboards and mice of this computer. A gamepad, which every account may read, says nothing about them."""
+    try:
+        text = pathlib.Path("/proc/bus/input/devices").read_text()
+    except OSError:
+        text = ""
+    handlers = [line.split("=", 1)[1].split() for line in text.splitlines() if line.startswith("H: Handlers=")]
+    named = {word for words in handlers if any(re.fullmatch(r"kbd|mouse\d+", w) for w in words) for word in words}
+    events = list(pathlib.Path("/dev/input").glob("event*"))
+    return [e for e in events if e.name in named] or events
+
+
 def input_problem():
-    """Why it could not move the pointer here, or ''. It reads and makes input devices itself."""
-    if not os.access("/dev/uinput", os.W_OK):
-        return "TwinDesk has no access to /dev/uinput; open its window: Setup, Input access"
-    events = [e for e in pathlib.Path("/dev/input").glob("event*")]
-    if events and not any(os.access(e, os.R_OK) for e in events):
-        return "TwinDesk may not read the mouse and keyboard; open its window: Setup, Input access"
+    """Why it could not move the pointer here, or ''. Its helper reads and makes input devices."""
+    group = helper_group()
+
+    def may(path, mode, bit):
+        try:
+            return os.access(path, mode) or (group is not None and path.stat().st_gid == group and bool(path.stat().st_mode & bit))
+        except OSError:
+            return False
+
+    if not may(pathlib.Path("/dev/uinput"), os.W_OK, stat.S_IWGRP):
+        return "TwinDesk may not move the pointer yet"
+    if not all(may(e, os.R_OK, stat.S_IRGRP) for e in hands()):
+        return "TwinDesk may not read the mouse and keyboard yet"
     return ""
 
 
@@ -277,15 +343,31 @@ def apply():
     settings, multi, off = wanted(told.get("settings") or {}, look_of(told))
     session = os.environ.get("HYPRLAND_INSTANCE_SIGNATURE", "")
     # What decides whether it has to start again. Colours alone never interrupt mouse and keyboard
-    key = json.dumps([str(app_dir().resolve()), session, {k: v for k, v in settings.items() if k != "ui"}, multi], sort_keys=True)
+    key = json.dumps([str(app_dir().resolve()), stamp(), session, {k: v for k, v in settings.items() if k != "ui"}, multi], sort_keys=True)
     if running() and read("muda.json", {}).get("applied") == key:
         return
     stop()
-    write("settings.json", merge(read("settings.json", {}), settings))
+    old, was_off = read("settings.json", {}), read("off.json", []) if read("muda.json", {}).get("finer") else list(PAIRED.values())
+    for switch, (section, flags) in FLAGS.items():
+        if PAIRED[switch] not in off and PAIRED[switch] not in was_off and section in old:
+            settings[section] = {k: v for k, v in settings[section].items() if k not in flags}
+    if not (old.get("ui") or {}).get("language"):
+        settings["ui"]["language"] = "en"
+    came_on = {name: {"out": True, "in": True} for name in was_off if name not in off}
+    settings["pairSync"] = {device: came_on for device in old.get("pairSync") or {}}
+    write("settings.json", merge(old, settings))
     write("multi.json", merge(read("multi.json", {}), multi))
     write("off.json", off)
     start()
-    write("muda.json", {"applied": key})
+    write("muda.json", {"applied": key, "finer": True})
+
+
+def stamp():
+    """Which build it is: another patch gives another program in the same folder."""
+    try:
+        return (app_dir() / "muda-stamp").read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
 
 
 def undo():
@@ -307,54 +389,65 @@ def devices():
             known = entry.get("macId") or entry.get("id")
             if isinstance(known, str) and known:
                 found[known] = {"id": known, "name": str(entry.get("macName") or entry.get("name") or known[:8]),
-                                "phone": entry.get("os") in PHONES, "connected": False, "side": ""}
+                                "phone": entry.get("os") in PHONES, "connected": False}
     return found
 
 
-def side_of(me, other):
-    dx, dy = other["x"] - me["x"], other["y"] - me["y"]
-    if abs(dx) >= abs(dy):
-        return "left" if dx < 0 else "right"
-    return "top" if dy < 0 else "bottom"
+def size_text(screen):
+    """Its pixels. Halved and doubled: the size in points was rounded. Without a scale nobody told it, so nothing is said."""
+    scale = screen.get("scale")
+    return "%d × %d" % tuple(2 * round(screen[k] * scale / 2) for k in ("w", "h")) if scale else ""
+
+
+def computers(told, names, me, connected):
+    """The map of TwinDesk as our pages draw it: every computer with its screens."""
+    out = []
+    for known, at in told["world"].items():
+        screens = [{**{k: m[k] for k in ("x", "y", "w", "h")}, "mm": m.get("mm"), "size": size_text(m)}
+                   for m in told["monitors"] if m["dev"] == known]
+        out.append({"id": known, "name": names.get(known) or known[:8], "me": known == me, "connected": known == me or known in connected,
+                    "x": at["x"], "y": at["y"], "screens": screens})
+    return sorted(out, key=lambda c: (not c["me"], c["name"], c["id"]))
 
 
 def status():
-    found, me = devices(), read("device.json", {}).get("id", "")
-    out = {"built": (app_dir() / "twindesk").is_file(), "running": running(), "problem": "", "devices": []}
-    cells = []
+    found, own = devices(), read("device.json", {})
+    me = own.get("id", "")
+    out = {"built": (app_dir() / "twindesk").is_file(), "running": running(), "problem": "", "access": True, "wall": "", "old": False,
+           "devices": [], "computers": [], "ways": []}
     if out["running"]:
         try:
-            cells = api("layout").get("cells", [])
-            for d in api("debug/devices"):
-                if d.get("id") in found:
-                    found[d["id"]]["connected"] = d.get("state") == "connected"
+            told = api("layout").get("map")
+            seen = [d for d in api("debug/devices") if isinstance(d.get("id"), str)]
+            connected = {d["id"] for d in seen if d.get("state") == "connected"}
+            for known in connected & found.keys():
+                found[known]["connected"] = True
+            names = {**{d["id"]: d.get("name") for d in seen}, **{k: d["name"] for k, d in found.items()}, me: own.get("name") or socket.gethostname()}
+            if told:
+                out["computers"], out["ways"] = computers(told, names, me, connected), told["ways"]
+            out["old"] = not told
         except Problem as e:
             out["problem"] = str(e)
-        out["problem"] = input_problem() or out["problem"]
-    else:
-        kept = (read("multi.json", {}).get("layout") or {}).get("cells") or {}
-        cells = [{"id": k, **v} for k, v in kept.items() if isinstance(v, dict)]
-    at = {c["id"]: c for c in cells}
-    for d in found.values():
-        if me in at and d["id"] in at:
-            d["side"] = side_of(at[me], at[d["id"]])
+        closed = input_problem()
+        out["problem"], out["access"] = closed or out["problem"], not closed
+        if not any(d["connected"] for d in found.values()):
+            out["wall"] = wall()
     out["devices"] = sorted(found.values(), key=lambda d: d["name"])
     return out
 
 
-def place(device, side):
-    if side not in SIDES:
-        raise Problem("the side is left, right, top or bottom")
-    me = read("device.json", {}).get("id", "")
-    at = {c["id"]: (c["x"], c["y"]) for c in api("layout")["cells"]}
-    if device not in at or me not in at or device == me:
+def move(device, x, y):
+    try:
+        to = {"id": device, "x": int(x), "y": int(y), "snap": 0}
+    except ValueError as e:
+        raise Problem("a place is two whole numbers") from e
+    api("layout", {"move": to})
+
+
+def remove(device):
+    if device not in devices():
         raise Problem("unknown device")
-    to = (at[me][0] + SIDES[side][0], at[me][1] + SIDES[side][1])
-    other = next((k for k, v in at.items() if v == to), None)
-    if other:
-        at[other] = at[device]
-    at[device] = to
-    api("layout", {"cells": [{"id": k, "x": x, "y": y} for k, (x, y) in at.items()]})
+    api("layout", {"forget": device})
 
 
 def window():
@@ -365,6 +458,20 @@ def window():
     api("layout")
     subprocess.Popen(command(), env=environment(), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                      start_new_session=True)
+
+
+def access():
+    """The Fix of TwinDesk itself (fixInput in its linux/system.js), which its own window hides once `setup` is done."""
+    if not running():
+        raise Problem("switch the shared desk on first")
+    system = app_dir().resolve() / "resources/app/linux/system.js"
+    call = "require(process.argv[1]).fixInput().catch((e) => { console.error(e.message); process.exit(1); })"
+    done = subprocess.run([command()[0], "-e", call, str(system)], env={**environment(), "ELECTRON_RUN_AS_NODE": "1"},
+                          stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=150)
+    if done.returncode:
+        raise Problem((done.stderr.strip().splitlines() or ["TwinDesk could not get the access"])[-1])
+    stop()
+    start()
 
 
 def forget():
@@ -382,17 +489,20 @@ def main(args):
             return run()
         elif todo == "status" and len(args) == 1:
             print(json.dumps(status()))
-        elif todo == "place" and len(args) == 3:
-            place(*args[1:])
+        elif todo == "move" and len(args) == 4:
+            move(*args[1:])
+            print(json.dumps({"ok": True, **status()}))
+        elif todo == "remove" and len(args) == 2:
+            remove(args[1])
             print('{"ok": true}')
-        elif todo in ("window", "forget") and len(args) == 1:
-            {"window": window, "forget": forget}[todo]()
+        elif todo in ("window", "access", "forget") and len(args) == 1:
+            {"window": window, "access": access, "forget": forget}[todo]()
             print('{"ok": true}')
         else:
             print(__doc__.strip(), file=sys.stderr)
             return 2
     except (Problem, OSError, subprocess.TimeoutExpired) as e:
-        if todo in ("place", "window", "forget"):
+        if todo in ("move", "remove", "window", "access", "forget"):
             print(json.dumps({"ok": False, "error": str(e)}))
         print(e, file=sys.stderr)
         return 1

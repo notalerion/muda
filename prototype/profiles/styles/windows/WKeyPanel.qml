@@ -53,7 +53,7 @@ PanelWindow {
     // Until the panel has gone again
     visible: root.committed && (root.open || root.panelAlive)
     color: "transparent"
-    mask: root.passive ? small : null
+    mask: root.passive ? small : whole
 
     WlrLayershell.namespace: `muda-proto-${root.slot}-windows`
     WlrLayershell.layer: WlrLayer.Overlay
@@ -65,6 +65,13 @@ PanelWindow {
         bottom: true
         left: true
         right: true
+    }
+
+    Region {
+        id: whole
+
+        width: root.open ? root.width : 0
+        height: root.open ? root.height : 0
     }
 
     Region {
@@ -104,6 +111,15 @@ PanelWindow {
         anchors.fill: parent
         enabled: root.visible && !root.passive
         onClicked: root.dismiss()
+    }
+
+    Backdrop {
+        screen: root.screen
+        bus: root.bus
+        slot: root.slot
+        wholeScreen: true
+        open: root.committed && root.open && !root.passive
+        onPressed: root.dismiss()
     }
 
     Loader {

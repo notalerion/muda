@@ -52,13 +52,10 @@ MouseArea {
 
     function dismiss(): void {
         const nid = root.notifId();
-        Qt.callLater(() => {
-            if (root.isPopup && root.services?.notifications?.dismissPopup)
-                root.services.notifications.dismissPopup(nid);
-            else if (root.services?.notifications?.dismiss)
-                root.services.notifications.dismiss(nid);
-        });
-        removeAnimation.start();
+        if (root.isPopup && root.services?.notifications?.dismissPopup)
+            root.services.notifications.dismissPopup(nid);
+        else if (root.services?.notifications?.dismiss)
+            root.services.notifications.dismiss(nid);
     }
 
     // Any app or website can send this text. Escape all of it, then put back a few harmless tags,
@@ -96,12 +93,6 @@ MouseArea {
     }
     implicitHeight: contentItem.implicitHeight
     implicitWidth: contentItem.implicitWidth
-
-    WNotificationDismissAnim {
-        id: removeAnimation
-
-        target: root
-    }
 
     Behavior on implicitHeight {
         animation: Looks.transition.enter.createObject(root)
@@ -346,11 +337,7 @@ MouseArea {
             return root.sanitizeHtml(NotificationUtils.processNotificationBody(rawBody, appName)).replace(/\n/g, "<br>");
         }
         onLinkActivated: link => {
-            const url = String(link ?? "").trim();
-            if (!/^(?:https?|mailto):/i.test(url))
-                return;
-            Qt.openUrlExternally(url);
-            if (root.bus)
+            if (root.services?.notifications?.openLink(link) && root.bus)
                 root.bus.close("notifications", root.screenName);
         }
     }

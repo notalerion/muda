@@ -16,15 +16,17 @@ To update, change the commit there and build again. `patches/` is applied on top
 ## What runs
 
 A transient user unit, `muda-twindesk.service`; no unit file is written. Pairings and settings are in
-`~/.local/state/muda/twindesk`. It needs write access to `/dev/uinput` and read access to `/dev/input`; TwinDesk's window
-has a page for that (Setup, Input access). Nothing runs on the login or lock screen.
+`~/.local/state/muda/twindesk`. It needs write access to `/dev/uinput` and read access to `/dev/input`; TwinDesk's own
+Fix gives that to a copy of its helper, not to the account, and asks for the password. Settings > Shared desk has a button
+that starts it (`twindesk.py access`), because TwinDesk's window shows its Setup page only while `setup.done` is not set. Nothing runs on the login or lock screen.
 
 Off: its updater, plugins, web access, terminal, sound, camera, Tailscale, logs to others. Its window can switch them on;
 the next change in Settings > Shared desk switches off again what `wanted()` in `twindesk.py` lists.
 
 ## Settings
 
-Settings > Shared desk has the switches and the arrangement. Pairing has no way in from outside, so the page opens
+Settings > Shared desk has the switches and the arrangement: every screen of every computer in its real size, moved with
+TwinDesk's own `move` (`twindesk.py move ID X Y`), and a paired computer that is gone can be removed (`remove ID`). Pairing has no way in from outside, so the page opens
 TwinDesk's window for it; both computers show the same number. Files: Ctrl+Alt+C copies, Ctrl+Alt+V pastes on the
 computer where the pointer is. They go to the program in front, or to Downloads.
 
@@ -41,7 +43,7 @@ The update button in its window asks GitHub, only when pressed. That was read in
 ## `patches/hyprland-pointer.patch`
 
 Keeps the pointer from leaving in the middle of the screen on Hyprland (TwinDesk's #730). See
-`docs/twindesk-hyprland-730.txt`.
+`docs/old/twindesk-hyprland-730.txt`.
 
 ## Trying it
 
@@ -55,9 +57,34 @@ own folder, like its entries for the other file managers.
 
 ## `patches/off-is-off.patch`, `patches/no-autostart.patch`
 
-TwinDesk keeps its switches per pair and takes changes from the other computer. What Settings > Shared desk has off
-(`MUDA_OFF`) is left out of that: no message and no saved pair switches it on. The `off` test of `desk.js` shows it.
+What Settings > Shared desk has off (`MUDA_OFF`) has no switch in TwinDesk: its page is gone from the window, and no
+message and no saved pair finds one to turn on. What is on has its page there for the finer choice (only send, only from
+one computer); `apply` leaves that alone until the switch in Settings goes off and on. `off` in `desk.js` shows it.
 "Open at login" in its window has no effect, because Muda starts it.
+
+## `patches/push-to-cross.patch`
+
+The strip that catches a dragged file was an XWayland window. Hyprland makes one of 2 px 640x400, and at the edge the bar
+lies above every window. It is a layer now (`layerstrip.c`; `layer-shell.*` and `xdg-output.*` are made by wayland-scanner
+from wlr-protocols and wayland-protocols). TwinDesk showed it at every press of the button, and a file that touched it was
+gone to the other computer. Now it is there only near the edge once the hand has moved, and the file crosses with the push the pointer alone needs. With several devices nobody heard the button come up after a file was
+dragged home, so it never landed ("in, cancelled"); now it does. The folder under the pointer is asked of Hyprland.
+
+"couldn't fetch it" in the log is harmless: the fast way asks for a random port, which a firewall refuses, and the same
+file goes over port 47800 at once.
+
+## `patches/real-map.patch`
+
+`/v1/layout` knew only cells, which count no more once there is a map by pixels. It now tells the map and where every edge
+leads, and takes `{move: {id, x, y, snap}}` and `{forget: ID}`. The displays a computer tells the others have their size in
+mm, asked of Hyprland (`linux/mmsizes.js`); a computer without this patch does not send it and is drawn by pixels. Its own
+map draws with `shell/pieces/RealSize.js`, which `build` copies: the same file our pages use. Positions stay in pixels.
+
+## `patches/window-goes.patch`
+
+With several computers TwinDesk made its window hidden at the start and only hid it on closing. Now it is made when it is
+opened and goes when it is closed, as TwinDesk itself does it for one computer (`linux/main.js`). Lab, one computer:
+hidden 289 > 209 MB, after closing 293 > 232 MB. What stays is Electron itself.
 
 ## Measured
 

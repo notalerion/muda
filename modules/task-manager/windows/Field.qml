@@ -76,5 +76,9 @@ Rectangle {
             color: root.ui.dim
             text: root.placeholder
         }
+
+        HoverHandler {
+            cursorShape: Qt.IBeamCursor
+        }
     }
 }

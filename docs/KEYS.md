@@ -16,7 +16,9 @@ Where: `hypr/hyprland/windows_keys.lua` (`shared` for W and N), `keybinds.lua` +
 |Win + D|Show the desktop, and back|W|not tried|
 |Win + E|Files|all|not tried|
 |Win + F, Win + J, Win + Y (feedback, tips, headset)|nothing like it|–|left out|
-|Win + G, Win + Alt + R|recorder, ticket 33|W|see there|
+|Win + G|Game Bar: record, sound and performance|W|not tried|
+|Win + Alt + R, Win + Shift + R|Record the screen, a part of it; again: stop|W|not tried|
+|Win + Alt + G|Save the last 30 seconds|W|not tried|
 |Win + H (dictation)|a speech service would be needed|–|left out; Win + H minimizes|
 |Win + I|Settings|W|not tried|
 |Win + K (cast)|no program for it|–|no|

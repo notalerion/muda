@@ -11,6 +11,11 @@ QtObject {
     function dismiss(id) {}
     function dismissPopup(id) {}
     function invokeAction(id, actionId) {}
+    function openLink(link: string): bool {
+        const url = String(link ?? "").trim();
+        return /^(?:https?|mailto):/i.test(url) && Qt.openUrlExternally(url);
+    }
+
     function clearAll() {}
     function toggleDnd() {
         dnd = !dnd;

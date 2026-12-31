@@ -59,6 +59,7 @@ QtObject {
             label: Tr.tr("Plugins"),
             icon: "extension",
             description: Tr.tr("Manage plugins"),
+            underConstruction: true,
             category: "system"
         },
 
@@ -114,6 +115,7 @@ QtObject {
             label: Tr.tr("Shared desk"),
             icon: "devices",
             description: Tr.tr("Mouse, keyboard, clipboard and files across computers"),
+            words: "twindesk two computers share kvm",
             category: "connectivity"
         },
 

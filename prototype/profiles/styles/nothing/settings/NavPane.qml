@@ -19,7 +19,7 @@ Item {
         const kinds = ["appearance", "connectivity", "system", "shell", "about"];
         const list = [];
         (root.pages ?? []).forEach((p, i) => {
-            if (!p)
+            if (!p || p.underConstruction)
                 return;
             const icon = String(p.icon ?? "");
             list.push(own.find(o => o.replaces !== "" && o.replaces === icon) ?? {

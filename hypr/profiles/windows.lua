@@ -8,6 +8,7 @@
 local decoration = require("hyprland.decoration")
 local floating   = require("hyprland.floating")
 local snap       = require("hyprland.snap")
+local displays   = require("hyprland.displays")
 local icons      = require("hyprland.icons")
 
 local MODULES = os.getenv("MUDA_MODULES_ROOT")
@@ -104,7 +105,7 @@ end
 local BORDER = "rgba(75757566)"
 local NO_SHADOW = "rgba(00000000)"
 
--- A grey "rgb(rrggbb)" or "rgba(rrggbbaa)" towards the hue of the accent, lightness kept (styles/windows/Tint.js)
+-- A grey "rgb(rrggbb)" or "rgba(rrggbbaa)" towards the hue of the accent, lightness kept (shell/pieces/Tint.js)
 local function tinted(colour, accent, amount)
     local head, grey, alpha = colour:match("^(rgba?%()(%x%x)%x%x%x%x(%x*%))$")
     local r, g, b = tostring(accent):match("^#(%x%x)(%x%x)(%x%x)$")
@@ -151,6 +152,11 @@ local function sync_fade(ctx, reduced)
             pcall(rule.set_enabled, rule, step == want)
         end
     end
+end
+
+local function knows_edges()
+    local hb = hl.plugin and hl.plugin.hyprbars
+    return hb ~= nil and type(hb.set_own_buttons) == "function"
 end
 
 -- Colours of borders, title bars, blur and shadows. Alone when only the look changes: windows stay where they are.
@@ -235,7 +241,14 @@ local function paint(ctx)
         local light = 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
         config.col.text = light > 0.179 and "rgb(000000)" or "rgb(ffffff)"
     end
-    return (pcall(ctx.set_config, { plugin = { hyprbars = config } }))
+    if not pcall(ctx.set_config, { plugin = { hyprbars = config } }) then
+        return false
+    end
+    -- The plugin shows the arrows itself: Hyprland's do not know the title bar
+    if knows_edges() and pcall(ctx.set_config, { plugin = { hyprbars = { edges = true, move_cursor = "left_ptr" } } }) then
+        pcall(ctx.set_config, { general = { hover_icon_on_border = false } })
+    end
+    return true
 end
 
 return {
@@ -253,6 +266,8 @@ return {
         -- The pointer stays where the hand left it, and a window is in use when it is clicked, not when
         -- the pointer passes over it; the wheel still turns what lies under the pointer
         cursor = { no_warps = true },
+        -- The place where a maximized window is taken stays under the pointer
+        binds  = { drag_center_window = false },
         input  = { follow_mouse = 2, float_switch_override_focus = 0 },
         general = {
             gaps_in                = 2,
@@ -262,12 +277,6 @@ return {
             resize_on_border       = true,
             extend_border_grab_area = 8,
             hover_icon_on_border   = true,
-            snap                   = {
-                enabled      = true,
-                window_gap   = 8,
-                monitor_gap  = 8,
-                respect_gaps = true,
-            },
             col                    = {
                 active_border   = BORDER,
                 inactive_border = BORDER,
@@ -348,6 +357,12 @@ return {
             rounding    = 0,
             border_size = 0,
             no_shadow   = true,
+        },
+        -- kitty stores "maximized" from any window it had and opens so again, https://sw.kovidgoyal.net/kitty/conf/#opt-kitty.remember_window_size
+        {
+            name           = "muda-profile-windows-terminal-size",
+            match          = { class = "kitty" },
+            suppress_event = "maximize",
         },
         -- Snapped (tagged by hyprland/snap.lua): square corners, the border stays.
         {
@@ -458,11 +473,14 @@ return {
             end
         end)
 
+        displays.hold_unless_chosen(false)
         floating.enable(ctx)
         snap.enable(ctx, { gap = 4, titlebar_height = TITLEBAR_HEIGHT })
 
         if ctx.replace_bind then
-            for _, key in ipairs(require("hyprland.windows_keys").windows(snap, floating)) do
+            local keys = require("hyprland.windows_keys")
+            ctx.drop_binds(keys.tiling_keys_unknown_to_windows())
+            for _, key in ipairs(keys.windows(snap, floating)) do
                 ctx.replace_bind(key[1], key[2], key[3], key[4])
             end
         end
@@ -550,6 +568,7 @@ return {
             end
             ctx.on("window.title", function(win) identify(win, true) end)
         end
+        floating.settle()
     end,
 
     undo = function(ctx)
@@ -558,10 +577,15 @@ return {
             ctx.state.unsub_deco()
             ctx.state.unsub_deco = nil
         end
+        displays.hold_unless_chosen(true)
+        floating.keep_places()
         snap.disable()
         floating.disable()
         if ctx.state.hyprbars_applied and ctx.has_plugin("hyprbars") then
             pcall(hl.config, { plugin = { hyprbars = { enabled = false } } })
+            if knows_edges() then
+                pcall(hl.config, { plugin = { hyprbars = { edges = false, move_cursor = "" } } })
+            end
         end
     end,
 }

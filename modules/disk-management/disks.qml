@@ -115,7 +115,7 @@ ShellRoot {
 
         name: tr("Disk Management")
         iconName: "drive-harddisk"
-        readonly property bool dotted: styleFile.style === "nothing"
+        readonly property bool dotted: look.dots
 
         titleShown: !dotted
         fullscreen: face.item?.whole ?? false
@@ -123,31 +123,9 @@ ShellRoot {
         implicitHeight: 640
         minimumSize: Qt.size(640, 420)
 
-        FileView {
-            id: styleFile
-
-            property string style: ""
-
-            function read(): void {
-                let state = {};
-                try {
-                    state = JSON.parse(styleFile.text());
-                } catch (e) {}
-                styleFile.style = [state.name, state.fallback].includes("nothing") && state.name !== "windows" ? "nothing" : "";
-            }
-
-            path: Quickshell.env("MUDA_HYPR_PROFILE_STATE") || `${Quickshell.env("XDG_RUNTIME_DIR")}/hypr/${Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE")}/muda-profile.json`
-            blockLoading: true
-            watchChanges: true
-            printErrors: false
-            onFileChanged: reload()
-            onLoaded: read()
-        }
-
         Look {
             id: look
 
-            style: window.dotted ? "nothing" : "windows"
             frame: window
         }
 

@@ -10,6 +10,44 @@
     "accent": "#8aadf4",
     "border": "#363a4f"
   },
+  "look": {
+    "face": "default",
+    "ownTitle": false,
+    "borders": false,
+    "dots": false,
+    "icons": "",
+    "colours": {
+      "base": ["#101417", "#f9f9fe", "scheme.surface"],
+      "content": ["#181c20", "#f3f3fa", "scheme.surfaceContainerLow"],
+      "card": ["#1c2024", "#ecedf6", "scheme.surfaceContainer"],
+      "cardLine": "#00000000",
+      "cardHover": ["#31363a", "#e0e2ec", "scheme.surfaceContainerHighest"],
+      "sheet": ["#181c20", "#f3f3fa", "scheme.surfaceContainerLow"],
+      "tile": ["#262b2f", "#e6e8f1", "scheme.surfaceContainerHigh"],
+      "control": ["#31363a", "#e0e2ec", "scheme.surfaceContainerHighest"],
+      "stroke": ["#41484d", "#c1c7ce", "scheme.outlineVariant"],
+      "line": ["#41484d", "#c1c7ce", "scheme.outlineVariant"],
+      "menu": ["#262b2f", "#e6e8f1", "scheme.surfaceContainerHigh"],
+      "text": ["#e0e3e8", "#181c20", "scheme.onSurface"],
+      "dim": ["#c1c7ce", "#41484d", "scheme.onSurfaceVariant"],
+      "off": ["#8b9198", "#71787e", "scheme.outline"],
+      "quiet": ["#8b9198", "#71787e", "scheme.outline"],
+      "hover": ["#14e0e3e8", "#14181c20", "scheme.onSurface 8%"],
+      "pressed": ["#1fe0e3e8", "#1f181c20", "scheme.onSurface 12%"],
+      "accent": ["#96cdf8", "#2a638a", "scheme.primary"],
+      "accentInk": ["#00344f", "#ffffff", "scheme.onPrimary"],
+      "mark": ["#96cdf8", "#2a638a", "scheme.primary"],
+      "bad": ["#ffb4ab", "#ba1a1a", "scheme.error"],
+      "good": ["#b5ccba", "#4f6354", "scheme.success"],
+      "dotOff": ["#41484d", "#c1c7ce", "scheme.outlineVariant"]
+    },
+    "fonts": {
+      "text": ["Google Sans Flex", "Google Sans", "Rubik"],
+      "cards": ["Rubik"],
+      "mono": ["Cascadia Mono", "CaskaydiaCove Nerd Font", "Noto Sans Mono"]
+    },
+    "shape": {"panel": 20, "card": 24, "row": 20, "field": 16, "small": 14, "tile": 12, "button": 99, "control": 38, "text": 14, "title": 32, "margin": 26}
+  },
   "slots": {
     "bar": {
       "impl": "default",

@@ -66,6 +66,10 @@ FocusScope {
                     if (acceptable)
                         field.picked(read);
                 }
+
+                HoverHandler {
+                    cursorShape: Qt.IBeamCursor
+                }
             }
 
             Icon {

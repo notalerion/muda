@@ -37,6 +37,11 @@ PanelWindow {
     visible: root.committed && (root.open || content.item !== null)
     color: "transparent"
 
+    mask: Region {
+        width: root.open ? root.width : 0
+        height: root.open ? root.height : 0
+    }
+
     WlrLayershell.namespace: "muda-proto-clipboard-windows"
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.exclusionMode: ExclusionMode.Normal
@@ -81,6 +86,15 @@ PanelWindow {
     MouseArea {
         anchors.fill: parent
         onClicked: root.dismiss()
+    }
+
+    Backdrop {
+        screen: root.screen
+        bus: root.bus
+        slot: "clipboard"
+        wholeScreen: true
+        open: root.committed && root.open
+        onPressed: root.dismiss()
     }
 
     Loader {

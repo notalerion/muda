@@ -5,7 +5,7 @@
 #   os/iso/vm shot NAME        picture in build/shots/iso-NAME.png
 #   os/iso/vm key KEY...       such as down, ret, meta_l-ret
 #   os/iso/vm type TEXT        and Enter
-#   DISK=build/iso/disk.img os/iso/vm start    with a disk to install to; BOOT=disk too: starts from it; DISK2: one more
+#   DISK=build/iso/disk.img os/iso/vm start    with a disk to install to; BOOT=disk too: starts from it; DISK2 to DISK4: more
 #   os/iso/vm click X Y [2]    in a picture of 1920x1080
 #   os/iso/vm hold X Y         4 seconds, for the last button of the installer
 #   os/iso/vm log | stop
@@ -109,7 +109,7 @@ case ${1:-} in
         rm -rf "$live"; mkdir -p "$live"
         ln "$iso" "$live/iso" # a new image does not take it away
         disks='' vars=$live/vars
-        for which in DISK DISK2; do # only files of build/iso and build/iso-disks, never a real disk; what the firmware remembers is kept beside the first
+        for which in DISK DISK2 DISK3 DISK4; do # only files of build/iso and build/iso-disks, never a real disk; what the firmware remembers is kept beside the first
             [[ ${!which:-} ]] || continue
             file=$(realpath "${!which}")
             [[ -f $file && ($file == "$main"/build/iso/* || $file == "$main"/build/iso-disks/*) ]] || { echo "$which is a file in build/iso: truncate -s 80G build/iso/disk.img" >&2; exit 2; }
@@ -117,7 +117,7 @@ case ${1:-} in
             [[ $which != DISK ]] || vars=$file.vars
         done
         touch "$vars"
-        printf '%s=%q\n' size "${SIZE:-1920x1080}" firmware "${FIRMWARE:-uefi}" disks "$disks" DISK "${DISK:-}" DISK2 "${DISK2:-}" vars "$vars" boot "${BOOT:-}" bus "${BUS:-sata}" mem "${MEM:-4G}" net "${NET:-}" qemu "$(docker image inspect -f '{{.Id}}' $image)" >"$live/set"
+        printf '%s=%q\n' size "${SIZE:-1920x1080}" firmware "${FIRMWARE:-uefi}" disks "$disks" DISK "${DISK:-}" DISK2 "${DISK2:-}" DISK3 "${DISK3:-}" DISK4 "${DISK4:-}" vars "$vars" boot "${BOOT:-}" bus "${BUS:-sata}" mem "${MEM:-4G}" net "${NET:-}" qemu "$(docker image inspect -f '{{.Id}}' $image)" >"$live/set"
         launch ;;
     save)
         step "${2:-}"
@@ -163,7 +163,7 @@ case ${1:-} in
         . "$kept/$2/set"
         for d in $disks; do cp --reflink=always "$kept/$2/$d" "$live/$d"; done
         cp "$kept/$2/set" "$live/set"
-        printf '%s=%q\n' vars "$live/vars" DISK "$live/DISK" DISK2 "$live/DISK2" >>"$live/set"
+        printf '%s=%q\n' vars "$live/vars" DISK "$live/DISK" DISK2 "$live/DISK2" DISK3 "$live/DISK3" DISK4 "$live/DISK4" >>"$live/set"
         launch "-incoming defer"
         for ((i = 0; i < 50; i++)); do docker exec $name test -S /run/mon 2>/dev/null && break; sleep .1; done
         mon "migrate_set_capability x-ignore-shared on"
@@ -189,7 +189,7 @@ case ${1:-} in
             echo 'vm: the installer does not open'; exit 1" ;;
     shell)
         tree shell prototype modules bin os
-        run 'cd /usr/lib/muda/current; cp -r shell/{assets,components,daemons,modules,profiles,services,shell.qml,start,utils} build/prefix/etc/xdg/quickshell/caelestia/
+        run 'cd /usr/lib/muda/current; cp -r shell/{assets,components,daemons,modules,pieces,profiles,services,shell.qml,start,utils} build/prefix/etc/xdg/quickshell/caelestia/
             u=$(loginctl list-sessions --no-legend | awk "\$2 >= 1000 {print \$3; exit}")
             [ "$u" ] || { echo "vm: nobody has signed in"; exit 1; }
             runuser -u "$u" -- env XDG_RUNTIME_DIR=/run/user/$(id -u "$u") hyprctl -i 0 eval "hl.dispatch(hl.dsp.exec_cmd(\"muda shell restart\"))"' ;;

@@ -12,7 +12,7 @@ Singleton {
     // {"NAME": "value" or null (unset)}: set by whoever starts the shell with folders of its own
     readonly property var environment: {
         // `muda` sets this one for the shell only
-        const own = { MALLOC_CONF: null };
+        const own = { MALLOC_CONF: null, SHLVL: null, MUDA_FETCH_SHOWN: null };
         // The clock of the system is in UTC on purpose: only the shell knows the local time
         if (Quickshell.env("MUDA_ZONE"))
             Object.assign(own, { TZ: null, MUDA_ZONE: null });

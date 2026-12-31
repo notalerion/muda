@@ -183,7 +183,9 @@ Scope {
                     root.consentRequired(String(parsed.module ?? ""), parsed.userFiles ?? []);
                 } else if (!parsed.ok && parsed.error) {
                     root.lastError = String(parsed.error);
-                    console.warn(`[modules] ${job.kind} failed: ${root.lastError}`);
+                    console.warn(`[modules] ${job.kind} of ${job.args[1]} failed: ${root.lastError}`);
+                } else if (!parsed.ok && Array.isArray(parsed.results)) {
+                    parsed.results.filter(r => !r.ok && !r.needsConsent).forEach(r => console.warn(`[modules] ${job.kind} of ${r.module} failed: ${r.error}`));
                 } else if (parsed.ok) {
                     root.lastError = "";
                 }

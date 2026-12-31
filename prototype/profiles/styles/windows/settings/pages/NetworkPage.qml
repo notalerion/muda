@@ -18,7 +18,7 @@ Page {
         Image {
             id: picture
 
-            readonly property string own: root.net?.link === "ethernet" ? (root.kit?.devicePicture("computer") ?? "") : (root.kit?.devicePicture("router") ?? "")
+            readonly property string own: root.net?.link === "ethernet" ? root.devicePicture("ethernet", "") : (root.kit?.devicePicture("router") ?? "")
 
             x: 8
             anchors.verticalCenter: parent.verticalCenter

@@ -49,7 +49,8 @@ class LauncherConfig : public settings::ObjectNode {
     CONFIG_PROPERTY(int, dragThreshold, 50)
     CONFIG_GLOBAL_PROPERTY(bool, vimKeybinds, false)
     CONFIG_GLOBAL_PROPERTY(QStringList, favouriteApps, {})
-    CONFIG_GLOBAL_PROPERTY(QStringList, hiddenApps, {})
+    CONFIG_GLOBAL_PROPERTY(QStringList, hiddenApps,
+        DEFAULT_ARG({ u"cups"_s, u"de.feschber.LanMouse"_s, u"kvantummanager"_s, u"lstopo"_s, u"mpv"_s, u"org.kde.kdeconnect.sms"_s }))
     CONFIG_GLOBAL_SUBOBJECT(LauncherUseFuzzy, useFuzzy)
     CONFIG_GLOBAL_LIST(LauncherActionList, actions,
         DEFAULT_ARG({

@@ -124,28 +124,29 @@ proto_layers_summary() {
     '
 }
 
-# The desktop icons are one engine for every style (slots/desktop/windows), so its layer has one name
+# The desktop icons are one engine for every style (shell/pieces/desktop), so its layer has one name
 expected_proto_layers_json() {
     case "$1" in
         default|broken-lock|wrong-lock) echo '["muda-proto-bar-default"]' ;;
-        nothing) echo '["muda-proto-bar-nothing","muda-proto-desktop-windows","muda-proto-launcher-nothing"]' ;;
-        windows) echo '["muda-proto-bar-windows","muda-proto-desktop-windows","muda-proto-launcher-windows"]' ;;
+        nothing) echo '["muda-proto-bar-nothing","muda-proto-desktop","muda-proto-launcher-nothing"]' ;;
+        windows) echo '["muda-proto-bar-windows","muda-proto-desktop","muda-proto-launcher-windows"]' ;;
         windows-red)
             local pwr_impl
             pwr_impl="$(jq -r '.slots.power.impl // "default"' "$SCRIPT_DIR/profiles/windows.json")"
-            jq -cn --arg p "muda-proto-power-${pwr_impl}" '["muda-proto-bar-windows", "muda-proto-desktop-windows", $p] | sort'
+            jq -cn --arg p "muda-proto-power-${pwr_impl}" '["muda-proto-bar-windows", "muda-proto-desktop", $p] | sort'
             ;;
-        mixed) echo '["muda-proto-bar-nothing","muda-proto-desktop-windows"]' ;;
+        mixed) echo '["muda-proto-bar-nothing","muda-proto-desktop"]' ;;
         *) fail "unknown expected_proto_layers_json for profile '$1'" ;;
     esac
 }
 
-expected_open_slots_json() {
+screens_with_open_panel_json() {
     case "$1" in
-        nothing|windows) echo '{"launcher":true,"power":false}' ;;
-        windows-red) echo '{"launcher":false,"power":true}' ;;
-        default|mixed|broken-lock|wrong-lock) echo '{"launcher":false,"power":false}' ;;
-        *) fail "unknown expected_open_slots_json for profile '$1'" ;;
+        nothing) echo "{\"launcher\":$MONITOR_COUNT,\"power\":0}" ;;
+        windows) echo '{"launcher":1,"power":0}' ;;
+        windows-red) echo "{\"launcher\":0,\"power\":$MONITOR_COUNT}" ;;
+        default|mixed|broken-lock|wrong-lock) echo '{"launcher":0,"power":0}' ;;
+        *) fail "unknown screens_with_open_panel_json for profile '$1'" ;;
     esac
 }
 
@@ -177,7 +178,7 @@ wait_ready() {
     local expected_mons="$2"
     local max_attempts="${3:-60}"
     local open_slots
-    open_slots="$(expected_open_slots_json "$expected")"
+    open_slots="$(screens_with_open_panel_json "$expected")"
     local status_json=""
     local attempt
 
@@ -195,12 +196,12 @@ wait_ready() {
                     and .surfaces.bar.visible == true
                     and .surfaces.bar.backingWindowVisible == true
                     and .surfaces.launcher.loaded == true
-                    and .surfaces.launcher.visible == $open.launcher
-                    and .surfaces.launcher.backingWindowVisible == $open.launcher
+                    and .surfaces.launcher.backingWindowVisible == .surfaces.launcher.visible
                     and .surfaces.power.loaded == true
-                    and .surfaces.power.visible == $open.power
-                    and .surfaces.power.backingWindowVisible == $open.power
+                    and .surfaces.power.backingWindowVisible == .surfaces.power.visible
                 )] | all)
+                and ([.monitors[].surfaces.launcher | select(.visible)] | length) == $open.launcher
+                and ([.monitors[].surfaces.power | select(.visible)] | length) == $open.power
             ' >/dev/null 2>&1 <<<"$status_json"; then
                 return 0
             fi
@@ -233,8 +234,14 @@ wait_hypr_profile() {
     for attempt in $(seq 1 40); do
         cur_reserved="$(snapshot_reserved)"
         cur_proto="$(proto_layers_summary)"
-        if [[ "$cur_reserved" == "$expected_reserved" ]] && jq -e --argjson layers "$expected_layers" '
-            length > 0 and ([.[].proto == $layers] | all)
+        if [[ "$cur_reserved" == "$expected_reserved" ]] && jq -e --argjson layers "$expected_layers" --arg profile "$profile" '
+            "muda-proto-launcher-windows" as $start
+            | if $profile == "windows" then
+                ([.[].proto[] | select(. == $start)] | length) == 1
+                and ([.[] | (.proto - [$start, "muda-proto-launcher-backdrop-windows"]) == ($layers - [$start])] | all)
+            else
+                length > 0 and ([.[].proto == $layers] | all)
+            end
         ' >/dev/null 2>&1 <<<"$cur_proto"; then
             return 0
         fi

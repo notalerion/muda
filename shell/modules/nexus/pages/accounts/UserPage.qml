@@ -66,7 +66,7 @@ PageBase {
             id: limits
 
             last: true
-            visible: root.user !== null && !root.user.admin
+            visible: Boolean(root.accounts?.limitsOffered(root.user))
             icon: "timer"
             text: Tr.tr("Time limits and programs")
             subtext: root.accounts?.limited(root.user) ? Tr.tr("On") : Tr.tr("For a child: hours, time per day, chosen programs")

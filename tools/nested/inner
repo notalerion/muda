@@ -22,6 +22,8 @@ return { monitors = {
     { output = "HEADLESS-2", mode = "1920x1200@60", position = "1920x0", scale = 1, transform = 1 },
 } }
 LUA
+    # wtype makes up its own key codes, so the shortcuts of the desktop are found by the sign of the key
+    echo 'hl.config({ input = { resolve_binds_by_sym = true } })' >>~/.config/hypr/hyprland.lua
     config=~/.config/hypr/hyprland.lua
 fi
 

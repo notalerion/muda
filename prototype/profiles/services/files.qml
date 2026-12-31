@@ -29,7 +29,7 @@ Scope {
     property bool autoArrange: false
     property bool alignToGrid: true
     property bool showIcons: true
-    // { id: { screen, col, row, x, y } }; what it means: slots/desktop/icons.js
+    // { id: { screen, col, row, x, y } }; what it means: shell/pieces/desktop/places.js
     property var positions: ({})
     // Which screens have icons: "own" (each icon where it was put), "main" or "same" (all of them on every screen)
     property string iconsOn: "own"

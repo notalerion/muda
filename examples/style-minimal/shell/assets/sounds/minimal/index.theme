@@ -1,0 +1,8 @@
+[Sound Theme]
+Name=Minimal
+Comment=Own sounds, the rest from Muda Soft
+Inherits=muda-soft
+Directories=stereo
+
+[stereo]
+OutputProfile=stereo
