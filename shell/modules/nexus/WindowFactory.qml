@@ -3,12 +3,32 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import qs.services
+import qs.utils
 
 Singleton {
     id: root
 
     // The window opened last, if it is still there
     property var last: null
+
+    property int count: 0
+
+    function opened(win: var): void {
+        root.last = win;
+        root.count += 1;
+        Broom.opened();
+    }
+
+    function closed(win: var): void {
+        if (root.last === win)
+            root.last = null;
+        root.count -= 1;
+        if (root.count === 0) {
+            root.comp?.destroy();
+            root.comp = null;
+        }
+        Broom.closed();
+    }
 
     function toplevelOf(win: var): var {
         return Hypr.toplevels.values.find(t => t.title === win.title && t.wayland?.appId === "org.quickshell") ?? null;

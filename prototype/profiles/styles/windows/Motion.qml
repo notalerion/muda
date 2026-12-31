@@ -14,12 +14,13 @@ Singleton {
     readonly property real factor: root.off ? 1 : root.scale
 
     readonly property int panelIn: Math.round(250 * root.factor)
-    readonly property int panelOut: Math.round(167 * root.factor)
+    readonly property int panelOut: Math.round(120 * root.factor)
     readonly property int move: root.off ? 0 : Math.round(167 * root.scale)
     readonly property int menuIn: root.off ? 0 : Math.round(250 * root.scale)
+    readonly property int menuOut: root.off ? 0 : Math.round(120 * root.scale)
     readonly property int toastIn: root.off ? 0 : Math.round(333 * root.scale)
     readonly property int fade: Math.round(83 * root.factor)
 
     readonly property list<real> enter: [0, 0, 0, 1, 1, 1]
-    readonly property list<real> exit: [1, 0, 1, 1, 1, 1]
+    readonly property list<real> exit: [0.2, 0.4, 0.6, 1, 1, 1]
 }

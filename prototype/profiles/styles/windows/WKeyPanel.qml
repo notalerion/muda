@@ -162,7 +162,7 @@ PanelWindow {
                 NumberAnimation {
                     duration: root.open ? 200 : 120
                     easing.type: Easing.BezierSpline
-                    easing.bezierCurve: root.open ? [0, 0, 0, 1, 1, 1] : [1, 0, 1, 1, 1, 1]
+                    easing.bezierCurve: root.open ? [0, 0, 0, 1, 1, 1] : Motion.exit
                 }
             }
 

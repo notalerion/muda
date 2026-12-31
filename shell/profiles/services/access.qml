@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Accessibility: text size of programs, pointer, on-screen keyboard. Read when a settings page asks (load()).
 // Each style has its own pointer: modules/pointer/pointers.py, chosen with modules/pointer/PointerPicker.qml.
-// Same file in shell/profiles/services and prototype/profiles/services.
 pragma ComponentBehavior: Bound
 
 import QtQuick

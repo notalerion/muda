@@ -11,7 +11,6 @@
 `clean` takes only names that are direct folders of the user's cache folder: no path, no link, no other
 disk or mount anywhere inside, nothing of the desktop itself. Programs make these files again. Old packages are the job of
 paccache (pacman-contrib); pkexec asks for the password in the desktop's own prompt.
-Same file in shell/profiles/services and prototype/profiles/services.
 """
 
 import glob

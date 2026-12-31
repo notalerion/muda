@@ -6,6 +6,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
+import qs.pieces
 import "../../../styles/windows"
 
 MouseArea {
@@ -390,6 +391,14 @@ MouseArea {
         onTriggered: root.settled = true
     }
 
+
+    ButtonPlaces {
+        wm: root.services.wm
+        screenName: root.screenName
+        origin: Qt.point(0, root.barAtBottom ? (root.QsWindow.window?.screen?.height ?? 0) - (root.QsWindow.window?.height ?? 0) : 0)
+        movedBy: [root.windows, root.places, root.x, root.width]
+        buttons: () => root.shown.map((b, i) => ({ item: taskButtons.itemAt(i), windows: b.toplevels }))
+    }
 
     // Win + T / Win + B: the button chosen with the keyboard, -1 for none
     property int keyAt: -1

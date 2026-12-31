@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // What this computer is, its lights and its fans. What a device can and how it is reached: modules/devices (docs/DEVICES.md).
 // Nothing is written to a light or a fan before the user has chosen something. The charge limit is in battery.qml.
-// Same file in shell/profiles/services and prototype/profiles/services.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -9,16 +8,16 @@ import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Io
 import Quickshell.Wayland
+import Caelestia.I18n
+import Caelestia.Services
 
 Scope {
     id: root
 
     // Given by whoever makes it
-    property var tr: text => text
-    property var launcher: command => Quickshell.execDetached(command)
     property string style: "default"
     property string accent: ""
-    property bool locked: false
+    readonly property bool locked: SessionManager.locked
     property bool onBattery: false
     property bool lidClosed: false
     // Backup power: no light at all
@@ -62,18 +61,18 @@ Scope {
     signal modeChanged(mode: string)
     signal lightChanged(level: real)
 
-    readonly property var modeNames: ({ quiet: root.tr("Quiet"), balanced: root.tr("Balanced"), performance: root.tr("Performance") })
+    readonly property var modeNames: ({ quiet: Tr.tr("Quiet"), balanced: Tr.tr("Balanced"), performance: Tr.tr("Performance") })
     readonly property string modeName: root.modeNames[root.fans.mode] ?? ""
     readonly property var palette: ["#ffffff", "#ff2a00", "#ff8c00", "#ffd000", "#00c853", "#00b4d8", "#1e3cff", "#8a2be2", "#ff3ea5"]
 
     // Names the kernel gives: "cpu fan", "cpu_fan", "fan1"
     function fanName(name: string): string {
         if (/cpu/i.test(name))
-            return root.tr("Processor fan");
+            return Tr.tr("Processor fan");
         if (/gpu/i.test(name))
-            return root.tr("Graphics fan");
+            return Tr.tr("Graphics fan");
         const number = /^fan ?_?(\d+)$/i.exec(name)?.[1];
-        return number ? root.tr("Fan %1").arg(number) : name;
+        return number ? Tr.tr("Fan %1").arg(number) : name;
     }
 
     // How well this computer is known, in words
@@ -82,11 +81,11 @@ Scope {
         if (!root.ready)
             return "";
         if (!best)
-            return root.tr("Not known by name: what the system offers everywhere works");
+            return Tr.tr("Not known by name: what the system offers everywhere works");
         if (best.source === "user")
-            return root.tr("With your own device file");
-        const how = best.level === "model" ? root.tr("This model is known") : root.tr("The maker is known, this model is not");
-        return best.tried ? how : `${how}. ${root.tr("Not tried on a real one yet")}`;
+            return Tr.tr("With your own device file");
+        const how = best.level === "model" ? Tr.tr("This model is known") : Tr.tr("The maker is known, this model is not");
+        return best.tried ? how : `${how}. ${Tr.tr("Not tried on a real one yet")}`;
     }
 
     // For pages of a style, which cannot import these files
@@ -277,13 +276,13 @@ Scope {
     }
 
     readonly property var presets: [
-        { name: root.tr("Ocean"), effect: "tide", color: "#00a0ff", color2: "#001030" },
-        { name: root.tr("Sunset"), effect: "blend", color: "#ff5a00", color2: "#8a2be2" },
-        { name: root.tr("Northern lights"), effect: "aurora", color: "#00ff9c", color2: "#5a2bff" },
-        { name: root.tr("Embers"), effect: "ember", color: "#ff5a00", color2: "#a00000" },
-        { name: root.tr("Night sky"), effect: "stars", color: "#cfe4ff", color2: "#02051a" },
-        { name: root.tr("Red"), effect: "static", color: "#ff0000", color2: "#000000" },
-        { name: root.tr("White"), effect: "static", color: "#ffffff", color2: "#000000" }
+        { name: Tr.tr("Ocean"), effect: "tide", color: "#00a0ff", color2: "#001030" },
+        { name: Tr.tr("Sunset"), effect: "blend", color: "#ff5a00", color2: "#8a2be2" },
+        { name: Tr.tr("Northern lights"), effect: "aurora", color: "#00ff9c", color2: "#5a2bff" },
+        { name: Tr.tr("Embers"), effect: "ember", color: "#ff5a00", color2: "#a00000" },
+        { name: Tr.tr("Night sky"), effect: "stars", color: "#cfe4ff", color2: "#02051a" },
+        { name: Tr.tr("Red"), effect: "static", color: "#ff0000", color2: "#000000" },
+        { name: Tr.tr("White"), effect: "static", color: "#ffffff", color2: "#000000" }
     ]
 
     function presetsFor(id: string): var {
@@ -330,7 +329,7 @@ Scope {
             return;
         const next = root.profiles[(root.profiles.findIndex(p => p.name === root.profile) + 1) % root.profiles.length];
         root.useProfile(next.name);
-        root.tell(root.tr("Light profile"), next.name, "keyboard-brightness");
+        root.tell(Tr.tr("Light profile"), next.name, "keyboard-brightness");
     }
 
     readonly property bool glowNeeded: root.started && root.lights.some(l => root.look(l.id).effect !== "" && (root.lightWatchers > 0 || root.drawnHere(l.id)))
@@ -469,7 +468,7 @@ Scope {
         all[id] = [...new Set([...(all[id] ?? []), effect])];
         root.change({ unsupported: all });
         root.trim();
-        root.error = root.tr("This device does not have that effect.");
+        root.error = Tr.tr("This device does not have that effect.");
         root.setLook(id, { effect: "static" });
     }
 
@@ -541,12 +540,12 @@ Scope {
         const next = effects[(Math.max(at, by > 0 ? -1 : 0) + by + effects.length) % effects.length];
         // An effect in the dark would not be seen
         root.chooseEffect(light.id, next.id);
-        root.tell(light.name, root.tr(next.name), "keyboard-brightness");
+        root.tell(light.name, Tr.tr(next.name), "keyboard-brightness");
     }
 
     function sayLight(level: real): void {
         root.lightChanged(level);
-        root.tell(root.tr("Keyboard light"), level > 0 ? `${Math.round(level)} %` : root.tr("Off"), "keyboard-brightness");
+        root.tell(Tr.tr("Keyboard light"), level > 0 ? `${Math.round(level)} %` : Tr.tr("Off"), "keyboard-brightness");
     }
 
     // --- Fans
@@ -560,7 +559,7 @@ Scope {
             root.error = said.ok ? "" : said.error;
             if (!said.ok) {
                 root.fans = Object.assign({}, root.fans, { mode: before });
-                root.tell(root.tr("Fan mode"), said.error, "dialog-warning");
+                root.tell(Tr.tr("Fan mode"), said.error, "dialog-warning");
             }
             root.readCurves();
         }, null);
@@ -581,7 +580,7 @@ Scope {
 
     function sayMode(mode: string): void {
         root.modeChanged(mode);
-        root.tell(root.tr("Fan mode"), root.modeNames[mode] ?? mode, "power-profile-" + (mode === "quiet" ? "power-saver" : mode));
+        root.tell(Tr.tr("Fan mode"), root.modeNames[mode] ?? mode, "power-profile-" + (mode === "quiet" ? "power-saver" : mode));
     }
 
     function readCurves(): void {
@@ -729,7 +728,7 @@ Scope {
     }
 
     function tell(title: string, text: string, icon: string): void {
-        Quickshell.execDetached(["notify-send", "-e", "-u", "low", "-t", "1800", "-a", root.tr("Devices"), "-i", icon, "-h", "string:x-canonical-private-synchronous:muda-hardware", "--", title, text.replace(/&/g, "&amp;").replace(/</g, "&lt;")]);
+        Quickshell.execDetached(["notify-send", "-e", "-u", "low", "-t", "1800", "-a", Tr.tr("Devices"), "-i", icon, "-h", "string:x-canonical-private-synchronous:muda-hardware", "--", title, text.replace(/&/g, "&amp;").replace(/</g, "&lt;")]);
     }
 
     readonly property string engine: `${Quickshell.env("MUDA_MODULES_ROOT") || Quickshell.shellPath("../modules")}/devices/devices.py`

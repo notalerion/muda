@@ -6,15 +6,21 @@ these automatically** — installation is explicit and reversible.
 
 ## Installing
 
-`login/install [muda|windows|nothing]` asks, then changes the sign-in screen of this computer; `login/install off`
-goes back. `login/install --system` is for `os/iso/setup` only and asks nothing.
+`login/install [muda|windows|nothing|default]` asks, then changes the sign-in screen of this computer; `login/install off`
+goes back. `login/install --system` is for `os/iso/setup` only and asks nothing;
+`login/install --refresh` is for `muda-update` and renews the theme `muda` only where it is the chosen one.
 
 What the themes share is `login/common/Login.qml`; each theme has a link to it. Copy a theme with `cp -rL`.
 
 ## Available themes
 
+`login/muda/Main.qml` chooses: `Plain.qml` after the start of the computer, after signing out the look of the style that
+was on. The session leaves an empty folder `UID.LOOK` in `/run/muda-login`; only names in the fixed list count. A look
+that does not load, or Ctrl+Shift+Escape, brings `Plain.qml`. Each of the others can also be installed alone.
+
 - **`login/muda/` (`muda`)**: the default of the installed system, in the look of the start menu (`os/grub`) and of
   the disk password (`os/plymouth/muda`), with the same pictures at the same place. They are made by `os/grub/make.py`.
+- **`login/default/` (`muda-default`)**: the lock of Caelestia: clock in two colours, picture in the clam shell, pill.
 - **`login/nothing/` (`muda-nothing`)**: Monochrome Nothing/Glyph login screen
   with a semicircular camera-dial session wheel, 32-glyph tachometer password
   feedback, keyboard-navigable power ring, responsive landscape and rotated
@@ -31,7 +37,7 @@ What the themes share is `login/common/Login.qml`; each theme has a link to it. 
 
 `login/nothing/Main.qml` loads the bundled SIL OFL 1.1 Glyph fonts (`Doto`,
 `Space Grotesk`, `Space Mono`) from `fonts/` when present, and falls back to
-system fonts otherwise. `login/install nothing` puts them there.
+system fonts otherwise. `login/nothing/fonts` is a link to those of the style.
 
 ## Preview without installing (no root)
 
@@ -39,6 +45,7 @@ system fonts otherwise. `login/install nothing` puts them there.
 sddm-greeter-qt6 --test-mode --theme ./login/muda
 sddm-greeter-qt6 --test-mode --theme ./login/nothing
 sddm-greeter-qt6 --test-mode --theme ./login/windows
+sddm-greeter-qt6 --test-mode --theme ./login/default
 ```
 
 ## Theme options (`theme.conf`)

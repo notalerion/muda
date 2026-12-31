@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The sums of the equaliser: the curve that is heard, how far it is lowered, and the filter as PipeWire reads it.
-// Same file in shell/profiles/services and prototype/profiles/services.
 .pragma library
 
 // An octave apart, so they stand evenly on a drawn axis

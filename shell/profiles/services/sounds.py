@@ -8,7 +8,6 @@
 From: https://specifications.freedesktop.org/sound-theme-spec/latest/ (folders, Inherits, "a-b-c" falls to "a-b")
 TRIM: dB that bring the sets of others to the loudness of ours, -26 LUFS (momentary, ffmpeg ebur128).
 OURS is the folder with the sets of Muda. Sets imported for this user alone are in muda/private/*/sounds of the data folder.
-Same file in shell/profiles/services and prototype/profiles/services.
 """
 
 import configparser

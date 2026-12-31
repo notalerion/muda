@@ -11,6 +11,7 @@ import "../../../styles/nothing"
 import "../../../styles/nothing/glyph"
 import "../../taskView/nothing"
 import "../menu.js" as Menu
+import qs.pieces
 
 // qmllint disable uncreatable-type
 PanelWindow {
@@ -477,7 +478,16 @@ PanelWindow {
                 y: root.vert ? ws.y + ws.height + 24 : (parent.height - height) / 2
                 spacing: 14
 
+                ButtonPlaces {
+                    wm: root.services?.wm ?? null
+                    screenName: root.screenNameKey
+                    movedBy: [root.programs, progs.shownKeys, progs.x, progs.y]
+                    buttons: () => progs.shownKeys.map((key, i) => ({ item: progSigns.itemAt(i), windows: root.programs.find(p => p.key === key)?.windows ?? [] }))
+                }
+
                 Repeater {
+                    id: progSigns
+
                     model: ScriptModel { values: progs.shownKeys }
 
                     Item {

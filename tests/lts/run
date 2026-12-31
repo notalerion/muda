@@ -286,13 +286,13 @@ ok "and says so" grep -q "only starts without your style" "$T/notes"
 muda shell stop
 
 git -C "$src" branch stable main~2
-says "a channel that is behind changes nothing" "does not contain what is installed" muda update --channel stable
+says "a channel that is behind changes nothing" "which is not newer than what is installed" muda update --channel stable
 ok "and the release stays" is "$(now)" styled
 is_new() { muda update --look | jq -e ".new == $1"; }; export -f is_new
 ok "nor is it offered" is_new false
 git -C "$src" branch -qf stable main; git -C "$src" commit -q --amend -m "history written again"
 says "nor does a history that was written again" "nothing new on stable" muda update
-says "not on the other channel either" "does not contain what is installed" muda update --channel dev
+says "not on the other channel either" "which is not newer than what is installed" muda update --channel dev
 git -C "$src" checkout -q stable; git -C "$src" branch -qf main stable; git -C "$src" checkout -q main
 
 # As the image has it: a release that belongs to the system, and links to it. Nobody can write in it

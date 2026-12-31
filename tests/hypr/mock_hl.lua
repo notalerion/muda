@@ -241,7 +241,9 @@ function M.new()
                 add_button = function(spec)
                     env.hyprbars_buttons[#env.hyprbars_buttons + 1] = deep_copy(spec)
                 end,
-                set_icon = function() end, -- its absence means a build without our patches
+                set_icon = function() end,
+                set_title = function() end,
+                set_own_buttons = function() end, -- its absence means a build without our patches
             },
         },
         notification = {

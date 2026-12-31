@@ -23,9 +23,7 @@ FAILED=0
 
 echo "[1/3] Running qmllint..."
 mapfile -t QML_FILES < <(
-    find "$SCRIPT_DIR" -name '*.qml' \
-        ! -path '*/slots/*/broken/*' \
-        | sort
+    find "$SCRIPT_DIR" -name '*.qml' | sort
 )
 if [[ ${#QML_FILES[@]} -eq 0 ]]; then
     echo "FAIL: no QML files found under $SCRIPT_DIR" >&2
@@ -152,7 +150,7 @@ def check_source_file(
                     errors.append(f"{path}:{lineno}: forbidden parent path {lit} in {context}")
 
 
-engine_hosts = parse_engine_hosts(root / "shell.qml")
+engine_hosts = parse_engine_hosts(root.parents[1] / "shell/profiles/ProfileHost.qml")
 
 def check_qmldir(folder: pathlib.Path, qml_files: list[pathlib.Path], reason: str) -> None:
     qmldir_file = folder / "qmldir"
@@ -183,12 +181,12 @@ def check_qmldir(folder: pathlib.Path, qml_files: list[pathlib.Path], reason: st
             errors.append(f"{qmldir_file.relative_to(root)}: lists missing file {fname}")
 
 
-# 1. Check all .qml, .js, .mjs files under slots/ (excluding broken) and styles/.
+# 1. Check all .qml, .js, .mjs files under slots/ and styles/.
 for slot_dir in sorted((root / "slots").iterdir()):
     if not slot_dir.is_dir():
         continue
     for impl_dir in sorted(slot_dir.iterdir()):
-        if not impl_dir.is_dir() or impl_dir.name == "broken":
+        if not impl_dir.is_dir():
             continue
         qml_in_part = sorted(p for p in impl_dir.glob("*.qml") if p.is_file())
         if len(qml_in_part) > 1:
@@ -203,8 +201,6 @@ for src in sorted((root / "slots").rglob("*")):
         errors.append(f"{src}: expected slots/<slot>/<impl>/<file>")
         continue
     slot, impl = parts[0], parts[1]
-    if impl == "broken":
-        continue
     allowed_styles = (
         {f'"../../../styles/{impl}"', f'"../../../styles/{impl}/{slot}"'}
         if src.suffix == ".qml"
@@ -351,8 +347,8 @@ if errors:
         print(f"FAIL: {err}", file=sys.stderr)
     sys.exit(1)
 
-valid_qml_count = sum(1 for p in root.rglob("*.qml") if "broken" not in p.parts)
-print(f"PASS: checked {valid_qml_count} QML files (excluding broken), imports/paths, slot metadata, and {len(raw_profiles)} profiles.")
+valid_qml_count = sum(1 for p in root.rglob("*.qml"))
+print(f"PASS: checked {valid_qml_count} QML files, imports/paths, slot metadata, and {len(raw_profiles)} profiles.")
 PY
 then
     FAILED=1

@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The list of windows behind Alt+Tab: order of use, the chosen one, keys. A style draws it and says how large its cards are.
-// Same file in shell/profiles/services and prototype/profiles/services.
 // New: looked at hypr/hyprland/switcher.lua, the quick tap; it changes the window without a list.
 import QtQuick
 import "rows.js" as Rows

@@ -8,7 +8,6 @@
   run.py remember TEXT  put it on top of the history
   run.py browse         let the user choose a file: { ok, path }
 
-Same file in shell/profiles/services and prototype/profiles/services.
 """
 
 import json

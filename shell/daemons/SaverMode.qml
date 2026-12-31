@@ -89,7 +89,7 @@ Scope {
 
     function setRate(m: var, rate: real): void {
         Hypr.extras.message(`eval hl.monitor({ output = ${Hypr.luaString(m.name)}, mode = ${Hypr.luaString(`${m.width}x${m.height}@${Number(rate).toFixed(3)}`)}, position = ${Hypr.luaString(`${m.x}x${m.y}`)}, scale = ${m.scale}, transform = ${m.transform} })`);
-        refresh.restart();
+        Hypr.roomChanged();
     }
 
     // What a version before this one, that ended in the middle, had written down elsewhere
@@ -154,12 +154,5 @@ Scope {
             if (Saver.on && root.ready)
                 root.calm();
         }
-    }
-
-    Timer {
-        id: refresh
-
-        interval: 800
-        onTriggered: Hyprland.refreshMonitors()
     }
 }

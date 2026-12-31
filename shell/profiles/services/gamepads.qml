@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Game controllers and what is pressed on them (gamepads.py). Runs only while a page holds it.
-// Same file in shell/profiles/services and prototype/profiles/services.
 import QtQuick
 import Quickshell
+import Caelestia.I18n
 
 Scope {
     id: root
 
-    property var tr: text => text
     property var pads: []
     // Which one is shown, and what it says: { left, right, triggers, down }
     property string shown: ""
@@ -25,7 +24,7 @@ Scope {
         return makers[root.pad?.make] ?? { north: "Y", east: "B", south: "A", west: "X" };
     }
     readonly property var keys: [
-        ...[["l1", "L1"], ["r1", "R1"], ["l2", "L2"], ["r2", "R2"], ["select", root.tr("Select")], ["start", root.tr("Start")], ["home", root.tr("Home")], ["l3", "L3"], ["r3", "R3"]]
+        ...[["l1", "L1"], ["r1", "R1"], ["l2", "L2"], ["r2", "R2"], ["select", Tr.tr("Select")], ["start", Tr.tr("Start")], ["home", Tr.tr("Home")], ["l3", "L3"], ["r3", "R3"]]
             .filter(b => root.pad?.buttons.includes(b[0])).map(b => ({ key: b[0], name: b[1] })),
         ...Array.from({ length: root.pad?.more ?? 0 }, (_, i) => ({ key: `+${i + 1}`, name: String(i + 1) }))
     ]

@@ -2,7 +2,6 @@
 // Files by name and by what is written in them, for Start. The work is done by plugins/muda-find, which runs only
 // between begin() and end(): it holds the names in memory, so nothing is indexed on disk and nothing runs at rest.
 // Belongs to the module filetools: switched off there, or not built, `available` is false and nothing else changes.
-// Same file in shell/profiles/services and prototype/profiles/services.
 pragma ComponentBehavior: Bound
 
 import QtQuick

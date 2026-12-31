@@ -3,13 +3,14 @@
 // Resolution, scale, place, main screen and lid are in displays.qml; this has the rest: brightness,
 // wallpaper, taskbar and night light of a screen, extended or duplicated, sound, places, mice.
 // Every event ends in look(): see what is there now (known.py), then apply(). Kept in STATE/muda/known.json.
-// Same file in shell/profiles/services and prototype/profiles/services.
 pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Io
+import Caelestia.I18n
+import Caelestia.Services
 
 Scope {
     id: root
@@ -27,8 +28,7 @@ Scope {
     // PipeWire nodes of the outputs, and the one in use
     property var sinks: []
     property var sink: null
-    property bool locked: false
-    property var tr: text => text
+    readonly property bool locked: SessionManager.locked
 
     signal chooseSink(node: var)
 
@@ -248,17 +248,17 @@ Scope {
         const mode = root.displays?.stored?.screens?.[key];
         const facts = [];
         if (mode)
-            facts.push(`${mode.width} × ${mode.height}`, root.tr("%1 Hz").arg(Math.round(mode.rate)), `${Math.round(mode.scale * 100)}%`);
+            facts.push(`${mode.width} × ${mode.height}`, Tr.tr("%1 Hz").arg(Math.round(mode.rate)), `${Math.round(mode.scale * 100)}%`);
         if (typeof s.brightness === "number")
-            facts.push(root.tr("Brightness %1%").arg(Math.round(s.brightness * 100)));
+            facts.push(Tr.tr("Brightness %1%").arg(Math.round(s.brightness * 100)));
         if (s.wallpaper)
-            facts.push(root.tr("Its own wallpaper"));
+            facts.push(Tr.tr("Its own wallpaper"));
         if (s.bar === false)
-            facts.push(root.tr("No taskbar"));
+            facts.push(Tr.tr("No taskbar"));
         if (s.night)
-            facts.push(root.tr("Night light"));
+            facts.push(Tr.tr("Night light"));
         if (s.mode)
-            facts.push(({ extend: root.tr("Extend"), duplicate: root.tr("Duplicate"), first: root.tr("PC screen only"), second: root.tr("Second screen only") })[s.mode] ?? "");
+            facts.push(({ extend: Tr.tr("Extend"), duplicate: Tr.tr("Duplicate"), first: Tr.tr("PC screen only"), second: Tr.tr("Second screen only") })[s.mode] ?? "");
         return { key, name: s.title || s.name || key, kind: s.kind ?? "monitor", mode: s.mode ?? "", here: root.here.includes(key), facts: facts.filter(Boolean) };
     }).sort((a, b) => Number(b.here) - Number(a.here) || a.name.localeCompare(b.name))
 
@@ -496,14 +496,14 @@ Scope {
 
     // [{ key, title }] that make sense on this computer
     readonly property var placeParts: [
-        { key: "main", title: root.tr("Main display") },
-        { key: "sound", title: root.tr("Sound output") },
-        { key: "wallpaper", title: root.tr("Wallpaper") },
-        { key: "power", title: root.tr("Power mode") },
-        { key: "charge", title: root.tr("Charge limit") },
-        { key: "saver", title: root.tr("Energy saver") },
-        { key: "printer", title: root.tr("Default printer") },
-        { key: "bar", title: root.tr("Taskbar") }
+        { key: "main", title: Tr.tr("Main display") },
+        { key: "sound", title: Tr.tr("Sound output") },
+        { key: "wallpaper", title: Tr.tr("Wallpaper") },
+        { key: "power", title: Tr.tr("Power mode") },
+        { key: "charge", title: Tr.tr("Charge limit") },
+        { key: "saver", title: Tr.tr("Energy saver") },
+        { key: "printer", title: Tr.tr("Default printer") },
+        { key: "bar", title: Tr.tr("Taskbar") }
     ].filter(p => root.now[p.key] !== "" && root.now[p.key] !== -1 || root.places.some(q => p.key in (q.set ?? {})))
 
     function valueText(key: string, value: var): string {
@@ -517,13 +517,13 @@ Scope {
         case "wallpaper":
             return String(value).split("/").pop();
         case "power":
-            return ({ "power-saver": root.tr("Best power efficiency"), balanced: root.tr("Balanced"), performance: root.tr("Best performance") })[value] ?? "";
+            return ({ "power-saver": Tr.tr("Best power efficiency"), balanced: Tr.tr("Balanced"), performance: Tr.tr("Best performance") })[value] ?? "";
         case "charge":
-            return value === 100 ? root.tr("Off") : `${value}%`;
+            return value === 100 ? Tr.tr("Off") : `${value}%`;
         case "saver":
-            return value === 0 ? root.tr("Never") : root.tr("Below %1%").arg(value);
+            return value === 0 ? Tr.tr("Never") : Tr.tr("Below %1%").arg(value);
         case "bar":
-            return root.tr("As it is there");
+            return Tr.tr("As it is there");
         }
         return String(value);
     }
@@ -631,7 +631,7 @@ Scope {
     }
 
     function marks(p: var): string {
-        return [p.screens?.length > 0 ? p.screens.map(k => root.screens.find(s => s.key === k)?.name ?? root.tr("Display")).join(" + ") : "", p.dock ? root.tr("Dock") : "", p.network ? root.tr("Network") : ""].filter(Boolean).join(", ");
+        return [p.screens?.length > 0 ? p.screens.map(k => root.screens.find(s => s.key === k)?.name ?? Tr.tr("Display")).join(" + ") : "", p.dock ? Tr.tr("Dock") : "", p.network ? Tr.tr("Network") : ""].filter(Boolean).join(", ");
     }
 
     // --- Mice and keyboards --------------------------------------------------------------------------
@@ -744,7 +744,7 @@ Scope {
     function importFile(path: string): void {
         helper.call(["import", path], said => {
             root.failed = !said.ok;
-            root.message = said.ok ? root.tr("The known screens and places were added.") : said.error;
+            root.message = said.ok ? Tr.tr("The known screens and places were added.") : said.error;
             if (!said.ok)
                 return;
             const both = (a, b) => Object.assign({}, a, b);
@@ -793,7 +793,7 @@ Scope {
                 try {
                     const said = JSON.parse(text);
                     root.failed = !said.ok;
-                    root.message = said.ok ? root.tr("Saved as %1").arg(said.path) : said.error;
+                    root.message = said.ok ? Tr.tr("Saved as %1").arg(said.path) : said.error;
                     root.findFiles();
                 } catch (e) {}
             }

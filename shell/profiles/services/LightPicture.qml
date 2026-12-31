@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // A light in the colours it shows now: a keyboard with its keys, or its parts side by side. Dim while no colour
 // is chosen here. Every style gives it its corners and lines.
-// Same file in shell/profiles/services and prototype/profiles/services.
 pragma ComponentBehavior: Bound
 
 import QtQuick

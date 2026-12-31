@@ -5,3 +5,4 @@
 .built-for
 build.log
 .build.lock
+*.o

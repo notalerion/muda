@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Open menus take the keys, and a click elsewhere closes them. Parts must not know Hyprland, so it is here.
-// Same file in shell/profiles/services and prototype/profiles/services.
 import QtQuick
 import Quickshell
 import Quickshell.Hyprland

@@ -97,7 +97,6 @@ PanelWindow {
         id: motion
 
         enterTime: Math.round(350 * Motion.factor)
-        exitTime: Math.round(350 * Motion.factor)
     }
 
     SystemClock {

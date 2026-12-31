@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Printers of CUPS (printers.py). Asks only while a page holds it with watch(true).
-// Same file in shell/profiles/services and prototype/profiles/services.
 import QtQuick
 import Quickshell
 

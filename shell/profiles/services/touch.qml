@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Swipes with 3 and 4 fingers and hot corners. hypr/hyprland/touch.lua does what is chosen here;
 // shell/modules/corners has the corners.
-// Same file in shell/profiles/services and prototype/profiles/services.
 import QtQuick
 import Quickshell
 import Quickshell.Hyprland
@@ -10,7 +9,6 @@ import Quickshell.Io
 Scope {
     id: root
 
-    property var tr: text => text
     property var stored: ({})
     // tokens.swipes of the style: { "3up": id, "3down", "3side", "4up", "4down", "4side" }
     property var usual: ({})

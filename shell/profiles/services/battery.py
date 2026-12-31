@@ -9,7 +9,6 @@
 way: "upower", the name of a device, "missing" (the battery can, but nothing here may set it) or "" (it cannot).
 limit is what the battery has now, read back: 100 none, 0 one that the system chooses by itself.
 Never asks for a password. Interface: org.freedesktop.UPower.Device.xml.
-Same file in shell/profiles/services and prototype/profiles/services.
 """
 
 import json

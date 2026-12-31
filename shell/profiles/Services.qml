@@ -205,7 +205,6 @@ Scope {
     AppsService {
         id: appsService
 
-        tr: Tr.tr
         mode: profileService.mode
         active: root.active
         sessionHost: sessionService
@@ -240,15 +239,12 @@ Scope {
     // Every style, also without a profile
     FirstStartService {
         id: firstStartService
-
-        tr: Tr.tr
     }
 
     WhatsNewService {
         id: whatsNewService
 
         firstStart: firstStartService
-        locked: SessionManager.locked
         occupied: () => notificationsService.dnd || Live.Notifs.hasFullscreen()
         ways: ({
                 page: name => sessionService.openSettings(name),
@@ -260,7 +256,6 @@ Scope {
     OpenAgainService {
         id: openAgainService
 
-        tr: Tr.tr
         system: systemService
         notifications: notificationsService
         style: root.active ? profileService.name : "none"
@@ -276,10 +271,8 @@ Scope {
     GamesService {
         id: gamesService
 
-        tr: Tr.tr
         system: systemService
         power: powerService
-        start: (command, folder) => AppRun.start(command, folder)
     }
 
     StylesBridge {
@@ -302,8 +295,6 @@ Scope {
         id: powerService
 
         fans: hardwareService
-        tr: Tr.tr
-
         active: root.active
     }
 
@@ -404,7 +395,6 @@ Scope {
     FilesService {
         id: filesService
 
-        tr: Tr.tr
         style: root.active ? profileService.name : "default"
         usual: root.active ? root.tokens?.desktop ?? ({}) : { showIcons: false }
     }
@@ -415,8 +405,6 @@ Scope {
 
     RunService {
         id: runService
-
-        launcher: command => AppRun.start(command, Quickshell.env("HOME"))
     }
 
     HotspotService {
@@ -460,7 +448,6 @@ Scope {
     SoundsService {
         id: soundsService
 
-        tr: Tr.tr
         sets: root.tokens?.sounds ?? ["ocean"]
         folder: Quickshell.shellPath("assets/sounds")
         hasOutput: Boolean(Live.Audio.sink)
@@ -479,10 +466,6 @@ Scope {
         id: devicesService
 
         onChanged: added => soundsService.play(added ? "added" : "removed")
-
-        locked: SessionManager.locked
-        tr: Tr.tr
-        launcher: command => AppRun.start(command, Quickshell.env("HOME"))
     }
 
     PrintersService {
@@ -498,7 +481,6 @@ Scope {
     DeviceKeysService {
         id: deviceKeysService
 
-        tr: Tr.tr
         inputs: inputsService
         network: networkService
         layouts: layoutsService
@@ -510,11 +492,8 @@ Scope {
     HardwareService {
         id: hardwareService
 
-        tr: Tr.tr
-        launcher: command => AppRun.start(command, Quickshell.env("HOME"))
         style: root.active ? profileService.name : "default"
         accent: accentService.value || Colours.palette.primary.toString()
-        locked: SessionManager.locked
         onBattery: Live.Power.onBattery
         lidClosed: Live.Power.lidAlone
         low: Live.Reserve.on
@@ -540,7 +519,6 @@ Scope {
 
         services: root
         palette: Colours.palette
-        locked: SessionManager.locked
         still: Live.Saver.on
         glances: !Live.Reserve.on
     }
@@ -552,15 +530,12 @@ Scope {
         services: root
         style: root.active ? profileService.name || "default" : "default"
         layout: String(root.tokens?.desktopWidgets ?? (Wallpapers.newcomer ? root.tokens?.firstWidgets : "") ?? "")
-        tr: Tr.tr
         themes: () => styles.profiles
     }
 
     UpdatesService {
         id: updatesService
 
-        tr: Tr.tr
-        locked: SessionManager.locked
         waits: Live.Reserve.on
         opener: () => sessionService.openSettings("updates")
     }
@@ -576,7 +551,6 @@ Scope {
     CareService {
         id: careService
 
-        tr: Tr.tr
         storage: storageService
     }
 
@@ -584,11 +558,9 @@ Scope {
     DiagnosticsService {
         id: diagnosticsService
 
-        tr: Tr.tr
         style: root.active ? profileService.name : "default"
         collects: true
         firstStart: firstStartService
-        locked: SessionManager.locked
         occupied: () => whatsNewService.open || whatsNewService.unseen || notificationsService.dnd || Live.Notifs.hasFullscreen()
     }
 
@@ -602,29 +574,23 @@ Scope {
     EqualiserService {
         id: equaliserService
 
-        tr: Tr.tr
         folder: Paths.state
         sink: Live.Audio.sink?.name ?? ""
         sinks: Live.Audio.sinks.map(n => n.name).join(" ")
         filters: Live.Audio.filters
-        picker: (title, filters, done) => Live.NetworkSignIn.picking = { title, filters, done }
     }
 
     GamepadsService {
         id: gamepadsService
-
-        tr: Tr.tr
     }
 
     OpenersService {
-        tr: Tr.tr
         onChoose: sessionService.openSettings("default-apps")
     }
 
     AccountsService {
         id: accountsService
 
-        tr: Tr.tr
         chooser: () => facePicker.open()
         onPictureChanged: Live.UserPicture.refresh()
     }
@@ -660,42 +626,31 @@ Scope {
     TimeLanguageService {
         id: timelangService
 
-        tr: Tr.tr
         place: networkService.internet === "full" ? networkService.ssid || "cable" : ""
     }
 
     FontsService {
         id: fontsService
-
-        tr: Tr.tr
-        // The file dialog of the sign-in window
-        picker: (title, filters, done) => Live.NetworkSignIn.picking = { title, filters, done }
     }
 
     PrivacyService {
         id: privacyService
 
-        tr: Tr.tr
         pamDir: Quickshell.shellPath("assets/pam.d")
     }
 
     SecurityService {
         id: securityService
 
-        tr: Tr.tr
         privacy: privacyService
-        locked: SessionManager.locked
         place: networkService.internet === "full" ? networkService.ssid || "cable" : ""
-        picker: (title, filters, done) => Live.NetworkSignIn.picking = { title, filters, done }
     }
 
     // Every style, also without a profile: phones and near devices
     NearService {
         id: nearService
 
-        tr: Tr.tr
         security: securityService
-        picker: (title, filters, done) => Live.NetworkSignIn.picking = { title, filters, done }
     }
 
     // Every style, also without a profile: what goes with each screen, place and device
@@ -713,8 +668,6 @@ Scope {
         inputs: inputsService
         sinks: Live.Audio.sinks
         sink: Live.Audio.sink
-        locked: SessionManager.locked
-        tr: Tr.tr
         onChooseSink: node => Live.Audio.setAudioSink(node)
     }
 

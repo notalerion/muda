@@ -13,7 +13,6 @@
 
 systemd over D-Bus (timedate1, timesync1, locale1, busctl). The question for the password is polkit's.
 An error is a word that the service translates: denied, missing, or the text of the system.
-Same file in shell/profiles/services and prototype/profiles/services.
 """
 
 import json

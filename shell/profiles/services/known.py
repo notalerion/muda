@@ -11,7 +11,6 @@
   known.py import PATH    { ok, displays, known }: read and checked, nothing is written
 
 MUDA_DRM: another folder than /sys/class/drm, for tests.
-Same file in shell/profiles/services and prototype/profiles/services.
 """
 
 import glob

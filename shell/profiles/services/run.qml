@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The Run box: opens an address, a file, a folder or a command as the user (run.py).
-// Same file in shell/profiles/services and prototype/profiles/services.
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import qs.utils
 
 QtObject {
     id: root
@@ -12,7 +12,6 @@ QtObject {
     property var history: []
     property bool canBrowse: false
     // How the shell starts a program of the user: Services.qml may say it better
-    property var launcher: command => Quickshell.execDetached(command)
     property string action: ""
     readonly property bool busy: proc.running
 
@@ -60,7 +59,7 @@ QtObject {
             } catch (e) {}
             if (root.action === "open") {
                 if (said.ok)
-                    root.launcher(said.command);
+                    AppRun.start(said.command, Quickshell.env("HOME"));
                 root.opened(said.ok, proc.text);
             } else if (root.action === "browse") {
                 if (said.ok)

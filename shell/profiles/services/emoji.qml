@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Emoji, symbols and kaomoji: Unicode's data in the user's language (emoji/, made by tools/emoji-data).
 // Read when the panel opens, forgotten when it closes.
-// Same file in shell/profiles/services and prototype/profiles/services.
 pragma ComponentBehavior: Bound
 
 import QtQuick

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // How fast a fan turns at each temperature. A point goes up and down, never into the grey part:
 // there the computer would get too hot. With the keyboard left and right choose a point, up and down move it.
-// Same file in shell/profiles/services and prototype/profiles/services.
 pragma ComponentBehavior: Bound
 
 import QtQuick

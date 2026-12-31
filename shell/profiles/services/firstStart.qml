@@ -1,17 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The first start (shell/modules/firststart). It only keeps where the user is and which programs
 // are wanted: each question is answered through the service of its own settings page, at once.
-// Same file in shell/profiles/services and prototype/profiles/services.
 pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Caelestia.I18n
 
 Scope {
     id: root
 
-    property var tr: text => text
     property bool open: false
     property bool read: false
     // { version, wanted, done, step, answered }. wanted: by `muda install` on a new computer, or by the image.
@@ -93,11 +92,11 @@ Scope {
         onExited: { // qmllint disable signal-handler-parameters
             root.installing = false;
             root.installed = installer.last.ok === true;
-            root.error = root.installed ? "" : root.tr(installer.last.error || "The programs could not be installed");
+            root.error = root.installed ? "" : Tr.tr(installer.last.error || "The programs could not be installed");
             if (root.installed)
                 root.chosen = [];
             else if (!root.open)
-                Quickshell.execDetached(["notify-send", "-a", root.tr("Programs"), "-i", "dialog-error", "--", root.tr("The programs could not be installed"), root.error.replace(/&/g, "&amp;").replace(/</g, "&lt;")]);
+                Quickshell.execDetached(["notify-send", "-a", Tr.tr("Programs"), "-i", "dialog-error", "--", Tr.tr("The programs could not be installed"), root.error.replace(/&/g, "&amp;").replace(/</g, "&lt;")]);
             lister.running = true;
         }
     }

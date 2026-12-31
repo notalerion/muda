@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Mouse, touchpad, typing and pen. Kept in STATE/muda/input.json and set live in Hyprland;
 // hypr/hyprland/input_kept.lua does both, here and at login. Only what the user changed is kept.
-// Same file in shell/profiles/services and prototype/profiles/services.
 pragma ComponentBehavior: Bound
 
 import QtQuick

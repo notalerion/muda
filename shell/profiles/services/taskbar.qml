@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // What the user chose for the taskbar (Settings > Personalization > Taskbar), for every style.
 // Services.qml keeps it on disk (taskbar.json).
-// Same file in shell/profiles/services and prototype/profiles/services.
 import QtQuick
 import Quickshell
 import Quickshell.Io

@@ -3,6 +3,7 @@
 #include <qimagereader.h>
 #include <qmediaformat.h>
 #include <qmimedatabase.h>
+#include <qmimetype.h>
 #include <qset.h>
 
 namespace util::media {
@@ -16,12 +17,18 @@ struct VideoTypes {
     QStringList globs;
 };
 
+// supportedFileFormats() would load FFmpeg and keep the video decoders open: https://doc.qt.io/qt-6/qmediaformat.html
+QList<QMimeType> knownMimeTypes() {
+    QList<QMimeType> types;
+    for (int format = 0; format <= QMediaFormat::LastFileFormat; ++format)
+        types << QMediaFormat(static_cast<QMediaFormat::FileFormat>(format)).mimeType();
+    return types;
+}
+
 const VideoTypes& videoTypes() {
     static const VideoTypes k_types = [] {
         VideoTypes types;
-        const auto formats = QMediaFormat().supportedFileFormats(QMediaFormat::Decode);
-        for (const auto format : formats) {
-            const auto mimeType = QMediaFormat(format).mimeType();
+        for (const auto& mimeType : knownMimeTypes()) {
             if (!mimeType.name().startsWith(u"video/"))
                 continue;
 

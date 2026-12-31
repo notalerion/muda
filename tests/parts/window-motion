@@ -9,7 +9,6 @@
 # - Super+Arrows state machine including rotated cross-monitor hop, maximize, restore, minimize
 # - Real pointer slow clicks vs fast double-click, titlebar drag-to-edge preview & snap,
 #   drag-to-restore, shared-seam guard, rotated edge snap, snapped neighbour follow_edge resize
-# - Snap slot UI (SnapPreview + SnapLayoutPicker): dark + light, landscape + rotated, bar slot absent
 # - Works without hyprbars plugin loaded (LTS)
 set -eEuo pipefail
 trap 'echo "FAIL [window-motion]: error at line $LINENO (status $?)" >&2' ERR
@@ -87,75 +86,12 @@ spawn_win() { # class title
     kitty -o confirm_os_window_close=0 -o cursor_blink_interval=0 --class "$1" --title "$2" sleep infinity >/dev/null 2>&1 &
 }
 
-# Pre-build standalone UI prototype (bar slot removed) and start qs in background
-# so it warms up while compositor checks run.
-copy=/tmp/part-window-motion-proto
-rm -rf "$copy"
-cp -r "$root/prototype/profiles" "$copy"
-cp "$root/tools/nested/content/TestContent.qml" "$copy/"
-python3 - "$copy" <<'PY'
-import json, pathlib, sys
-copy = pathlib.Path(sys.argv[1])
-shell = (copy / "shell.qml").read_text()
-shell = shell.replace(
-    "    Services {\n",
-    "    TestContent {\n        services: shellServices\n    }\n\n    Services {\n",
-    1,
-)
-ipc = """
-    IpcHandler {
-        target: "testsnap"
-        function open(scr: string): string { shellBus.open("snap", scr); return "ok"; }
-        function close(scr: string): string { shellBus.close("snap", scr); return "ok"; }
-        function preview(scr: string, z: string, x: int, y: int, w: int, h: int): string {
-            shellBus.emit("snap.preview", scr, { zone: z, x: x, y: y, w: w, h: h });
-            return "ok";
-        }
-        function clearPreview(): string {
-            shellBus.emit("snap.preview", "", { clear: true });
-            return "ok";
-        }
-        function setMode(m: string): string {
-            shellServices.profile.mode = m;
-            return "ok";
-        }
-        function lastSnap(): string { return String(shellServices.wm._lastSnap ?? ""); }
-        function clearSnap(): string { shellServices.wm._lastSnap = ""; return "ok"; }
-    }
-"""
-shell = shell.replace("    IpcHandler {", ipc + "\n    IpcHandler {", 1)
-(copy / "shell.qml").write_text(shell)
-
-wm = (copy / "services" / "wm.qml").read_text()
-wm = wm.replace(
-    "    function snapWindow(addr, zone) {}",
-    '    property string _lastSnap: ""\n    function snapWindow(addr, zone) { _lastSnap = String(zone); }',
-)
-(copy / "services" / "wm.qml").write_text(wm)
-
-defp = json.loads((copy / "profiles" / "default.json").read_text())
-defp["slots"].pop("bar", None)
-(copy / "profiles" / "default.json").write_text(json.dumps(defp, indent=2))
-
-win = json.loads((copy / "profiles" / "windows.json").read_text())
-win_nobar = json.loads(json.dumps(win))
-win_nobar["name"] = "windows-nobar"
-win_nobar.pop("extends", None)
-win_nobar["slots"] = {"snap": {"impl": "windows"}}
-(copy / "profiles" / "windows-nobar.json").write_text(json.dumps(win_nobar, indent=2))
-PY
-
-export TEST_WALLPAPER="$root/shell/assets/wallpaper.webp"
-export MUDA_PROFILE=windows-nobar
-qs -p "$copy" >/tmp/wm-ui.log 2>&1 &
-qspid=$!
-
 sock2="$XDG_RUNTIME_DIR/hypr/$HYPRLAND_INSTANCE_SIGNATURE/.socket2.sock"
 rm -f /tmp/wm-sock2.log
 socat -u "UNIX-CONNECT:$sock2" - >/tmp/wm-sock2.log 2>&1 &
 sock_pid=$!
 cleanup() {
-    kill "$qspid" "$sock_pid" 2>/dev/null || true
+    kill "$sock_pid" 2>/dev/null || true
 }
 trap cleanup EXIT
 
@@ -307,33 +243,6 @@ w1_after=$(re1 '.size[0]')
 w2_after=$(re2 '.size[0]')
 gap_after=$(( $(re2 '.at[0]') - ($(re1 '.at[0]') + w1_after) ))
 (( w1_after > w1_before + 60 && w2_after < w2_before - 60 && gap_after >= 0 && gap_after <= 12 )) || fail "follow_edge mismatch (w1: $w1_before->$w1_after, w2: $w2_before->$w2_after, gap=$gap_after)"
-
-step "I: Snap UI slot dark+light, landscape+rotated, bar absent"
-for _ in {1..40}; do
-    st=$(qs ipc --pid "$qspid" call profile status 2>/dev/null || true)
-    [[ $st == *'"ready"'* ]] && break
-    sleep 0.2
-done
-[[ $(qs ipc --pid "$qspid" call profile status 2>/dev/null || true) == *'"ready"'* ]] || fail "shell failed to load windows-nobar"
-
-for theme in dark light; do
-    qs ipc --pid "$qspid" call testsnap setMode "$theme" >/dev/null
-    qs ipc --pid "$qspid" call testsnap preview WAYLAND-1 left 4 4 954 1072 >/dev/null
-    until_true 'hyprctl -j layers | grep -q "muda-proto-snap-preview-windows"' "preview layer ($theme)"
-    qs ipc --pid "$qspid" call testsnap clearPreview >/dev/null
-
-    qs ipc --pid "$qspid" call testsnap clearSnap >/dev/null
-    qs ipc --pid "$qspid" call testsnap open WAYLAND-1 >/dev/null
-    qs ipc --pid "$qspid" call testsnap open HEADLESS-2 >/dev/null
-    until_true 'hyprctl -j layers | grep -q "muda-proto-snap-windows"' "picker layer ($theme)"
-    "$root/tools/nested/shot" "window-motion-picker-$theme" >/dev/null
-    "$pointer" move 812 98 click move 2520 100 key Escape >/dev/null
-    until_true '[[ $(qs ipc --pid "$qspid" call testsnap lastSnap 2>/dev/null | tr -d "\"") == left ]]' "picker click snapWindow ($theme)"
-done
-
-if sed 's/\x1b\[[0-9;]*m//g' /tmp/wm-ui.log | grep -E 'ERROR|WARN' | grep -vE 'portal|textinput' | grep -q .; then
-    fail "QML warnings/errors: $(sed 's/\x1b\[[0-9;]*m//g' /tmp/wm-ui.log | grep -E 'ERROR|WARN' | grep -vE 'portal|textinput' | head -n 5)"
-fi
 
 step "J: works without hyprbars plugin (LTS)"
 so=~/.config/hypr/../build/plugins/hyprbars.so

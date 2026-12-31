@@ -792,6 +792,9 @@ def main(args):
             return {}
         case ["settle"] if installed_by_muda():
             settle(outdated)
+            code, _, err = run("bash", str(MUDA / "login/install"), "--refresh")
+            if code:
+                print(f"the sign-in stays as it was: {err}", file=sys.stderr)
             return {}
         case ["start", verb, ident, *rest]:
             return start(verb, ident, rest)

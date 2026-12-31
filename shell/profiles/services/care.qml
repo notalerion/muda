@@ -1,17 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Care of the computer: looks for what is wrong and repairs it, cleans by rules, keeps backups. The work is done by
 // modules/care/*.py; this says it in words. Nothing runs here unless a page asks; the state of a backup comes from its files.
-// Same file in shell/profiles/services and prototype/profiles/services.
 pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Caelestia.I18n
 
 Scope {
     id: root
 
-    property var tr: text => text
     // Time of day and date in the user's own way
     property var date: moment => Qt.formatDateTime(moment, "d MMM yyyy, hh:mm")
     // For the sizes, and to look again after cleaning
@@ -27,13 +26,13 @@ Scope {
 
     // page: the name of the settings page where the user goes on by hand
     readonly property var areas: [
-        { id: "sound", icon: "volume_up", page: "sound", title: root.tr("Sound"), sub: root.tr("Nothing is heard, or the microphone does not work") },
-        { id: "network", icon: "wifi", page: "network", title: root.tr("Network and internet"), sub: root.tr("Pages do not load, Wi-Fi does not connect") },
-        { id: "bluetooth", icon: "bluetooth", page: "bluetooth", title: root.tr("Bluetooth"), sub: root.tr("Headphones, mouse or phone do not connect") },
-        { id: "printer", icon: "print", page: "printers", title: root.tr("Printer"), sub: root.tr("Nothing comes out") },
-        { id: "screen", icon: "monitor", page: "display", title: root.tr("Screen"), sub: root.tr("A screen stays black, is dark or slow") },
-        { id: "updates", icon: "update", page: "updates", title: root.tr("Updates"), sub: root.tr("They stop with an error") },
-        { id: "slow", icon: "speed", page: "storage", title: root.tr("The computer is slow"), sub: root.tr("Programs, memory, disk, heat") }
+        { id: "sound", icon: "volume_up", page: "sound", title: Tr.tr("Sound"), sub: Tr.tr("Nothing is heard, or the microphone does not work") },
+        { id: "network", icon: "wifi", page: "network", title: Tr.tr("Network and internet"), sub: Tr.tr("Pages do not load, Wi-Fi does not connect") },
+        { id: "bluetooth", icon: "bluetooth", page: "bluetooth", title: Tr.tr("Bluetooth"), sub: Tr.tr("Headphones, mouse or phone do not connect") },
+        { id: "printer", icon: "print", page: "printers", title: Tr.tr("Printer"), sub: Tr.tr("Nothing comes out") },
+        { id: "screen", icon: "monitor", page: "display", title: Tr.tr("Screen"), sub: Tr.tr("A screen stays black, is dark or slow") },
+        { id: "updates", icon: "update", page: "updates", title: Tr.tr("Updates"), sub: Tr.tr("They stop with an error") },
+        { id: "slow", icon: "speed", page: "storage", title: Tr.tr("The computer is slow"), sub: Tr.tr("Programs, memory, disk, heat") }
     ]
     property string area: ""
     readonly property var current: root.areas.find(a => a.id === root.area) ?? null
@@ -48,16 +47,16 @@ Scope {
     readonly property var repairable: root.wrong.filter(s => s.fix !== "")
     readonly property string verdict: {
         if (root.phase === "looking")
-            return root.again ? root.tr("Looking whether it works now...") : root.tr("Looking for the cause...");
+            return root.again ? Tr.tr("Looking whether it works now...") : Tr.tr("Looking for the cause...");
         if (root.phase === "repairing")
-            return root.tr("Repairing...");
+            return Tr.tr("Repairing...");
         if (root.phase !== "done")
             return "";
         if (root.repairable.length > 0 && !root.again)
-            return root.repairable.length === 1 ? root.tr("One thing can be repaired now.") : root.tr("%1 things can be repaired now.").arg(root.repairable.length);
+            return root.repairable.length === 1 ? Tr.tr("One thing can be repaired now.") : Tr.tr("%1 things can be repaired now.").arg(root.repairable.length);
         if (root.wrong.length > 0)
-            return root.again ? root.tr("It is still not right. What is marked needs you.") : root.tr("The cause was found. What is marked needs you.");
-        return root.again ? root.tr("Repaired. Try it now.") : root.tr("Everything looks right here.");
+            return root.again ? Tr.tr("It is still not right. What is marked needs you.") : Tr.tr("The cause was found. What is marked needs you.");
+        return root.again ? Tr.tr("Repaired. Try it now.") : Tr.tr("Everything looks right here.");
     }
 
     function look(area: string): void {
@@ -115,74 +114,74 @@ Scope {
         const good = s.state === "good";
         const t = (title, fine, bad) => ({ title, sub: good ? fine : bad });
         if (s.id === "tool")
-            return t(root.tr("The program for it"), "", root.tr("Needs the package %1, which is not installed").arg(d));
+            return t(Tr.tr("The program for it"), "", Tr.tr("Needs the package %1, which is not installed").arg(d));
         const words = ({
                 sound: {
-                    card: () => t(root.tr("Sound card"), root.tr("Found"), root.tr("The system sees none. Often the package sof-firmware is missing, or it is switched off in the BIOS")),
-                    server: () => t(root.tr("Sound service"), root.tr("Runs"), root.tr("Does not run: %1").arg(d)),
-                    output: () => t(root.tr("Speakers or headphones"), root.tr("Found"), root.tr("No device to play on. Check the cable, or the profile of the card in Sound")),
-                    plugged: () => t(root.tr("Chosen output"), d, d ? root.tr("Nothing is plugged into it. %1 is there").arg(d) : root.tr("Nothing is plugged into it")),
-                    muted: () => t(root.tr("Mute"), root.tr("Off"), root.tr("%1 is muted").arg(d)),
-                    quiet: () => t(root.tr("Volume"), d, root.tr("Almost zero: %1").arg(d)),
-                    programs: () => t(root.tr("Volume of each program"), root.tr("None is muted"), root.tr("Muted: %1").arg(d)),
-                    microphone: () => t(root.tr("Microphone"), d, root.tr("%1 is muted").arg(d))
+                    card: () => t(Tr.tr("Sound card"), Tr.tr("Found"), Tr.tr("The system sees none. Often the package sof-firmware is missing, or it is switched off in the BIOS")),
+                    server: () => t(Tr.tr("Sound service"), Tr.tr("Runs"), Tr.tr("Does not run: %1").arg(d)),
+                    output: () => t(Tr.tr("Speakers or headphones"), Tr.tr("Found"), Tr.tr("No device to play on. Check the cable, or the profile of the card in Sound")),
+                    plugged: () => t(Tr.tr("Chosen output"), d, d ? Tr.tr("Nothing is plugged into it. %1 is there").arg(d) : Tr.tr("Nothing is plugged into it")),
+                    muted: () => t(Tr.tr("Mute"), Tr.tr("Off"), Tr.tr("%1 is muted").arg(d)),
+                    quiet: () => t(Tr.tr("Volume"), d, Tr.tr("Almost zero: %1").arg(d)),
+                    programs: () => t(Tr.tr("Volume of each program"), Tr.tr("None is muted"), Tr.tr("Muted: %1").arg(d)),
+                    microphone: () => t(Tr.tr("Microphone"), d, Tr.tr("%1 is muted").arg(d))
                 },
                 network: {
-                    service: () => t(root.tr("Network service"), root.tr("Runs"), root.tr("NetworkManager does not run")),
-                    card: () => t(root.tr("Network card"), root.tr("Found"), root.tr("The system sees none. Its driver or firmware may be missing")),
-                    switched: () => t(root.tr("Network"), root.tr("On"), root.tr("Switched off as a whole")),
-                    "switch": () => t(root.tr("Switch on the computer"), root.tr("On"), root.tr("Wi-Fi is off by a switch or a key of the computer")),
-                    wifi: () => t(root.tr("Wi-Fi"), root.tr("On"), root.tr("Switched off")),
-                    connected: () => t(root.tr("Connection"), d, root.tr("Not connected. If it does not come back, choose the network and check its password")),
-                    address: () => t(root.tr("Address"), root.tr("Got one from the router"), root.tr("The router gave no address")),
-                    portal: () => t(root.tr("Sign-in page"), "", root.tr("This network wants you to sign in: open any page in the browser")),
-                    router: () => t(root.tr("Router"), root.tr("Answers"), root.tr("%1 does not answer. Switch it off and on").arg(d)),
-                    internet: () => t(root.tr("Internet"), root.tr("Works"), root.tr("The network works up to the router, not beyond. Look at the router or ask your provider")),
-                    names: () => t(root.tr("Names of pages (DNS)"), root.tr("Are found"), root.tr("Are not found, so pages do not open")),
-                    clock: () => t(root.tr("Clock"), root.tr("Right"), root.tr("Does not set itself. With a wrong time secure pages fail"))
+                    service: () => t(Tr.tr("Network service"), Tr.tr("Runs"), Tr.tr("NetworkManager does not run")),
+                    card: () => t(Tr.tr("Network card"), Tr.tr("Found"), Tr.tr("The system sees none. Its driver or firmware may be missing")),
+                    switched: () => t(Tr.tr("Network"), Tr.tr("On"), Tr.tr("Switched off as a whole")),
+                    "switch": () => t(Tr.tr("Switch on the computer"), Tr.tr("On"), Tr.tr("Wi-Fi is off by a switch or a key of the computer")),
+                    wifi: () => t(Tr.tr("Wi-Fi"), Tr.tr("On"), Tr.tr("Switched off")),
+                    connected: () => t(Tr.tr("Connection"), d, Tr.tr("Not connected. If it does not come back, choose the network and check its password")),
+                    address: () => t(Tr.tr("Address"), Tr.tr("Got one from the router"), Tr.tr("The router gave no address")),
+                    portal: () => t(Tr.tr("Sign-in page"), "", Tr.tr("This network wants you to sign in: open any page in the browser")),
+                    router: () => t(Tr.tr("Router"), Tr.tr("Answers"), Tr.tr("%1 does not answer. Switch it off and on").arg(d)),
+                    internet: () => t(Tr.tr("Internet"), Tr.tr("Works"), Tr.tr("The network works up to the router, not beyond. Look at the router or ask your provider")),
+                    names: () => t(Tr.tr("Names of pages (DNS)"), Tr.tr("Are found"), Tr.tr("Are not found, so pages do not open")),
+                    clock: () => t(Tr.tr("Clock"), Tr.tr("Right"), Tr.tr("Does not set itself. With a wrong time secure pages fail"))
                 },
                 bluetooth: {
-                    card: () => t(root.tr("Bluetooth adapter"), root.tr("Found"), root.tr("The system sees none")),
-                    "switch": () => t(root.tr("Switch on the computer"), root.tr("On"), root.tr("Bluetooth is off by a switch or a key of the computer")),
-                    service: () => t(root.tr("Bluetooth service"), root.tr("Runs"), root.tr("Does not run")),
-                    power: () => t(root.tr("Bluetooth"), root.tr("On"), root.tr("Switched off")),
-                    paired: () => t(root.tr("Known devices"), root.tr("Found"), root.tr("None yet. Put the device in pairing mode and add it")),
-                    connected: () => t(root.tr("Connection"), d, root.tr("Not connected: %1. Switch the device on and keep it near").arg(d))
+                    card: () => t(Tr.tr("Bluetooth adapter"), Tr.tr("Found"), Tr.tr("The system sees none")),
+                    "switch": () => t(Tr.tr("Switch on the computer"), Tr.tr("On"), Tr.tr("Bluetooth is off by a switch or a key of the computer")),
+                    service: () => t(Tr.tr("Bluetooth service"), Tr.tr("Runs"), Tr.tr("Does not run")),
+                    power: () => t(Tr.tr("Bluetooth"), Tr.tr("On"), Tr.tr("Switched off")),
+                    paired: () => t(Tr.tr("Known devices"), Tr.tr("Found"), Tr.tr("None yet. Put the device in pairing mode and add it")),
+                    connected: () => t(Tr.tr("Connection"), d, Tr.tr("Not connected: %1. Switch the device on and keep it near").arg(d))
                 },
                 printer: {
-                    service: () => t(root.tr("Print service"), root.tr("Runs"), root.tr("Does not run")),
-                    printer: () => t(root.tr("Printer"), root.tr("Set up"), root.tr("None is set up. Add it first")),
-                    paused: () => t(root.tr("Paused"), root.tr("No"), root.tr("The system stopped it after an error: %1").arg(d)),
-                    refuses: () => t(root.tr("New documents"), root.tr("Are taken"), root.tr("Are refused: %1").arg(d)),
-                    away: () => t(root.tr("Switched on and reachable"), root.tr("Yes"), root.tr("%1 does not answer. Look at power, paper and cable or Wi-Fi").arg(d)),
-                    jobs: () => t(root.tr("Waiting documents"), root.tr("None"), root.tr("%1 wait. If the first is stuck, remove it from the queue").arg(d))
+                    service: () => t(Tr.tr("Print service"), Tr.tr("Runs"), Tr.tr("Does not run")),
+                    printer: () => t(Tr.tr("Printer"), Tr.tr("Set up"), Tr.tr("None is set up. Add it first")),
+                    paused: () => t(Tr.tr("Paused"), Tr.tr("No"), Tr.tr("The system stopped it after an error: %1").arg(d)),
+                    refuses: () => t(Tr.tr("New documents"), Tr.tr("Are taken"), Tr.tr("Are refused: %1").arg(d)),
+                    away: () => t(Tr.tr("Switched on and reachable"), Tr.tr("Yes"), Tr.tr("%1 does not answer. Look at power, paper and cable or Wi-Fi").arg(d)),
+                    jobs: () => t(Tr.tr("Waiting documents"), Tr.tr("None"), Tr.tr("%1 wait. If the first is stuck, remove it from the queue").arg(d))
                 },
                 screen: {
-                    unused: () => t(root.tr("Connected screens"), root.tr("All in use"), root.tr("Plugged in but not used: %1. Switch it on in Display").arg(d)),
-                    rate: () => t(root.tr("Refresh rate"), root.tr("The best it can"), root.tr("It can be smoother: %1").arg(d)),
-                    dark: () => t(root.tr("Brightness"), root.tr("Fine"), root.tr("Almost zero")),
-                    driver: () => t(root.tr("Driver of the graphics chip"), d, root.tr("None: the processor draws everything, which is slow"))
+                    unused: () => t(Tr.tr("Connected screens"), Tr.tr("All in use"), Tr.tr("Plugged in but not used: %1. Switch it on in Display").arg(d)),
+                    rate: () => t(Tr.tr("Refresh rate"), Tr.tr("The best it can"), Tr.tr("It can be smoother: %1").arg(d)),
+                    dark: () => t(Tr.tr("Brightness"), Tr.tr("Fine"), Tr.tr("Almost zero")),
+                    driver: () => t(Tr.tr("Driver of the graphics chip"), d, Tr.tr("None: the processor draws everything, which is slow"))
                 },
                 updates: {
-                    lock: () => t(root.tr("Lock"), root.tr("Free"), root.tr("An update was cut off and left its lock behind")),
-                    running: () => t(root.tr("Lock"), "", root.tr("Another program is updating or installing now. Wait for it")),
-                    room: () => t(root.tr("Room on the disk"), d, root.tr("Only %1 free. Clean up first").arg(d)),
-                    boot: () => t(root.tr("Room for the kernel (/boot)"), d, root.tr("Only %1 free. Remove a kernel you do not use").arg(d)),
-                    mirrors: () => t(root.tr("List of servers"), root.tr("Found"), root.tr("/etc/pacman.d/mirrorlist names no server")),
-                    mirror: () => t(root.tr("First server"), root.tr("%1 answers").arg(d), root.tr("%1 does not answer. Another one may").arg(d)),
-                    keys: () => t(root.tr("Keys of the packages"), root.tr("Found"), root.tr("Missing, so every package is refused")),
-                    restart: () => t(root.tr("Restart"), root.tr("Not needed"), root.tr("The kernel was updated: restart, or new devices do not work"))
+                    lock: () => t(Tr.tr("Lock"), Tr.tr("Free"), Tr.tr("An update was cut off and left its lock behind")),
+                    running: () => t(Tr.tr("Lock"), "", Tr.tr("Another program is updating or installing now. Wait for it")),
+                    room: () => t(Tr.tr("Room on the disk"), d, Tr.tr("Only %1 free. Clean up first").arg(d)),
+                    boot: () => t(Tr.tr("Room for the kernel (/boot)"), d, Tr.tr("Only %1 free. Remove a kernel you do not use").arg(d)),
+                    mirrors: () => t(Tr.tr("List of servers"), Tr.tr("Found"), Tr.tr("/etc/pacman.d/mirrorlist names no server")),
+                    mirror: () => t(Tr.tr("First server"), Tr.tr("%1 answers").arg(d), Tr.tr("%1 does not answer. Another one may").arg(d)),
+                    keys: () => t(Tr.tr("Keys of the packages"), Tr.tr("Found"), Tr.tr("Missing, so every package is refused")),
+                    restart: () => t(Tr.tr("Restart"), Tr.tr("Not needed"), Tr.tr("The kernel was updated: restart, or new devices do not work"))
                 },
                 slow: {
-                    processor: () => t(root.tr("Processor"), d === ": 0 %" ? root.tr("Rests") : d, root.tr("%1 takes much of it").arg(d)),
-                    memory: () => t(root.tr("Memory"), root.tr("%1 free").arg(d), root.tr("Almost full. Most is used by %1").arg(d)),
-                    swap: () => t(root.tr("Swap"), root.tr("There or not needed"), root.tr("None: when the memory is full, programs are closed")),
-                    disk: () => t(root.tr("Room on the disk"), root.tr("%1 free").arg(d), root.tr("Only %1 free. Clean up").arg(d)),
-                    saving: () => t(root.tr("Power mode"), root.tr("Not limited"), root.tr("Power saver holds the computer back")),
-                    heat: () => t(root.tr("Heat"), d, root.tr("%1: it slows itself down. Clean the fans and let air in").arg(d)),
-                    health: () => t(root.tr("Health of the disks"), root.tr("Good"), root.tr("%1 reports faults. Make a backup now").arg(d)),
-                    trim: () => t(root.tr("Care of the SSD (TRIM)"), root.tr("Once a week"), root.tr("Off: the disk gets slower with time")),
-                    failed: () => t(root.tr("Services"), root.tr("All run"), root.tr("Stopped with an error: %1").arg(d))
+                    processor: () => t(Tr.tr("Processor"), d === ": 0 %" ? Tr.tr("Rests") : d, Tr.tr("%1 takes much of it").arg(d)),
+                    memory: () => t(Tr.tr("Memory"), Tr.tr("%1 free").arg(d), Tr.tr("Almost full. Most is used by %1").arg(d)),
+                    swap: () => t(Tr.tr("Swap"), Tr.tr("There or not needed"), Tr.tr("None: when the memory is full, programs are closed")),
+                    disk: () => t(Tr.tr("Room on the disk"), Tr.tr("%1 free").arg(d), Tr.tr("Only %1 free. Clean up").arg(d)),
+                    saving: () => t(Tr.tr("Power mode"), Tr.tr("Not limited"), Tr.tr("Power saver holds the computer back")),
+                    heat: () => t(Tr.tr("Heat"), d, Tr.tr("%1: it slows itself down. Clean the fans and let air in").arg(d)),
+                    health: () => t(Tr.tr("Health of the disks"), Tr.tr("Good"), Tr.tr("%1 reports faults. Make a backup now").arg(d)),
+                    trim: () => t(Tr.tr("Care of the SSD (TRIM)"), Tr.tr("Once a week"), Tr.tr("Off: the disk gets slower with time")),
+                    failed: () => t(Tr.tr("Services"), Tr.tr("All run"), Tr.tr("Stopped with an error: %1").arg(d))
                 }
             })[area];
         const make = words?.[s.id];
@@ -191,32 +190,32 @@ Scope {
 
     function didText(area: string, s: var): string {
         const words = ({
-                "sound.server": root.tr("Started the sound service again."),
-                "sound.plugged": root.tr("Now plays on %1.").arg(s.detail),
-                "sound.muted": root.tr("Switched mute off."),
-                "sound.quiet": root.tr("Set the volume to 40 %."),
-                "sound.programs": root.tr("Made the muted programs loud again."),
-                "sound.microphone": root.tr("Switched the microphone on."),
-                "network.service": root.tr("Started the network service again."),
-                "network.switched": root.tr("Switched the network on."),
-                "network.wifi": root.tr("Switched Wi-Fi on."),
-                "network.connected": root.tr("Connected again."),
-                "network.again": root.tr("Closed the connection and made it again."),
-                "network.names": root.tr("Emptied the list of names and asked again."),
-                "network.clock": root.tr("The clock sets itself now."),
-                "bluetooth.service": root.tr("Started the Bluetooth service."),
-                "bluetooth.power": root.tr("Switched Bluetooth on."),
-                "bluetooth.connected": root.tr("Connected %1.").arg(s.detail),
-                "printer.service": root.tr("Started the print service."),
-                "printer.paused": root.tr("The printer goes on printing."),
-                "printer.refuses": root.tr("The printer takes documents again."),
-                "screen.dark": root.tr("Set the brightness to 50 %."),
-                "updates.lock": root.tr("Removed the lock that was left behind."),
-                "updates.keys": root.tr("Set the keys of the packages up again."),
-                "slow.saving": root.tr("Switched the power mode to balanced."),
-                "slow.trim": root.tr("The SSD is looked after once a week now.")
+                "sound.server": Tr.tr("Started the sound service again."),
+                "sound.plugged": Tr.tr("Now plays on %1.").arg(s.detail),
+                "sound.muted": Tr.tr("Switched mute off."),
+                "sound.quiet": Tr.tr("Set the volume to 40 %."),
+                "sound.programs": Tr.tr("Made the muted programs loud again."),
+                "sound.microphone": Tr.tr("Switched the microphone on."),
+                "network.service": Tr.tr("Started the network service again."),
+                "network.switched": Tr.tr("Switched the network on."),
+                "network.wifi": Tr.tr("Switched Wi-Fi on."),
+                "network.connected": Tr.tr("Connected again."),
+                "network.again": Tr.tr("Closed the connection and made it again."),
+                "network.names": Tr.tr("Emptied the list of names and asked again."),
+                "network.clock": Tr.tr("The clock sets itself now."),
+                "bluetooth.service": Tr.tr("Started the Bluetooth service."),
+                "bluetooth.power": Tr.tr("Switched Bluetooth on."),
+                "bluetooth.connected": Tr.tr("Connected %1.").arg(s.detail),
+                "printer.service": Tr.tr("Started the print service."),
+                "printer.paused": Tr.tr("The printer goes on printing."),
+                "printer.refuses": Tr.tr("The printer takes documents again."),
+                "screen.dark": Tr.tr("Set the brightness to 50 %."),
+                "updates.lock": Tr.tr("Removed the lock that was left behind."),
+                "updates.keys": Tr.tr("Set the keys of the packages up again."),
+                "slow.saving": Tr.tr("Switched the power mode to balanced."),
+                "slow.trim": Tr.tr("The SSD is looked after once a week now.")
             })[`${area}.${s.did}`] ?? s.did;
-        return s.ok ? words : root.tr("%1: could not be repaired.").arg(root.steps.find(t => t.fix === s.did)?.title ?? s.did);
+        return s.ok ? words : Tr.tr("%1: could not be repaired.").arg(root.steps.find(t => t.fix === s.did)?.title ?? s.did);
     }
 
     // --- Cleaning by itself ---
@@ -233,19 +232,19 @@ Scope {
     property string cleanError: ""
 
     readonly property var cleanRules: [
-        { key: "thumbnails", title: root.tr("Small previews of pictures"), sub: root.tr("Not used for this long") },
-        { key: "caches", title: root.tr("Temporary files of programs"), sub: root.tr("Of programs not used for this long. Downloaded models stay") },
-        { key: "bin", title: root.tr("What is in the bin"), sub: root.tr("Gone for good after this long") },
-        { key: "downloads", title: root.tr("Files in Downloads"), sub: root.tr("Not touched for this long: they go to the bin") }
+        { key: "thumbnails", title: Tr.tr("Small previews of pictures"), sub: Tr.tr("Not used for this long") },
+        { key: "caches", title: Tr.tr("Temporary files of programs"), sub: Tr.tr("Of programs not used for this long. Downloaded models stay") },
+        { key: "bin", title: Tr.tr("What is in the bin"), sub: Tr.tr("Gone for good after this long") },
+        { key: "downloads", title: Tr.tr("Files in Downloads"), sub: Tr.tr("Not touched for this long: they go to the bin") }
     ]
-    readonly property var ages: [{ text: root.tr("Never"), value: 0 }, { text: root.tr("After 14 days"), value: 14 }, { text: root.tr("After 30 days"), value: 30 }, { text: root.tr("After 60 days"), value: 60 }, { text: root.tr("After 180 days"), value: 180 }]
-    readonly property var cleanTimes: [{ text: root.tr("Every week"), value: "week" }, { text: root.tr("Every month"), value: "month" }, { text: root.tr("When the disk is almost full"), value: "low" }]
+    readonly property var ages: [{ text: Tr.tr("Never"), value: 0 }, { text: Tr.tr("After 14 days"), value: 14 }, { text: Tr.tr("After 30 days"), value: 30 }, { text: Tr.tr("After 60 days"), value: 60 }, { text: Tr.tr("After 180 days"), value: 180 }]
+    readonly property var cleanTimes: [{ text: Tr.tr("Every week"), value: "week" }, { text: Tr.tr("Every month"), value: "month" }, { text: Tr.tr("When the disk is almost full"), value: "low" }]
     readonly property string cleanText: {
         const last = root.lastClean;
         if (!last.time)
-            return root.rules.on ? root.tr("On, not needed yet") : root.tr("Off");
-        const moved = last.moved > 0 ? ` ${root.tr("%1 went to the bin.").arg(root.size(last.moved))}` : "";
-        return root.tr("Last time %1: %2 freed.").arg(root.when(last.time)).arg(root.size(last.freed)) + moved;
+            return root.rules.on ? Tr.tr("On, not needed yet") : Tr.tr("Off");
+        const moved = last.moved > 0 ? ` ${Tr.tr("%1 went to the bin.").arg(root.size(last.moved))}` : "";
+        return Tr.tr("Last time %1: %2 freed.").arg(root.when(last.time)).arg(root.size(last.freed)) + moved;
     }
 
     function size(bytes: real): string {
@@ -271,7 +270,7 @@ Scope {
     function cleanDo(args: var): void {
         root.cleanError = "";
         cleaner.call(args, said => {
-            root.cleanError = said.ok ? (said.errors ?? []).length > 0 ? root.tr("Could not be removed: %1").arg(said.errors.join(", ")) : "" : root.explain(said.error);
+            root.cleanError = said.ok ? (said.errors ?? []).length > 0 ? Tr.tr("Could not be removed: %1").arg(said.errors.join(", ")) : "" : root.explain(said.error);
             root.loadClean();
             if (args[0] === "run")
                 root.storage?.look();
@@ -319,68 +318,68 @@ Scope {
     readonly property string level: !root.target ? "off" : root.running ? "running" : root.last.error || root.backup.late || root.tested.error ? "bad" : root.last.time ? "good" : "new"
     readonly property string sentence: {
         if (root.ready && !root.backup.tool)
-            return root.tr("Backups need the package restic, which is not installed.");
+            return Tr.tr("Backups need the package restic, which is not installed.");
         switch (root.level) {
         case "off":
-            return root.tr("There is no backup. If the disk fails, your files are gone.");
+            return Tr.tr("There is no backup. If the disk fails, your files are gone.");
         case "running":
-            return root.progress.part > 0 ? root.tr("Copying: %1 %, %2 files").arg(Math.floor(root.progress.part * 100)).arg(root.progress.files ?? 0) : root.tr("Looking for what is new...");
+            return root.progress.part > 0 ? Tr.tr("Copying: %1 %, %2 files").arg(Math.floor(root.progress.part * 100)).arg(root.progress.files ?? 0) : Tr.tr("Looking for what is new...");
         case "bad":
-            return root.last.error ? root.explain(root.last.error) : root.tested.error ? root.tr("The backup could not be read back: %1").arg(root.explain(root.tested.error)) : root.tr("There was no backup for a while.");
+            return root.last.error ? root.explain(root.last.error) : root.tested.error ? Tr.tr("The backup could not be read back: %1").arg(root.explain(root.tested.error)) : Tr.tr("There was no backup for a while.");
         case "new":
-            return root.tr("Ready. Nothing is copied yet.");
+            return Tr.tr("Ready. Nothing is copied yet.");
         }
-        return root.tr("Your files are safe: last copy %1.").arg(root.when(root.last.time));
+        return Tr.tr("Your files are safe: last copy %1.").arg(root.when(root.last.time));
     }
     readonly property string where: {
         const t = root.target;
         if (!t)
             return "";
-        return t.kind === "disk" ? t.name || root.tr("Disk") : t.kind === "folder" ? t.path : t.kind === "server" ? `${t.user ? t.user + "@" : ""}${t.host}` : `${t.host}/${t.share}`;
+        return t.kind === "disk" ? t.name || Tr.tr("Disk") : t.kind === "folder" ? t.path : t.kind === "server" ? `${t.user ? t.user + "@" : ""}${t.host}` : `${t.host}/${t.share}`;
     }
-    readonly property string lastText: root.last.time ? [root.when(root.last.time), root.tr("%1 files, %2").arg(root.last.files).arg(root.size(root.last.size)), root.tr("%1 new").arg(root.size(root.last.added)), root.last.skipped > 0 ? root.tr("%1 could not be read").arg(root.last.skipped) : ""].filter(Boolean).join(" · ") : root.tr("Never")
-    readonly property string testText: root.testing ? root.tr("Reading back...") : root.tested.time ? root.tested.good ? root.tr("%1: a part and one whole file were read back and are right").arg(root.when(root.tested.time)) : root.explain(root.tested.error) : root.tr("Not tried yet. It happens by itself once a month")
+    readonly property string lastText: root.last.time ? [root.when(root.last.time), Tr.tr("%1 files, %2").arg(root.last.files).arg(root.size(root.last.size)), Tr.tr("%1 new").arg(root.size(root.last.added)), root.last.skipped > 0 ? Tr.tr("%1 could not be read").arg(root.last.skipped) : ""].filter(Boolean).join(" · ") : Tr.tr("Never")
+    readonly property string testText: root.testing ? Tr.tr("Reading back...") : root.tested.time ? root.tested.good ? Tr.tr("%1: a part and one whole file were read back and are right").arg(root.when(root.tested.time)) : root.explain(root.tested.error) : Tr.tr("Not tried yet. It happens by itself once a month")
 
-    readonly property var times: [{ text: root.tr("Every hour"), value: "hour" }, { text: root.tr("Every day"), value: "day" }, { text: root.tr("Every week"), value: "week" }]
-    readonly property var keeps: [{ text: root.tr("One month"), value: "month" }, { text: root.tr("One year"), value: "year" }, { text: root.tr("Three years"), value: "years" }, { text: root.tr("Everything"), value: "all" }]
+    readonly property var times: [{ text: Tr.tr("Every hour"), value: "hour" }, { text: Tr.tr("Every day"), value: "day" }, { text: Tr.tr("Every week"), value: "week" }]
+    readonly property var keeps: [{ text: Tr.tr("One month"), value: "month" }, { text: Tr.tr("One year"), value: "year" }, { text: Tr.tr("Three years"), value: "years" }, { text: Tr.tr("Everything"), value: "all" }]
     readonly property var kinds: [
-        { value: "disk", icon: "hard_drive", text: root.tr("Another disk"), sub: root.tr("A USB disk or a second one in the computer") },
-        { value: "folder", icon: "folder", text: root.tr("Folder"), sub: root.tr("Any folder, also one of the network that is open") },
-        { value: "share", icon: "lan", text: root.tr("Shared folder"), sub: root.tr("Of a NAS or a Windows computer (SMB)") },
-        { value: "server", icon: "dns", text: root.tr("Server"), sub: root.tr("By SSH, with the key of this computer") }
+        { value: "disk", icon: "hard_drive", text: Tr.tr("Another disk"), sub: Tr.tr("A USB disk or a second one in the computer") },
+        { value: "folder", icon: "folder", text: Tr.tr("Folder"), sub: Tr.tr("Any folder, also one of the network that is open") },
+        { value: "share", icon: "lan", text: Tr.tr("Shared folder"), sub: Tr.tr("Of a NAS or a Windows computer (SMB)") },
+        { value: "server", icon: "dns", text: Tr.tr("Server"), sub: Tr.tr("By SSH, with the key of this computer") }
     ]
     readonly property var skips: [
-        { key: "games", title: root.tr("Games"), sub: root.tr("Steam, Lutris, the folder Games: they can be downloaded again") },
-        { key: "machines", title: root.tr("Virtual machines and disk images"), sub: root.tr("Large, and new each time they run") },
-        { key: "code", title: root.tr("What developer tools build"), sub: root.tr("node_modules, .venv and the like") },
-        { key: "downloads", title: root.tr("Downloads"), sub: "" }
+        { key: "games", title: Tr.tr("Games"), sub: Tr.tr("Steam, Lutris, the folder Games: they can be downloaded again") },
+        { key: "machines", title: Tr.tr("Virtual machines and disk images"), sub: Tr.tr("Large, and new each time they run") },
+        { key: "code", title: Tr.tr("What developer tools build"), sub: Tr.tr("node_modules, .venv and the like") },
+        { key: "downloads", title: Tr.tr("Downloads"), sub: "" }
     ].map(s => Object.assign(s, { on: (root.plan.skip ?? []).includes(s.key) }))
-    readonly property string passwordNote: root.tr("Everything is encrypted with it. Write it down on paper: without it nobody can read the copies, not even you, and a new computer asks for it.")
+    readonly property string passwordNote: Tr.tr("Everything is encrypted with it. Write it down on paper: without it nobody can read the copies, not even you, and a new computer asks for it.")
 
     // A word of backup.py, or the text of a program
     function explain(word: string): string {
         return ({
-                restic: root.tr("Backups need the package restic, which is not installed."),
-                rclone: root.tr("Shared folders need the package rclone, which is not installed."),
-                none: root.tr("Choose a place first."),
-                away: root.tr("The backup place is not there. Plug the disk in or open the folder; it goes on by itself."),
-                gone: root.tr("There is no backup at that place any more."),
-                reach: root.tr("The other computer does not answer."),
-                ssh: root.tr("The server does not know this computer. Once, in a terminal: ssh-copy-id USER@SERVER"),
-                hostkey: root.tr("The server is not the one it was before. If that is right, remove its old key with ssh-keygen -R SERVER"),
-                password: root.tr("That is not the password of this backup."),
-                secret: root.tr("The password is not known here any more. Set the place up again with it."),
-                short: root.tr("At least 8 characters."),
-                address: root.tr("This address is not right."),
-                write: root.tr("Nothing can be written there."),
-                full: root.tr("The backup place is full."),
-                locked: root.tr("Another backup is running there."),
-                busy: root.tr("It is already running."),
-                folders: root.tr("None of the chosen folders is there."),
-                unreadable: root.tr("A file could not be read back."),
-                different: root.tr("A file that was read back is not the same."),
-                notthere: root.tr("It is not in this copy."),
-                newer: root.tr("The settings were written by a newer version."),
+                restic: Tr.tr("Backups need the package restic, which is not installed."),
+                rclone: Tr.tr("Shared folders need the package rclone, which is not installed."),
+                none: Tr.tr("Choose a place first."),
+                away: Tr.tr("The backup place is not there. Plug the disk in or open the folder; it goes on by itself."),
+                gone: Tr.tr("There is no backup at that place any more."),
+                reach: Tr.tr("The other computer does not answer."),
+                ssh: Tr.tr("The server does not know this computer. Once, in a terminal: ssh-copy-id USER@SERVER"),
+                hostkey: Tr.tr("The server is not the one it was before. If that is right, remove its old key with ssh-keygen -R SERVER"),
+                password: Tr.tr("That is not the password of this backup."),
+                secret: Tr.tr("The password is not known here any more. Set the place up again with it."),
+                short: Tr.tr("At least 8 characters."),
+                address: Tr.tr("This address is not right."),
+                write: Tr.tr("Nothing can be written there."),
+                full: Tr.tr("The backup place is full."),
+                locked: Tr.tr("Another backup is running there."),
+                busy: Tr.tr("It is already running."),
+                folders: Tr.tr("None of the chosen folders is there."),
+                unreadable: Tr.tr("A file could not be read back."),
+                different: Tr.tr("A file that was read back is not the same."),
+                notthere: Tr.tr("It is not in this copy."),
+                newer: Tr.tr("The settings were written by a newer version."),
                 stopped: ""
             })[word] ?? word;
     }
@@ -390,7 +389,7 @@ Scope {
         const today = new Date();
         const days = Math.round((new Date(today.getFullYear(), today.getMonth(), today.getDate()) - new Date(then.getFullYear(), then.getMonth(), then.getDate())) / 86400000);
         const time = Qt.formatTime(then, "hh:mm");
-        return days === 0 ? root.tr("today, %1").arg(time) : days === 1 ? root.tr("yesterday, %1").arg(time) : root.date(then);
+        return days === 0 ? Tr.tr("today, %1").arg(time) : days === 1 ? Tr.tr("yesterday, %1").arg(time) : root.date(then);
     }
 
     function loadBackup(): void {
@@ -418,7 +417,7 @@ Scope {
     }
 
     readonly property bool wholeHome: (root.plan.folders ?? []).includes(root.backup.home)
-    readonly property var kindNames: ({ documents: root.tr("Documents"), pictures: root.tr("Pictures"), music: root.tr("Music"), videos: root.tr("Videos"), downloads: root.tr("Downloads"), desktop: root.tr("Desktop") })
+    readonly property var kindNames: ({ documents: Tr.tr("Documents"), pictures: Tr.tr("Pictures"), music: Tr.tr("Music"), videos: Tr.tr("Videos"), downloads: Tr.tr("Downloads"), desktop: Tr.tr("Desktop") })
     // One by one, when it is not the whole home folder: [{ path, title, on }]
     readonly property var folders: {
         const known = root.backup.folders ?? {};

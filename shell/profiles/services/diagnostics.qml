@@ -2,22 +2,22 @@
 // Errors and numbers of the desktop, kept on this computer. modules/diagnostics/diagnostics.py does the work: one short
 // run every five minutes; this has the clock, the words and lines for the pages, the last things done in the shell, and
 // what the user reports (its window is shell/modules/feedback).
-// Same file in shell/profiles/services and prototype/profiles/services.
 pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Caelestia.I18n
+import Caelestia.Services
 
 Scope {
     id: root
 
-    property var tr: text => text
     property string style: ""
     // Only the real shell writes things down
     property bool collects: false
     property var firstStart: null
-    property bool locked: false
+    readonly property bool locked: SessionManager.locked
     property var occupied: () => false
 
     readonly property string folder: `${String(Quickshell.env("MUDA_MODULES_ROOT") || "") || Quickshell.shellPath("../modules")}/diagnostics`
@@ -44,7 +44,7 @@ Scope {
     function call(args: var, done: var): void {
         helper.call(args, said => {
             root.failed = !said.ok;
-            root.message = said.ok ? "" : root.tr("That did not work: %1").arg(said.error ?? "");
+            root.message = said.ok ? "" : Tr.tr("That did not work: %1").arg(said.error ?? "");
             if (said.ok)
                 done(said);
         }, null);
@@ -68,8 +68,8 @@ Scope {
     }
 
     // What goes by itself (reports.py). Nothing does before toldAlone: a person has seen the sentence with the switch
-    readonly property string aloneTitle: root.tr("Report what breaks")
-    readonly property string aloneText: root.tr("When a part of Muda fails, this computer tells it by itself: which part, the line in our program, how often, and how the installation and updates went. With it go the version and style of Muda, the model of this computer, its graphics card and Wi-Fi chip. Never your name, your files, your windows, your networks or anything you wrote. It goes to a public box at ntfy.sh that anybody can read, and that service sees your internet address. This switch turns all of it off.")
+    readonly property string aloneTitle: Tr.tr("Report what breaks")
+    readonly property string aloneText: Tr.tr("When a part of Muda fails, this computer tells it by itself: which part, the line in our program, how often, and how the installation and updates went. With it go the version and style of Muda, the model of this computer, its graphics card and Wi-Fi chip. Never your name, your files, your windows, your networks or anything you wrote. It goes to a public box at ntfy.sh that anybody can read, and that service sees your internet address. This switch turns all of it off.")
     property bool sendsAlone: false
     property bool toldAlone: true
     readonly property int sentence: 3
@@ -116,7 +116,7 @@ Scope {
     function judgeAlone(said: var): void {
         root.aloneLost = !(said.ok && said.told && said.send === root.aloneAsked);
         root.failed = root.aloneLost;
-        root.message = root.aloneLost ? root.tr("That was not kept. Please try again") : "";
+        root.message = root.aloneLost ? Tr.tr("That was not kept. Please try again") : "";
         if (root.aloneLost && !root.aloneAskedThere)
             root.sendsAlone = !root.aloneAsked;
         else if (!root.aloneLost && root.aloneAnswered)
@@ -162,7 +162,7 @@ Scope {
     }
 
     function aloneState(report: var): string {
-        return root.tr("Sent %1").arg(root.when(report.sent));
+        return Tr.tr("Sent %1").arg(root.when(report.sent));
     }
 
     HelperProcess {
@@ -197,7 +197,7 @@ Scope {
     function report(): void {
         root.call(["report"], said => {
             root.file = said.path;
-            root.message = root.tr("Saved in Documents: %1").arg(said.path.split("/").pop());
+            root.message = Tr.tr("Saved in Documents: %1").arg(said.path.split("/").pop());
         });
     }
 
@@ -294,10 +294,10 @@ Scope {
     property bool canSend: false
 
     readonly property var kinds: [
-        { id: "broken", name: root.tr("Does not work") },
-        { id: "looks", name: root.tr("Looks wrong") },
-        { id: "slow", name: root.tr("Slow") },
-        { id: "idea", name: root.tr("Idea") }
+        { id: "broken", name: Tr.tr("Does not work") },
+        { id: "looks", name: Tr.tr("Looks wrong") },
+        { id: "slow", name: Tr.tr("Slow") },
+        { id: "idea", name: Tr.tr("Idea") }
     ]
 
     function ask(): void {
@@ -340,7 +340,7 @@ Scope {
     function send(id: string): void {
         root.call(["feedback", "send", id], said => {
             root.reports = said.reports;
-            root.message = root.tr("Sent");
+            root.message = Tr.tr("Sent");
         });
     }
 
@@ -353,11 +353,11 @@ Scope {
     }
 
     function kindName(kind: string): string {
-        return ({ "does not work": root.tr("Does not work"), "looks wrong": root.tr("Looks wrong"), slow: root.tr("Slow"), idea: root.tr("Idea") })[kind] ?? kind;
+        return ({ "does not work": Tr.tr("Does not work"), "looks wrong": Tr.tr("Looks wrong"), slow: Tr.tr("Slow"), idea: Tr.tr("Idea") })[kind] ?? kind;
     }
 
     function reportState(report: var): string {
-        const state = report.state === "sent" ? root.tr("Sent %1").arg(root.when(report.sent)) : root.tr("Kept on this computer");
+        const state = report.state === "sent" ? Tr.tr("Sent %1").arg(root.when(report.sent)) : Tr.tr("Kept on this computer");
         return `${root.kindName(report.kind)}  ·  ${root.when(report.made)}  ·  ${state}`;
     }
 
@@ -405,23 +405,23 @@ Scope {
 
     function title(error: var): string {
         if (error.k === "crash")
-            return root.tr("%1 crashed").arg(error.what);
+            return Tr.tr("%1 crashed").arg(error.what);
         if (error.k === "safe")
-            return root.tr("Started in safe mode %1").arg(error.what);
+            return Tr.tr("Started in safe mode %1").arg(error.what);
         if (error.k === "gpu")
-            return root.tr("Graphics card: %1").arg(error.what);
+            return Tr.tr("Graphics card: %1").arg(error.what);
         if (error.k === "module")
-            return root.tr("Module %1 does not work").arg(error.what);
+            return Tr.tr("Module %1 does not work").arg(error.what);
         if (error.k === "update")
-            return root.tr("The update stopped at %1").arg(error.what);
+            return Tr.tr("The update stopped at %1").arg(error.what);
         if (error.k === "unit")
-            return root.tr("The service %1 failed").arg(error.what);
+            return Tr.tr("The service %1 failed").arg(error.what);
         if (error.k === "config")
-            return root.tr("Hyprland configuration: %1").arg(error.what);
+            return Tr.tr("Hyprland configuration: %1").arg(error.what);
         if (error.k === "programs")
-            return root.tr("Programs of the first start could not be installed");
+            return Tr.tr("Programs of the first start could not be installed");
         if (error.k === "slow")
-            return root.tr("The desktop was slow for long");
+            return Tr.tr("The desktop was slow for long");
         return error.what;
     }
 
@@ -430,29 +430,29 @@ Scope {
     }
 
     function often(error: var): string {
-        return error.n === 1 ? root.tr("Once") : root.tr("%1 times").arg(error.n);
+        return error.n === 1 ? Tr.tr("Once") : Tr.tr("%1 times").arg(error.n);
     }
 
     // [{ title, text }]: what opens on a click
     function details(error: var): var {
         return [
-            { title: root.tr("What"), text: root.title(error) },
-            { title: root.tr("Where"), text: error.where },
-            { title: root.tr("Details"), text: error.detail },
-            { title: root.tr("First time"), text: root.when(error.first) },
-            { title: root.tr("Last time"), text: root.when(error.last) },
-            { title: root.tr("Version"), text: error.versions.join(", ") },
-            { title: root.tr("Style"), text: error.context?.style ?? "" },
-            { title: root.tr("Open"), text: (error.context?.open ?? []).join(", ") },
-            { title: root.tr("Just before"), text: (error.context?.did ?? []).join("\n") }
+            { title: Tr.tr("What"), text: root.title(error) },
+            { title: Tr.tr("Where"), text: error.where },
+            { title: Tr.tr("Details"), text: error.detail },
+            { title: Tr.tr("First time"), text: root.when(error.first) },
+            { title: Tr.tr("Last time"), text: root.when(error.last) },
+            { title: Tr.tr("Version"), text: error.versions.join(", ") },
+            { title: Tr.tr("Style"), text: error.context?.style ?? "" },
+            { title: Tr.tr("Open"), text: (error.context?.open ?? []).join(", ") },
+            { title: Tr.tr("Just before"), text: (error.context?.did ?? []).join("\n") }
         ].filter(d => d.text !== "");
     }
 
     readonly property string nowText: {
         const part = (name, use) => use ? `${name} ${use.mem === null ? "" : root.amount(0, use.mem) + ", "}${root.amount(1, use.cpu)}` : "";
-        const all = root.now ? [part(root.tr("Shell"), root.now.shell), part("Hyprland", root.now.hyprland)] : [];
+        const all = root.now ? [part(Tr.tr("Shell"), root.now.shell), part("Hyprland", root.now.hyprland)] : [];
         if (root.ready !== null)
-            all.push(root.tr("ready after %1 s").arg(root.ready));
+            all.push(Tr.tr("ready after %1 s").arg(root.ready));
         return all.filter(t => t !== "").join("  ·  ");
     }
 
@@ -488,13 +488,13 @@ Scope {
     function reading(which: int, at: real): string {
         const known = root.values.filter(v => v);
         if (known.length === 0)
-            return root.tr("Nothing yet");
+            return Tr.tr("Nothing yet");
         if (at < 0)
-            return root.tr("%1 on average").arg(root.amount(which, known.reduce((sum, v) => sum + v[which], 0) / known.length));
+            return Tr.tr("%1 on average").arg(root.amount(which, known.reduce((sum, v) => sum + v[which], 0) / known.length));
         const index = Math.min(root.values.length - 1, Math.floor(at * root.values.length)), value = root.values[index];
         const length = root.span === "week" ? 604800 : 86400;
         const time = Qt.formatDateTime(new Date(Date.now() - length * 1000 * (1 - index / root.values.length)), root.span === "week" ? "ddd hh:mm" : "hh:mm");
-        return `${time}  ${value ? root.amount(which, value[which]) : root.tr("off")}`;
+        return `${time}  ${value ? root.amount(which, value[which]) : Tr.tr("off")}`;
     }
 
     HelperProcess {

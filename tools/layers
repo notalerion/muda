@@ -66,7 +66,6 @@ NEEDS = {}
 COMPARES = {
     "shell/profiles/ProfileHost.qml": (2, "one right, `default` is the base; one to do: the grey of `nothing` belongs into its profile file"),
     "shell/profiles/ProfileManager.qml": (3, BASE),
-    "prototype/profiles/ProfileManager.qml": (2, BASE),
     "shell/modules/nexus/pages/styles/StylesBridge.qml": (2, "right: `default` stands first in the list of styles"),
     "shell/profiles/services/accent.qml": (1, BASE),
     "shell/profiles/services/setups.qml": (1, BASE),
@@ -168,7 +167,7 @@ def crossings(files, hit, allowed, what):
 
 def main():
     drawn = [f for f in tracked(SLOTS, STYLES) if f.endswith((".qml", ".js")) and style_and_part(f)]
-    shared = [f for f in tracked("shell", "modules", "plugins", "prototype/profiles/ProfileManager.qml")
+    shared = [f for f in tracked("shell", "modules", "plugins")
               if f.endswith((".qml", ".js", ".py", ".cpp", ".rs")) and "/test" not in f]
     said = [
         *crossings(drawn, lambda f, line: WORK.search(line), WORKS, "a style starts a program or touches a file"),

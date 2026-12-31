@@ -37,7 +37,7 @@ Menu {
             property: "sourceEdgeMargin"
             from: root.margins
             to: -root.implicitHeight
-            duration: Motion.move
+            duration: Motion.menuOut
             easing.type: Easing.BezierSpline
             easing.bezierCurve: Motion.exit
         }

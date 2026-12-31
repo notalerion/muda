@@ -1,17 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The installed fonts for the settings pages: read when a page asks (load()).
-// Same file in shell/profiles/services and prototype/profiles/services.
 pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
+import Caelestia.I18n
+import qs.services
 
 Scope {
     id: root
 
-    property var tr: text => text
     // Shows a dialog to choose a file: picker(title, patterns, path => ...); null when there is none
-    property var picker: null
 
     // [{ family, faces, own, file }]
     property var list: []
@@ -45,20 +44,20 @@ Scope {
         root.error = "";
         root.message = "";
         helper.call(["install", ...paths.map(p => decodeURIComponent(String(p).replace(/^file:\/\//, "")))], said => {
-            root.message = said.added?.length > 0 ? root.tr("Installed: %1").arg(said.added.join(", ")) : "";
-            root.error = said.ok ? "" : said.error === "bad" ? root.tr("Not a font: %1").arg(said.names.join(", ")) : said.error;
+            root.message = said.added?.length > 0 ? Tr.tr("Installed: %1").arg(said.added.join(", ")) : "";
+            root.error = said.ok ? "" : said.error === "bad" ? Tr.tr("Not a font: %1").arg(said.names.join(", ")) : said.error;
             root.load();
         }, null);
     }
 
     function choose(): void {
-        root.picker?.(root.tr("Select a font"), ["*.ttf", "*.otf", "*.ttc", "*.otc"], path => root.install([path]));
+        NetworkSignIn.pick(Tr.tr("Select a font"), ["*.ttf", "*.otf", "*.ttc", "*.otc"], path => root.install([path]));
     }
 
     function remove(family: string, done: var): void {
         root.error = "";
         helper.call(["remove", family], said => {
-            root.error = said.ok ? "" : said.error === "system" ? root.tr("This font belongs to the system.") : said.error;
+            root.error = said.ok ? "" : said.error === "system" ? Tr.tr("This font belongs to the system.") : said.error;
             root.load();
             done?.(said.ok);
         }, null);

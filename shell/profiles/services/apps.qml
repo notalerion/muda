@@ -7,13 +7,13 @@ import Caelestia.Config
 import qs.modules.launcher.services
 import qs.services
 import qs.utils
+import Caelestia.I18n
 
 Scope {
     id: root
 
     property bool active: false
     property var sessionHost: null
-    property var tr: text => text
     readonly property var firstBarRoles: ["web-browser", "files", "store"]
     property var pinnedBar: root.active ? root.firstBarRoles.map(root.installedForRole).filter(id => id !== "") : []
     property int identityRevision: 0
@@ -617,12 +617,12 @@ Scope {
         const favourite = favourites.includes(id);
         const inBar = pinnedBar.includes(id);
         return [
-            { id: "open", text: root.tr("Open"), leaves: true, run: () => root.launch(id) },
+            { id: "open", text: Tr.tr("Open"), leaves: true, run: () => root.launch(id) },
             ...actions(id).map(a => ({ id: "action", text: a.name, icon: a.icon, leaves: true, run: a.run })),
-            { id: "favourite", text: favourite ? root.tr("Unpin") : root.tr("Pin to the top"), on: favourite, run: () => root.toggleFavourite(id) },
-            { id: "bar", text: inBar ? root.tr("Unpin from taskbar") : root.tr("Pin to taskbar"), on: inBar, run: () => root.toggleBarPin(id) },
-            { id: "properties", text: root.tr("Properties"), leaves: true, run: () => root.showProperties(id) },
-            { id: "uninstall", text: root.tr("Uninstall"), leaves: true, run: () => root.uninstall(id) }
+            { id: "favourite", text: favourite ? Tr.tr("Unpin") : Tr.tr("Pin to the top"), on: favourite, run: () => root.toggleFavourite(id) },
+            { id: "bar", text: inBar ? Tr.tr("Unpin from taskbar") : Tr.tr("Pin to taskbar"), on: inBar, run: () => root.toggleBarPin(id) },
+            { id: "properties", text: Tr.tr("Properties"), leaves: true, run: () => root.showProperties(id) },
+            { id: "uninstall", text: Tr.tr("Uninstall"), leaves: true, run: () => root.uninstall(id) }
         ].filter(e => {
             if (["favourite", "bar"].includes(e.id))
                 return places.includes(e.id);

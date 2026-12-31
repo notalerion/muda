@@ -19,7 +19,6 @@ Singleton {
     property list<var> hourlyForecast
 
     property bool ipApiRequestPending: false
-    property double ipApiBlockedUntil: 0
     property bool citiesLoaded: false
     property string pendingCoords
     // Somebody shows the weather, and when it was last read
@@ -64,12 +63,11 @@ Singleton {
             } else {
                 fetchCoordsFromCity(configLocation);
             }
-        } else if ((!loc || timer.elapsed() > 900) && !ipApiRequestPending && Date.now() >= ipApiBlockedUntil) {
+        } else if ((!loc || timer.elapsed() > 900) && !ipApiRequestPending) {
             ipApiRequestPending = true;
 
-            Requests.get("http://ip-api.com/json?fields=status,message,city,lat,lon", (text, metadata) => {
+            Requests.get("http://ip-api.com/json?fields=status,message,city,lat,lon", text => {
                 ipApiRequestPending = false;
-                recordIpApiRateLimit(metadata);
 
                 // Protect against stale responses overwriting the manually-set location,
                 // in case the config was updated while this request was in-flight.
@@ -95,34 +93,12 @@ Singleton {
                 city = fixCityName(response.city ?? "");
                 timer.restart();
                 loc = `${lat},${lon}`;
-            }, (error, metadata) => {
+            }, error => {
                 ipApiRequestPending = false;
                 failed = true;
-
-                if (!recordIpApiRateLimit(metadata))
-                    console.warn(lc, `ip-api request failed: ${error}`);
+                console.warn(lc, `ip-api request failed: ${error}`);
             });
         }
-    }
-
-    function recordIpApiRateLimit(metadata: var): bool {
-        const remainingHeader = metadata?.headers?.["x-rl"];
-        const exhausted = remainingHeader !== undefined && Number(remainingHeader) === 0;
-
-        if (metadata?.statusCode !== 429 && !exhausted)
-            return false;
-
-        const ttlHeader = metadata?.headers?.["x-ttl"];
-        const ttl = Number(ttlHeader);
-
-        const delaySeconds = Number.isFinite(ttl) ? Math.max(1, Math.ceil(ttl) + 1) : 61;
-
-        const delayMs = delaySeconds * 1000;
-        ipApiBlockedUntil = Date.now() + delayMs;
-        ipApiRetryTimer.interval = delayMs;
-        ipApiRetryTimer.restart();
-
-        return true;
     }
 
     function fixCityName(cityName: string): string {
@@ -176,7 +152,9 @@ Singleton {
 
     function cacheCity(coords: string, cityName: string): void {
         cachedCities.set(coords, cityName);
-        citiesSaveTimer.restart();
+        const data = {};
+        cachedCities.forEach((name, at) => data[at] = name);
+        citiesStorage.setText(JSON.stringify(data));
     }
 
     function fetchCityFromCoords(coords: string): void {
@@ -363,58 +341,17 @@ Singleton {
     }
 
     Timer {
-        interval: 3600000 // 1 hour
-        running: true
+        interval: 3600000
+        running: root.asked
         repeat: true
         onTriggered: root.refresh()
     }
 
-    // The network came later than the desktop, or the computer slept
-    Connections {
-        function onIsConnectedChanged(): void {
-            if (Nmcli.isConnected && root.asked && Date.now() - root.readAt > 3600000)
-                connected.restart();
-        }
+    readonly property bool online: Nmcli.isConnected && ["full", "unknown"].includes(Nmcli.connectivity)
 
-        target: Nmcli
-    }
-
-    Timer {
-        id: connected
-
-        interval: 3000
-        onTriggered: root.refresh()
-    }
-
-    Timer {
-        id: ipApiRetryTimer
-
-        repeat: false
-
-        onTriggered: {
-            const remaining = root.ipApiBlockedUntil - Date.now();
-
-            if (remaining > 0) {
-                interval = Math.ceil(remaining);
-                restart();
-            } else {
-                root.reload();
-            }
-        }
-    }
-
-    Timer {
-        id: citiesSaveTimer
-
-        interval: 1000
-        onTriggered: {
-            if (!root.citiesLoaded)
-                return;
-
-            const data = {};
-            root.cachedCities.forEach((cityName, coords) => data[coords] = cityName);
-            citiesStorage.setText(JSON.stringify(data));
-        }
+    onOnlineChanged: {
+        if (online && asked && Date.now() - readAt > 3600000)
+            refresh();
     }
 
     ElapsedTimer {

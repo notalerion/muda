@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Special keys: which keys the keyboards have, what each one does, "press the key", and a layout for one
 // keyboard alone. modules/device-keys does the work; without that folder there is nothing to show.
-// Same file in shell/profiles/services and prototype/profiles/services.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -9,11 +8,11 @@ import Quickshell
 import qs.utils
 import Quickshell.Hyprland
 import Quickshell.Io
+import Caelestia.I18n
 
 Scope {
     id: root
 
-    property var tr: text => text
     // Set by Services
     property var inputs: null
     property var network: null
@@ -40,12 +39,12 @@ Scope {
     readonly property var groups: [...new Set(root.actions.map(a => a.group))]
     // Kinds of jobs, for a list to choose from
     readonly property var kinds: [
-        { id: "action", name: root.tr("Something of this desktop") },
-        { id: "program", name: root.tr("Open a program") },
-        { id: "keys", name: root.tr("Press a shortcut") },
-        { id: "text", name: root.tr("Write a text") },
-        { id: "macro", name: root.tr("Several things in a row") },
-        { id: "nothing", name: root.tr("Nothing") }
+        { id: "action", name: Tr.tr("Something of this desktop") },
+        { id: "program", name: Tr.tr("Open a program") },
+        { id: "keys", name: Tr.tr("Press a shortcut") },
+        { id: "text", name: Tr.tr("Write a text") },
+        { id: "macro", name: Tr.tr("Several things in a row") },
+        { id: "nothing", name: Tr.tr("Nothing") }
     ]
 
     function refresh(): void {
@@ -53,7 +52,7 @@ Scope {
     }
 
     function boardName(id: string): string {
-        return id === "all" ? root.tr("Every keyboard") : root.boards.find(b => b.id === id)?.name ?? id.replace(/^name:/, "");
+        return id === "all" ? Tr.tr("Every keyboard") : root.boards.find(b => b.id === id)?.name ?? id.replace(/^name:/, "");
     }
 
     // The keys of one keyboard; "all": those that do the same on every keyboard
@@ -65,7 +64,7 @@ Scope {
     function sections(board: string): var {
         const out = [];
         for (const k of root.of(board)) {
-            const title = k.own ? root.tr("Added by you") : k.driver || (k.board === "all" ? root.tr("Usual keys") : root.boardName(k.board));
+            const title = k.own ? Tr.tr("Added by you") : k.driver || (k.board === "all" ? Tr.tr("Usual keys") : root.boardName(k.board));
             const group = out.find(g => g.title === title);
             if (group)
                 group.keys.push(k);
@@ -76,40 +75,40 @@ Scope {
     }
 
     // For a choice: every keyboard, and each one
-    readonly property var places: [{ text: root.tr("Every keyboard"), value: "all" }, ...root.boards.map(b => ({ text: b.name, value: b.id }))]
+    readonly property var places: [{ text: Tr.tr("Every keyboard"), value: "all" }, ...root.boards.map(b => ({ text: b.name, value: b.id }))]
 
     // In words
     function describe(job: var): string {
         if (!job)
-            return root.tr("The program in front decides");
+            return Tr.tr("The program in front decides");
         switch (job.do) {
         case "action":
             return root.actions.find(a => a.id === job.id)?.name ?? job.id;
         case "program":
-            return root.tr("Open %1").arg(job.name || job.app);
+            return Tr.tr("Open %1").arg(job.name || job.app);
         case "keys":
-            return root.tr("Press %1").arg(job.keys);
+            return Tr.tr("Press %1").arg(job.keys);
         case "text":
-            return root.tr("Write “%1”").arg(job.text.length > 40 ? `${job.text.slice(0, 40)}…` : job.text);
+            return Tr.tr("Write “%1”").arg(job.text.length > 40 ? `${job.text.slice(0, 40)}…` : job.text);
         case "macro":
             return job.steps.map(s => root.describe(s)).join(", ");
         case "wait":
-            return root.tr("wait %1 ms").arg(job.ms);
+            return Tr.tr("wait %1 ms").arg(job.ms);
         }
-        return root.tr("Nothing");
+        return Tr.tr("Nothing");
     }
 
     // What the user has to know about a key; "" if there is nothing
     function note(key: var): string {
         if (key.by === "kernel")
-            return root.tr("The computer does this by itself, it cannot be changed");
+            return Tr.tr("The computer does this by itself, it cannot be changed");
         const notes = [];
         if (key.event)
-            notes.push(root.tr("New kernels do this by themselves and ignore a choice here"));
+            notes.push(Tr.tr("New kernels do this by themselves and ignore a choice here"));
         if (key.instead)
-            notes.push(root.tr("Instead of: %1").arg(root.describe({ do: "action", id: key.instead })));
+            notes.push(Tr.tr("Instead of: %1").arg(root.describe({ do: "action", id: key.instead })));
         if (key.twin)
-            notes.push(root.tr("A shortcut of the desktop is on this key too"));
+            notes.push(Tr.tr("A shortcut of the desktop is on this key too"));
         return notes.join(". ");
     }
 
@@ -147,10 +146,10 @@ Scope {
     }
 
     function take(answer: var): void {
-        root.error = answer.ok ? "" : root.tr(answer.error ?? "That did not work");
+        root.error = answer.ok ? "" : Tr.tr(answer.error ?? "That did not work");
         if (!answer.ok)
             return;
-        root.keys = answer.keys.map(k => Object.assign(k, { name: root.tr(k.name) }));
+        root.keys = answer.keys.map(k => Object.assign(k, { name: Tr.tr(k.name) }));
         root.boards = answer.boards;
         root.presets = answer.presets;
         root.ownLayouts = answer.layouts;
@@ -301,7 +300,7 @@ Scope {
         interval: 150
         onTriggered: helper.call(["name", naming.code, root.from], answer => {
             if (!answer.ok) {
-                root.error = root.tr(answer.error);
+                root.error = Tr.tr(answer.error);
                 return;
             }
             const known = root.keys.find(k => k.code === answer.code);
@@ -320,7 +319,7 @@ Scope {
         printErrors: false
         onLoaded: {
             try {
-                root.actions = JSON.parse(text()).actions.map(a => ({ id: a.id, name: root.tr(a.name), group: root.tr(a.group) }));
+                root.actions = JSON.parse(text()).actions.map(a => ({ id: a.id, name: Tr.tr(a.name), group: Tr.tr(a.group) }));
                 root.refresh();
             } catch (e) {
                 console.warn(`Special keys: ${e}`);

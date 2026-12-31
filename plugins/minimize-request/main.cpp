@@ -15,6 +15,10 @@
 
 #define WLR_USE_UNSTABLE
 
+#include "flight.hpp"
+
+#include <lua.hpp>
+
 #include <hyprland/src/plugins/PluginAPI.hpp>
 #include <hyprland/src/desktop/state/WindowState.hpp>
 #include <hyprland/src/desktop/view/window/Window.hpp>
@@ -25,6 +29,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdlib>
 #include <format>
 #include <memory>
 #include <stdexcept>
@@ -91,6 +96,32 @@ namespace {
     }
 }
 
+namespace {
+    PHLWINDOW windowAt(const char* address) {
+        const auto WANTED = std::strtoull(address, nullptr, 16);
+        for (const auto& window : Desktop::windowState()->windows()) {
+            if (reinterpret_cast<uintptr_t>(window.get()) == WANTED)
+                return window;
+        }
+        return nullptr;
+    }
+
+    template <bool (*FLY)(const PHLWINDOW&, const CBox&)>
+    int fly(lua_State* L) {
+        const char* address = luaL_checkstring(L, 1);
+        const double x = luaL_checknumber(L, 2), y = luaL_checknumber(L, 3), w = luaL_checknumber(L, 4), h = luaL_checknumber(L, 5);
+        bool        flies = false;
+        try {
+            const auto WINDOW = windowAt(address);
+            flies             = WINDOW && WINDOW->mapped() && w > 0 && h > 0 && FLY(WINDOW, CBox{x, y, w, h});
+        } catch (...) {
+            flies = false;
+        }
+        lua_pushboolean(L, flies);
+        return 1;
+    }
+}
+
 APICALL EXPORT std::string PLUGIN_API_VERSION() {
     return HYPRLAND_API_VERSION;
 }
@@ -113,6 +144,9 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
         } catch (...) {}
     });
 
+    HyprlandAPI::addLuaFunction(handle, "minimize_request", "leave", fly<Flight::leave>);
+    HyprlandAPI::addLuaFunction(handle, "minimize_request", "come", fly<Flight::come>);
+
     // Hot-load support: attach to windows that already exist.
     for (const auto& window : Desktop::windowState()->windows())
         track(window);
@@ -121,6 +155,7 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
 }
 
 APICALL EXPORT void PLUGIN_EXIT() {
+    Flight::endAll();
     g_onOpen.reset();
     g_entries.clear();
 }

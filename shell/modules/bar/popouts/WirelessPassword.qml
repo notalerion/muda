@@ -9,122 +9,57 @@ import Caelestia.Scheme
 import qs.components
 import qs.components.controls
 import qs.services
-import qs.utils
 
 ColumnLayout {
     id: root
 
     required property PopoutState popouts
-    property var network: null
-    property bool isClosing: false
 
     readonly property bool shouldBeVisible: root.popouts.currentName === "wirelesspassword"
+    readonly property string ssid: root.popouts.passwordSsid
+    readonly property bool connecting: root.ssid !== "" && Nmcli.joiningSsid === root.ssid
+    property bool failed: false
 
-    function checkConnectionStatus(): void {
-        if (!root.shouldBeVisible || !connectButton.connecting) {
+    function join(): void {
+        if (root.ssid === "" || root.connecting || passwordContainer.passwordBuffer === "")
             return;
-        }
-
-        // Check if we're connected to the target network (case-insensitive SSID comparison)
-        const isConnected = root.network && Nmcli.active && Nmcli.active.ssid && Nmcli.active.ssid.toLowerCase().trim() === root.network.ssid.toLowerCase().trim();
-
-        if (isConnected) {
-            // Successfully connected - give it a moment for network list to update
-            // Use Timer for actual delay
-            connectionSuccessTimer.start();
-            return;
-        }
-
-        // Check for connection failures - if pending connection was cleared but we're not connected
-        if (Nmcli.pendingConnection === null && connectButton.connecting) {
-            // Wait a bit more before giving up (allow time for connection to establish)
-            if (connectionMonitor.repeatCount > 10) {
-                connectionMonitor.stop();
-                connectButton.connecting = false;
-                connectButton.hasError = true;
-                connectButton.enabled = true;
-                connectButton.text = Tr.tr("Connect");
-                passwordContainer.passwordBuffer = "";
-                // Delete the failed connection
-                if (root.network && root.network.ssid) {
-                    Nmcli.forgetNetwork(root.network.ssid);
-                }
-            }
-        }
+        root.failed = false;
+        Nmcli.joinWifi(root.ssid, passwordContainer.passwordBuffer, null);
     }
 
     function closeDialog(): void {
-        if (isClosing) {
-            return;
-        }
-
-        isClosing = true;
-        passwordContainer.passwordBuffer = "";
-        connectButton.connecting = false;
-        connectButton.hasError = false;
-        connectButton.text = Tr.tr("Connect");
-        connectionMonitor.stop();
-
-        // Return to network popout
-        if (root.popouts.currentName === "wirelesspassword") {
-            root.popouts.currentName = "network";
-        }
+        root.popouts.currentName = "network";
     }
 
     spacing: Tokens.spacing.medium
     implicitWidth: 400
     implicitHeight: content.implicitHeight + Tokens.padding.extraLargeIncreased
-    visible: shouldBeVisible || isClosing
-    enabled: shouldBeVisible && !isClosing
+    enabled: shouldBeVisible
     focus: enabled
 
-    Component.onCompleted: {
-        if (shouldBeVisible) {
-            // Use Timer for actual delay to ensure dialog is fully rendered
-            focusTimer.start();
-        }
-    }
+    Component.onCompleted: passwordContainer.forceActiveFocus()
 
     onShouldBeVisibleChanged: {
-        if (shouldBeVisible) {
-            // Use Timer for actual delay to ensure dialog is fully rendered
-            focusTimer.start();
-        }
+        if (!shouldBeVisible)
+            return;
+        passwordContainer.passwordBuffer = "";
+        root.failed = false;
+        passwordContainer.forceActiveFocus();
     }
 
     Keys.onEscapePressed: closeDialog()
 
     Connections {
-        function onCurrentNameChanged() {
-            if (root.popouts.currentName === "wirelesspassword") {
-                // Update network when popout becomes active
-                Qt.callLater(() => {
-                    // Try to get network from parent Content's networkPopout
-                    const content = root.parent?.parent?.parent;
-                    if (content) {
-                        const networkPopout = content.children.find(c => c.name === "network");
-                        if (networkPopout && networkPopout.item) {
-                            root.network = networkPopout.item.passwordNetwork;
-                        }
-                    }
-                    // Force focus to password container when popout becomes active
-                    // Use Timer for actual delay to ensure dialog is fully rendered
-                    focusTimer.start();
-                });
-            }
+        function onJoined(ssid: string, success: bool): void {
+            if (!root.shouldBeVisible || ssid !== root.ssid)
+                return;
+            if (success)
+                return root.closeDialog();
+            passwordContainer.passwordBuffer = "";
+            root.failed = true;
         }
 
-        target: root.popouts
-    }
-
-    Timer {
-        id: focusTimer
-
-        interval: 150
-        onTriggered: {
-            root.forceActiveFocus();
-            passwordContainer.forceActiveFocus();
-        }
+        target: Nmcli
     }
 
     StyledRect {
@@ -133,10 +68,8 @@ ColumnLayout {
         implicitHeight: content.implicitHeight + Tokens.padding.extraLargeIncreased
         radius: Tokens.rounding.large
         color: Colours.tPalette.surfaceContainer
-        visible: root.shouldBeVisible || root.isClosing
-        opacity: root.shouldBeVisible && !root.isClosing ? 1 : 0
-        scale: root.shouldBeVisible && !root.isClosing ? 1 : 0.7
-        Keys.onEscapePressed: root.closeDialog()
+        opacity: root.shouldBeVisible ? 1 : 0
+        scale: root.shouldBeVisible ? 1 : 0.7
 
         Behavior on opacity {
             Anim {
@@ -146,27 +79,6 @@ ColumnLayout {
 
         Behavior on scale {
             Anim {}
-        }
-
-        ParallelAnimation {
-            running: root.isClosing
-            onFinished: {
-                if (root.isClosing) {
-                    root.isClosing = false;
-                }
-            }
-
-            Anim {
-                type: Anim.DefaultEffects
-                target: parent
-                property: "opacity"
-                to: 0
-            }
-            Anim {
-                target: parent
-                property: "scale"
-                to: 0.7
-            }
         }
 
         ColumnLayout {
@@ -195,47 +107,10 @@ ColumnLayout {
                 id: networkNameText
 
                 Layout.alignment: Qt.AlignHCenter
-                text: {
-                    if (root.network) {
-                        const ssid = root.network.ssid;
-                        if (ssid && ssid.length > 0) {
-                            // TRANSLATORS: %1 = the network SSID
-                            return Tr.tr("Network: %1").arg(ssid);
-                        }
-                    }
-                    return Tr.tr("Unknown network");
-                }
+                // TRANSLATORS: %1 = the network SSID
+                text: root.ssid ? Tr.tr("Network: %1").arg(root.ssid) : Tr.tr("Unknown network")
                 color: Colours.palette.onSurfaceVariant
                 font: Tokens.font.body.small
-            }
-
-            Timer {
-                property int attempts: 0
-
-                interval: 50
-                running: root.shouldBeVisible && (!root.network || !root.network.ssid)
-                repeat: true
-                onTriggered: {
-                    attempts++;
-                    // Keep trying to get network from Network component
-                    const content = root.parent?.parent?.parent;
-                    if (content) {
-                        const networkPopout = content.children.find(c => c.name === "network");
-                        if (networkPopout && networkPopout.item && networkPopout.item.passwordNetwork) {
-                            root.network = networkPopout.item.passwordNetwork;
-                        }
-                    }
-                    // Stop if we got it or after 20 attempts (1 second)
-                    if ((root.network && root.network.ssid) || attempts >= 20) {
-                        stop();
-                        attempts = 0;
-                    }
-                }
-                onRunningChanged: {
-                    if (!running) {
-                        attempts = 0;
-                    }
-                }
             }
 
             StyledText {
@@ -243,17 +118,9 @@ ColumnLayout {
 
                 Layout.alignment: Qt.AlignHCenter
                 Layout.topMargin: Tokens.spacing.small
-                visible: connectButton.connecting || connectButton.hasError
-                text: {
-                    if (connectButton.hasError) {
-                        return Tr.tr("Connection failed. Please check your password and try again.");
-                    }
-                    if (connectButton.connecting) {
-                        return Tr.tr("Connecting...");
-                    }
-                    return "";
-                }
-                color: connectButton.hasError ? Colours.palette.error : Colours.palette.onSurfaceVariant
+                visible: root.connecting || root.failed
+                text: root.failed ? Tr.tr("Connection failed. Please check your password and try again.") : Tr.tr("Connecting...")
+                color: root.failed ? Colours.palette.error : Colours.palette.onSurfaceVariant
                 font: Tokens.font.body.builders.small.weight(Font.Normal).build()
                 wrapMode: Text.WordWrap
                 Layout.maximumWidth: parent.width - Tokens.padding.extraLargeIncreased
@@ -271,33 +138,17 @@ ColumnLayout {
                 focus: true
                 activeFocusOnTab: true
 
-                Component.onCompleted: {
-                    if (root.shouldBeVisible) {
-                        // Use Timer for actual delay to ensure focus works correctly
-                        passwordFocusTimer.start();
-                    }
-                }
-
                 Keys.onPressed: event => {
-                    // Ensure we have focus when receiving keyboard input
-                    if (!activeFocus) {
-                        forceActiveFocus();
-                    }
-
                     if (event.key === Qt.Key_Escape) {
                         event.accepted = false;
-                        closeDialog();
+                        return;
                     }
 
-                    // Clear error when user starts typing
-                    if (connectButton.hasError && event.text && event.text.length > 0) {
-                        connectButton.hasError = false;
-                    }
+                    if (event.text.length > 0)
+                        root.failed = false;
 
                     if (event.key === Qt.Key_Enter || event.key === Qt.Key_Return) {
-                        if (connectButton.enabled) {
-                            connectButton.clicked();
-                        }
+                        root.join();
                         event.accepted = true;
                     } else if (event.key === Qt.Key_Backspace) {
                         if (event.modifiers & Qt.ControlModifier) {
@@ -316,35 +167,13 @@ ColumnLayout {
                     }
                 }
 
-                Connections {
-                    function onShouldBeVisibleChanged(): void {
-                        if (root.shouldBeVisible) {
-                            // Use Timer for actual delay to ensure focus works correctly
-                            passwordFocusTimer.start();
-                            passwordContainer.passwordBuffer = "";
-                            connectButton.hasError = false;
-                        }
-                    }
-
-                    target: root
-                }
-
-                Timer {
-                    id: passwordFocusTimer
-
-                    interval: 50
-                    onTriggered: {
-                        passwordContainer.forceActiveFocus();
-                    }
-                }
-
                 StyledRect {
                     anchors.fill: parent
                     radius: Tokens.rounding.large
                     color: passwordContainer.activeFocus ? Qt.lighter(Colours.tPalette.surfaceContainer, 1.05) : Colours.tPalette.surfaceContainer
-                    border.width: passwordContainer.activeFocus || connectButton.hasError ? 4 : (root.shouldBeVisible ? 1 : 0)
+                    border.width: passwordContainer.activeFocus || root.failed ? 4 : (root.shouldBeVisible ? 1 : 0)
                     border.color: {
-                        if (connectButton.hasError) {
+                        if (root.failed) {
                             return Colours.palette.error;
                         }
                         if (passwordContainer.activeFocus) {
@@ -490,136 +319,15 @@ ColumnLayout {
                 TextButton {
                     id: connectButton
 
-                    property bool connecting: false
-                    property bool hasError: false
-
                     Layout.fillWidth: true
                     Layout.minimumHeight: Tokens.font.body.medium.pointSize + Tokens.padding.medium * 2
                     inactiveColour: Colours.palette.primary
                     inactiveOnColour: Colours.palette.onPrimary
-                    text: Tr.tr("Connect")
-                    enabled: passwordContainer.passwordBuffer.length > 0 && !connecting
-
-                    onClicked: {
-                        if (!root.network || connecting) {
-                            return;
-                        }
-
-                        const password = passwordContainer.passwordBuffer;
-                        if (!password || password.length === 0) {
-                            return;
-                        }
-
-                        // Clear any previous error
-                        hasError = false;
-
-                        // Set connecting state
-                        connecting = true;
-                        enabled = false;
-                        text = Tr.tr("Connecting...");
-
-                        // Connect to network
-                        NetworkConnection.connectWithPassword(root.network, password, result => {
-                            if (result && result.success)
-                            // Connection successful, monitor will handle the rest
-                            {} else if (result && result.needsPassword) {
-                                // Shouldn't happen since we provided password
-                                connectionMonitor.stop();
-                                connecting = false;
-                                hasError = true;
-                                enabled = true;
-                                text = Tr.tr("Connect");
-                                passwordContainer.passwordBuffer = "";
-                                // Delete the failed connection
-                                if (root.network && root.network.ssid) {
-                                    Nmcli.forgetNetwork(root.network.ssid);
-                                }
-                            } else {
-                                // Connection failed immediately - show error
-                                connectionMonitor.stop();
-                                connecting = false;
-                                hasError = true;
-                                enabled = true;
-                                text = Tr.tr("Connect");
-                                passwordContainer.passwordBuffer = "";
-                                // Delete the failed connection
-                                if (root.network && root.network.ssid) {
-                                    Nmcli.forgetNetwork(root.network.ssid);
-                                }
-                            }
-                        });
-
-                        // Start monitoring connection
-                        connectionMonitor.start();
-                    }
+                    text: root.connecting ? Tr.tr("Connecting...") : Tr.tr("Connect")
+                    enabled: passwordContainer.passwordBuffer.length > 0 && !root.connecting
+                    onClicked: root.join()
                 }
             }
         }
-    }
-
-    Timer {
-        id: connectionMonitor
-
-        property int repeatCount: 0
-
-        interval: 1000
-        repeat: true
-        triggeredOnStart: false
-
-        onTriggered: {
-            repeatCount++;
-            root.checkConnectionStatus();
-        }
-
-        onRunningChanged: {
-            if (!running) {
-                repeatCount = 0;
-            }
-        }
-    }
-
-    Timer {
-        id: connectionSuccessTimer
-
-        interval: 500
-        onTriggered: {
-            // Double-check connection is still active
-            if (root.shouldBeVisible && Nmcli.active && Nmcli.active.ssid) {
-                const stillConnected = Nmcli.active.ssid.toLowerCase().trim() === root.network.ssid.toLowerCase().trim();
-                if (stillConnected) {
-                    connectionMonitor.stop();
-                    connectButton.connecting = false;
-                    connectButton.text = Tr.tr("Connect");
-                    // Return to network popout on successful connection
-                    if (root.popouts.currentName === "wirelesspassword") {
-                        root.popouts.currentName = "network";
-                    }
-                    closeDialog();
-                }
-            }
-        }
-    }
-
-    Connections {
-        function onActiveChanged() {
-            if (root.shouldBeVisible) {
-                root.checkConnectionStatus();
-            }
-        }
-
-        function onConnectionFailed(ssid: string) {
-            if (root.shouldBeVisible && root.network && root.network.ssid === ssid && connectButton.connecting) {
-                connectionMonitor.stop();
-                connectButton.connecting = false;
-                connectButton.hasError = true;
-                connectButton.enabled = true;
-                connectButton.text = Tr.tr("Connect");
-                passwordContainer.passwordBuffer = "";
-                // Delete the failed connection
-                Nmcli.forgetNetwork(ssid);
-            }
-        }
-
-        target: Nmcli
     }
 }

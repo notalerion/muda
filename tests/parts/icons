@@ -397,10 +397,6 @@ if [[ $no_gui -eq 0 && -f /run/muda-nested && -n "${WAYLAND_DISPLAY:-}" ]]; then
         [[ $mode == light ]] && theme_name="Muda-Nothing-Light"
         export XDG_DATA_DIRS="$XDG_DATA_HOME/muda:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
         export QS_ICON_THEME="$theme_name"
-        if [[ $all_shots -eq 1 && -x "$root/tools/nested/look" ]]; then
-            "$root/tools/nested/look" $([[ $mode == light ]] && echo --light) --profile nothing --open launcher "icons-nothing-menu-$mode" || true
-            "$root/tools/nested/look" $([[ $mode == light ]] && echo --light) --profile nothing "icons-nothing-dock-$mode" || true
-        fi
         if command -v dolphin >/dev/null 2>&1 && command -v grim >/dev/null 2>&1; then
             mkdir -p "$tmp_root/kde-$mode" "$tmp_root/sample-files/Documents" "$tmp_root/sample-files/Pictures" "$tmp_root/sample-files/Music"
             printf '[Icons]\nTheme=%s\n' "$theme_name" >"$tmp_root/kde-$mode/kdeglobals"

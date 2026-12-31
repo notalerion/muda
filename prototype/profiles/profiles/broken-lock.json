@@ -1,8 +1,0 @@
-{
-  "extends": "default",
-  "slots": {
-    "lock": {
-      "impl": "broken"
-    }
-  }
-}

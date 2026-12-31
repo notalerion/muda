@@ -361,8 +361,8 @@ ColumnLayout {
                 NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 150 }
             }
             exit: Transition {
-                NumberAnimation { property: "scale"; to: 0.5; duration: 167; easing.type: Easing.InCubic }
-                NumberAnimation { property: "opacity"; to: 0; duration: 167 }
+                NumberAnimation { property: "scale"; to: 0.5; duration: Motion.menuOut; easing.type: Easing.BezierSpline; easing.bezierCurve: Motion.exit }
+                NumberAnimation { property: "opacity"; to: 0; duration: Motion.menuOut }
             }
 
             background: Rectangle {

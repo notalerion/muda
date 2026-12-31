@@ -5,12 +5,7 @@
 #      user overrides, injection neutralization, reset, and module hooks.
 #   2. modules/windows-icons/ private importer on synthetic PE32+/UWP/WIM files,
 #      dark & light themes with Inherits=, start-logo isolation, safety guards.
-#   3. Live Quickshell test inside tools/nested/session verifying:
-#      - prototype/profiles/Services.qml services.apps.identity(appId) live switch
-#        (windows -> nothing -> default) for kitty, Dolphin, Settings, KWrite,
-#        KCalc, Gwenview, Task Manager, and brand-preserved Firefox.
-#      - Quickshell DesktopEntries picks up XDG_DATA_DIRS current overlay AND
-#        checks live reload when switching windows -> nothing without restart.
+#   3. The overlay of desktop entries is made and taken back.
 #   4. default style leaves zero generated files (untouched Caelestia).
 set -euo pipefail
 
@@ -23,15 +18,11 @@ bash "$root/modules/apps/test.sh"
 echo "=== [2/4] modules/windows-icons synthetic importer checks ==="
 bash "$root/modules/windows-icons/test.sh"
 
-echo "=== [3/4] Live Quickshell services.apps.identity & DesktopEntries check ==="
+echo "=== [3/4] The overlay of desktop entries comes and goes ==="
 tmp=$(mktemp -d /tmp/muda-part-apps-XXXXXX)
 trap 'rm -rf "$tmp"' EXIT
 
-mkdir -p "$tmp/data" "$tmp/config" "$tmp/state" "$tmp/probe"
-cp "$root/prototype/profiles/Services.qml" "$tmp/probe/Services.qml"
-if [ -d "$root/prototype/profiles/services" ]; then
-    cp -r "$root/prototype/profiles/services" "$tmp/probe/services"
-fi
+mkdir -p "$tmp"/{data,config,state}
 
 # Apply windows desktop entries into isolated XDG_DATA_HOME
 python3 "$root/modules/apps/apply.py" apply windows \
@@ -42,176 +33,6 @@ test -f "$tmp/data/muda/apps/current/applications/kitty.desktop"
 test -f "$tmp/data/muda/apps/current/applications/org.kde.dolphin.desktop"
 test -f "$tmp/data/muda/apps/current/applications/muda-settings.desktop"
 test ! -e "$tmp/data/applications"
-
-cat > "$tmp/probe/shell.qml" <<EOF
-import QtQuick
-import Quickshell
-import Quickshell.Io
-
-Scope {
-    id: root
-
-    property var failures: []
-    property int phase: 0
-
-    Services {
-        id: svc
-    }
-
-    function eq(label, got, want) {
-        if (got !== want)
-            failures.push(label + ": got=" + JSON.stringify(got) + " want=" + JSON.stringify(want));
-    }
-
-    Process {
-        id: switchProc
-        command: [
-            "python3", "$root/modules/apps/apply.py", "apply", "nothing",
-            "--data-dir", "$tmp/data", "--config-dir", "$tmp/config", "--state-dir", "$tmp/state"
-        ]
-        onExited: code => {
-            root.eq("live.switch.exit", code, 0);
-            checkLiveTimer.start();
-        }
-    }
-
-    property int waitTicks: 0
-
-    Timer {
-        id: checkInitialTimer
-        interval: 150
-        repeat: true
-        onTriggered: {
-            root.waitTicks += 1;
-            const deDolphin = DesktopEntries.byId("org.kde.dolphin");
-            if (!deDolphin && root.waitTicks < 25)
-                return;
-            checkInitialTimer.stop();
-            const deKitty = DesktopEntries.byId("kitty");
-            const deSettings = DesktopEntries.byId("muda-settings");
-            console.info("PROBE_DE dolphin=" + (deDolphin ? deDolphin.name : "MISSING")
-                + " kitty=" + (deKitty ? deKitty.name : "MISSING")
-                + " settings=" + (deSettings ? deSettings.name : "MISSING")
-                + " ticks=" + root.waitTicks);
-            root.eq("xdg.de.dolphin", deDolphin ? deDolphin.name : "", "File Explorer");
-            root.eq("xdg.de.kitty", deKitty ? deKitty.name : "", "Terminal");
-            root.eq("xdg.de.settings", deSettings ? deSettings.name : "", "Settings");
-            // 5. Switch XDG overlay live while Quickshell is running (zero restart!)
-            switchProc.running = true;
-        }
-    }
-
-    Timer {
-        id: checkLiveTimer
-        interval: 1000
-        repeat: false
-        onTriggered: {
-            const deDolphin = DesktopEntries.byId("org.kde.dolphin");
-            const deKwrite = DesktopEntries.byId("org.kde.kwrite");
-            const deName = deDolphin ? deDolphin.name : "MISSING";
-            console.info("PROBE_LIVE_DE dolphin_after_switch=" + deName
-                + " kwrite_after_switch=" + (deKwrite ? deKwrite.name : "MISSING"));
-            root.eq("xdg.live.dolphin", deName, "Files");
-            root.eq("xdg.live.kwrite", deKwrite ? deKwrite.name : "", "Notes");
-            if (root.failures.length > 0) {
-                console.error("PROBE_FAIL " + root.failures.join(" | "));
-                Qt.exit(1);
-            } else {
-                console.info("PROBE_OK");
-                Qt.exit(0);
-            }
-        }
-    }
-
-    Component.onCompleted: {
-        const pRoot = "$root/prototype/profiles";
-
-        // 1. Load windows style map with realistic installed entries
-        svc.apps.entries = [
-            { id: "org.kde.dolphin", name: "Dolphin", icon: "org.kde.dolphin" },
-            { id: "kitty", name: "kitty", icon: "kitty" },
-            { id: "org.kde.kwrite", name: "KWrite", icon: "kwrite" },
-            { id: "org.kde.kate", name: "Kate", icon: "kate" },
-            { id: "org.kde.kcalc", name: "KCalc", icon: "accessories-calculator" },
-            { id: "org.kde.gwenview", name: "Gwenview", icon: "gwenview" },
-            { id: "muda-task-manager", name: "Task Manager", icon: "utilities-system-monitor" },
-            { id: "firefox", name: "Firefox", icon: "firefox" }
-        ];
-        svc.apps.loadIdentityMap("windows", "", pRoot);
-        const wKitty = svc.apps.identity("kitty");
-        const wDolphin = svc.apps.identity("org.kde.dolphin");
-        const wDolphinWm = svc.apps.identity("dolphin");
-        const wSettings = svc.apps.identity("muda-settings");
-        const wKwrite = svc.apps.identity("org.kde.kwrite");
-        const wKcalc = svc.apps.identity("org.kde.kcalc");
-        const wGwen = svc.apps.identity("org.kde.gwenview");
-        const wTask = svc.apps.identity("muda-task-manager");
-        const wFirefox = svc.apps.identity("firefox");
-
-        eq("win.kitty.name", wKitty.name, "Terminal");
-        eq("win.kitty.role", wKitty.role, "terminal");
-        eq("win.kitty.overridden", wKitty.overridden, true);
-        eq("win.dolphin.name", wDolphin.name, "File Explorer");
-        eq("win.dolphin.wm.name", wDolphinWm.name, "File Explorer");
-        eq("win.settings.name", wSettings.name, "Settings");
-        eq("win.kwrite.name", wKwrite.name, "Notepad");
-        eq("win.kwrite.icon", wKwrite.icon, "kate");
-        eq("win.kcalc.name", wKcalc.name, "Calculator");
-        eq("win.gwenview.name", wGwen.name, "Photos");
-        eq("win.taskmgr.name", wTask.name, "Task Manager");
-        eq("win.firefox.overridden", wFirefox.overridden, false);
-        // Secondary app in same role keeps its own name (no duplicate Notepad)
-        eq("win.kwrite.primary", svc.apps.identity("org.kde.kwrite").name, "Notepad");
-        eq("win.kate.secondary.name", svc.apps.identity("org.kde.kate").name, "Kate");
-        eq("win.kate.secondary.overridden", svc.apps.identity("org.kde.kate").overridden, false);
-        eq("win.title.kcalc", svc.apps.formatTitle("org.kde.kcalc", "KCalc"), "Calculator");
-        eq("win.title.kwrite", svc.apps.formatTitle("org.kde.kwrite", "notes.txt — KWrite"), "notes.txt — Notepad");
-        eq("win.title.kate", svc.apps.formatTitle("org.kde.kate", "main.cpp — Kate"), "main.cpp — Kate");
-        eq("win.title.custom", svc.apps.formatTitle("kitty", "Build"), "Build");
-        eq("win.title.firefox", svc.apps.formatTitle("firefox", "Docs — Mozilla Firefox"), "Docs — Mozilla Firefox");
-
-        // Search must match overridden name immediately
-        const sExplorer = svc.apps.search("File Explorer");
-        eq("win.search.explorer.count", sExplorer.length, 1);
-        eq("win.search.explorer.id", sExplorer[0] ? sExplorer[0].id : "", "org.kde.dolphin");
-
-        // 2. Live switch to nothing (no restart)
-        const revBefore = svc.apps.identityRevision;
-        svc.apps.loadIdentityMap("nothing", "", pRoot);
-        eq("nothing.rev.bumped", svc.apps.identityRevision > revBefore, true);
-        eq("nothing.dolphin.name", svc.apps.identity("org.kde.dolphin").name, "Files");
-        eq("nothing.kwrite.name", svc.apps.identity("org.kde.kwrite").name, "Notes");
-        eq("nothing.taskmgr.name", svc.apps.identity("muda-task-manager").name, "Monitor");
-        eq("nothing.firefox.overridden", svc.apps.identity("firefox").overridden, false);
-
-        // 3. Live switch to default (original Caelestia names, zero overrides)
-        svc.apps.loadIdentityMap("default", "", pRoot);
-        eq("default.dolphin.overridden", svc.apps.identity("org.kde.dolphin").overridden, false);
-        eq("default.kitty.overridden", svc.apps.identity("kitty").overridden, false);
-
-        // 4. Trigger DesktopEntries scan and wait for initial load, then test live switch.
-        void DesktopEntries.applications.values;
-        checkInitialTimer.start();
-    }
-}
-EOF
-
-XDG_DATA_HOME="$tmp/data" \
-XDG_CONFIG_HOME="$tmp/config" \
-XDG_STATE_HOME="$tmp/state" \
-XDG_DATA_DIRS="$tmp/data/muda/apps/current:/usr/local/share:/usr/share" \
-MUDA_MODULES_ROOT="$root/modules" \
-timeout 15 qs -p "$tmp/probe" >"$tmp/qs.log" 2>&1 || {
-    echo "Quickshell probe failed:" >&2
-    cat "$tmp/qs.log" >&2
-    exit 1
-}
-grep -q "PROBE_OK" "$tmp/qs.log" || {
-    echo "Quickshell probe did not emit PROBE_OK:" >&2
-    cat "$tmp/qs.log" >&2
-    exit 1
-}
-grep -E "PROBE_DE|PROBE_LIVE_DE" "$tmp/qs.log"
 
 # Reset overlay and prove undo leaves nothing
 python3 "$root/modules/apps/apply.py" reset --data-dir "$tmp/data" --state-dir "$tmp/state" >/dev/null

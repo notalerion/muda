@@ -20,6 +20,9 @@ local function with_fresh_profiles(fn)
     package.loaded["hyprland.animations"] = nil
     package.loaded["hyprland.snap"]       = nil
     package.loaded["hyprland.floating"]   = nil
+    package.loaded["hyprland.displays"]   = nil
+    package.loaded["hyprland.titlebars"]  = nil
+    package.loaded["hyprland.frame"]      = nil
     package.loaded["hyprland.profiles"]   = nil
     _G._muda_keybinds = nil
 
@@ -174,7 +177,7 @@ local function run(t)
             t.eq(all_rules_state(env.window_rules, true), true)
             t.eq(#env.workspace_rules, 2)
             t.eq(all_rules_state(env.workspace_rules, true), true)
-            t.eq(#env.layer_rules, 13) -- one general, the others per panel (windows.lua)
+            t.eq(#env.layer_rules, 5) -- no movement, two for the bar, acrylic, mica
             t.eq(env.layer_rules[1]:is_enabled(), true)
             local bar
             for _, rule in ipairs(env.layer_rules) do

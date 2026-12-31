@@ -1,17 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The sounds of the system: one place that plays them, from the set the style names. Several at once are one, the most important.
 // New: looked at canberra-gtk-play and libcanberra (no volume for a set, not in the image); pw-play plays, sounds.py finds the files.
-// Same file in shell/profiles/services and prototype/profiles/services.
 pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Caelestia.I18n
 
 Scope {
     id: root
 
-    property var tr: text => text
     // Names of sets, the first that has a sound gives it; freedesktop comes last by itself
     property var sets: []
     // The folder with the sets of Muda
@@ -28,14 +27,14 @@ Scope {
     readonly property var order: ["battery", "unplugged", "plugged", "added", "removed", "picture", "login", "notice"]
     // For the settings: [{ id, text, on }]
     readonly property var events: [
-        { id: "notice", text: root.tr("Notifications") },
-        { id: "login", text: root.tr("Signing in") },
-        { id: "plugged", text: root.tr("Charger plugged in") },
-        { id: "unplugged", text: root.tr("Charger unplugged") },
-        { id: "added", text: root.tr("Drive plugged in") },
-        { id: "removed", text: root.tr("Drive removed") },
-        { id: "battery", text: root.tr("Battery is low") },
-        { id: "picture", text: root.tr("Screenshot taken") }
+        { id: "notice", text: Tr.tr("Notifications") },
+        { id: "login", text: Tr.tr("Signing in") },
+        { id: "plugged", text: Tr.tr("Charger plugged in") },
+        { id: "unplugged", text: Tr.tr("Charger unplugged") },
+        { id: "added", text: Tr.tr("Drive plugged in") },
+        { id: "removed", text: Tr.tr("Drive removed") },
+        { id: "battery", text: Tr.tr("Battery is low") },
+        { id: "picture", text: Tr.tr("Screenshot taken") }
     ].map(e => Object.assign(e, { on: !root.off.includes(e.id) }))
 
     readonly property string wanted: JSON.stringify(root.sets)

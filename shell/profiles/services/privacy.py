@@ -19,7 +19,6 @@
 Portal permission store (busctl), PipeWire (pw-dump), Secret Service (libsecret). A secret is written to
 the answer only: never on a command line, in a log or a file.
 An error is a word that the service translates: missing, locked, or the text of the system.
-Same file in shell/profiles/services and prototype/profiles/services.
 """
 
 import json

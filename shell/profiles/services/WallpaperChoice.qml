@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // One open list of wallpapers: what it shows, the chosen one, trying it on and taking it back, keys. A style draws it.
 // Each screen can have its own open, so it is handed out: services.wallpaper.choice.createObject(owner).
-// Same file in shell/profiles/services and prototype/profiles/services.
 // New: looked at switcher.qml, which stands once for all screens; two of these can be open at the same time.
 import QtQuick
 import Quickshell

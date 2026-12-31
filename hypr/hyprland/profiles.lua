@@ -8,6 +8,7 @@ local json       = require("utils.json")
 local animations = require("hyprland.animations")
 local decoration = require("hyprland.decoration")
 local keymap     = require("hyprland.keymap")
+local frame      = require("hyprland.frame")
 
 local DEFAULT_PROFILE = "default"
 
@@ -392,9 +393,58 @@ local function add_tracked_event(event, cb)
     return sub
 end
 
+local function take_windows_loose(ctx, loose)
+    require("hyprland.displays").hold_unless_chosen(false)
+    require("hyprland.floating").enable(ctx)
+    require("hyprland.snap").enable(ctx, loose)
+end
+
+local function give_windows_back()
+    local floating = require("hyprland.floating")
+    require("hyprland.displays").hold_unless_chosen(true)
+    floating.keep_places()
+    require("hyprland.snap").disable()
+    floating.disable()
+end
+
+local function take_keys(which)
+    local keys = require("hyprland.windows_keys")
+    local list = keys.shared
+    if which == "windows" then
+        drop_binds_until_undo(keys.tiling_keys_unknown_to_windows())
+        list = function() return keys.windows(require("hyprland.snap"), require("hyprland.floating")) end
+    end
+    for _, key in ipairs(list()) do
+        replace_tracked_bind(key[1], key[2], key[3], key[4])
+    end
+end
+
+local function repaint(spec, ctx)
+    if spec.frame then
+        frame.paint(ctx, spec.frame)
+    end
+    if spec.restyle then
+        spec.restyle(ctx)
+    end
+end
+
+decoration.on_change(function()
+    if active.spec then
+        apply_tracked_config(active.spec.config)
+        repaint(active.spec, active.ctx)
+    end
+end)
+
 local function undo_active()
-    if active.spec and type(active.spec.undo) == "function" then
-        pcall(active.spec.undo, active.ctx)
+    local spec = active.spec or {}
+    if type(spec.undo) == "function" then
+        pcall(spec.undo, active.ctx)
+    end
+    if spec.loose_windows then
+        pcall(give_windows_back)
+    end
+    if spec.frame then
+        pcall(frame.stop)
     end
 
     for _, sub in ipairs(active.subscriptions) do
@@ -551,7 +601,20 @@ local function apply_spec(resolved_file, spec, look)
     end
 
     for _, bind in ipairs(spec.keybinds or {}) do
-        add_tracked_bind(bind.key, bind.action, bind.flags)
+        add_tracked_bind(bind.key, bind.action, bind.flags, bind.about)
+    end
+
+    if spec.loose_windows then
+        take_windows_loose(active.ctx, spec.loose_windows)
+    end
+    if spec.keys then
+        take_keys(spec.keys)
+    end
+    if spec.frame then
+        frame.start(active.ctx, spec.frame, spec.glass)
+    end
+    if spec.loose_windows then
+        require("hyprland.floating").settle()
     end
 
     if type(spec.apply) == "function" then
@@ -591,9 +654,9 @@ local function apply(name, fallback, look)
     if active.name == name
         and active.fallback == fallback
         and active.resolved_file == resolved_file
-        and active.spec and type(active.spec.restyle) == "function" then
+        and active.spec and (active.spec.frame or active.spec.restyle) then
         active.ctx.look = next_look
-        active.spec.restyle(active.ctx)
+        repaint(active.spec, active.ctx)
         active.look = next_look
         save_state()
         return true

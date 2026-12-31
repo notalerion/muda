@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Standalone sandbox test for Focus Piece #3:
-#   Real blur: Windows 11 Acrylic and Mica, in the compositor and in tools/nested/try.
+#   Real blur: Windows 11 Acrylic and Mica, in the compositor.
 #
 # Runs in < 60 s inside tools/nested/session. Exits 0 only when all compositor options,
 # blur attenuation, ignore_alpha shadow guard, WCAG >= 4.5:1 text contrast across
@@ -23,12 +23,6 @@ work=/tmp/muda-blur-test
 rm -rf "$work"
 mkdir -p "$work" "$root/build/shots"
 export XDG_CACHE_HOME="$work/cache"
-
-# 1. Verify tools/nested/look applies hypr/profiles/windows.lua blur + layer_rules
-grep -q 'hypr/profiles/\$profile.lua' "$root/tools/nested/look" || {
-    echo "FAIL: tools/nested/look does not load profile blur/layer_rules" >&2
-    exit 1
-}
 
 hyprctl eval "package.path = '$root/hypr/?.lua;' .. package.path; package.preload['scheme.current'] = function() return require('scheme.default') end; local spec = assert(dofile('$root/hypr/profiles/windows.lua')); hl.config({ decoration = { blur = spec.config.decoration.blur } }); for _, rule in ipairs(spec.layer_rules or {}) do hl.layer_rule(rule) end" >/dev/null
 

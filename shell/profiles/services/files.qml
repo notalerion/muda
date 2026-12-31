@@ -5,6 +5,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Caelestia.Models
+import Caelestia.I18n
 
 // Live desktop files & layout service (backed by Caelestia FileSystemModel watcher + muda-core desktop-files, which reads, and tools/desktop-files, which changes).
 // Stays completely idle (watchChanges=false, zero timers, zero processes) until activated
@@ -13,7 +14,6 @@ import Caelestia.Models
 Scope {
     id: root
 
-    property var tr: text => text
 
     property int _refCount: 0
     readonly property bool desktopActive: root._refCount > 0
@@ -604,7 +604,7 @@ Scope {
         if (root._unreadTold)
             return;
         root._unreadTold = true;
-        Quickshell.execDetached(["notify-send", "-a", "Muda", "-i", "dialog-warning", "--", root.tr("The desktop cannot be shown"), root.tr("Your files are safe, the file manager has them. What went wrong: %1").arg(why)]);
+        Quickshell.execDetached(["notify-send", "-a", "Muda", "-i", "dialog-warning", "--", Tr.tr("The desktop cannot be shown"), Tr.tr("Your files are safe, the file manager has them. What went wrong: %1").arg(why)]);
     }
 
     Process {

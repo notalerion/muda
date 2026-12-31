@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Programs that open again after signing in, and sets: programs, desktops, style and quiet by one
 // click. openagain.py looks at the windows and starts programs, hypr/hyprland/reopen.lua places them.
-// Same file in shell/profiles/services and prototype/profiles/services.
 pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
 import Quickshell.Io
 import Quickshell.Hyprland
+import Caelestia.I18n
 
 Scope {
     id: root
@@ -17,7 +17,6 @@ Scope {
     // Changes the style; only the shell can
     property var switchStyle: null
     property string style: ""
-    property var tr: text => text
 
     // off, ask or always
     readonly property string mode: root.stored.mode ?? "off"
@@ -115,7 +114,7 @@ Scope {
                 try {
                     said = JSON.parse(text);
                 } catch (e) {}
-                root.error = said.ok ? "" : root.tr("The open windows could not be read");
+                root.error = said.ok ? "" : Tr.tr("The open windows could not be read");
                 if (said.ok)
                     root.save({ sets: [...root.sets.filter(s => s.name !== looker.name), { name: looker.name, windows: said.windows, style: root.style, dnd: false, gameMode: false }] });
             }
@@ -135,7 +134,7 @@ Scope {
                 try {
                     said = JSON.parse(text);
                 } catch (e) {}
-                root.error = !said.ok ? root.tr("The programs could not be opened") : said.failed.length > 0 ? root.tr("Not installed any more: %1").arg(said.failed.join(", ")) : "";
+                root.error = !said.ok ? Tr.tr("The programs could not be opened") : said.failed.length > 0 ? Tr.tr("Not installed any more: %1").arg(said.failed.join(", ")) : "";
             }
         }
     }

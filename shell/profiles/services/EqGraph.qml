@@ -2,7 +2,6 @@
 // The curve that is heard, with its ten points. Every style colours it; `dotted` draws it in dots.
 // A point: drag it, turn the wheel over it (after a click), double click for zero; with the keyboard left and right
 // choose it, up and down move it.
-// Same file in shell/profiles/services and prototype/profiles/services.
 pragma ComponentBehavior: Bound
 
 import QtQuick

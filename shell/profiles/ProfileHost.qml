@@ -17,19 +17,11 @@ Scope {
     id: root
 
     readonly property bool active: manager.active
-    readonly property var activeSlotNames: !manager.active
-        ? []
-        : (manager.switchState === "ready" || root.readySlotNames.length > 0 ? manager.activeSlotNames : root.readySlotNames)
+    readonly property var activeSlotNames: manager.stableProfile !== "" ? manager.activeSlotNames : []
     readonly property alias wantsUptime: shellServices.wantsUptime
-    readonly property alias moduleManager: moduleManager
 
-    property var readySlotNames: []
-    property string deferredOutsideName: ""
-    property string deferredOutsideFallback: ""
-    property bool hasDeferredOutside: false
-
-    property var pendingThemeTask: null
-    property var runningThemeTask: null
+    property var nextTheme: null
+    property bool caelestiaTakesOver: false
 
     // For the settings app: list() again whenever listRevision changes
     readonly property alias listRevision: manager.listRevision
@@ -60,6 +52,27 @@ Scope {
             choiceStore.setText(`${pendingChoice}\n`);
     }
 
+    readonly property string lookOfLock: manager.active ? (manager.currentSpec?.slots?.lock?.impl ?? "") : "default"
+
+    onLookOfLockChanged: lookForSignIn.leave()
+
+    Process {
+        id: lookForSignIn
+
+        property string look: ""
+
+        function leave(): void {
+            if (running || look === root.lookOfLock || root.lookOfLock === "")
+                return;
+            look = root.lookOfLock;
+            running = true;
+        }
+
+        Component.onCompleted: leave()
+        command: ["sh", "-c", 'cd /run/muda-login 2>/dev/null || exit 0; at=$(id -u).$1; mkdir "$at" 2>/dev/null; touch -ch "$at" 2>/dev/null', "sh", look]
+        onExited: Qt.callLater(leave)
+    }
+
     FileView {
         id: modeStore
 
@@ -81,138 +94,60 @@ Scope {
 
         function onSwitchStateChanged(): void {
             if (manager.switchState === "ready") {
-                root.readySlotNames = manager.activeSlotNames;
-                if (root.hasDeferredOutside) {
-                    const nextName = root.deferredOutsideName;
-                    const nextFallback = root.deferredOutsideFallback;
-                    root.hasDeferredOutside = false;
-                    root.applyOutside(nextName, nextFallback);
-                }
+                root.applyOutside();
                 root.saveChoice();
-            } else if (manager.switchState === "idle" && !manager.active) {
-                root.readySlotNames = [];
-                root.hasDeferredOutside = false;
             }
+            if (["ready", "idle"].includes(manager.switchState))
+                root.wearPointer();
+        }
+
+        function onTokensRefreshed(): void {
+            SettingsKit.updateTokens(root.kitTokens());
         }
     }
 
-    function providesSlot(slotName) {
-        return manager.providesSlot(slotName);
+    function kitTokens(): var {
+        return Object.assign({}, manager.currentSpec?.tokens, { mode: shellServices.profile.mode });
     }
 
-    function resolveUserStylesDir() {
-        const userDir = String(Quickshell.env("MUDA_USER_DIR") || "").trim();
-        if (userDir !== "")
-            return `${userDir.replace(/\/+$/, "")}/styles`;
-        const xdg = String(Quickshell.env("XDG_CONFIG_HOME") || "").trim();
-        if (xdg !== "")
-            return `${xdg.replace(/\/+$/, "")}/muda/styles`;
-        const home = String(Quickshell.env("HOME") || "").trim();
-        return home !== "" ? `${home.replace(/\/+$/, "")}/.config/muda/styles` : "";
+    function dressSettings(styles: var): void {
+        const roots = [manager.userRoot, manager.resolveProfilesRoot()];
+        const folders = [].concat(...styles.map(style => roots.map(top => ({ style, path: `${top}/styles/${style}/settings` }))));
+        const kit = folders.find(f => manager.readFileSync(`${f.path}/Kit.qml`).ok);
+        if (kit)
+            SettingsKit.apply(kit.style, `file://${kit.path}`, root.kitTokens());
+        else
+            SettingsKit.reset();
     }
 
-    function syncSettingsKit(name, fallback) {
-        const candidates = [];
-        const addCandidate = s => {
-            const clean = String(s ?? "").trim();
-            if (clean !== "" && manager.isSafeName(clean) && !candidates.includes(clean))
-                candidates.push(clean);
-        };
-        addCandidate(name);
-        addCandidate(fallback);
-
-        const roots = [];
-        const userStyles = resolveUserStylesDir();
-        if (userStyles !== "")
-            roots.push(userStyles);
-        const shippedRoot = manager.resolveProfilesRoot();
-        if (shippedRoot !== "")
-            roots.push(`${shippedRoot}/styles`);
-
-        const mergedTokens = Object.assign({}, manager.currentSpec?.tokens ?? ({}), {
-            mode: shellServices.profile.mode
-        });
-
-        for (let i = 0; i < candidates.length; i++) {
-            const style = candidates[i];
-            for (let j = 0; j < roots.length; j++) {
-                const dir = `${roots[j]}/${style}/settings`;
-                if (manager.readFileSync(`${dir}/Kit.qml`).ok) {
-                    SettingsKit.apply(style, `file://${dir}`, mergedTokens);
-                    return;
-                }
-            }
-        }
-        SettingsKit.reset();
+    function themeScript(): string {
+        return String(Quickshell.env("MUDA_THEMES_SCRIPT") || "").trim() || [Quickshell.shellPath("../themes/apply.py"), Quickshell.shellPath("themes/apply.py")].find(p => manager.readFileSync(p).ok) || "";
     }
 
-    function resolveThemeScript() {
-        const envPath = String(Quickshell.env("MUDA_THEMES_SCRIPT") || "").trim();
-        if (envPath !== "")
-            return envPath;
-        const candidates = [
-            Quickshell.shellPath("../themes/apply.py"),
-            Quickshell.shellPath("themes/apply.py")
-        ];
-        for (let i = 0; i < candidates.length; i++) {
-            if (manager.readFileSync(candidates[i]).ok)
-                return candidates[i];
-        }
-        return "";
-    }
-
-    function hasActiveNonDefaultTheme() {
-        const xdgState = String(Quickshell.env("XDG_STATE_HOME") || "").trim();
-        const home = String(Quickshell.env("HOME") || "").trim();
-        const stateBase = xdgState !== "" ? xdgState : (home !== "" ? `${home}/.local/state` : "");
-        if (stateBase === "")
-            return false;
-        const res = manager.readFileSync(`${stateBase}/muda/theme-state.json`);
-        if (!res.ok)
-            return false;
+    function programsWearStyle(): bool {
+        const state = Quickshell.env("XDG_STATE_HOME") || `${Quickshell.env("HOME")}/.local/state`;
         try {
-            const parsed = JSON.parse(res.text || "{}");
-            return Boolean(parsed && typeof parsed.active === "string" && parsed.active !== "" && parsed.active !== "default");
+            const worn = JSON.parse(manager.readFileSync(`${state}/muda/theme-state.json`).text).active;
+            return typeof worn === "string" && !["", "default"].includes(worn);
         } catch (e) {
             return false;
         }
     }
 
-    function enqueueThemeTask(task) {
-        pendingThemeTask = task;
+    function themePrograms(args: var, caelestiaTakesOver: bool): void {
+        root.nextTheme = { args, caelestiaTakesOver };
         if (!themeProc.running)
-            startNextThemeTask();
+            root.startTheme();
     }
 
-    function startNextThemeTask() {
-        if (themeProc.running || !pendingThemeTask)
+    function startTheme(): void {
+        const theme = root.nextTheme;
+        const script = root.themeScript();
+        root.nextTheme = null;
+        if (!theme || script === "")
             return;
-        const script = resolveThemeScript();
-        if (script === "") {
-            pendingThemeTask = null;
-            return;
-        }
-        const task = pendingThemeTask;
-        pendingThemeTask = null;
-        runningThemeTask = task;
-
-        let cmd;
-        if (task.action === "reset" || task.action === "colours") {
-            cmd = ["python3", script, "apply", "default"];
-        } else {
-            cmd = ["python3", script, "apply", task.name, "--mode", task.mode || "dark"];
-            if (task.fallback && task.fallback !== "") {
-                cmd.push("--fallback");
-                cmd.push(task.fallback);
-            }
-            if (task.accent)
-                cmd.push("--accent", task.accent);
-            if (root.stylePointers.length > 0)
-                cmd.push("--pointer", [task.name, ...root.stylePointers].join(","));
-            if (task.tint > 0)
-                cmd.push("--tint", String(task.tint), "--hue", task.hue);
-        }
-        themeProc.command = cmd;
+        root.caelestiaTakesOver = theme.caelestiaTakesOver;
+        themeProc.command = ["python3", script, "apply", ...theme.args];
         themeProc.running = true;
     }
 
@@ -220,17 +155,11 @@ Scope {
         id: themeProc
 
         onExited: code => {
-            const finished = root.runningThemeTask;
-            root.runningThemeTask = null;
-            if (code !== 0) {
+            if (code !== 0)
                 console.warn(`[profiles] themes/apply.py exited with code ${code}`);
-            } else if (finished && (finished.action === "reset" || finished.name === "default")) {
-                // Re-apply Caelestia's active color scheme so gtk.css and qtengine pick up
-                // any wallpaper/scheme changes made while the profile owned GTK/Qt.
+            else if (root.caelestiaTakesOver)
                 Colours.setScheme(Colours.scheme, Colours.flavour, true);
-            }
-            if (root.pendingThemeTask)
-                root.startNextThemeTask();
+            root.startTheme();
         }
     }
 
@@ -264,9 +193,7 @@ Scope {
             if (!manager.active)
                 return;
             manager.refreshTokens();
-            const fallback = manager.currentSpec ? (manager.currentSpec.parentName || "") : "";
-            root.syncSettingsKit(manager.currentProfile, fallback);
-            root.applyOutside(manager.currentProfile, fallback);
+            root.applyOutside();
         }
     }
 
@@ -276,21 +203,29 @@ Scope {
     }
 
     // Modules, window frames and app themes: what is outside the shell
-    function applyOutside(name: string, fallback: string): void {
+    function applyOutside(): void {
+        const name = manager.currentProfile;
+        const fallback = manager.currentSpec.parentName;
         const mode = shellServices.profile.mode;
         const accent = shellServices.accent;
-        moduleManager.reapplyAll(name, mode, manager.currentSpec?.tokens ?? ({}));
+        moduleManager.reapplyAll(name, mode, manager.currentSpec.tokens);
         const look = `{ mode = ${Hypr.luaString(mode)}, accent = ${Hypr.luaString(accent.value)}, accent_frame = ${accent.onFrames}, tint = ${accent.tint}, ramp = ${Hypr.luaString(accent.ramp)}${root.luaGlass(accent.glass)} }`;
         Hypr.extras.message(`eval require("hyprland.profiles").apply(${Hypr.luaString(name)}, ${fallback ? Hypr.luaString(fallback) : "nil"}, ${look})`);
-        root.enqueueThemeTask({
-            action: "apply",
-            name: name,
-            mode: mode,
-            fallback: fallback,
-            accent: accent.changed ? accent.value : "",
-            tint: accent.programs ? accent.tint : 0,
-            hue: accent.value
-        });
+        const option = (key, value, wanted) => wanted ? [key, value] : [];
+        root.themePrograms([name, "--mode", mode,
+            ...option("--fallback", fallback, fallback),
+            ...option("--accent", accent.value, accent.changed && accent.value),
+            ...option("--pointer", [name, ...root.stylePointers()].join(","), root.stylePointers().length > 0),
+            ...option("--tint", String(accent.tint), accent.programs && accent.tint > 0),
+            ...option("--hue", accent.value, accent.programs && accent.tint > 0)], false);
+    }
+
+    function stylePointers(): list<string> {
+        return [].concat(manager.currentSpec?.tokens?.pointer ?? []).map(String);
+    }
+
+    function wearPointer(): void {
+        shellServices.access.wear(manager.currentProfile || "default", manager.currentSpec?.parentName ?? "", root.stylePointers());
     }
 
     Connections {
@@ -305,36 +240,13 @@ Scope {
         target: shellServices.accent
 
         function onEdited(): void {
-            if (!manager.active)
-                return;
             manager.refreshTokens();
-            SettingsKit.updateTokens(Object.assign({}, manager.currentSpec?.tokens ?? ({}), {
-                mode: shellServices.profile.mode
-            }));
             outside.restart();
         }
 
         function onPreviewed(): void {
-            if (!manager.active)
-                return;
             manager.refreshTokens();
-            SettingsKit.updateTokens(Object.assign({}, manager.currentSpec?.tokens ?? ({}), {
-                mode: shellServices.profile.mode
-            }));
         }
-    }
-
-    // The pointer too, and "default" is no profile here but the lack of one. At the start both pass by in a moment
-    readonly property string wornStyle: manager.active ? manager.currentProfile : "default"
-    onWornStyleChanged: pointerSoon.restart()
-    readonly property var stylePointers: manager.active ? [].concat(manager.currentSpec?.tokens?.pointer ?? []).map(String) : []
-
-    Timer {
-        id: pointerSoon
-
-        interval: 700
-        running: true
-        onTriggered: shellServices.access.wear(root.wornStyle, manager.active ? manager.currentSpec?.parentName ?? "" : "", root.stylePointers)
     }
 
     // The fonts of programs are part of their theme
@@ -350,20 +262,12 @@ Scope {
     Timer {
         id: outside
 
-        interval: 400
+        interval: manager.active ? 400 : 1000
         onTriggered: {
             if (manager.active)
-                root.applyOutside(manager.currentProfile, manager.currentSpec?.parentName || "");
-        }
-    }
-
-    Timer {
-        id: shellColours
-
-        interval: 1000
-        onTriggered: {
-            if (!manager.active && !root.pendingThemeTask)
-                root.enqueueThemeTask({ action: "colours" });
+                root.applyOutside();
+            else if (!root.nextTheme)
+                root.themePrograms(["default"], false);
         }
     }
 
@@ -380,7 +284,7 @@ Scope {
         target: manager.active ? null : Colours.palette
 
         function onChanged(): void {
-            shellColours.restart();
+            outside.restart();
         }
     }
 
@@ -563,28 +467,18 @@ Scope {
         onProfileCommitted: (name, fallback) => {
             SysInfo.style = [name, fallback].filter(Boolean);
             Colours.grey = SysInfo.style.includes("nothing");
-            root.syncSettingsKit(name, fallback);
-            if (manager.switchState === "ready") {
-                root.hasDeferredOutside = false;
-                root.applyOutside(name, fallback);
-            } else {
-                root.deferredOutsideName = name;
-                root.deferredOutsideFallback = fallback;
-                root.hasDeferredOutside = true;
-            }
+            root.dressSettings([name, fallback].filter(Boolean));
         }
 
         onRoomChanged: Hypr.roomChanged()
         onProfileUnloaded: {
             root.saveChoice();
-            root.readySlotNames = [];
-            root.hasDeferredOutside = false;
             SysInfo.style = ["default"];
             Colours.grey = false;
             SettingsKit.reset();
-            moduleManager.reapplyAll("default", Colours.mode === ColoursImpl.Light ? "light" : "dark", ({}));
+            moduleManager.reapplyAll("default", shellServices.programMode, ({}));
             Hypr.extras.message('eval require("hyprland.profiles").reset()');
-            root.enqueueThemeTask({ action: "reset" });
+            root.themePrograms(["default"], true);
         }
     }
 
@@ -651,10 +545,6 @@ Scope {
             if (next !== "dark" && next !== "light")
                 return "error: mode must be dark or light";
             shellServices.profile.setMode(next);
-            if (manager.active) {
-                const fallback = manager.currentSpec ? (manager.currentSpec.parentName || "") : "";
-                root.syncSettingsKit(manager.currentProfile, fallback);
-            }
             return shellServices.profile.mode;
         }
     }
@@ -713,13 +603,14 @@ Scope {
                 initial = own.extends || "none";
         }
         if (initial === "" || initial === "none" || !JSON.parse(manager.switchProfile(initial)).ok) {
-            moduleManager.startup("", Colours.mode === ColoursImpl.Light ? "light" : "dark", ({}));
+            moduleManager.startup("", shellServices.programMode, ({}));
             // Reset Hyprland visual profile if a previous run switched live and restarted plain.
             Hypr.extras.message('eval local ok, p = pcall(require, "hyprland.profiles"); if ok and p.current() ~= "default" then p.reset() end');
             // Reset GTK/Qt/icon/cursor theme only if theme-state.json names a non-default active profile.
-            if (root.hasActiveNonDefaultTheme())
-                root.enqueueThemeTask({ action: "reset" });
-            shellColours.restart();
+            if (root.programsWearStyle())
+                root.themePrograms(["default"], true);
+            outside.restart();
+            root.wearPointer();
         }
         manager.curtain = curtain;
     }

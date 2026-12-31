@@ -5,3 +5,4 @@ Backdrop 1.0 Backdrop.qml
 RealSize 1.0 RealSize.js
 DeskMap 1.0 DeskMap.qml
 KeyboardAsk 1.0 KeyboardAsk.qml
+ButtonPlaces 1.0 ButtonPlaces.qml

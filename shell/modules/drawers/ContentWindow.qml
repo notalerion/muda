@@ -13,6 +13,7 @@ import qs.components
 import qs.components.containers
 import qs.components.effects
 import qs.services
+import qs.utils
 import qs.modules.nexus
 import qs.modules.bar
 
@@ -39,6 +40,14 @@ StyledWindow {
     readonly property bool hasShadow: shadowOpacity > 0 && hasVisibleBlobs
     readonly property real borderLayoutThickness: hasFullscreen ? 0 : contentItem.Config.border.thickness
     readonly property bool panelsAboveToplevels: !hasFullscreen || WlrLayershell.layer === WlrLayer.Overlay
+
+    readonly property bool panelOpen: panels.dashboard.visible || panels.launcher.visible || panels.session.visible || panels.sidebar.visible || panels.utilities.visible
+    onPanelOpenChanged: {
+        if (root.panelOpen)
+            Broom.opened();
+        else
+            Broom.closed();
+    }
 
     property Item openMenu: null
 

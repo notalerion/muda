@@ -523,16 +523,33 @@ local function stand(desktops_are_home)
     end
 end
 
---- One row across all screens: windows of an unplugged screen join the same desktop here
+--- What an unplugged screen showed stays in sight: its windows join the desktop shown here. With one row
+--- across all screens each of its desktops joins the same one here
 local function join_orphans()
-    local mon = linked and (hl.get_active_monitor() or screens()[1])
-    if not usable(mon) then return end
+    local mon = hl.get_active_monitor()
+    if not usable(mon) then mon = screens()[1] end
+    if not mon or way == "shared" then return end
     for _, ws in ipairs(workspaces()) do
-        if not owner(ws.id) then
+        local home = owner_name(ws.id)
+        local into = linked and base_of(mon) + offset_of(ws.id) or active_id(mon)
+        local was_seen = home and state.shown[home] == ws.id
+        if not owner(ws.id) and (linked or was_seen) and into and into ~= ws.id then
             for _, win in ipairs(windows_of(ws.id)) do
-                state.homes[win.address] = ws.id
-                move_window(win, base_of(mon) + offset_of(ws.id), mon)
+                state.homes[win.address] = { id = ws.id, into = into }
+                move_window(win, into, mon)
             end
+        end
+    end
+end
+
+--- They go back when it returns, but for those that were moved to another desktop meanwhile
+local function send_home()
+    for address, guest in pairs(state.homes) do
+        local home = type(guest) == "table" and owner(guest.id)
+        if home then
+            local win = hl.get_window("address:" .. address)
+            if win and win.workspace and win.workspace.id == guest.into then move_window(win, guest.id, home) end
+            state.homes[address] = nil
         end
     end
 end
@@ -563,6 +580,7 @@ local function settle(arrived)
             fresh[mon.name] = true
         end
     end
+    send_home()
     local first = way == "main" and main_screen() or nil
 
     -- What each screen shows comes first, so that nothing visible is taken away from it
@@ -601,15 +619,6 @@ local function settle(arrived)
         end
     end
 
-    -- Windows that joined another screen while theirs was away
-    for address, id in pairs(state.homes) do
-        local home = owner(id)
-        if home then
-            local win = hl.get_window("address:" .. address)
-            if win then move_window(win, id, home) end
-            state.homes[address] = nil
-        end
-    end
     join_orphans()
     stand(true)
 end

@@ -2,19 +2,18 @@
 // Phones (modules/near/phone.py, KDE Connect) and sending to near devices (modules/near/nearby.py, LocalSend).
 // Nothing runs until the user switches it on: a watcher while phones are on, a server while this computer is
 // visible or somebody looks for devices. No polling.
-// Same file in shell/profiles/services and prototype/profiles/services.
 pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Caelestia.I18n
+import qs.services
 
 Scope {
     id: root
 
-    property var tr: text => text
     // (title, filters, done): a file dialog, if the shell has one
-    property var picker: null
     // Mode "strict" of the security keeps everything shut
     property var security: null
     readonly property bool shut: root.security?.mode === "strict"
@@ -34,28 +33,28 @@ Scope {
     // A word of the two programs, or the text of the system
     function explain(word: string): string {
         if (word.startsWith("missing:"))
-            return root.tr("%1 is not installed.").arg(word.slice(8));
+            return Tr.tr("%1 is not installed.").arg(word.slice(8));
         return ({
-                off: root.tr("The connection to phones is not running."),
-                wall: root.tr("The firewall was not changed."),
-                gone: root.tr("The device is no longer there."),
-                refused: root.tr("The other side said no."),
-                pin: root.tr("The other device asks for a PIN. Switch it off there, or accept there."),
-                busy: root.tr("The other device is busy with another transfer."),
-                often: root.tr("The other device does not take more questions now. Try again in a while."),
-                stranger: root.tr("Another device answered at that address. Nothing was sent."),
-                lost: root.tr("The connection was lost."),
-                damaged: root.tr("A file arrived damaged and was not kept."),
-                space: root.tr("There is not enough space."),
-                file: root.tr("A file could not be read."),
-                changed: root.tr("A file changed while it was sent."),
-                many: root.tr("Too many files at once."),
-                port: root.tr("Another program is using the connection."),
-                certificate: root.tr("The identity of this computer could not be made."),
-                loopback: root.tr("The virtual camera is missing: install v4l2loopback-dkms and restart."),
-                usb: root.tr("Connect the phone by USB and allow USB debugging on it."),
+                off: Tr.tr("The connection to phones is not running."),
+                wall: Tr.tr("The firewall was not changed."),
+                gone: Tr.tr("The device is no longer there."),
+                refused: Tr.tr("The other side said no."),
+                pin: Tr.tr("The other device asks for a PIN. Switch it off there, or accept there."),
+                busy: Tr.tr("The other device is busy with another transfer."),
+                often: Tr.tr("The other device does not take more questions now. Try again in a while."),
+                stranger: Tr.tr("Another device answered at that address. Nothing was sent."),
+                lost: Tr.tr("The connection was lost."),
+                damaged: Tr.tr("A file arrived damaged and was not kept."),
+                space: Tr.tr("There is not enough space."),
+                file: Tr.tr("A file could not be read."),
+                changed: Tr.tr("A file changed while it was sent."),
+                many: Tr.tr("Too many files at once."),
+                port: Tr.tr("Another program is using the connection."),
+                certificate: Tr.tr("The identity of this computer could not be made."),
+                loopback: Tr.tr("The virtual camera is missing: install v4l2loopback-dkms and restart."),
+                usb: Tr.tr("Connect the phone by USB and allow USB debugging on it."),
                 cancelled: "",
-                other: root.tr("The other device could not take it.")
+                other: Tr.tr("The other device could not take it.")
             })[word] ?? word;
     }
 
@@ -111,7 +110,7 @@ Scope {
     }
 
     function pickFiles(): void {
-        root.picker?.(root.tr("A file to send"), [], f => root.files = [...root.files, String(f)]);
+        NetworkSignIn.pick(Tr.tr("A file to send"), [], f => root.files = [...root.files, String(f)]);
     }
 
     function close(): void {
@@ -161,10 +160,10 @@ Scope {
 
     function lineOf(d: var): string {
         if (!d.paired)
-            return d.asks ? root.tr("Wants to connect. Key: %1").arg(d.key) : d.waits ? root.tr("Accept it on the device. Key: %1").arg(d.key) : root.tr("Not connected yet");
+            return d.asks ? Tr.tr("Wants to connect. Key: %1").arg(d.key) : d.waits ? Tr.tr("Accept it on the device. Key: %1").arg(d.key) : Tr.tr("Not connected yet");
         if (!d.here)
-            return root.tr("Not in this network now");
-        return [d.battery ? (d.battery.charging ? root.tr("%1 % · charging") : root.tr("%1 %")).arg(d.battery.level) : "", d.signal?.type ?? "", d.notes.length > 0 ? root.tr("%1 notifications").arg(d.notes.length) : ""].filter(Boolean).join(" · ") || root.tr("Connected");
+            return Tr.tr("Not in this network now");
+        return [d.battery ? (d.battery.charging ? Tr.tr("%1 % · charging") : Tr.tr("%1 %")).arg(d.battery.level) : "", d.signal?.type ?? "", d.notes.length > 0 ? Tr.tr("%1 notifications").arg(d.notes.length) : ""].filter(Boolean).join(" · ") || Tr.tr("Connected");
     }
 
     function iconOf(type: string): string {
@@ -173,24 +172,24 @@ Scope {
 
     // What a phone may do, in the order of the page: [{ key, title, sub }]
     readonly property var permissions: [
-        { key: "notifications", title: root.tr("Notifications"), sub: root.tr("Those of the phone appear here") },
-        { key: "share", title: root.tr("Files and links"), sub: root.tr("In both directions") },
-        { key: "sftp", title: root.tr("Photos and storage"), sub: root.tr("This computer may open them") },
-        { key: "clipboard", title: root.tr("Clipboard"), sub: root.tr("What you copy on one is on the other") },
-        { key: "mprisremote", title: root.tr("Music of the phone"), sub: root.tr("Seen and controlled here") },
-        { key: "mpriscontrol", title: root.tr("Music of this computer"), sub: root.tr("Controlled from the phone") },
-        { key: "battery", title: root.tr("Battery"), sub: "" },
-        { key: "connectivity_report", title: root.tr("Mobile signal"), sub: "" },
-        { key: "findmyphone", title: root.tr("Let the phone ring"), sub: "" },
-        { key: "telephony", title: root.tr("Calls"), sub: root.tr("Shows who is calling") },
-        { key: "sendnotifications", title: root.tr("Send my notifications"), sub: root.tr("Those of this computer appear on the phone") },
-        { key: "mousepad", title: root.tr("Mouse and keyboard"), sub: root.tr("The phone controls this computer") },
-        { key: "presenter", title: root.tr("Presentations"), sub: root.tr("The phone changes slides") },
-        { key: "systemvolume", title: root.tr("Volume of this computer"), sub: root.tr("Controlled from the phone") },
-        { key: "runcommand", title: root.tr("Commands"), sub: root.tr("The phone starts commands that you wrote") },
-        { key: "lockdevice", title: root.tr("Lock"), sub: root.tr("The phone locks and unlocks this computer") },
-        { key: "sms", title: root.tr("Messages (SMS)"), sub: root.tr("Read and sent here") },
-        { key: "contacts", title: root.tr("Contacts"), sub: root.tr("Names for calls and messages") }
+        { key: "notifications", title: Tr.tr("Notifications"), sub: Tr.tr("Those of the phone appear here") },
+        { key: "share", title: Tr.tr("Files and links"), sub: Tr.tr("In both directions") },
+        { key: "sftp", title: Tr.tr("Photos and storage"), sub: Tr.tr("This computer may open them") },
+        { key: "clipboard", title: Tr.tr("Clipboard"), sub: Tr.tr("What you copy on one is on the other") },
+        { key: "mprisremote", title: Tr.tr("Music of the phone"), sub: Tr.tr("Seen and controlled here") },
+        { key: "mpriscontrol", title: Tr.tr("Music of this computer"), sub: Tr.tr("Controlled from the phone") },
+        { key: "battery", title: Tr.tr("Battery"), sub: "" },
+        { key: "connectivity_report", title: Tr.tr("Mobile signal"), sub: "" },
+        { key: "findmyphone", title: Tr.tr("Let the phone ring"), sub: "" },
+        { key: "telephony", title: Tr.tr("Calls"), sub: Tr.tr("Shows who is calling") },
+        { key: "sendnotifications", title: Tr.tr("Send my notifications"), sub: Tr.tr("Those of this computer appear on the phone") },
+        { key: "mousepad", title: Tr.tr("Mouse and keyboard"), sub: Tr.tr("The phone controls this computer") },
+        { key: "presenter", title: Tr.tr("Presentations"), sub: Tr.tr("The phone changes slides") },
+        { key: "systemvolume", title: Tr.tr("Volume of this computer"), sub: Tr.tr("Controlled from the phone") },
+        { key: "runcommand", title: Tr.tr("Commands"), sub: Tr.tr("The phone starts commands that you wrote") },
+        { key: "lockdevice", title: Tr.tr("Lock"), sub: Tr.tr("The phone locks and unlocks this computer") },
+        { key: "sms", title: Tr.tr("Messages (SMS)"), sub: Tr.tr("Read and sent here") },
+        { key: "contacts", title: Tr.tr("Contacts"), sub: Tr.tr("Names for calls and messages") }
     ]
 
     function setPhone(on: bool): void {
@@ -232,7 +231,7 @@ Scope {
     }
 
     function pickShare(id: string): void {
-        root.picker?.(root.tr("A file for the phone"), [], f => root.share(id, [String(f)]));
+        NetworkSignIn.pick(Tr.tr("A file for the phone"), [], f => root.share(id, [String(f)]));
     }
 
     function dismiss(id: string, note: string): void {
@@ -291,9 +290,9 @@ Scope {
     readonly property string hostName: hostFile.text().trim() || "Linux"
     readonly property string saveFolder: root.stored.folder || `${Quickshell.env("HOME")}/Downloads`
     readonly property var visibleChoices: [
-        { text: root.tr("Nobody"), value: "nobody" },
-        { text: root.tr("Known devices"), value: "known" },
-        { text: root.tr("All, for 10 minutes"), value: "all" }
+        { text: Tr.tr("Nobody"), value: "nobody" },
+        { text: Tr.tr("Known devices"), value: "known" },
+        { text: Tr.tr("All, for 10 minutes"), value: "all" }
     ]
     readonly property bool looking: root.window === "send" && !root.shut
     // Time of the end of "all", 0 otherwise
@@ -390,11 +389,11 @@ Scope {
         if (q.text !== null && q.text !== undefined)
             return q.text;
         const more = q.files - q.names.length;
-        return `${root.size(q.size)} · ${q.names.join(", ")}${more > 0 ? " " + root.tr("and %1 more").arg(more) : ""}`;
+        return `${root.size(q.size)} · ${q.names.join(", ")}${more > 0 ? " " + Tr.tr("and %1 more").arg(more) : ""}`;
     }
 
     function questionTitle(q: var): string {
-        return q.text !== null && q.text !== undefined ? root.tr("%1 wants to send you a text").arg(q.name) : q.files === 1 ? root.tr("%1 wants to send you a file").arg(q.name) : root.tr("%1 wants to send you %2 files").arg(q.name).arg(q.files);
+        return q.text !== null && q.text !== undefined ? Tr.tr("%1 wants to send you a text").arg(q.name) : q.files === 1 ? Tr.tr("%1 wants to send you a file").arg(q.name) : Tr.tr("%1 wants to send you %2 files").arg(q.name).arg(q.files);
     }
 
     function heard(said: var): void {
@@ -601,7 +600,7 @@ Scope {
             bell.running = false;
             bell.number = "";
             bell.about = q.id;
-            bell.command = ["notify-send", "-p", "-a", root.tr("Nearby"), "-u", "critical", "-t", "120000", "-i", "document-send", "-A", `yes=${root.tr("Accept")}`, ...(q.known ? [] : ["-A", `known=${root.tr("Accept and remember")}`]), "-A", `no=${root.tr("Decline")}`, "--", root.safe(root.questionTitle(q)), root.safe(root.questionText(q))];
+            bell.command = ["notify-send", "-p", "-a", Tr.tr("Nearby"), "-u", "critical", "-t", "120000", "-i", "document-send", "-A", `yes=${Tr.tr("Accept")}`, ...(q.known ? [] : ["-A", `known=${Tr.tr("Accept and remember")}`]), "-A", `no=${Tr.tr("Decline")}`, "--", root.safe(root.questionTitle(q)), root.safe(root.questionText(q))];
             bell.running = true;
         }
 
@@ -634,14 +633,14 @@ Scope {
             const file = said.path.split("/").pop();
             // What starts a program is only shown in its folder
             const opens = said.files === 1 && /\.(jpe?g|png|gif|webp|heic|avif|bmp|mp4|mkv|webm|mov|mp3|m4a|flac|ogg|opus|wav|pdf|txt|md|docx|xlsx|pptx|odt|ods|odp|epub)$/i.test(file);
-            arrived.command = ["notify-send", "-a", root.tr("Nearby"), "-i", "folder-download", ...(opens ? ["-A", `open=${root.tr("Open")}`] : []), "-A", `show=${root.tr("Show in folder")}`, "--", root.safe(said.files === 1 ? root.tr("%1 has arrived").arg(file) : root.tr("%1 files have arrived").arg(said.files)), root.safe(root.tr("From %1").arg(said.name))];
+            arrived.command = ["notify-send", "-a", Tr.tr("Nearby"), "-i", "folder-download", ...(opens ? ["-A", `open=${Tr.tr("Open")}`] : []), "-A", `show=${Tr.tr("Show in folder")}`, "--", root.safe(said.files === 1 ? Tr.tr("%1 has arrived").arg(file) : Tr.tr("%1 files have arrived").arg(said.files)), root.safe(Tr.tr("From %1").arg(said.name))];
             arrived.running = true;
         }
 
         function showText(said: var): void {
             arrived.running = false;
             arrived.words = said.text;
-            arrived.command = ["notify-send", "-a", root.tr("Nearby"), "-i", "edit-paste", "-A", `copy=${root.tr("Copy")}`, "--", root.safe(root.tr("Text from %1").arg(said.name)), root.safe(said.text.slice(0, 300))];
+            arrived.command = ["notify-send", "-a", Tr.tr("Nearby"), "-i", "edit-paste", "-A", `copy=${Tr.tr("Copy")}`, "--", root.safe(Tr.tr("Text from %1").arg(said.name)), root.safe(said.text.slice(0, 300))];
             arrived.running = true;
         }
 

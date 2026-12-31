@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# Inside a session: the shell itself goes 21 times from one style to another. After each: the style is on, its bar stands
+# on every screen and no other one, and it is still the same process. At the end: no fault in a QML file.
+#
+#   switches            the compiled shell, as an update brings it
+#   switches --tree     the files of the tree
+#
+# From: tools/nested/shell (start) and `faults` of tools/eye/eye (what counts as a fault).
+. "$(dirname "$0")/guard.sh"
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+root=$(cd "$here/../.." && pwd)
+[[ ${1:-} != --tree ]] || export MUDA_TREE=1
+export MUDA_PROFILES_ROOT=$root/prototype/profiles MUDA_PROFILE=none MUDA_SHELL_LOG=/tmp/switches.log
+# As an installed release has them beside its shell (bin/muda)
+for name in tools modules hypr themes plugins prototype; do ln -sfn "$root/$name" "$root/build/prefix/etc/xdg/quickshell/$name"; done
+pid=$("$here/shell")
+
+fail() {
+    echo "FAIL: $*" >&2
+    tail -n 40 "$MUDA_SHELL_LOG" >&2
+    exit 1
+}
+status() { qs ipc --pid "$pid" call profile status 2>/dev/null | jq -r '"\(.profile) \(.state)"' 2>/dev/null; }
+bars() { hyprctl -j layers | jq -r --argjson pid "$pid" '[.[] | [.levels[][] | select(.pid == $pid).namespace | select(startswith("muda-proto-bar-") or . == "caelestia-drawers")] | unique | join("+")] | unique | join(" ")'; }
+
+n=0
+for _ in {1..7}; do
+    for style in windows nothing default; do
+        n=$((n + 1)) want="$style ready" bar=muda-proto-bar-$style
+        [[ $style != default ]] || want=" idle" bar=caelestia-drawers
+        qs ipc --pid "$pid" call profile switchTo "$style" >/dev/null || fail "change $n: the shell does not answer"
+        for _ in {1..100}; do
+            kill -0 "$pid" 2>/dev/null || fail "change $n: the shell ended on the way to $style"
+            now=$(status || true) there=$(bars)
+            [[ $now != "$want" || $there != "$bar" ]] || break
+            sleep 0.1
+        done
+        [[ $now == "$want" && $there == "$bar" ]] || fail "change $n to $style: state '$now', bars '$there'"
+    done
+    echo "$n changes, $SECONDS s"
+done
+
+faults=$(sed 's/\x1b\[[0-9;]*m//g' "$MUDA_SHELL_LOG" | awk '/(WARN|ERROR).*\.(qml|js)(\[|:)-?[0-9]/ && !/unavailable/' | sort | uniq -c)
+[[ ! $faults ]] || fail "faults in QML:"$'\n'"$faults"
+echo "PASS: $n changes of style, one process, no fault"

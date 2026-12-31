@@ -109,55 +109,29 @@ QtObject {
         }
 
         const comp = Qt.createComponent(`${cleanDir}/Kit.qml`, Component.PreferSynchronous);
-        if (comp.status !== Component.Ready) {
-            root.lastError = comp.status === Component.Error ? comp.errorString().trim() : "kit not ready";
-            if (root.kit) {
-                root.kit.destroy();
-                root.kit = null;
-            }
-            comp.destroy();
-            root.activeStyle = cleanStyle;
-            root.kitDir = cleanDir;
-            root.tokens = mergedTokens;
-            return false;
-        }
-
-        const obj = comp.createObject(root, {
-            tokens: mergedTokens
-        });
+        const made = comp.status === Component.Ready ? comp.createObject(root, { tokens: mergedTokens }) : null;
+        root.lastError = made ? "" : comp.errorString().trim() || "Kit.qml cannot be made";
         comp.destroy();
-        if (!obj) {
-            root.lastError = "failed to instantiate Kit.qml";
-            if (root.kit) {
-                root.kit.destroy();
-                root.kit = null;
-            }
-            root.activeStyle = cleanStyle;
-            root.kitDir = cleanDir;
-            root.tokens = mergedTokens;
-            return false;
-        }
+        if (made && "translate" in made)
+            made.translate = s => Tr.tr(s);
+        if (made && "privateFiles" in made)
+            made.privateFiles = root.findFiles(made.privatePictures, made.pictureFiles);
 
-        if (root.kit)
-            root.kit.destroy();
-        if ("translate" in obj)
-            obj.translate = s => Tr.tr(s);
-        if ("privateFiles" in obj)
-            obj.privateFiles = root.findFiles(obj.privatePictures, obj.pictureFiles);
-        root.kit = obj;
+        const before = root.kit;
         root.activeStyle = cleanStyle;
         root.kitDir = cleanDir;
         root.tokens = mergedTokens;
-        root.lastError = "";
-        return true;
+        root.kit = made;
+        if (before)
+            before.destroy();
+        return made !== null;
     }
 
     // Colours changed, the style did not: pages stay as they are
     function updateTokens(tokens: var): void {
-        if (!root.kit)
-            return;
         root.tokens = tokens;
-        root.kit.tokens = tokens;
+        if (root.kit)
+            root.kit.tokens = tokens;
     }
 
     function componentUrl(name: string): url {

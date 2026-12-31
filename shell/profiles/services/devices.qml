@@ -1,21 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Drives that are plugged in and taken out (UDisks2, events only), and the list for the device page.
 // A new drive is told, nothing is mounted before somebody asks; not while the screen is locked: then it waits.
-// Same file in shell/profiles/services and prototype/profiles/services.
 pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
 import Quickshell.Io
 import Caelestia.Services
+import Caelestia.I18n
 
 Scope {
     id: root
 
-    property bool locked: false
-    property var tr: text => text
+    readonly property bool locked: SessionManager.locked
     // How the shell starts a program of the user
-    property var launcher: command => Quickshell.execDetached(command)
 
     // [{ id, name, usb, volumes: [{ device, label, fs, size, mount, locked }] }]
     property var drives: []
@@ -46,7 +44,7 @@ Scope {
     property var known: [] // drives that were seen
 
     function title(volume: var, drive: var): string {
-        return volume.label || drive?.name || root.tr("USB Drive");
+        return volume.label || drive?.name || Tr.tr("USB Drive");
     }
 
     function size(volume: var): string {
@@ -108,8 +106,8 @@ Scope {
                 root.open(volume.device);
                 continue;
             }
-            const text = volume.locked ? root.tr("%1, encrypted. It asks for its password when you open it.") : root.tr("%1. Choose what to do with this drive.");
-            root.tell(root.title(volume, drive), text.arg(root.size(volume)), "drive-removable-media", [["default", root.tr("Open")], ["eject", root.tr("Eject")]],
+            const text = volume.locked ? Tr.tr("%1, encrypted. It asks for its password when you open it.") : Tr.tr("%1. Choose what to do with this drive.");
+            root.tell(root.title(volume, drive), text.arg(root.size(volume)), "drive-removable-media", [["default", Tr.tr("Open")], ["eject", Tr.tr("Eject")]],
                 what => what === "eject" ? root.eject(drive.id) : root.open(volume.device), drive.id);
         }
     }
@@ -151,7 +149,7 @@ Scope {
                 if (said.ok)
                     root.openPath(said.path);
                 else
-                    root.tell(root.tr("%1 cannot be opened").arg(name), said.error, "dialog-warning", [], null, "");
+                    root.tell(Tr.tr("%1 cannot be opened").arg(name), said.error, "dialog-warning", [], null, "");
                 root.refresh();
             }, null);
         }
@@ -187,14 +185,14 @@ Scope {
             root.ejecting = "";
             if (said.ok) {
                 root.error = "";
-                root.tell(root.tr("You can take it out"), root.tr("%1 can now be safely removed from the computer.").arg(name), "media-eject", [], null, "");
+                root.tell(Tr.tr("You can take it out"), Tr.tr("%1 can now be safely removed from the computer.").arg(name), "media-eject", [], null, "");
             } else {
                 const holders = said.holders ?? [];
                 const writers = holders.filter(h => h.writes);
-                root.error = writers.length > 0 ? root.tr("%1 is still writing to it. Wait until it is done, then try again.").arg(root.programs(writers))
-                    : holders.length > 0 ? root.tr("%1 is still using it. Close it, then try again.").arg(root.programs(holders))
-                    : /busy/i.test(said.error) ? root.tr("A program is still using this drive. Close it, then try again.") : said.error;
-                root.tell(root.tr("Do not take out %1 yet").arg(name), root.error, "dialog-warning", [], null, "");
+                root.error = writers.length > 0 ? Tr.tr("%1 is still writing to it. Wait until it is done, then try again.").arg(root.programs(writers))
+                    : holders.length > 0 ? Tr.tr("%1 is still using it. Close it, then try again.").arg(root.programs(holders))
+                    : /busy/i.test(said.error) ? Tr.tr("A program is still using this drive. Close it, then try again.") : said.error;
+                root.tell(Tr.tr("Do not take out %1 yet").arg(name), root.error, "dialog-warning", [], null, "");
             }
             root.refresh();
         }, null);
@@ -236,7 +234,7 @@ Scope {
         notice.createObject(root, {
             chosen,
             drive,
-            command: ["notify-send", "-a", root.tr("AutoPlay"), "-i", icon, ...args, "--", title, root.plain(text)]
+            command: ["notify-send", "-a", Tr.tr("AutoPlay"), "-i", icon, ...args, "--", title, root.plain(text)]
         });
     }
 
@@ -279,7 +277,7 @@ Scope {
     Process {
         id: wait
 
-        command: ["notify-send", "-w", "-t", "0", "-a", root.tr("AutoPlay"), "-i", "drive-removable-media", "--", root.tr("Do not take out %1 yet").arg(writing.name), root.plain(root.tr("Files are still being written to it. It says so when it is done."))]
+        command: ["notify-send", "-w", "-t", "0", "-a", Tr.tr("AutoPlay"), "-i", "drive-removable-media", "--", Tr.tr("Do not take out %1 yet").arg(writing.name), root.plain(Tr.tr("Files are still being written to it. It says so when it is done."))]
     }
 
     Process {
@@ -306,7 +304,7 @@ Scope {
                 root.asked = null;
                 root.openPath(said.path);
             } else {
-                root.refused = said.wrong ? root.tr("This password is not right.") : said.error;
+                root.refused = said.wrong ? Tr.tr("This password is not right.") : said.error;
             }
             root.refresh();
         }

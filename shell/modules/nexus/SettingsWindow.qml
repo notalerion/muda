@@ -15,11 +15,8 @@ FloatingWindow {
         nexus.show(page);
     }
 
-    Component.onCompleted: WindowFactory.last = win
-    Component.onDestruction: {
-        if (WindowFactory.last === win)
-            WindowFactory.last = null;
-    }
+    Component.onCompleted: WindowFactory.opened(win)
+    Component.onDestruction: WindowFactory.closed(win)
 
     // Tab goes through all that can be pressed (components/StateLayer.qml)
     readonly property bool tabs: true

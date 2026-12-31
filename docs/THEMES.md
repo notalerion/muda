@@ -48,6 +48,8 @@ More than the guide says:
 
 - **Windows** (`hypr/profiles/ember.lua`): besides `config`, `apply` and `restyle` there are `animations`, `layer_rules`,
   `window_rules`, `titlebar_height` and `undo`. The tables are put back by themselves; what else `apply` does, `undo` undoes.
+  Values alone are enough for the rest: `frame` (borders, title bar, shadow for dark and light), `glass` (blur behind panels),
+  `loose_windows` (windows lie loose, edges snap), `keys` (`"windows"` or `"shared"`). `hypr/profiles/windows.lua` uses all of them.
 - **The line you type in**: `$_MUDA_LAST_DURATION` is how long the last command took. If your file changes more than `PROMPT`
   and `RPROMPT`, a function `_muda_prompt_leave` puts it back.
 - **fastfetch**: a line with an `"id"` can be switched off or renamed in Settings.

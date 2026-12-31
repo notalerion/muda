@@ -29,12 +29,13 @@ local default_animations = {
     { leaf = "fadeLayers",       enabled = false, speed = 2, bezier = "standard" },
 
     { leaf = "windowsIn",        enabled = true, speed = 5, bezier = "emphasizedDecel" },
-    { leaf = "windowsOut",       enabled = true, speed = 3, bezier = "emphasizedAccel" },
+    { leaf = "windowsOut",       enabled = true, speed = 1.3, bezier = "emphasizedDecel" },
     { leaf = "windowsMove",      enabled = true, speed = 6, bezier = "standard" },
     { leaf = "workspaces",       enabled = true, speed = 5, bezier = "standard" },
 
     { leaf = "specialWorkspace", enabled = true, speed = 4, bezier = "specialWorkSwitch", style = "slidefadevert 15%" },
     { leaf = "fade",             enabled = true, speed = 6, bezier = "standard" },
+    { leaf = "fadeOut",          enabled = true, speed = 1.3, bezier = "emphasizedDecel" },
     { leaf = "fadeDim",          enabled = true, speed = 6, bezier = "standard" },
     { leaf = "border",           enabled = true, speed = 6, bezier = "standard" },
 }

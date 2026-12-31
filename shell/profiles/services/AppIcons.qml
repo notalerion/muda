@@ -6,6 +6,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Caelestia
+import qs.services
 import qs.utils
 
 Scope {
@@ -101,6 +102,7 @@ Scope {
             return;
         index = { style: list.find("", "style"), generic: list.find("", "generic") };
         ready = true;
+        Hypr.extras.message('eval local ok, bars = pcall(require, "hyprland.titlebars"); if ok then bars.renew() end');
     }
 
     // The .desktop id of a window class, "" when unknown

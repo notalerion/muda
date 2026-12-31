@@ -1,50 +1,11 @@
 #!/usr/bin/env bash
-# See your own change without asking anybody. Runs in the sandbox of tools/nested/session.
+# Run one test of tests/parts in the sandbox of tools/nested/session.
 #
-#   tools/nested/try PROFILE [SLOT] [--light]   load it with test content; prints state, QML errors and shot paths
-#   tools/nested/try PROFILE [SLOT] --do 'STEPS' then use the mouse and keyboard, such as
-#                                               'move 940 1050 shot hover down shot pressed up';
-#                                               all steps: tools/nested/pointer
-#   tools/nested/try stress                     the 50 profile switches
-#   tools/nested/try --test NAME                tests/parts/NAME
-#
-# With --mine PATH[,PATH...] anywhere, all of these run on the last commit plus only your files,
-# without the half-done files of others: tools/nested/try --mine tests/parts/lock,shell/x.qml --test lock
-#
-# At most six run at the same time; a seventh waits for its turn.
+#   tools/nested/try --test NAME                          tests/parts/NAME
+#   tools/nested/try --mine PATH[,PATH...] --test NAME    on the last commit plus only your files
 set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-root=$(cd "$here/../.." && pwd)
-steps=() rest=() mine=() part=
-while (($#)); do
-    if [[ $1 == --do ]]; then
-        [[ ${2:-} =~ ^[A-Za-z0-9\ .+_-]+$ ]] || { echo "try: --do needs steps, see tools/nested/pointer" >&2; exit 2; }
-        steps=(--do "$2"); shift 2
-    elif [[ $1 == --mine ]]; then
-        [[ ${2:-} ]] || { echo "try: --mine needs paths" >&2; exit 2; }
-        mine=("$here/mine" "$2"); shift 2
-    elif [[ $1 == --test ]]; then
-        [[ ${2:-} =~ ^[A-Za-z0-9_-]+$ ]] || { echo "try: --test needs a name from tests/parts" >&2; exit 2; }
-        part=$2; shift 2
-    else rest+=("$1"); shift; fi
-done
-set -- "${rest[@]}"
-for a in "$@"; do [[ $a =~ ^(--light|[A-Za-z0-9][A-Za-z0-9-]*)$ ]] || { echo "try: bad argument: $a" >&2; exit 2; }; done
-light=() args=()
-for a in "$@"; do if [[ $a == --light ]]; then light=(--light); else args+=("$a"); fi; done
-[[ $part && ${#args[@]} == 0 || ! $part && ${#args[@]} -ge 1 && ${#args[@]} -le 2 ]] || { sed -n '4,13s/^# *//p' "$0" >&2; exit 2; }
-mkdir -p "$root/build/nested"
-got=''
-for _ in {1..90}; do
-    for n in 1 2 3 4 5 6; do
-        exec 9>"$root/build/nested/try.$n.lock"
-        flock -n 9 && { got=$n; break 2; }
-    done
-    sleep 1
-done
-[[ $got ]] || { echo "try: all four places stayed busy for 90 s" >&2; exit 1; }
-if [[ $part ]]; then exec "${mine[@]}" "$here/part" "$part"; fi
-if [[ ${args[0]} == stress ]]; then exec "${mine[@]}" env MUDA_SESSION_LIMIT=180 "$here/session" bash "$root/prototype/profiles/run.sh" stress; fi
-slot=${args[1]:-}
-name=try-${args[0]}${slot:+-$slot}${light:+-light}
-exec "${mine[@]}" env MUDA_SESSION_LIMIT=120 "$here/session" "$here/look" "${light[@]}" "${steps[@]}" --profile "${args[0]}" ${slot:+--open "$slot"} "$name"
+mine=()
+[[ ${1:-} != --mine ]] || { mine=("$here/mine" "${2:?try: --mine needs paths}"); shift 2; }
+[[ ${1:-} == --test && ${2:-} =~ ^[A-Za-z0-9_-]+$ && $# == 2 ]] || { sed -n '4,5s/^# *//p' "$0" >&2; exit 2; }
+exec "${mine[@]}" "$here/part" "$2"

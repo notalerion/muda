@@ -11,7 +11,6 @@ make: "xbox", "playstation", "nintendo" or "". buttons: names of the places on t
 more: how many buttons it has beyond those. It reads only what the user may read (systemd gives controllers to the
 one who sits in front). Nothing is stored; there is no dead zone here, because games read the device themselves
 and take no notice of one.
-Same file in shell/profiles/services and prototype/profiles/services.
 """
 
 import fcntl

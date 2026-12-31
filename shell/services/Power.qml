@@ -271,7 +271,9 @@ Singleton {
     // Closing the lid lets go, unless it is to stay awake with the lid closed too
     readonly property bool lidAlone: PowerManager.lidClosed && !Quickshell.screens.some(s => !/^(eDP|LVDS|DSI)/.test(s.name))
     readonly property bool holding: awake && !(lidAlone && !awakeLid)
-    readonly property bool held: PowerManager.inhibitors.some(i => i.who === "muda")
+    // With the process: another account's Muda may hold one too, and that one does not go when we let go
+    readonly property string blockName: `muda ${Quickshell.processId}`
+    readonly property bool held: PowerManager.inhibitors.some(i => i.who === root.blockName)
 
     Instantiator {
         model: root.holding ? [root.awakeScreen ? "sleep:idle" : "sleep"] : []
@@ -281,7 +283,7 @@ Singleton {
 
             running: true
             stdinEnabled: true
-            command: ["systemd-inhibit", "--no-ask-password", `--what=${modelData}`, "--who=muda", "--why=Keep awake", "--mode=block", "cat"]
+            command: ["systemd-inhibit", "--no-ask-password", `--what=${modelData}`, `--who=${root.blockName}`, "--why=Keep awake", "--mode=block", "cat"]
             stderr: SplitParser {
                 onRead: line => console.warn(`Keep awake: ${line}`)
             }
@@ -297,26 +299,17 @@ Singleton {
         if (!held)
             return then();
         waiting = then;
-        waitTimer.restart();
     }
 
     function goOn(): void {
         const then = waiting;
         waiting = null;
-        waitTimer.stop();
         then?.();
     }
 
     onHeldChanged: {
         if (!held)
             goOn();
-    }
-
-    Timer {
-        id: waitTimer
-
-        interval: 1500
-        onTriggered: root.goOn()
     }
 
     // A command of the session menu: ["suspend"], ["systemctl", "hibernate"], ["poweroff"]...
@@ -396,7 +389,7 @@ Singleton {
                 });
             }
         }
-        for (const i of PowerManager.inhibitors.filter(i => i.who !== "muda"))
+        for (const i of PowerManager.inhibitors.filter(i => i.who !== root.blockName))
             out.push({
                 kind: "app",
                 name: i.who,

@@ -45,13 +45,13 @@ stand once too often. A sum written with other words is not counted.
 
 |behaviour|belongs into|where|lines|may break|
 |---|---|---|---|---|
-|Alt+Tab: order of use, choice, rows, keys, pointer at rest|done: `services.switcher`|`services/switcher.qml:54` `slots/altTab/windows/AltTabContent.qml:48` `slots/altTab/nothing/AltTabContent.qml:54`|756 fewer, 278 in the engine|-|
-|Task view: desktops and windows shown, rows, drop on a desktop or another screen|done: `services.overview`|`services/overview.qml:37` `slots/taskView/windows/TaskViewContent.qml:50` `slots/taskView/nothing/TaskViewContent.qml:48`|250 fewer, 95 in the engine|-|
-|Choice of a wallpaper: list, groups, search, preview and back|done: `services.wallpaper.choice`|`services/WallpaperChoice.qml:51` `slots/wallpaper/default/Surface.qml:85` `slots/wallpaper/windows/Surface.qml:85` `slots/wallpaper/nothing/Walls.qml:35`|436 fewer, 175 in the engine|-|
-|Game controller page: letters of the maker, who holds it, list of keys|done: `services.gamepads`|`services/gamepads.qml:20` `styles/nothing/settings/pages/ControllerPage.qml:32` `styles/windows/settings/pages/ControllerPage.qml:20` `shell/modules/nexus/pages/hardware/ControllersPage.qml:27`|83 fewer, 25 in the engine|-|
-|Power page: times in words, lists of choices|done: `services.power.choices`|`services/PowerChoices.qml:35` `styles/nothing/settings/pages/PowerPage.qml:16` `styles/windows/settings/pages/PowerPage.qml:11`|58 fewer, 54 in the engine|-|
+|Alt+Tab: order of use, choice, rows, keys, pointer at rest|done: `services.switcher`|`services/switcher.qml:53` `slots/altTab/windows/AltTabContent.qml:48` `slots/altTab/nothing/AltTabContent.qml:54`|756 fewer, 278 in the engine|-|
+|Task view: desktops and windows shown, rows, drop on a desktop or another screen|done: `services.overview`|`services/overview.qml:36` `slots/taskView/windows/TaskViewContent.qml:50` `slots/taskView/nothing/TaskViewContent.qml:48`|250 fewer, 95 in the engine|-|
+|Choice of a wallpaper: list, groups, search, preview and back|done: `services.wallpaper.choice`|`services/WallpaperChoice.qml:50` `slots/wallpaper/default/Surface.qml:85` `slots/wallpaper/windows/Surface.qml:85` `slots/wallpaper/nothing/Walls.qml:35`|436 fewer, 175 in the engine|-|
+|Game controller page: letters of the maker, who holds it, list of keys|done: `services.gamepads`|`services/gamepads.qml:19` `styles/nothing/settings/pages/ControllerPage.qml:32` `styles/windows/settings/pages/ControllerPage.qml:20` `shell/modules/nexus/pages/hardware/ControllersPage.qml:27`|83 fewer, 25 in the engine|-|
+|Power page: times in words, lists of choices|done: `services.power.choices`|`services/PowerChoices.qml:34` `styles/nothing/settings/pages/PowerPage.qml:16` `styles/windows/settings/pages/PowerPage.qml:11`|58 fewer, 54 in the engine|-|
 |Icons of the desktop: places, selection, drag, renaming, menu, questions|done: `shell/pieces/desktop`|`shell/pieces/desktop/DesktopIcons.qml:513` `slots/desktop/default/Surface.qml:9` `slots/desktop/windows/Surface.qml:17` `slots/desktop/nothing/Surface.qml:40`|moved, the styles have only a skin|-|
-|Way of a panel in and out, and when it is built|done: `shell/pieces`|`shell/pieces/PanelWay.qml:35` `shell/pieces/PanelKeeper.qml:31` `styles/nothing/PanelMotion.qml:5` `styles/windows/PanelMotion.qml:5`|159 fewer|-|
+|Way of a panel in and out, and when it is built|done: `shell/pieces`|`shell/pieces/PanelWay.qml:35` `shell/pieces/PanelKeeper.qml:32` `styles/nothing/PanelMotion.qml:5` `styles/windows/PanelMotion.qml:5`|159 fewer|-|
 |Lights page: level, colour, zone of a lamp|`services.hardware`|`styles/nothing/settings/pages/LightsPage.qml:65` `styles/windows/settings/pages/LightsPage.qml:62`|68|a slider that sends too often to the keyboard|
 |Language page: names sorted, one language for each country, the desktop follows|`services.timelang`|`styles/nothing/settings/pages/LanguagePage.qml:34` `styles/windows/settings/pages/LanguagePage.qml:27`|57|the desktop follows only when the system took the language|
 |Question for the password: on which screen, stays there, goes when locked|`services.polkit`|`slots/polkit/nothing/Surface.qml:30` `slots/polkit/windows/Surface.qml:27`|56|passwords: needs a second pair of eyes|
@@ -66,7 +66,6 @@ stand once too often. A sum written with other words is not counted.
 |`prototype/profiles/styles/nothing/glyph/Signs.qml`|starts a program or touches a file|1|right: reads the shapes of its own icons, which only this style has|
 |`shell/profiles/ProfileHost.qml`|compares the name of a style|2|one right, `default` is the base; one to do: the grey of `nothing` belongs into its profile file|
 |`shell/profiles/ProfileManager.qml`|compares the name of a style|3|right: `default` is Caelestia without a style, not one more style|
-|`prototype/profiles/ProfileManager.qml`|compares the name of a style|2|right: `default` is Caelestia without a style, not one more style|
 |`shell/modules/nexus/pages/styles/StylesBridge.qml`|compares the name of a style|2|right: `default` stands first in the list of styles|
 |`shell/profiles/services/accent.qml`|compares the name of a style|1|right: `default` is Caelestia without a style, not one more style|
 |`shell/profiles/services/setups.qml`|compares the name of a style|1|right: `default` is Caelestia without a style, not one more style|

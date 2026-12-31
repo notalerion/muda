@@ -11,6 +11,7 @@ import Caelestia.Scheme
 import qs.components
 import qs.modules.bar.popouts
 import qs.modules.nexus
+import qs.pieces
 import qs.utils
 
 StyledRect {
@@ -30,6 +31,13 @@ StyledRect {
     color: Colours.tPalette.surfaceContainer
     radius: Tokens.rounding.full
 
+    ButtonPlaces {
+        wm: SettingsKit.services?.wm ?? null
+        screenName: root.screenName
+        movedBy: [root.programs, root.width, root.height]
+        buttons: () => root.programs.slice(0, 8).map((p, i) => ({ item: signs.itemAt(i), windows: p.windows }))
+    }
+
     Column {
         id: layout
 
@@ -37,6 +45,8 @@ StyledRect {
         spacing: Tokens.spacing.small
 
         Repeater {
+            id: signs
+
             model: ScriptModel {
                 values: root.programs.slice(0, 8).map(p => p.key)
             }

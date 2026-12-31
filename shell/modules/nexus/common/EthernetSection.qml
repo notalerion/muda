@@ -20,20 +20,12 @@ ColumnLayout {
 
     spacing: Tokens.spacing.extraSmall / 2
 
-    // Keep ethernet state fresh while the page is visible.
     Timer {
-        running: root.visible
+        running: root.visible && Nmcli.activeEthernet !== null
         repeat: true
         triggeredOnStart: true
         interval: 5000
-        onTriggered: {
-            Nmcli.getEthernetInterfaces(() => {});
-            if (Nmcli.activeEthernet) {
-                Nmcli.getEthernetDeviceDetails(Nmcli.activeEthernet.iface, () => {});
-                Nmcli.getEthernetDataUsage(Nmcli.activeEthernet.iface, () => {});
-                Nmcli.getEthernetSpeed(Nmcli.activeEthernet.iface);
-            }
-        }
+        onTriggered: Nmcli.getEthernetDataUsage(Nmcli.activeEthernet.iface)
     }
 
     ConnectedRect {
@@ -93,9 +85,7 @@ ColumnLayout {
             required property int index
 
             readonly property bool isConnected: modelData.connected
-            // IP/MAC/DNS come from the parsed device details, not the basic
-            // device list (which leaves those fields blank).
-            readonly property var details: ethRow.isConnected ? Nmcli.ethernetDeviceDetails : null
+            readonly property var details: ethRow.isConnected ? ethRow.modelData : null
 
             Layout.fillWidth: true
             last: index === ethRepeater.count - 1

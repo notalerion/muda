@@ -27,7 +27,7 @@ function shown(real, held) {
 
 // What the kernel says about the batteries, added up: Wh, W, and volts per cell (0: not known)
 function read(text) {
-    var out = { energy: 0, full: 0, design: 0, power: 0, cell: 0 };
+    var out = { energy: 0, full: 0, design: 0, power: 0, cell: 0, discharging: /^POWER_SUPPLY_STATUS=Discharging$/m.test(text) };
     text.split(/^(?=DEVTYPE=|POWER_SUPPLY_NAME=)/m).forEach(function (part) {
         var v = {};
         part.split("\n").forEach(function (line) {

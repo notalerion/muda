@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Charge limit, so that a battery that is always plugged in lasts longer. Off until the user chooses
 // one; set again at login and after waking up, because some computers forget it. How: battery.py.
-// Same file in shell/profiles/services and prototype/profiles/services.
 pragma ComponentBehavior: Bound
 
 import QtQuick

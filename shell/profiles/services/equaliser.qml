@@ -2,24 +2,23 @@
 // The equaliser: one set of ten bands for every output, speakers and headphones of one sound card apart.
 // PipeWire's own filter-chain does the work, one small program for each output in use where it is on.
 // Why this one and how: docs/plans/48-1-found.md, 48-2-plan.md.
-// Same file in shell/profiles/services and prototype/profiles/services.
 pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
 import Quickshell.Io
 import "equaliser.js" as Sums
+import Caelestia.I18n
+import qs.services
 
 Scope {
     id: root
 
-    property var tr: text => text
     // Given by the shell: PipeWire's name of the output in use, the filters [{ name, id }], a dialog
     // to choose a file as in fonts.qml, and the folder for the settings ("" keeps them in memory)
     property string sink: ""
     property string sinks: ""
     property var filters: []
-    property var picker: null
     property string folder: ""
 
     readonly property var bands: Sums.bands
@@ -31,15 +30,15 @@ Scope {
     }
 
     readonly property var presets: [
-        { id: "flat", name: root.tr("Flat"), gains: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
-        { id: "bass", name: root.tr("Bass"), gains: [6, 6, 4.5, 2, 0, 0, 0, 0, 0, 0] },
-        { id: "treble", name: root.tr("Treble"), gains: [0, 0, 0, 0, 0, 0.5, 2, 4, 5.5, 6] },
-        { id: "voice", name: root.tr("Voice"), gains: [-8, -6, -3, 0, 2, 4, 4.5, 3, 0, -2] },
-        { id: "music", name: root.tr("Music"), gains: [4, 3.5, 2, 0, -1.5, -1, 0.5, 2, 3, 3.5] },
+        { id: "flat", name: Tr.tr("Flat"), gains: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
+        { id: "bass", name: Tr.tr("Bass"), gains: [6, 6, 4.5, 2, 0, 0, 0, 0, 0, 0] },
+        { id: "treble", name: Tr.tr("Treble"), gains: [0, 0, 0, 0, 0, 0.5, 2, 4, 5.5, 6] },
+        { id: "voice", name: Tr.tr("Voice"), gains: [-8, -6, -3, 0, 2, 4, 4.5, 3, 0, -2] },
+        { id: "music", name: Tr.tr("Music"), gains: [4, 3.5, 2, 0, -1.5, -1, 0.5, 2, 3, 3.5] },
         // Steps and directions are in the upper middle; explosions step back
-        { id: "games", name: root.tr("Games"), gains: [-2, -1, 0, -1, 0, 1.5, 4, 5, 3, 1] },
+        { id: "games", name: Tr.tr("Games"), gains: [-2, -1, 0, -1, 0, 1.5, 4, 5, 3, 1] },
         // What goes through walls goes down, speech stays
-        { id: "night", name: root.tr("Night"), gains: [-10, -8, -5, -2, 0, 2, 2, 1, -1, -3] },
+        { id: "night", name: Tr.tr("Night"), gains: [-10, -8, -5, -2, 0, 2, 2, 1, -1, -3] },
         ...root.own.map(p => ({ id: `own:${p.name}`, name: p.name, gains: p.gains, own: true }))
     ]
 
@@ -49,7 +48,7 @@ Scope {
     property bool looked: false
     property string missing: ""
     // Why there is no equaliser for this output, "" when there is one
-    readonly property string problem: root.missing !== "" ? root.tr("The equaliser needs %1").arg(root.missing) : root.looked && root.current === "" ? root.tr("No output device found") : root.output(root.current)?.able === false ? root.tr("Not for this device: its channels have no names") : ""
+    readonly property string problem: root.missing !== "" ? Tr.tr("The equaliser needs %1").arg(root.missing) : root.looked && root.current === "" ? Tr.tr("No output device found") : root.output(root.current)?.able === false ? Tr.tr("Not for this device: its channels have no names") : ""
     readonly property bool available: root.looked && root.problem === ""
 
     // For the output in use
@@ -89,7 +88,7 @@ Scope {
     }
 
     function nameOf(key: string): string {
-        return root.presets.find(p => p.id === root.preset(key))?.name ?? root.tr("Custom");
+        return root.presets.find(p => p.id === root.preset(key))?.name ?? Tr.tr("Custom");
     }
 
     function lowering(key: string): real {
@@ -175,7 +174,7 @@ Scope {
     }
 
     function load(key: string): void {
-        root.picker?.(root.tr("Choose an equaliser preset"), ["*.json"], path => {
+        NetworkSignIn.pick(Tr.tr("Choose an equaliser preset"), ["*.json"], path => {
             root.error = root.message = "";
             reader.key = key;
             reader.command = ["head", "-c", "20000", "--", path];
@@ -187,11 +186,11 @@ Scope {
         id: writer
 
         stdout: SplitParser {
-            onRead: path => root.message = root.tr("Saved as %1").arg(path)
+            onRead: path => root.message = Tr.tr("Saved as %1").arg(path)
         }
         onExited: code => { // qmllint disable signal-handler-parameters
             if (code !== 0)
-                root.error = root.tr("The file could not be written");
+                root.error = Tr.tr("The file could not be written");
         }
     }
 
@@ -209,7 +208,7 @@ Scope {
                 if (read?.kind === "muda equaliser" && root.put(read.name, read.gains))
                     root.pick(reader.key, `own:${Sums.cleanName(read.name)}`);
                 else
-                    root.error = root.tr("This file is no equaliser preset");
+                    root.error = Tr.tr("This file is no equaliser preset");
             }
         }
     }
@@ -384,7 +383,7 @@ Scope {
                 if (++filter.falls <= 5)
                     filter.again.restart();
                 else
-                    root.error = root.tr("The equaliser stopped; the sound goes on without it");
+                    root.error = Tr.tr("The equaliser stopped; the sound goes on without it");
             }
         }
     }

@@ -5,7 +5,6 @@
   layouts.py set L[:V] [...]    use these, now and at the next login
 
 The names come from xkeyboard-config, in the user's language when it is there.
-Same file in shell/profiles/services and prototype/profiles/services.
 """
 import gettext
 import json

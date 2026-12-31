@@ -25,7 +25,6 @@
 
 Passwords come by stdin and leave by a terminal of our own or by D-Bus: never on a command line,
 in a file or in an answer. polkit asks for whatever needs the administrator.
-Same file in shell/profiles/services and prototype/profiles/services.
 """
 
 import ctypes

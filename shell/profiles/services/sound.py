@@ -15,7 +15,6 @@ off:     [{ card, name, kind }], streams: [{ id, kind, device, pinned }], id is 
 events:  { volume, muted }, or null when WirePlumber does not keep it.
 All of it goes through pactl and pw-metadata; WirePlumber remembers it. Only the profile a card had before
 it was switched off is ours: ~/.local/state/muda/sound.json.
-Same file in shell/profiles/services and prototype/profiles/services.
 """
 
 import json

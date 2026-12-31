@@ -1,14 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The accounts of this computer (accounts.py). Asks only when a page calls refresh().
-// Same file in shell/profiles/services and prototype/profiles/services.
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Caelestia.I18n
 
 Scope {
     id: root
 
-    property var tr: text => text
 
     // "" not asked yet, "missing" (no AccountsService) or "on"
     property string state: ""
@@ -241,7 +240,7 @@ Scope {
     Process {
         id: notice
 
-        command: ["notify-send", "-a", root.tr("Accounts"), "-i", "dialog-password", "-A", `default=${root.tr("Change it")}`, "--", root.tr("Your saved passwords stayed locked"), root.tr("They still have another password than your sign-in. Type that one once more and give them the new one.")]
+        command: ["notify-send", "-a", Tr.tr("Accounts"), "-i", "dialog-password", "-A", `default=${Tr.tr("Change it")}`, "--", Tr.tr("Your saved passwords stayed locked"), Tr.tr("They still have another password than your sign-in. Type that one once more and give them the new one.")]
         stdout: StdioCollector {
             id: pressed
         }

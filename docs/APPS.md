@@ -80,7 +80,7 @@ open their files there, unless the user chose another program (`mimeapps.list` o
      (preserving `[Desktop Action *]`), sanitizes control characters, appends the
      original app name to `Keywords=`, and never touches `~/.local/share/applications`
      or `/usr/share/applications`.
-   - Verified live in `tests/parts/apps`: Quickshell `DesktopEntries` picks up
+   - Seen when it was made: Quickshell `DesktopEntries` picks up
      the initial `windows` overlay (`File Explorer`, `Terminal`, `Settings`) AND
      reflects a live `apply.py apply nothing` switch (`Files`, `Notes`) with zero
      restart. `reset` removes all generated files and the `current` symlink.

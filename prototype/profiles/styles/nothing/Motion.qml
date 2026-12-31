@@ -17,10 +17,10 @@ Singleton {
     readonly property real factor: root.off ? 1 : root.scale
 
     readonly property int panelIn: Math.round(180 * root.factor)
-    readonly property int panelOut: Math.round(140 * root.factor)
+    readonly property int panelOut: Math.round(120 * root.factor)
     readonly property int glide: root.off ? 0 : Math.round(320 * root.scale)
     readonly property int fade: Math.round(90 * root.factor)
 
     readonly property list<real> enter: [0.215, 0.61, 0.355, 1, 1, 1]
-    readonly property list<real> exit: [0.55, 0.055, 0.675, 0.19, 1, 1]
+    readonly property list<real> exit: [0.215, 0.61, 0.355, 1, 1, 1]
 }

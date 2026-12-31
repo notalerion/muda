@@ -12,13 +12,13 @@ title bar) when the `windows` or `nothing` profile is active.
 - `hypr/hyprland.lua` loads `build/plugins/hyprbars.so` only if the file exists
   and `_G.MUDA_PLUGINS ~= false`. It starts disabled (`plugin.hyprbars.enabled = false`)
   so `default` draws no title bars and reserves no space.
-- `hypr/profiles/windows.lua` enables `hyprbars` while the `windows` profile is
-  active and adds Minimize, Maximize and Close. Each acts on its own window: `%w`
+- `hypr/hyprland/titlebars.lua` enables `hyprbars` for a profile with a `frame` (`windows`,
+  `nothing`) and adds Minimize, Maximize and Close. Each acts on its own window: `%w`
   in a command becomes that window's address.
 - A window that draws its own bar gets none of ours. The plugin asks the window
   (xdg-decoration, KDE's decoration protocol, Motif hints), not a list of names;
   `hyprbars:no_bar` is there for the few that answer wrongly.
-- `hypr/profiles/nothing.lua` enables it with `dots = true`: a 26 px bar with the app's name
+- `nothing` has it with `dots = true`: a 26 px bar with the app's name
   in the dot font, and small dot-matrix buttons only while the pointer is over the bar.
 - Switching back to `default` disables `hyprbars` and its CSD rule.
 - **Without `build/plugins/hyprbars.so`**: the desktop and the `windows` profile

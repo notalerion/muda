@@ -19,7 +19,6 @@ PageBase {
     readonly property bool secured: securitySelect.active !== noneItem
     property bool connecting: false
     property bool failed: false
-    property bool success: false
 
     function submit(): void {
         const ssid = ssidField.text.trim();
@@ -40,14 +39,11 @@ PageBase {
         Nmcli.addHiddenNetwork(ssid, root.secured ? passwordField.text : "", root.secured ? "wpa" : "none", hiddenToggle.checked, result => {
             root.connecting = false;
             if (result && result.success) {
-                root.success = true;
                 root.nState.closeSubPage();
             } else {
                 root.failed = true;
                 if (root.secured)
                     passwordField.isError = true;
-                // Clean up the half-created profile so a retry starts fresh.
-                Nmcli.forgetNetwork(ssid);
             }
         });
     }
@@ -60,19 +56,6 @@ PageBase {
         anchors.top: parent.top
         width: root.cappedWidth
         spacing: Tokens.spacing.large
-
-        Connections {
-            function onSubPageClosed(): void {
-                if (root.success)
-                    return;
-
-                const ssid = ssidField.text.trim();
-                if (ssid)
-                    Nmcli.forgetNetwork(ssid);
-            }
-
-            target: root.nState
-        }
 
         StyledText {
             Layout.fillWidth: true

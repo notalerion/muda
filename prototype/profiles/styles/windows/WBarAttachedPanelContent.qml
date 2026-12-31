@@ -9,7 +9,7 @@ Item {
 
     required property Item contentItem
     property real visualMargin: 12
-    property int closeAnimDuration: Motion.move
+    property int closeAnimDuration: Motion.menuOut
     property bool revealFromSides: false
     property bool revealFromLeft: true
     property bool barAtBottom: true

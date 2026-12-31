@@ -12,7 +12,6 @@
   printers.py test NAME        prints the test page of CUPS
 
 Nothing goes through a shell. CUPS says who may change printers; when it refuses, polkit asks.
-Same file in shell/profiles/services and prototype/profiles/services.
 """
 
 import json

@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The task view behind its picture: which desktops and windows it shows, their rows, and what a drop does. A style draws it.
-// Same file in shell/profiles/services and prototype/profiles/services.
 // New: looked at wm.qml, which tells what is there and moves it; what belongs into this view stood in each style.
 import QtQuick
 import Quickshell

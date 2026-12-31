@@ -433,6 +433,39 @@ local function is_minimized(target)
     return on_minimized_ws(win)
 end
 
+local places = {}
+
+local function set_places(monitor_name, by_window)
+    places[monitor_name] = by_window
+end
+
+local EDGE = 40
+local function middle_of_the_bar(mon, size)
+    local left, top, right, bottom = parse_reserved(mon.reserved)
+    local most = math.max(left, top, right, bottom)
+    local across, down = (size.width - EDGE) / 2, (size.height - EDGE) / 2
+    if most == bottom then
+        return { across, size.height - EDGE, EDGE, EDGE }
+    elseif most == top then
+        return { across, 0, EDGE, EDGE }
+    elseif most == left then
+        return { 0, down, EDGE, EDGE }
+    end
+    return { size.width - EDGE, down, EDGE, EDGE }
+end
+
+local function fly(way, win, key)
+    local plugin = hl.plugin and hl.plugin.minimize_request
+    local mon = win.monitor
+    local size = fn.logical_size(mon)
+    local mon_x, mon_y = monitor_origin(mon)
+    if not plugin or not size or not mon_x then
+        return
+    end
+    local box = (places[mon.name] or {})[key] or middle_of_the_bar(mon, size)
+    plugin[way](key, mon_x + box[1], mon_y + box[2], box[3], box[4])
+end
+
 local function minimize(target)
     local win, key = resolve_window_and_key(target)
     if not win or not key then
@@ -473,6 +506,7 @@ local function minimize(target)
         size                  = sz,
     }
 
+    fly("leave", win, key)
     in_transition = true
     local ok, err = pcall(function()
         hl.dispatch(hl.dsp.window.move({
@@ -641,6 +675,7 @@ local function restore(target)
         end
 
         hl.dispatch(hl.dsp.focus({ window = win }))
+        fly("come", win, key)
     end)
     in_transition = false
     if not ok then
@@ -917,6 +952,7 @@ end)
 
 return {
     SPECIAL_WS         = SPECIAL_WS,
+    set_places         = set_places,
     minimize           = minimize,
     restore            = restore,
     restore_last       = restore_last,

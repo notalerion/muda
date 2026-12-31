@@ -916,6 +916,36 @@ function M.settle()
     save_desktop_state()
 end
 
+local FOCUS_REASON_FFM = 1 -- https://github.com/hyprwm/Hyprland/blob/v0.57.2/src/desktop/state/FocusState.hpp
+
+local function lay(win, mode)
+    hl.dispatch(hl.dsp.window.alter_zorder({ mode = mode, window = win }))
+end
+
+-- Hyprland draws loose windows over a maximised one even when it lies on top, and the clicks then go to
+-- the one below the picture: they go behind it, the small ones of the same program are its dialogs
+local function lay_others_behind(win)
+    local all = hl.get_windows() or {}
+    for i = #all, 1, -1 do
+        local other = all[i]
+        if other.address ~= win.address and other.floating and not other.pinned
+            and workspace_key(other.workspace) == workspace_key(win.workspace) then
+            local dialog = other.pid == win.pid and other.size.x * other.size.y * 2 < win.size.x * win.size.y
+            lay(other, dialog and "top" or "bottom")
+        end
+    end
+end
+
+local function raise_window_in_use(win, reason)
+    if not win or not win.floating or reason == FOCUS_REASON_FFM then
+        return
+    end
+    lay(win, "top")
+    if (tonumber(win.fullscreen) or 0) ~= 0 then
+        lay_others_behind(win)
+    end
+end
+
 function M.enable(ctx)
     state.enabled = true
     flush()
@@ -958,12 +988,14 @@ function M.enable(ctx)
                 end
             end
         end)
+        local s1 = on_fn("window.active", raise_window_in_use)
         -- A reload forgets what is still owed
         local s3 = on_fn("config.unload", function()
             owed[save_desktop_state] = true
             flush()
         end)
         if not (ctx and ctx.on) then
+            if s1 then state.subscriptions[#state.subscriptions + 1] = s1 end
             if s3 then state.subscriptions[#state.subscriptions + 1] = s3 end
             if s2 then state.subscriptions[#state.subscriptions + 1] = s2 end
         end

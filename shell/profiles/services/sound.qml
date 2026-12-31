@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Sound beyond volume (sound.py): where each program plays, balance, test, devices that are not allowed.
 // Reads only while a page holds it.
-// Same file in shell/profiles/services and prototype/profiles/services.
 import QtQuick
 import Quickshell
 

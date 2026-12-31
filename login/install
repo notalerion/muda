@@ -1,19 +1,21 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Puts a sign-in screen of Muda into this computer, for all its users. Never runs by itself: a person calls it, or os/iso/setup.
-#   login/install [muda|windows|nothing]   asks, then copies the theme and chooses it
+#   login/install [muda|windows|nothing|default]   asks, then copies the theme and chooses it. muda: after signing out it has
+#       the look of the style that was on; the others are always the same
 #   login/install off                      asks, then goes back to the sign-in screen of before
 #   login/install --system                 without a question, for a system that is Muda's own (os/iso/setup):
 #       also one password from the disk to the desktop
+#   login/install --refresh                without a question, after an update of Muda: renews the theme muda where it is the chosen one
 set -euo pipefail
 here=$(dirname "$(readlink -f "$0")") what=${1:-muda}
-conf=/etc/sddm.conf.d/muda.conf themes=/usr/share/sddm/themes
+conf=/etc/sddm.conf.d/muda.conf themes=/usr/share/sddm/themes word=/etc/tmpfiles.d/muda-login.conf
 
 case $what in
-    muda | windows | nothing) question="Change the sign-in screen of this computer, for everybody who uses it?" ;;
+    muda | windows | nothing | default) question="Change the sign-in screen of this computer, for everybody who uses it?" ;;
     off) question="Go back to the sign-in screen that was there before?" ;;
-    --system) question='' ;;
-    *) sed -n '3,8s/^# \?//p' "$0" >&2; exit 2 ;;
+    --system | --refresh) question='' ;;
+    *) sed -n '3,10s/^# \?//p' "$0" >&2; exit 2 ;;
 esac
 command -v sddm >/dev/null || { echo "This computer does not sign in with SDDM; nothing was changed." >&2; exit 1; }
 if [[ $question && ! ${MUDA_LOGIN_ASKED:-} ]]; then
@@ -23,22 +25,35 @@ fi
 ((EUID == 0)) || exec sudo MUDA_LOGIN_ASKED=1 "$here/install" "$what"
 
 theme() { # folder in login/
-    local name=muda
+    local name=muda to
     [[ $1 == muda ]] || name=muda-$1
-    rm -rf "${themes:?}/$name.new"
+    to=$themes/$name
+    rm -rf "${to:?}.new"
     mkdir -p "$themes"
-    cp -rL "$here/$1" "$themes/$name.new"
-    [[ $1 != nothing ]] || cp -rL "$here/../prototype/profiles/styles/nothing/fonts" "$themes/$name.new/"
-    chmod -R u=rwX,go=rX "$themes/$name.new"
-    rm -rf "${themes:?}/$name"
-    mv "$themes/$name.new" "$themes/$name"
-    mkdir -p "${conf%/*}"
+    cp -rL "$here/$1" "$to.new"
+    [[ ! -f $to/theme.conf.user ]] || cp "$to/theme.conf.user" "$to.new/"
+    chmod -R u=rwX,go=rX "$to.new"
+    sync -f "$to.new"
+    if [[ -d $to ]]; then
+        mv -T --exchange "$to.new" "$to"
+        rm -rf "${to:?}.new"
+    else
+        mv -T "$to.new" "$to"
+    fi
+    # Everybody may leave the look of their session there, only the sign-in may list it. In /run: gone at the next start
+    mkdir -p "${conf%/*}" "${word%/*}"
+    printf 'd /run/muda-login 1773 root sddm\n' >"$word"
+    systemd-tmpfiles --create "$word" || true
     printf '# Written by login/install of Muda\n[Theme]\nCurrent=%s\n' "$name" >"$conf"
 }
 
 if [[ $what == off ]]; then
-    rm -f "$conf"
-    rm -rf "$themes"/muda{,-windows,-nothing}
+    rm -f "$conf" "$word"
+    rm -rf "$themes"/muda{,-windows,-nothing,-default}
+elif [[ $what == --refresh ]]; then
+    [[ $here == "$(realpath /usr/lib/muda/current)/login" && $(stat -c %u "$here") == 0 ]] || { echo "only the copy that belongs to root does this" >&2; exit 1; }
+    [[ -f $conf && $(<"$conf") == $'# Written by login/install of Muda\n[Theme]\nCurrent=muda' ]] || exit 0
+    theme muda
 elif [[ $what != --system ]]; then
     theme "$what"
     ! grep -qs '^ *Current *=' /etc/sddm.conf || echo "/etc/sddm.conf names another one and wins: take its line Current= out." >&2
@@ -66,4 +81,4 @@ EOF
     fi
     [[ $(grep -cE 'pam_systemd_loadkey|keyctl unlink' "$pam") == 2 ]] || { echo "$pam is not as expected" >&2; exit 1; }
 fi
-[[ $what == --system ]] || echo "Done. You see it at the next start or after signing out."
+[[ $what == --* ]] || echo "Done. You see it at the next start or after signing out."

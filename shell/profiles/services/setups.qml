@@ -11,18 +11,18 @@ import Quickshell
 import Quickshell.Io
 import Caelestia.Config
 import Caelestia.Scheme
+import Caelestia.I18n
 
 Scope {
     id: root
 
     required property var services
     property string style: "default" // the one on the screen
-    property var tr: text => text
     property var themes: () => [] // [{ name, label }]
     property string layout: "" // of the widgets, the style on the screen begins with: "desktopWidgets" in the tokens of its profile
 
     readonly property list<string> parts: ["widgets", "wallpaper", "colours", "pointer", "taskbar"]
-    readonly property var partNames: ({ widgets: root.tr("Widgets"), wallpaper: root.tr("Wallpaper"), colours: root.tr("Colors"), pointer: root.tr("Pointer"), taskbar: root.tr("Taskbar") })
+    readonly property var partNames: ({ widgets: Tr.tr("Widgets"), wallpaper: Tr.tr("Wallpaper"), colours: Tr.tr("Colors"), pointer: Tr.tr("Pointer"), taskbar: Tr.tr("Taskbar") })
     // What belongs to this computer's screens and not to a setup
     readonly property list<string> ofThisPc: ["mainScreen", "hiddenScreens", "version"]
 
@@ -248,7 +248,7 @@ Scope {
     }
 
     function freeName(name: string): string {
-        const clean = name.trim().slice(0, 40) || root.tr("Setup");
+        const clean = name.trim().slice(0, 40) || Tr.tr("Setup");
         let out = clean;
         for (let n = 2; root.list.some(s => s.name === out); n++)
             out = `${clean} ${n}`;

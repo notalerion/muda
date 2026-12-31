@@ -2,7 +2,7 @@ import QtQuick
 import Qt.labs.folderlistmodel
 import Quickshell
 import Quickshell.Io
-import Caelestia
+import qs.utils
 
 Scope {
     id: root
@@ -58,6 +58,7 @@ Scope {
     signal profileCommitted(name: string, fallback: string)
     signal profileUnloaded
     signal roomChanged
+    signal tokensRefreshed
 
     Scope {
         id: surfaceHost
@@ -135,7 +136,7 @@ Scope {
                 const lines = text.trim().split("\n").sort();
                 for (let i = 0; i < lines.length; i++) {
                     const [slot, impl] = lines[i].split("/").slice(-3);
-                    if (!impl || impl === "broken" || impl === "stalled") // of the tests
+                    if (!impl)
                         continue;
                     found[slot] = found[slot] || [];
                     if (!found[slot].includes(impl))
@@ -149,33 +150,22 @@ Scope {
         }
     }
 
-    // The engine does not clean by itself after a change: the style of before would stay in memory (100 MB and more).
-    // Twice: what the first round lets go of is only free in the second. Late enough not to disturb the picture
-    Timer {
-        id: broom
+    Connections {
+        target: root.bus
 
-        property int rounds: 0
-
-        function sweep(): void {
-            rounds = 2;
-            restart();
-        }
-
-        interval: 2500
-        onTriggered: {
-            CUtils.tidy();
-            rounds -= 1;
-            if (rounds > 0)
-                restart();
+        function onSlotOpenChanged(slot: string, screenName: string, isOpen: bool): void {
+            if (isOpen)
+                Broom.opened();
+            else
+                Broom.closed();
         }
     }
 
     Timer {
-        id: watchdogTimer
+        id: deadline
 
         interval: root.switchTimeoutMs
-        repeat: false
-        onTriggered: root.handleWatchdogTimeout()
+        onTriggered: root.giveUp()
     }
 
     Connections {
@@ -190,32 +180,26 @@ Scope {
         target: root.services ? root.services.session : null
 
         function onLockedChanged(): void {
-            if (!root.isSessionLocked() && root.tokensMissed)
+            if (root.isSessionLocked())
+                return;
+            if (root.tokensMissed)
                 Qt.callLater(root.refreshTokens);
-            if (!root.isSessionLocked() && root.pendingRollbackOnUnlock) {
+            if (root.pendingRollbackOnUnlock) {
                 root.pendingRollbackOnUnlock = false;
-                root.runDeferredRollback();
+                root.rollBack();
             }
         }
     }
 
     function isSessionLocked() {
-        return Boolean(root.services && root.services.session && root.services.session.locked);
+        return Boolean(root.services?.session?.locked);
     }
 
-    function runDeferredRollback() {
-        if (isSessionLocked())
-            return;
-        if (stableProfile !== "" && stableSpec !== null) {
-            const res = beginSwitch(stableProfile, true, stableSpec);
-            if (!res.ok) {
-                rollingBack = false;
-                watchdogTimer.stop();
-                switchState = "error";
-            }
-        } else {
+    function rollBack() {
+        if (stableSpec !== null)
+            beginSwitch(stableProfile, true, stableSpec);
+        else
             unloadProfile();
-        }
     }
 
     function providesSlot(slotName) {
@@ -685,34 +669,27 @@ Scope {
         obj.destroy();
     }
 
-    function destroySurfaceSet(surfaceSet) {
-        if (!surfaceSet)
-            return;
-        const monNames = Object.keys(surfaceSet.perMonitor || ({}));
-        for (let i = 0; i < monNames.length; i++) {
-            const monEntry = surfaceSet.perMonitor[monNames[i]];
-            if (!monEntry || !monEntry.slots)
-                continue;
-            const slots = Object.keys(monEntry.slots);
-            for (let j = 0; j < slots.length; j++)
-                destroySurface(monEntry.slots[slots[j]]);
+    function surfacesOf(set) {
+        const found = [];
+        for (const slots of [...Object.values(set.perMonitor).map(m => m.slots), set.global]) {
+            for (const slot of Object.keys(slots))
+                found.push({ slot: slot, obj: slots[slot] });
         }
-        const globalSlots = Object.keys(surfaceSet.global || ({}));
-        for (let i = 0; i < globalSlots.length; i++)
-            destroySurface(surfaceSet.global[globalSlots[i]]);
+        return found;
     }
 
-    function destroyComponentMap(compMap) {
-        if (!compMap)
-            return;
-        const keys = Object.keys(compMap);
-        for (let i = 0; i < keys.length; i++) {
-            if (compMap[keys[i]])
-                compMap[keys[i]].destroy();
-        }
+    function destroySurfaceSet(set) {
+        for (const { obj } of surfacesOf(set))
+            destroySurface(obj);
+    }
+
+    function destroyComponentMap(components) {
+        for (const comp of Object.values(components))
+            comp?.destroy();
     }
 
     function clearPendingTx() {
+        deadline.stop();
         if (!pendingTx)
             return;
         destroySurfaceSet(pendingTx.surfaces);
@@ -725,34 +702,25 @@ Scope {
             return;
         const wasRollback = pendingTx.isRollback;
         clearPendingTx();
-        watchdogTimer.stop();
         lastError = reason;
         if (!wasRollback)
             rollbackCount += 1;
-        if (wasRollback || currentProfile === "") {
-            rollingBack = false;
-            switchState = currentProfile === "" ? "idle" : "error";
-        } else if (allRequiredMapped()) {
-            switchState = "ready";
-            stableProfile = currentProfile;
-            stableSpec = cloneValue(currentSpec);
-        } else {
-            switchState = "committing";
-            watchdogTimer.restart();
-        }
+        rollingBack = false;
+        if (currentProfile === "")
+            switchState = "idle";
+        else if (wasRollback)
+            switchState = "error";
+        else
+            awaitMapped();
         console.warn(`[profiles] switch aborted: ${reason}`);
     }
 
     function unloadProfile() {
-        if (root.services && root.services.session && root.services.session.locked) {
+        if (isSessionLocked()) {
             lastError = "cannot unload profile while session is locked";
             return { ok: false, profile: currentProfile, state: switchState, error: lastError };
         }
-        if (pendingTx) {
-            clearPendingTx();
-            watchdogTimer.stop();
-        }
-        watchdogTimer.stop();
+        clearPendingTx();
         if (root.bus)
             root.bus.closeAll("");
         destroySurfaceSet(activeSurfaces);
@@ -768,13 +736,11 @@ Scope {
         rollingBack = false;
         switchState = "idle";
         lastError = "";
-        if (root.services && root.services.profile)
-            root.services.profile.name = "";
-            root.services.profile.look = ({});
-        if (root.services && root.services.apps && typeof root.services.apps.loadIdentityMap === "function")
-            root.services.apps.loadIdentityMap("", "", "");
+        root.services.profile.name = "";
+        root.services.profile.look = ({});
+        root.services.apps.loadIdentityMap("", "", "");
         root.profileUnloaded();
-        broom.sweep();
+        Broom.sweep();
         return { ok: true, profile: "", state: "idle", error: "" };
     }
 
@@ -794,7 +760,7 @@ Scope {
     }
 
     function beginSwitch(name, isRollback, overrideSpec) {
-        if (!isRollback && root.services && root.services.session && root.services.session.locked) {
+        if (!isRollback && isSessionLocked()) {
             lastError = "cannot switch profile while session is locked";
             console.warn(`[profiles] ${lastError}`);
             return {
@@ -805,23 +771,12 @@ Scope {
             };
         }
 
-        if (pendingTx) {
-            clearPendingTx();
-            watchdogTimer.stop();
-        }
-
         let spec = overrideSpec ? cloneValue(overrideSpec) : null;
         if (!spec) {
             const loaded = loadProfileSpec(name);
             if (!loaded.ok) {
                 lastError = loaded.error;
-                if (isRollback) {
-                    rollingBack = false;
-                    watchdogTimer.stop();
-                    switchState = "error";
-                } else {
-                    rollbackCount += 1;
-                }
+                rollbackCount += 1;
                 console.warn(`[profiles] ${loaded.error}`);
                 return {
                     ok: false,
@@ -833,6 +788,7 @@ Scope {
             spec = loaded.spec;
         }
 
+        clearPendingTx();
         const txId = ++txSeq;
         const tx = {
             id: txId,
@@ -847,7 +803,6 @@ Scope {
         pendingTx = tx;
         rollingBack = !!isRollback;
         switchState = isRollback ? "rolling_back" : "staging";
-        watchdogTimer.restart();
 
         const slotKeys = Object.keys(tx.spec.slots);
         for (let i = 0; i < slotKeys.length; i++) {
@@ -898,8 +853,10 @@ Scope {
                 abortPending(txId, errStr);
                 return;
             }
-            if (comp.status === Component.Loading)
+            if (comp.status === Component.Loading) {
+                deadline.restart();
                 return;
+            }
             if (comp.status !== Component.Ready) {
                 if (slotSpec.engineHosted) {
                     tx.hostedErrors[slot] = `unexpected component status ${comp.status} for slot "${slot}"`;
@@ -912,11 +869,9 @@ Scope {
             }
         }
 
+        deadline.stop();
         if (tx.veiled)
-            root.curtain.raise(() => {
-                watchdogTimer.restart();
-                stageAndCommit(txId);
-            });
+            root.curtain.raise(() => stageAndCommit(txId));
         else
             stageAndCommit(txId);
     }
@@ -970,48 +925,23 @@ Scope {
         }
 
         const tx = pendingTx;
-        const slotKeys = Object.keys(tx.spec.slots);
-        const screens = Quickshell.screens;
+        const fail = error => abortPending(txId, error);
 
-        for (let i = 0; i < screens.length; i++) {
-            const scr = screens[i];
-            tx.surfaces.perMonitor[scr.name] = { screen: scr, slots: ({}) };
+        for (const scr of Quickshell.screens) {
+            const built = buildSlots(tx.spec, tx.components, scr);
+            tx.surfaces.perMonitor[scr.name] = { screen: scr, slots: built.slots };
+            if (built.error !== "")
+                return fail(built.error);
         }
-
-        for (let i = 0; i < slotKeys.length; i++) {
-            const slot = slotKeys[i];
-            const slotSpec = tx.spec.slots[slot];
-            if (slotSpec.engineHosted)
-                continue;
-            const comp = tx.components[slot];
-
-            if (slotSpec.scope === "global") {
-                const built = instantiateSlot(slot, slotSpec, comp, null);
-                if (!built.ok) {
-                    abortPending(txId, built.error);
-                    return;
-                }
-                tx.surfaces.global[slot] = built.obj;
-            } else {
-                for (let j = 0; j < screens.length; j++) {
-                    const scr = screens[j];
-                    const built = instantiateSlot(slot, slotSpec, comp, scr);
-                    if (!built.ok) {
-                        abortPending(txId, built.error);
-                        return;
-                    }
-                    tx.surfaces.perMonitor[scr.name].slots[slot] = built.obj;
-                }
-            }
-        }
+        const global = buildSlots(tx.spec, tx.components, null);
+        tx.surfaces.global = global.slots;
+        if (global.error !== "")
+            return fail(global.error);
 
         const oldSurfaces = activeSurfaces;
         const oldComponents = activeComponents;
-        const isRollback = tx.isRollback;
 
-        if (root.bus)
-            root.bus.closeAll("");
-
+        root.bus.closeAll("");
         destroySurfaceSet(oldSurfaces);
 
         activeSurfaces = tx.surfaces;
@@ -1019,132 +949,91 @@ Scope {
         activeHostedErrors = tx.hostedErrors;
         currentSpec = tx.spec;
         currentProfile = tx.profileName;
-        activeSlotNames = slotKeys.slice().sort();
+        activeSlotNames = Object.keys(tx.spec.slots).sort();
         pendingTx = null;
 
-        if (root.services && root.services.profile) {
-            root.services.profile.look = currentSpec.look;
-            root.services.profile.name = currentProfile;
-            root.services.profile.mode = currentSpec.mode;
-        }
-        if (root.services && root.services.apps && typeof root.services.apps.loadIdentityMap === "function")
-            root.services.apps.loadIdentityMap(currentProfile === "default" ? "" : currentProfile, currentSpec.parentName === "default" ? "" : (currentSpec.parentName || ""), currentSpec.rootDir || "");
+        const profile = root.services.profile;
+        profile.look = currentSpec.look;
+        profile.name = currentProfile;
+        profile.mode = currentSpec.mode;
+        const nameOf = style => style === "default" ? "" : style;
+        root.services.apps.loadIdentityMap(nameOf(currentProfile), nameOf(currentSpec.parentName), currentSpec.rootDir);
 
-        const monNames = Object.keys(activeSurfaces.perMonitor);
-        for (let i = 0; i < monNames.length; i++) {
-            const monEntry = activeSurfaces.perMonitor[monNames[i]];
-            const slots = Object.keys(monEntry.slots);
-            for (let j = 0; j < slots.length; j++) {
-                const slot = slots[j];
-                const obj = monEntry.slots[slot];
-                if (surfaceMustMap(currentSpec.slots[slot], obj) && obj.backingWindowVisibleChanged)
-                    obj.backingWindowVisibleChanged.connect(root.checkCommittedReady);
-                obj.committed = true;
-            }
-        }
-
-        const globalSlots = Object.keys(activeSurfaces.global);
-        for (let i = 0; i < globalSlots.length; i++) {
-            const slot = globalSlots[i];
-            const obj = activeSurfaces.global[slot];
-            if (surfaceMustMap(currentSpec.slots[slot], obj) && obj.backingWindowVisibleChanged)
-                obj.backingWindowVisibleChanged.connect(root.checkCommittedReady);
-            obj.committed = true;
-        }
-
+        for (const { slot, obj } of surfacesOf(activeSurfaces))
+            commitSurface(slot, obj);
         syncEngineHosts();
         destroyComponentMap(oldComponents);
 
-        if (!isRollback) {
+        if (!tx.isRollback) {
             switchCount += 1;
             lastError = "";
         }
 
-        root.profileCommitted(currentProfile, currentSpec.parentName || "");
-        broom.sweep();
-        switchState = "committing";
-        checkCommittedReady();
+        root.profileCommitted(currentProfile, currentSpec.parentName);
+        Broom.sweep();
+        awaitMapped();
+    }
+
+    function buildSlots(spec, components, screen) {
+        const slots = ({});
+        for (const slot of Object.keys(spec.slots)) {
+            const slotSpec = spec.slots[slot];
+            if (slotSpec.engineHosted || (slotSpec.scope === "global") !== (screen === null))
+                continue;
+            const built = instantiateSlot(slot, slotSpec, components[slot], screen);
+            if (!built.ok)
+                return { slots: slots, error: built.error };
+            slots[slot] = built.obj;
+        }
+        return { slots: slots, error: "" };
+    }
+
+    function commitSurface(slot, obj) {
+        if (surfaceMustMap(currentSpec.slots[slot], obj) && obj.backingWindowVisibleChanged)
+            obj.backingWindowVisibleChanged.connect(root.checkCommittedReady);
+        obj.committed = true;
     }
 
     function allRequiredMapped() {
-        if (!currentSpec)
-            return false;
+        return currentSpec !== null && surfacesOf(activeSurfaces).every(({ slot, obj }) => !surfaceMustMap(currentSpec.slots[slot], obj) || obj.backingWindowVisible);
+    }
 
-        const monNames = Object.keys(activeSurfaces.perMonitor || ({}));
-        for (let i = 0; i < monNames.length; i++) {
-            const monEntry = activeSurfaces.perMonitor[monNames[i]];
-            if (!monEntry || !monEntry.slots)
-                continue;
-            const slots = Object.keys(monEntry.slots);
-            for (let j = 0; j < slots.length; j++) {
-                const slot = slots[j];
-                const obj = monEntry.slots[slot];
-                if (surfaceMustMap(currentSpec.slots[slot], obj) && !obj.backingWindowVisible)
-                    return false;
-            }
-        }
-
-        const globalSlots = Object.keys(activeSurfaces.global || ({}));
-        for (let i = 0; i < globalSlots.length; i++) {
-            const slot = globalSlots[i];
-            const obj = activeSurfaces.global[slot];
-            if (surfaceMustMap(currentSpec.slots[slot], obj) && !obj.backingWindowVisible)
-                return false;
-        }
-
-        return true;
+    function awaitMapped() {
+        switchState = "committing";
+        deadline.restart();
+        checkCommittedReady();
     }
 
     function checkCommittedReady() {
-        if (switchState !== "committing")
+        if (switchState !== "committing" || !allRequiredMapped())
             return;
 
-        if (!allRequiredMapped())
-            return;
-
-        watchdogTimer.stop();
+        deadline.stop();
         rollingBack = false;
         switchState = "ready";
         stableProfile = currentProfile;
         stableSpec = cloneValue(currentSpec);
     }
 
-    function handleWatchdogTimeout() {
+    function giveUp() {
         if (pendingTx) {
-            abortPending(pendingTx.id, `switch to "${pendingTx.profileName}" timed out after ${switchTimeoutMs} ms`);
+            abortPending(pendingTx.id, `the parts of "${pendingTx.profileName}" did not load within ${switchTimeoutMs} ms`);
             return;
         }
+        if (switchState !== "committing")
+            return;
 
-        if (switchState === "committing") {
-            const failedName = currentProfile;
-            if (rollingBack) {
-                rollingBack = false;
-                lastError = `rollback to "${failedName}" did not map within ${switchTimeoutMs} ms`;
-                switchState = "error";
-                console.warn(`[profiles] ${lastError}`);
-                return;
-            }
-            lastError = `profile "${failedName}" did not map within ${switchTimeoutMs} ms`;
-            rollbackCount += 1;
-            console.warn(`[profiles] ${lastError}`);
-            if (isSessionLocked()) {
-                pendingRollbackOnUnlock = true;
-                switchState = "error";
-                return;
-            }
-            if (stableProfile !== "" && stableSpec !== null) {
-                const res = beginSwitch(stableProfile, true, stableSpec);
-                if (!res.ok) {
-                    rollingBack = false;
-                    watchdogTimer.stop();
-                    switchState = "error";
-                }
-            } else {
-                const unloadRes = unloadProfile();
-                if (!unloadRes.ok)
-                    switchState = "error";
-            }
-        }
+        lastError = `${rollingBack ? "rollback to" : "profile"} "${currentProfile}" did not map within ${switchTimeoutMs} ms`;
+        console.warn(`[profiles] ${lastError}`);
+        const again = !rollingBack;
+        rollingBack = false;
+        switchState = "error";
+        if (!again)
+            return;
+        rollbackCount += 1;
+        pendingRollbackOnUnlock = isSessionLocked();
+        if (!pendingRollbackOnUnlock)
+            rollBack();
     }
 
     // New tokens for the parts that are on screen, without building them again
@@ -1166,85 +1055,38 @@ Scope {
         if (stableProfile === currentProfile)
             stableSpec = next;
         currentSpec = next;
-        const sets = [activeSurfaces.global, ...Object.values(activeSurfaces.perMonitor).map(m => m.slots)];
-        for (const surfaces of sets) {
-            for (const slot of Object.keys(surfaces)) {
-                if (surfaces[slot])
-                    surfaces[slot].tokens = next.slots[slot].tokens;
-            }
-        }
+        for (const { slot, obj } of surfacesOf(activeSurfaces))
+            obj.tokens = next.slots[slot].tokens;
         syncEngineHosts();
+        root.tokensRefreshed();
     }
 
     function reconcileMonitors() {
         if (!currentSpec)
             return;
 
-        const liveByName = ({});
-        const screens = Quickshell.screens;
-        for (let i = 0; i < screens.length; i++)
-            liveByName[screens[i].name] = screens[i];
-
-        const existingNames = Object.keys(activeSurfaces.perMonitor || ({}));
-        for (let i = 0; i < existingNames.length; i++) {
-            const name = existingNames[i];
-            const entry = activeSurfaces.perMonitor[name];
-            if (!liveByName[name] || entry.screen !== liveByName[name]) {
-                const slots = Object.keys(entry.slots || ({}));
-                for (let j = 0; j < slots.length; j++)
-                    destroySurface(entry.slots[slots[j]]);
-                delete activeSurfaces.perMonitor[name];
-                if (root.bus)
-                    root.bus.closeAll(name);
-            }
+        const known = activeSurfaces.perMonitor;
+        for (const name of Object.keys(known)) {
+            if (Quickshell.screens.includes(known[name].screen))
+                continue;
+            Object.values(known[name].slots).forEach(destroySurface);
+            delete known[name];
+            root.bus.closeAll(name);
         }
 
-        const slotKeys = Object.keys(currentSpec.slots);
-        const liveNames = Object.keys(liveByName);
-        for (let i = 0; i < liveNames.length; i++) {
-            const name = liveNames[i];
-            if (activeSurfaces.perMonitor[name])
+        for (const scr of Quickshell.screens) {
+            if (known[scr.name])
                 continue;
-
-            const scr = liveByName[name];
-            const createdSlots = ({});
-            let failed = false;
-
-            for (let j = 0; j < slotKeys.length; j++) {
-                const slot = slotKeys[j];
-                const slotSpec = currentSpec.slots[slot];
-                if (slotSpec.scope === "global" || slotSpec.engineHosted)
-                    continue;
-                const comp = activeComponents[slot];
-                if (!comp)
-                    continue;
-                const built = instantiateSlot(slot, slotSpec, comp, scr);
-                if (!built.ok) {
-                    lastError = built.error;
-                    console.warn(`[profiles] hotplug surface error: ${built.error}`);
-                    failed = true;
-                    break;
-                }
-                createdSlots[slot] = built.obj;
-            }
-
-            if (failed) {
-                const partialKeys = Object.keys(createdSlots);
-                for (let j = 0; j < partialKeys.length; j++)
-                    destroySurface(createdSlots[partialKeys[j]]);
+            const built = buildSlots(currentSpec, activeComponents, scr);
+            if (built.error !== "") {
+                lastError = built.error;
+                console.warn(`[profiles] hotplug surface error: ${built.error}`);
+                Object.values(built.slots).forEach(destroySurface);
                 continue;
             }
-
-            const committedKeys = Object.keys(createdSlots);
-            for (let j = 0; j < committedKeys.length; j++) {
-                const slot = committedKeys[j];
-                const obj = createdSlots[slot];
-                if (surfaceMustMap(currentSpec.slots[slot], obj) && obj.backingWindowVisibleChanged)
-                    obj.backingWindowVisibleChanged.connect(root.checkCommittedReady);
-                obj.committed = true;
-            }
-
-            activeSurfaces.perMonitor[name] = { screen: scr, slots: createdSlots };
+            for (const slot of Object.keys(built.slots))
+                commitSurface(slot, built.slots[slot]);
+            known[scr.name] = { screen: scr, slots: built.slots };
         }
 
         checkCommittedReady();
@@ -1307,7 +1149,7 @@ Scope {
             profile: currentProfile,
             active: root.active,
             mode: currentSpec ? currentSpec.mode : "",
-            locked: Boolean(root.services && root.services.session && root.services.session.locked),
+            locked: root.isSessionLocked(),
             stableProfile: stableProfile,
             slots: activeSlotNames,
             state: switchState,

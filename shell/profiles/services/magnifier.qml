@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The magnifier: hypr/hyprland/tools.lua does it and tells the shell how large (ProfileHost.qml).
-// Same file in shell/profiles/services and prototype/profiles/services.
 import QtQuick
 import Quickshell
 

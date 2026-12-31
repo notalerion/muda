@@ -1,8 +1,0 @@
-{
-  "extends": "nothing",
-  "slots": {
-    "launcher": {
-      "impl": "broken"
-    }
-  }
-}

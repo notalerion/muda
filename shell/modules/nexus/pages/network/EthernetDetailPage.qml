@@ -18,7 +18,6 @@ PageBase {
 
     readonly property string ifaceName: nState.selectedEthernetInterface
     readonly property Nmcli.EthernetDevice device: Nmcli.ethernetDevices.find(d => d.iface === root.ifaceName) ?? null
-    readonly property var details: Nmcli.ethernetDeviceDetails
     readonly property string connectionName: root.device?.connection ?? ""
 
     // Locally-edited IPv4 form state.
@@ -100,11 +99,7 @@ PageBase {
     title: root.device?.connection || root.ifaceName || Tr.tr("Ethernet")
     isSubPage: true
 
-    Component.onCompleted: {
-        Nmcli.getEthernetDeviceDetails(root.ifaceName, () => {});
-        Nmcli.getEthernetSpeed(root.ifaceName);
-        loadIpConfig();
-    }
+    Component.onCompleted: loadIpConfig()
 
     ColumnLayout {
         anchors.horizontalCenter: parent.horizontalCenter
@@ -182,27 +177,27 @@ PageBase {
         InfoRow {
             icon: "speed"
             label: Tr.tr("Speed")
-            visible: Nmcli.ethernetSpeed.length > 0
-            value: Nmcli.ethernetSpeed
+            visible: value !== ""
+            value: root.device?.speed ?? ""
         }
 
         InfoRow {
             icon: "lan"
             label: Tr.tr("IP address")
-            value: root.details?.ipAddress || "—"
+            value: root.device?.ipAddress || "—"
         }
 
         InfoRow {
             icon: "router"
             label: Tr.tr("Gateway")
-            value: root.details?.gateway || "—"
+            value: root.device?.gateway || "—"
         }
 
         InfoRow {
             last: true
             icon: "memory"
             label: Tr.tr("MAC address")
-            value: root.details?.macAddress || "—"
+            value: root.device?.macAddress || "—"
         }
 
         // ---- IPv4 ------------------------------------------------------------

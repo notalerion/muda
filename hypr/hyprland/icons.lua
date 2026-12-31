@@ -52,17 +52,6 @@ function M.find(class, name)
     return cache[key] or nil
 end
 
---- Size of the list, nil when there is none: tells whether the shell wrote it again.
-function M.size()
-    local file = io.open(list_path())
-    if not file then
-        return nil
-    end
-    local size = file:seek("end")
-    file:close()
-    return size
-end
-
 --- Read the list again: the style or its icons changed.
 function M.reset()
     cache = {}

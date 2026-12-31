@@ -240,26 +240,23 @@ Singleton {
         root.look();
     }
 
-    // At the start UPower tells charge and charger one after the other: nothing is decided before both are there
+    // At the start UPower tells the charger after the charge: nothing is decided before the kernel has said it
     property bool sure: false
 
     function arrive(): void {
         root.look();
         if (!root.sure && root.settled && root.device.ready)
-            arrived.start();
+            reader.look();
     }
 
-    Timer {
-        id: arrived
-
-        interval: 2000
-        onTriggered: {
-            root.sure = true;
-            // Charged while the shell did not run, or a disk that is now in a computer without a battery
-            if (root.on && (!root.onBattery || root.real > root.held + 1))
-                root.end();
-            root.look();
-        }
+    function beSure(discharging: bool): void {
+        if (root.sure || !root.settled || !root.device.ready)
+            return;
+        root.sure = true;
+        // Charged while the shell did not run, or a disk that is now in a computer without a battery
+        if (root.on && (!discharging && !root.onBattery || root.real > root.held + 1))
+            root.end();
+        root.look();
     }
 
     // A loose plug must not make everything go on and off
@@ -347,7 +344,11 @@ Singleton {
 
         command: ["sh", "-c", 'cat "$1"/BAT*/uevent 2>/dev/null', "sh", Quickshell.env("MUDA_POWER_SUPPLY") || "/sys/class/power_supply"]
         stdout: StdioCollector {
-            onStreamFinished: root.sample(Date.now(), R.read(text))
+            onStreamFinished: {
+                const said = R.read(text);
+                root.beSure(said.discharging);
+                root.sample(Date.now(), said);
+            }
         }
     }
 

@@ -100,10 +100,7 @@ PageBase {
     title: root.ssid || Tr.tr("Network")
     isSubPage: true
 
-    Component.onCompleted: {
-        Nmcli.getWirelessDeviceDetails("", () => {});
-        loadIpConfig();
-    }
+    Component.onCompleted: loadIpConfig()
 
     ColumnLayout {
         anchors.horizontalCenter: parent.horizontalCenter
@@ -244,7 +241,7 @@ PageBase {
             last: true
             icon: "memory"
             label: Tr.tr("MAC address")
-            value: root.details?.macAddress || "—"
+            value: root.details?.mac || "—"
             visible: root.isActive
         }
 

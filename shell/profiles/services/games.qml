@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // All games in one place (modules/games finds them), and quiet and speed while one runs.
-// Same file in shell/profiles/services and prototype/profiles/services.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -8,6 +7,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Hyprland
 import qs.services
+import qs.utils
 
 Scope {
     id: root
@@ -15,8 +15,6 @@ Scope {
     property var system: null
     property var power: null
     // Starts a program: start(command, folder)
-    property var start: null
-    property var tr: text => text
 
     property bool open: false
     property bool loading: false
@@ -57,7 +55,7 @@ Scope {
 
     function play(game: var): void {
         root.save({ played: Object.assign({}, root.played, { [game.id]: Math.floor(Date.now() / 1000) }) });
-        root.start?.(game.command, game.folder ?? "");
+        AppRun.start(game.command, game.folder ?? "");
     }
 
     function add(title: string, program: string): void {

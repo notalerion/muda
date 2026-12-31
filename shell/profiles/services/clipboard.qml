@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Clipboard history, text and pictures: at most 50, never what a password manager marks as secret
 // (wl-paste tells cliphist, which leaves it out). Where it is kept: plugins/muda-core/src/clipboard.rs.
-// Same file in shell/profiles/services and prototype/profiles/services.
 pragma ComponentBehavior: Bound
 
 import QtQuick

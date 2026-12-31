@@ -1,19 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // "What is new": one card, once, after the first sign-in on a new version, and again from Settings, Updates.
 // The words are data of the release, shell/assets/whats-new.json; docs/WHATS-NEW.md says how they are written.
-// Same file in shell/profiles/services and prototype/profiles/services.
 // New: looked at firstStart.qml (its window waits for answers) and the notice of updates.qml (one line, one button).
 pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Caelestia.Services
 
 Scope {
     id: root
 
     required property var firstStart
-    property bool locked: false
+    readonly property bool locked: SessionManager.locked
     property var occupied: () => false
     // { page: name => ..., program: role => ..., report: () => ... }: what the buttons may open
     property var ways: ({})

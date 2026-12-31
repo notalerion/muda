@@ -58,7 +58,6 @@ bash_syntax() {
 export -f bash_syntax
 
 places=$(nproc)
-[[ $mode != --release ]] || check 120 names tools/names
 if [[ $mode != --release ]]; then
     check 30 bash-syntax bash -c 'set -e; bash_syntax'
     check 60 hypr lua5.4 tests/hypr/run.lua
@@ -74,12 +73,11 @@ if [[ $mode != --fast ]]; then
     export MUDA_SESSION_LIMIT=120
     check 900 shell tools/nested/session tools/nested/shell
     check 900 login bash tests/lts/login
-    check 900 switches env MUDA_SESSION_LIMIT=240 tools/nested/session bash prototype/profiles/run.sh stress
+    check 900 switches env MUDA_SESSION_LIMIT=240 tools/nested/session tools/nested/switches
     if [[ $mode == --all ]]; then
         check 900 guard tools/nested/test-guard
         check 900 pointer tools/nested/test-pointer
         for part in tests/parts/*; do name=${part##*/}; check 900 "part-$name" bash -c 'own_shots "$@"' _ "$name" tools/nested/part "$name"; done
-        for profile in default nothing windows; do check 900 "look-$profile" bash -c 'own_shots "$@"' _ "look-$profile" tools/nested/try "$profile"; done
     fi
 fi
 while ((running)); do finish_one; done

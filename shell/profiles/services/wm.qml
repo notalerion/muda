@@ -19,7 +19,25 @@ QtObject {
         // A reload of the compositor forgets it
         function onConfigReloaded(): void {
             root.sendBarBlur();
+            for (const [screenName, lua] of Object.entries(root.placesSent))
+                root.sendPlaces(screenName, lua);
         }
+    }
+
+    property var placesSent: ({})
+
+    // Where the buttons of the windows stand on a screen: [{ address, box: [x, y, width, height] }]
+    function placeWindows(screenName: string, places: var): void {
+        const rows = places.map(p => `["0x${String(p.address).replace(/^0x/i, "").toLowerCase()}"] = { ${p.box.join(", ")} }`);
+        const lua = `{ ${rows.join(", ")} }`;
+        if (root.placesSent[screenName] === lua)
+            return;
+        root.placesSent[screenName] = lua;
+        root.sendPlaces(screenName, lua);
+    }
+
+    function sendPlaces(screenName: string, lua: string): void {
+        Hypr.extras.message(`eval require("hyprland.minimize").set_places(${Hypr.luaString(screenName)}, ${lua})`);
     }
 
     function sendBarBlur(): void {

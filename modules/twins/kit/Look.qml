@@ -113,8 +113,8 @@ Item {
         return Qt.hsla(Math.max(0, c.hslHue), c.hslSaturation, root.dark ? Math.max(c.hslLightness, 0.65) : Math.min(c.hslLightness, 0.38), 1);
     }
 
-    function family(file: FontLoader, role: string): string {
-        return file.status === FontLoader.Ready ? file.name : (root.values.fonts?.[role] ?? []).find(f => Qt.fontFamilies().includes(f)) ?? "";
+    function family(file: FontFile, role: string): string {
+        return file.path !== "" && file.status === FontLoader.Ready ? file.name : (root.values.fonts?.[role] ?? []).find(f => Qt.fontFamilies().includes(f)) ?? "";
     }
 
     function fontFile(role: string): string {
@@ -183,12 +183,21 @@ Item {
         }
     }
 
-    FontLoader { id: textFile; source: root.fontFile("text") }
-    FontLoader { id: titleFile; source: root.fontFile("titles") }
-    FontLoader { id: numberFile; source: root.fontFile("numbers") }
-    FontLoader { id: labelFile; source: root.fontFile("labels") }
-    FontLoader { id: cardFile; source: root.fontFile("cards") }
-    FontLoader { id: monoFile; source: root.fontFile("mono") }
+    component FontFile: FontLoader {
+        property string path: ""
+
+        onPathChanged: {
+            if (path !== "")
+                source = path;
+        }
+    }
+
+    FontFile { id: textFile; path: root.fontFile("text") }
+    FontFile { id: titleFile; path: root.fontFile("titles") }
+    FontFile { id: numberFile; path: root.fontFile("numbers") }
+    FontFile { id: labelFile; path: root.fontFile("labels") }
+    FontFile { id: cardFile; path: root.fontFile("cards") }
+    FontFile { id: monoFile; path: root.fontFile("mono") }
 
     FileView {
         path: root.statePath

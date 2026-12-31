@@ -1,18 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Updates of the system, programs, firmware and Muda, and the ways back. All done by modules/updates/updates.py, which
 // lives on when this ends; this reads what it writes and sends wishes. No polling: one timer, for the next time to look.
-// Same file in shell/profiles/services and prototype/profiles/services.
 pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Caelestia.I18n
+import Caelestia.Services
 
 Scope {
     id: root
 
-    property var tr: text => text
-    property bool locked: false
+    readonly property bool locked: SessionManager.locked
     // Backup power: nothing begins by itself
     property bool waits: false
     // Opens the page of the updates
@@ -43,7 +43,7 @@ Scope {
     readonly property bool busy: root.working || root.looking
     readonly property bool buildsMuda: slow.running === "muda" || root.running && run.step === "muda"
     property int buildMinutes: 0
-    readonly property string buildTime: root.buildMinutes > 0 ? root.tr("%1 min so far").arg(root.buildMinutes) : ""
+    readonly property string buildTime: root.buildMinutes > 0 ? Tr.tr("%1 min so far").arg(root.buildMinutes) : ""
     property string error: ""
     // [{ kind, name, text }] of the last check of Muda; null: not looked
     property var broken: null
@@ -64,16 +64,16 @@ Scope {
     readonly property int packages: system.length + (settings.aur ? aur.length : 0) + (settings.flatpak ? flatpak.length : 0)
     readonly property int count: root.packages + (root.mudaWaits ? 1 : 0)
     // Of Muda and the system, who gave no answer at the last look
-    readonly property var silent: [found.errors?.system ? root.tr("System") : "", muda.release && found.errors?.muda ? "Muda" : ""].filter(Boolean)
+    readonly property var silent: [found.errors?.system ? Tr.tr("System") : "", muda.release && found.errors?.muda ? "Muda" : ""].filter(Boolean)
     readonly property real size: system.reduce((sum, p) => sum + p.size, 0)
     readonly property bool canInstall: root.count > 0 && !root.working && (root.packages === 0 || root.warnings.length === 0) && !state.low
     readonly property bool paused: (settings.pausedUntil ?? 0) * 1000 > Date.now()
 
     // Groups with something in them: [{ key, title, items: [{ name, from, to, size, kind }] }]
     readonly property var groups: [
-        { key: "system", title: root.tr("System"), items: root.system },
-        { key: "aur", title: root.tr("AUR"), items: root.aur },
-        { key: "flatpak", title: root.tr("Flatpak"), items: root.flatpak }
+        { key: "system", title: Tr.tr("System"), items: root.system },
+        { key: "aur", title: Tr.tr("AUR"), items: root.aur },
+        { key: "flatpak", title: Tr.tr("Flatpak"), items: root.flatpak }
     ].filter(g => g.items.length > 0)
 
     // One of: working, building, broken, failed, restart, session, warning, waiting, partly, fine, unknown, none
@@ -84,18 +84,18 @@ Scope {
     property bool seen: false
 
     readonly property string headline: ({
-            none: root.tr("Updates come with your system"),
-            working: ({ undo: root.tr("Going back"), back: root.tr("Going back"), point: root.tr("Making a restore point"), rest: root.tr("Installing the rest") })[run.kind] ?? root.tr("Updating"),
-            building: root.tr("Updating Muda"),
-            broken: root.tr("Something of the desktop does not load"),
-            failed: root.tr("That did not work"),
-            restart: root.tr("Restart needed"),
-            session: root.tr("Sign out to finish"),
-            warning: root.tr("Read this first"),
-            waiting: root.mudaWaits && root.packages === 0 ? root.tr("A new version of Muda is there") : root.count === 1 ? root.tr("1 update available") : root.tr("%1 updates available").arg(root.count),
-            partly: root.silent.length > 0 ? root.tr("Not everybody answered") : root.tr("A new version of Muda is there"),
-            fine: root.tr("You're up to date"),
-            unknown: root.tr("Check for the latest updates")
+            none: Tr.tr("Updates come with your system"),
+            working: ({ undo: Tr.tr("Going back"), back: Tr.tr("Going back"), point: Tr.tr("Making a restore point"), rest: Tr.tr("Installing the rest") })[run.kind] ?? Tr.tr("Updating"),
+            building: Tr.tr("Updating Muda"),
+            broken: Tr.tr("Something of the desktop does not load"),
+            failed: Tr.tr("That did not work"),
+            restart: Tr.tr("Restart needed"),
+            session: Tr.tr("Sign out to finish"),
+            warning: Tr.tr("Read this first"),
+            waiting: root.mudaWaits && root.packages === 0 ? Tr.tr("A new version of Muda is there") : root.count === 1 ? Tr.tr("1 update available") : Tr.tr("%1 updates available").arg(root.count),
+            partly: root.silent.length > 0 ? Tr.tr("Not everybody answered") : Tr.tr("A new version of Muda is there"),
+            fine: Tr.tr("You're up to date"),
+            unknown: Tr.tr("Check for the latest updates")
         })[root.level]
 
     readonly property string sentence: {
@@ -105,38 +105,38 @@ Scope {
         case "working":
             return [root.stepText, root.buildsMuda ? root.buildTime : "", root.amountText, root.run.name ?? ""].filter(Boolean).join(" · ");
         case "building":
-            return [root.tr("Building and checking the new version. This takes some minutes"), root.buildTime].filter(Boolean).join(" · ");
+            return [Tr.tr("Building and checking the new version. This takes some minutes"), root.buildTime].filter(Boolean).join(" · ");
         case "broken":
             return root.broken.map(b => root.brokenText(b)).slice(0, 4).join(" ");
         case "failed":
-            return [root.explain(root.run.error, root.run.detail), root.run.changed === false ? root.tr("Nothing was changed.") : ""].filter(Boolean).join(" ");
+            return [root.explain(root.run.error, root.run.detail), root.run.changed === false ? Tr.tr("Nothing was changed.") : ""].filter(Boolean).join(" ");
         case "restart":
         case "session":
-            return root.restart.why.length > 0 ? root.tr("New since the start: %1").arg(root.restart.why.join(", ")) : "";
+            return root.restart.why.length > 0 ? Tr.tr("New since the start: %1").arg(root.restart.why.join(", ")) : "";
         case "warning":
-            return root.tr("Arch asks for something by hand before this update.");
+            return Tr.tr("Arch asks for something by hand before this update.");
         case "waiting":
-            return [root.mudaWaits ? root.mudaText : "", root.size > 0 ? root.tr("%1 to download").arg(root.sizeText(root.size)) : "", root.restartAfter || root.restart.need === "restart" ? root.tr("needs a restart") : "", root.lookedText].filter(Boolean).join(" · ");
+            return [root.mudaWaits ? root.mudaText : "", root.size > 0 ? Tr.tr("%1 to download").arg(root.sizeText(root.size)) : "", root.restartAfter || root.restart.need === "restart" ? Tr.tr("needs a restart") : "", root.lookedText].filter(Boolean).join(" · ");
         case "partly":
-            return [root.silent.length > 0 ? root.tr("No answer from: %1").arg(root.silent.join(", ")) : "", root.newMuda ? root.mudaText : "", root.lookedText].filter(Boolean).join(" · ");
+            return [root.silent.length > 0 ? Tr.tr("No answer from: %1").arg(root.silent.join(", ")) : "", root.newMuda ? root.mudaText : "", root.lookedText].filter(Boolean).join(" · ");
         case "none":
             return "";
         }
-        return [root.lookedText, root.last > 0 ? root.tr("Last update: %1").arg(root.dayText(root.last)) : ""].filter(Boolean).join(" · ");
+        return [root.lookedText, root.last > 0 ? Tr.tr("Last update: %1").arg(root.dayText(root.last)) : ""].filter(Boolean).join(" · ");
     }
     readonly property string waitsText: {
-        const names = { muda: "Muda", system: root.tr("the package servers"), aur: root.tr("AUR"), flatpak: root.tr("Flatpak"), firmware: root.tr("Firmware"), news: root.tr("News of Arch") };
-        return root.unanswered.length > 0 ? root.tr("Waiting for: %1").arg(root.unanswered.map(w => names[w] ?? w).join(", ")) : "";
+        const names = { muda: "Muda", system: Tr.tr("the package servers"), aur: Tr.tr("AUR"), flatpak: Tr.tr("Flatpak"), firmware: Tr.tr("Firmware"), news: Tr.tr("News of Arch") };
+        return root.unanswered.length > 0 ? Tr.tr("Waiting for: %1").arg(root.unanswered.map(w => names[w] ?? w).join(", ")) : "";
     }
     readonly property real last: state.last ?? 0
-    readonly property string lookedText: root.looked ? root.tr("Last checked: %1").arg(root.timeText(found.at)) : ""
+    readonly property string lookedText: root.looked ? Tr.tr("Last checked: %1").arg(root.timeText(found.at)) : ""
     readonly property bool restartAfter: system.some(p => p.kind === "kernel" || p.kind === "driver")
 
     // Of the step of now, 0 to 1; -1 while nobody can tell
     readonly property real stepProgress: run.total > 0 ? Math.min(1, run.done / run.total) : -1
     readonly property bool inBytes: run.phase === "download" && run.total > 100000
-    readonly property string amountText: !(run.total > 0) ? "" : root.inBytes ? [root.tr("%1 of %2").arg(root.sizeText(run.done) || "0 MB").arg(root.sizeText(run.total)), root.leftText].filter(Boolean).join(" · ")
-        : root.tr("%1 of %2").arg(Math.min(run.done, run.total)).arg(run.total)
+    readonly property string amountText: !(run.total > 0) ? "" : root.inBytes ? [Tr.tr("%1 of %2").arg(root.sizeText(run.done) || "0 MB").arg(root.sizeText(run.total)), root.leftText].filter(Boolean).join(" · ")
+        : Tr.tr("%1 of %2").arg(Math.min(run.done, run.total)).arg(run.total)
     // The parts of the run in their order. weight: about how much of the time it takes
     readonly property var stages: {
         const install = [["point", 4], ["lists", 3], ["download", 40], ["install", 30], ["finish", 6]];
@@ -182,7 +182,7 @@ Scope {
         if (!root.inBytes || gone < 8 || got <= 0)
             return "";
         const left = (run.total - run.done) * gone / got;
-        return left < 60 ? root.tr("less than a minute left") : root.tr("about %1 min left").arg(Math.ceil(left / 60));
+        return left < 60 ? Tr.tr("less than a minute left") : Tr.tr("about %1 min left").arg(Math.ceil(left / 60));
     }
 
     // The window that shows the run
@@ -190,71 +190,71 @@ Scope {
 
     function stageText(key: string): string {
         return ({
-                muda: root.tr("Muda"),
-                parts: root.tr("Muda's part for the system"),
-                mend: root.tr("Repairing the last update"),
-                point: root.tr("Restore point"),
-                lists: root.tr("Reading the lists"),
-                download: root.tr("Download"),
-                install: run.kind === "undo" ? root.tr("Putting back") : root.tr("Installation"),
-                finish: root.tr("Finishing"),
-                back: root.tr("Bringing the old state back"),
-                aur: root.tr("Programs from the AUR"),
-                flatpak: root.tr("Flatpak programs"),
-                fit: root.tr("Fitting Muda to the new system"),
-                check: root.tr("Checking that everything loads")
+                muda: Tr.tr("Muda"),
+                parts: Tr.tr("Muda's part for the system"),
+                mend: Tr.tr("Repairing the last update"),
+                point: Tr.tr("Restore point"),
+                lists: Tr.tr("Reading the lists"),
+                download: Tr.tr("Download"),
+                install: run.kind === "undo" ? Tr.tr("Putting back") : Tr.tr("Installation"),
+                finish: Tr.tr("Finishing"),
+                back: Tr.tr("Bringing the old state back"),
+                aur: Tr.tr("Programs from the AUR"),
+                flatpak: Tr.tr("Flatpak programs"),
+                fit: Tr.tr("Fitting Muda to the new system"),
+                check: Tr.tr("Checking that everything loads")
             })[key] ?? key;
     }
 
     readonly property string stepText: ({
-            password: root.tr("Waiting for your password"),
-            parts: root.tr("Renewing Muda's part for the system"),
-            mend: root.tr("Repairing the last update, it was cut off"),
-            point: root.tr("Making a restore point"),
-            lists: root.tr("Reading the lists"),
-            keys: root.tr("Renewing the keys"),
-            download: root.tr("Downloading"),
-            install: root.run.kind === "undo" ? root.tr("Putting back") : root.tr("Installing"),
-            finish: root.tr("Finishing"),
-            back: root.tr("Bringing the old state back"),
-            build: root.tr("Building")
+            password: Tr.tr("Waiting for your password"),
+            parts: Tr.tr("Renewing Muda's part for the system"),
+            mend: Tr.tr("Repairing the last update, it was cut off"),
+            point: Tr.tr("Making a restore point"),
+            lists: Tr.tr("Reading the lists"),
+            keys: Tr.tr("Renewing the keys"),
+            download: Tr.tr("Downloading"),
+            install: root.run.kind === "undo" ? Tr.tr("Putting back") : Tr.tr("Installing"),
+            finish: Tr.tr("Finishing"),
+            back: Tr.tr("Bringing the old state back"),
+            build: Tr.tr("Building")
         })[run.phase] ?? ({
-            muda: root.tr("Updating Muda first. This takes some minutes"),
-            aur: root.tr("Programs from the AUR"),
-            flatpak: root.tr("Flatpak programs"),
-            fit: root.tr("Fitting Muda to the new system"),
-            check: root.tr("Checking that everything loads")
-        })[run.step] ?? root.tr("Starting")
+            muda: Tr.tr("Updating Muda first. This takes some minutes"),
+            aur: Tr.tr("Programs from the AUR"),
+            flatpak: Tr.tr("Flatpak programs"),
+            fit: Tr.tr("Fitting Muda to the new system"),
+            check: Tr.tr("Checking that everything loads")
+        })[run.step] ?? Tr.tr("Starting")
 
     // What did not work in a run that went on: [text]
-    readonly property var leftovers: run.kind === "rest" ? (run.missing ?? []).length > 0 ? [root.tr("Not available any more: %1.").arg(run.missing.join(", "))] : [] : run.state !== "done" ? [] : [...(run.old ? [root.tr("Muda's part for the system stayed as it was: %1").arg(run.old)] : []), ...(run.steps ?? []).filter(s => s.state === "failed").map(s => `${({ muda: "Muda", system: "Muda", aur: root.tr("AUR"), flatpak: root.tr("Flatpak"), fit: "Muda", check: "Muda" })[s.name] ?? s.name}: ${root.explain(s.error, s.detail)}`)]
+    readonly property var leftovers: run.kind === "rest" ? (run.missing ?? []).length > 0 ? [Tr.tr("Not available any more: %1.").arg(run.missing.join(", "))] : [] : run.state !== "done" ? [] : [...(run.old ? [Tr.tr("Muda's part for the system stayed as it was: %1").arg(run.old)] : []), ...(run.steps ?? []).filter(s => s.state === "failed").map(s => `${({ muda: "Muda", system: "Muda", aur: Tr.tr("AUR"), flatpak: Tr.tr("Flatpak"), fit: "Muda", check: "Muda" })[s.name] ?? s.name}: ${root.explain(s.error, s.detail)}`)]
 
     // --- Restore points ---
     readonly property var points: ways.known ?? []
     readonly property bool hasPoints: (ways.kind ?? "none") !== "none"
-    readonly property string waysText: root.hasPoints ? root.tr("Before each update the system is saved with %1. Your own files are not part of it").arg(ways.kind) : ways.file && ways.file !== "btrfs" ? root.tr("This disk uses %1, which cannot save states of the system. The packages of before are kept, to go back with them").arg(ways.file) : root.tr("No program for restore points is set up (snapper or timeshift). The packages of before are kept, to go back with them")
+    readonly property string waysText: root.hasPoints ? Tr.tr("Before each update the system is saved with %1. Your own files are not part of it").arg(ways.kind) : ways.file && ways.file !== "btrfs" ? Tr.tr("This disk uses %1, which cannot save states of the system. The packages of before are kept, to go back with them").arg(ways.file) : Tr.tr("No program for restore points is set up (snapper or timeshift). The packages of before are kept, to go back with them")
     readonly property string menuText: ({
-            on: root.tr("Restore points are in the menu when the computer starts (GRUB)"),
-            limine: root.tr("Restore points are in the menu when the computer starts (Limine)"),
-            off: root.tr("Restore points can be in the menu when the computer starts")
-        })[ways.menu] ?? root.tr("This boot loader does not show restore points; go back from here")
-    readonly property string undoText: undo.count === 0 ? root.tr("There is no update to undo") : undo.missing.length > 0 ? root.tr("Not possible: %1 packages of before are gone").arg(undo.missing.length) : root.tr("%1 packages back to the version before %2").arg(undo.count).arg(root.dayText(undo.at))
+            on: Tr.tr("Restore points are in the menu when the computer starts (GRUB)"),
+            limine: Tr.tr("Restore points are in the menu when the computer starts (Limine)"),
+            off: Tr.tr("Restore points can be in the menu when the computer starts")
+        })[ways.menu] ?? Tr.tr("This boot loader does not show restore points; go back from here")
+    readonly property string undoText: undo.count === 0 ? Tr.tr("There is no update to undo") : undo.missing.length > 0 ? Tr.tr("Not possible: %1 packages of before are gone").arg(undo.missing.length) : Tr.tr("%1 packages back to the version before %2").arg(undo.count).arg(root.dayText(undo.at))
 
     // --- Choices ---
     readonly property var everyChoices: [
-        { text: root.tr("Only when I ask"), value: 0 },
-        { text: root.tr("Every day"), value: 1 },
-        { text: root.tr("Every week"), value: 7 }
+        { text: Tr.tr("Only when I ask"), value: 0 },
+        { text: Tr.tr("Every day"), value: 1 },
+        { text: Tr.tr("Every week"), value: 7 }
     ]
     readonly property var hourChoices: Array.from({ length: 24 }, (_, h) => ({ text: new Date(2000, 0, 1, h).toLocaleTimeString(Qt.locale(), Locale.ShortFormat), value: h }))
     readonly property string mudaText: {
         if (!muda.release)
-            return root.tr("Runs from its source here, so it does not update itself");
+            return Tr.tr("Runs from its source here, so it does not update itself");
         if (helper.running === "muda" || slow.running === "muda")
-            return root.tr("Building and checking the new version. This takes some minutes");
+            return Tr.tr("Building and checking the new version. This takes some minutes");
         if (root.newMuda)
-            return [root.tr("Version %1 is there").arg(root.newMuda.to), root.newMuda.signed === "yes" ? root.tr("signed") : root.newMuda.signed === "no" ? root.tr("the signature is wrong, it is not installed") : root.tr("not signed, checked by its checksums")].join(" · ");
-        return root.tr("Version %1").arg(muda.version || muda.release);
+            return [Tr.tr("Version %1 is there").arg(root.newMuda.to), root.newMuda.signed === "yes" ? Tr.tr("signed") : root.newMuda.signed === "no" ? Tr.tr("the signature is wrong, it is not installed") : Tr.tr("not signed, checked by its checksums")].join(" · ");
+        return Tr.tr("Version %1").arg(muda.version || muda.release);
     }
 
     function dayText(seconds: real): string {
@@ -264,7 +264,7 @@ Scope {
     function timeText(seconds: real): string {
         const day = new Date(seconds * 1000);
         const time = day.toLocaleTimeString(Qt.locale(), Locale.ShortFormat);
-        return day.toDateString() === new Date().toDateString() ? root.tr("Today, %1").arg(time) : `${root.dayText(seconds)}, ${time}`;
+        return day.toDateString() === new Date().toDateString() ? Tr.tr("Today, %1").arg(time) : `${root.dayText(seconds)}, ${time}`;
     }
 
     function sizeText(bytes: real): string {
@@ -277,44 +277,44 @@ Scope {
 
     function brokenText(b: var): string {
         return ({
-                libs: root.tr("Libraries are gone: %1.").arg(b.name),
-                safe: root.tr("The desktop started with less, because it failed before."),
-                module: root.tr("The module %1 does not start.").arg(b.name),
-                part: root.tr("%1 does not load.").arg(b.name),
-                shell: root.tr("The program of the desktop does not start.")
+                libs: Tr.tr("Libraries are gone: %1.").arg(b.name),
+                safe: Tr.tr("The desktop started with less, because it failed before."),
+                module: Tr.tr("The module %1 does not start.").arg(b.name),
+                part: Tr.tr("%1 does not load.").arg(b.name),
+                shell: Tr.tr("The program of the desktop does not start.")
             })[b.kind] ?? b.name;
     }
 
     // A word of updates.py, or the text of a program
     function explain(word: string, detail: string): string {
         return ({
-                cancelled: root.tr("The password was not given."),
-                refused: root.tr("The password was not given."),
-                locked: root.tr("Another program is installing now. Try again when it is done."),
-                battery: root.tr("The battery is too low. Plug in the charger first."),
-                news: root.tr("Read the news of Arch first."),
-                busy: root.tr("It is already working."),
-                offline: root.tr("The servers could not be reached."),
-                space: root.tr("There is not enough space on the disk."),
-                conflict: root.tr("Two packages exclude each other, and one has to be chosen by hand: %1").arg(detail),
-                files: root.tr("Files that belong to no package are in the way: %1").arg(detail),
-                keys: root.tr("A signature is not right."),
-                depends: root.tr("Something installed needs an older version: %1").arg(detail),
-                point: root.tr("The restore point could not be made, so the update did not start. %1").arg(detail),
-                contrib: root.tr("Needs the packages pacman-contrib and fakeroot."),
-                drivers: root.tr("The driver could not be installed. %1").arg(detail),
-                polkit: root.tr("Needs the package polkit."),
-                interrupted: root.tr("It was cut off."),
-                nopoint: root.tr("This restore point is gone."),
-                home: root.tr("Here your own files are part of the system's restore points and would go back too. Undo the last update instead."),
-                boot: root.tr("The kernel lies outside the restore points and would not fit. Undo the last update instead."),
-                layout: root.tr("The disk is arranged in a way that is not known here. Use the menu when the computer starts."),
-                missing: root.tr("These packages of before are gone: %1").arg(detail),
-                nothing: root.tr("There is no update to undo."),
-                byhand: root.tr("This file can lock you out. Change it by hand."),
-                parts: root.tr("Muda's part for the system could not be renewed; the one of now stays. %1").arg(detail),
-                rebuild: root.tr("Muda could not be fitted to the new system; the old build stays. %1").arg(detail),
-                muda: root.tr("Muda could not be updated; the version of now stays. %1").arg(detail)
+                cancelled: Tr.tr("The password was not given."),
+                refused: Tr.tr("The password was not given."),
+                locked: Tr.tr("Another program is installing now. Try again when it is done."),
+                battery: Tr.tr("The battery is too low. Plug in the charger first."),
+                news: Tr.tr("Read the news of Arch first."),
+                busy: Tr.tr("It is already working."),
+                offline: Tr.tr("The servers could not be reached."),
+                space: Tr.tr("There is not enough space on the disk."),
+                conflict: Tr.tr("Two packages exclude each other, and one has to be chosen by hand: %1").arg(detail),
+                files: Tr.tr("Files that belong to no package are in the way: %1").arg(detail),
+                keys: Tr.tr("A signature is not right."),
+                depends: Tr.tr("Something installed needs an older version: %1").arg(detail),
+                point: Tr.tr("The restore point could not be made, so the update did not start. %1").arg(detail),
+                contrib: Tr.tr("Needs the packages pacman-contrib and fakeroot."),
+                drivers: Tr.tr("The driver could not be installed. %1").arg(detail),
+                polkit: Tr.tr("Needs the package polkit."),
+                interrupted: Tr.tr("It was cut off."),
+                nopoint: Tr.tr("This restore point is gone."),
+                home: Tr.tr("Here your own files are part of the system's restore points and would go back too. Undo the last update instead."),
+                boot: Tr.tr("The kernel lies outside the restore points and would not fit. Undo the last update instead."),
+                layout: Tr.tr("The disk is arranged in a way that is not known here. Use the menu when the computer starts."),
+                missing: Tr.tr("These packages of before are gone: %1").arg(detail),
+                nothing: Tr.tr("There is no update to undo."),
+                byhand: Tr.tr("This file can lock you out. Change it by hand."),
+                parts: Tr.tr("Muda's part for the system could not be renewed; the one of now stays. %1").arg(detail),
+                rebuild: Tr.tr("Muda could not be fitted to the new system; the old build stays. %1").arg(detail),
+                muda: Tr.tr("Muda could not be updated; the version of now stays. %1").arg(detail)
             })[word] ?? (detail || word || "");
     }
 
@@ -508,11 +508,11 @@ Scope {
         if (now.state === "waiting" && root.showing && before === "working")
             root.showing = false;
         if (now.state === "working")
-            notice.tell(root.tr("Installing the rest"), root.tr("Programs and drivers that had to wait for the internet. You can go on working."), root.tr("Show"), "rest");
+            notice.tell(Tr.tr("Installing the rest"), Tr.tr("Programs and drivers that had to wait for the internet. You can go on working."), Tr.tr("Show"), "rest");
         else if (now.state === "failed")
-            notice.tell(root.tr("The rest could not be installed"), root.explain(now.error, now.detail), root.tr("Try again"), "again");
+            notice.tell(Tr.tr("The rest could not be installed"), root.explain(now.error, now.detail), Tr.tr("Try again"), "again");
         else if (now.state === "done" && (before || now.restart))
-            notice.tell(root.tr("Everything is installed"), [...root.leftovers, now.restart ? root.tr("Restart to use all of it.") : ""].filter(Boolean).join(" "), now.restart ? root.tr("Restart now") : root.tr("Show"), now.restart ? "restart" : "rest");
+            notice.tell(Tr.tr("Everything is installed"), [...root.leftovers, now.restart ? Tr.tr("Restart to use all of it.") : ""].filter(Boolean).join(" "), now.restart ? Tr.tr("Restart now") : Tr.tr("Show"), now.restart ? "restart" : "rest");
     }
 
     // --- By itself ---
@@ -574,7 +574,7 @@ Scope {
                 root.state = said;
                 root.plan();
                 if (root.settings.every > 0 && count() > 0 && count() !== before || root.warnings.length > 0)
-                    notice.tell(root.headline, root.sentence, root.tr("Show"), "show");
+                    notice.tell(root.headline, root.sentence, Tr.tr("Show"), "show");
                 if (root.settings.autoMuda && root.newMuda && root.newMuda.signed !== "no" && !said.low)
                     root.askSlow(["muda"], () => notice.tellNewMuda());
             }, null);
@@ -611,7 +611,7 @@ Scope {
         onTriggered: helper.call(["checked"], said => {
             root.broken = said.broken ?? [];
             if (root.broken.length > 0)
-                notice.tell(root.tr("Something of the desktop does not load"), root.broken.map(b => root.brokenText(b)).slice(0, 3).join(" "), root.tr("Go back"), "show");
+                notice.tell(Tr.tr("Something of the desktop does not load"), root.broken.map(b => root.brokenText(b)).slice(0, 3).join(" "), Tr.tr("Go back"), "show");
         }, null)
     }
 
@@ -639,7 +639,7 @@ Scope {
         interval: 60000
         onTriggered: {
             waiting.told = true;
-            notice.tell(root.tr("Something is still missing"), [root.rest.drivers ? root.tr("The driver of the graphics card comes with the first internet connection.") : "", (root.rest.choices ?? []).length > 0 || !root.rest.drivers ? root.tr("Your programs come with the first internet connection.") : ""].filter(Boolean).join(" "), "", "");
+            notice.tell(Tr.tr("Something is still missing"), [root.rest.drivers ? Tr.tr("The driver of the graphics card comes with the first internet connection.") : "", (root.rest.choices ?? []).length > 0 || !root.rest.drivers ? Tr.tr("Your programs come with the first internet connection.") : ""].filter(Boolean).join(" "), "", "");
         }
     }
 
@@ -666,7 +666,7 @@ Scope {
         if (ended && newMuda)
             notice.tellNewMuda();
         else if (ended && !root.showing)
-            notice.tell(root.run.state === "done" ? root.tr("The update is done") : root.tr("That did not work"), "", root.tr("Show"), "show");
+            notice.tell(root.run.state === "done" ? Tr.tr("The update is done") : Tr.tr("That did not work"), "", Tr.tr("Show"), "show");
         if (root.run.state)
             root.stateBefore = root.run.state;
         if (root.run.state === "done" && root.run.broken?.length > 0 && !root.seen)
@@ -734,12 +734,12 @@ Scope {
         function tell(title: string, text: string, action: string, name: string): void {
             // It runs as long as its message lies in the centre: the new one takes its place
             running = false;
-            command = ["notify-send", "-a", root.tr("Updates"), "-i", "system-software-update", ...(action ? ["-A", `${name}=${action}`] : []), "--", title, text.replace(/&/g, "&amp;").replace(/</g, "&lt;")];
+            command = ["notify-send", "-a", Tr.tr("Updates"), "-i", "system-software-update", ...(action ? ["-A", `${name}=${action}`] : []), "--", title, text.replace(/&/g, "&amp;").replace(/</g, "&lt;")];
             running = true;
         }
 
         function tellNewMuda(): void {
-            tell(root.tr("Muda was updated"), root.tr("The new version is used after the next sign in. You can go back to the one before."), root.tr("Show"), "show");
+            tell(Tr.tr("Muda was updated"), Tr.tr("The new version is used after the next sign in. You can go back to the one before."), Tr.tr("Show"), "show");
         }
 
         stdout: StdioCollector {

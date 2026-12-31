@@ -1,17 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The widgets: modules/widgets does the work, for every style. Without that folder there are none and `engine` is null.
-// Same file in shell/profiles/services and prototype/profiles/services.
 pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
+import Caelestia.Services
 
 Scope {
     id: root
 
     required property var services
     property var palette: null
-    property bool locked: false
+    readonly property bool locked: SessionManager.locked
     // Energy saver: the ones on the desktop stand still; glances: and are drawn once a minute
     property bool still: false
     property bool glances: false

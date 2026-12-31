@@ -67,15 +67,10 @@ Item {
 
     focus: hasCurrent
     Keys.onEscapePressed: {
-        // Forward escape to password popout if active, otherwise close
-        if (currentName === "wirelesspassword" && content.item) {
-            const passwordPopout = (content.item as Content)?.children.find(c => c.name === "wirelesspassword");
-            if (passwordPopout && passwordPopout.item) {
-                passwordPopout.item.closeDialog();
-                return;
-            }
-        }
-        close();
+        if (currentName === "wirelesspassword")
+            currentName = "network";
+        else
+            close();
     }
 
     Keys.onPressed: event => {
@@ -98,12 +93,14 @@ Item {
         onCleared: root.close()
     }
 
+    readonly property bool typing: root.hasCurrent && root.currentName === "wirelesspassword"
+
     Binding {
-        when: root.isDetached || (root.hasCurrent && root.currentName === "wirelesspassword")
+        when: root.isDetached || root.typing
 
         target: QsWindow.window
         property: "WlrLayershell.keyboardFocus"
-        value: WlrKeyboardFocus.OnDemand
+        value: root.typing && !root.isDetached ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.OnDemand
     }
 
     Comp {

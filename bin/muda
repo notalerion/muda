@@ -11,7 +11,7 @@
 #   muda uninstall [--yes]
 #   muda security [status|mode NAME|open APP|check]
 #   muda device new|check|share|list|use|job   add a device, see docs/DEVICES.md
-#   muda login [muda|windows|nothing|off]   the sign-in screen of this computer; asks first
+#   muda login [muda|windows|nothing|default|off]   the sign-in screen of this computer; asks first
 #   muda near [FILES]       send them to a phone or computer nearby
 #   muda phone              the window of the phone
 #   muda care [status|repair AREA|clean|backup|versions PATH]   repair, cleaning, backup
@@ -106,16 +106,27 @@ lock() {
     flock -n 9 || die "another muda is building or updating"
 }
 
-activate() { # release
-    local id=${1##*/}
-    ln -s "releases/$id" "$share/current.new.$$"
-    mv -T "$share/current.new.$$" "$share/current"
+activate() { # release [the one that is left: it becomes the oldest, so that a second rollback goes further back]
+    local id=${1##*/} left=${2:-}
+    left=${left##*/}
+    ln -sfT "releases/$id" "$share/current" # GNU ln renames a new link over the old one: there is no moment without
     # Oldest first, the current one last
-    { grep -vxF "$id" "$share/history" 2>/dev/null || true; echo "$id"; } >"$share/history.new"
+    { [[ ! $left ]] || echo "$left"; grep -vxF -e "$id" ${left:+-e "$left"} "$share/history" 2>/dev/null || true; echo "$id"; } >"$share/history.new"
     mv "$share/history.new" "$share/history"
     if [[ -f $1/tools/build/warm-qmlc.sh ]]; then
         bash "$1/tools/build/warm-qmlc.sh" "$1" "${XDG_CACHE_HOME:-$HOME/.cache}" 9>&- || true
     fi
+}
+
+before() { # release test: the last one used beside it that is whole and passes the test
+    local id dir
+    while read -r id; do
+        dir=$(realpath -e "$releases/$id" 2>/dev/null) || continue
+        [[ $dir != "$1" ]] && is_ok "$dir" && "$2" "$dir" || continue
+        echo "$dir"
+        return
+    done < <(tac "$share/history" 2>/dev/null)
+    return 1
 }
 
 prune() { # keeps the last ones used, and the one a running session uses. Of a release of the system only the link goes
@@ -233,6 +244,18 @@ compile() { # release
     helpers "$1"
 }
 
+lay_out() { # repository commit folder: a release in the making, with nothing compiled yet
+    rm -rf "$3" # left over from one that did not finish
+    mkdir -p "${3%/*}"
+    git clone -q --no-checkout "$1" "$3" && git -C "$3" checkout -q --detach "$2"
+}
+
+finished() { # release. A power cut must not leave one that is "ok" with empty files
+    sync -f "$1"
+    touch "$1/build/ok"
+    sync "$1/build/ok" "$1/build"
+}
+
 # Builds and checks a commit in its own folder; sets `built`. Does not touch `current`.
 build() { # commit
     local commit=$1 now dir free log source=$share/repo
@@ -248,15 +271,11 @@ build() { # commit
     free=$(df --output=avail -BG "$share" | tail -n1 | tr -dc 0-9)
     ((free >= need_gb)) || die "building needs $need_gb GB free, there are $free"
 
-    rm -rf "$dir" # left over from a build that did not finish
-    mkdir -p "$releases" "$share/src"
     # Of a history that is gone from there, the release itself still has it
     git -C "$source" cat-file -e "$commit^{commit}" 2>/dev/null || source=$(current)
-    git clone -q --no-checkout "$source" "$dir"
-    git -C "$dir" checkout -q --detach "$commit"
-    mkdir -p "$dir/build"
+    lay_out "$source" "$commit" "$dir"
+    mkdir -p "$dir/build" "$share"/{src,twindesk}
     ln -s "$share/src" "$dir/build/src" # downloads are shared, so a rebuild works offline
-    mkdir -p "$share/twindesk"
     ln -s "$share/twindesk" "$dir/build/twindesk" # built once for all releases, see twindesk()
     echo "$now" >"$dir/build/built-for"
 
@@ -281,9 +300,7 @@ build() { # commit
         say "checking it in the sandbox"
         "$dir/tools/check-all" --release 9>&- || die "the checks failed, nothing changed"
     fi
-    sync -f "$dir" # a power cut must not leave a release that is "ok" with empty files
-    touch "$dir/build/ok"
-    sync "$dir/build/ok" "$dir/build"
+    finished "$dir"
 }
 
 # The tree this file is in, as committed, built for all users of a system that is being made. No sandbox runs there.
@@ -294,10 +311,7 @@ build_system() { # folder; an absolute path, the libraries know it
     ! grep -q ' $' <<<"$now" || die "one of these does not run here:"$'\n'"$now"
     dir=$base/releases/$(name_of "$(commit_of "$tree")" "$now")
     if ! is_ok "$dir"; then
-        rm -rf "$dir"
-        mkdir -p "$base/releases"
-        git clone -q "$tree" "$dir"
-        git -C "$dir" checkout -q --detach "$(commit_of "$tree")"
+        lay_out "$tree" "$(commit_of "$tree")" "$dir"
         git -C "$dir" remote set-url origin "$(git -C "$tree" remote get-url origin)"
         mkdir -p "$dir/build/obj"
         echo "$now" >"$dir/build/built-for"
@@ -312,9 +326,9 @@ build_system() { # folder; an absolute path, the libraries know it
         fi
         compile "$dir" 3>&2 || die "the build failed"
         rm -rf "$dir/build/src" "$dir/build/run"
-        touch "$dir/build/ok"
+        finished "$dir"
     fi
-    ln -sfn "releases/${dir##*/}" "$base/current"
+    ln -sfT "releases/${dir##*/}" "$base/current"
     find "$base/releases" -mindepth 1 -maxdepth 1 ! -name "${dir##*/}" -exec rm -rf {} +
 }
 
@@ -448,63 +462,32 @@ options() {
     done
 }
 
-# Where Muda lives; root believes these too. A move: the new home goes in front, the one of before stays behind it until all
-# computers have moved. Only an account that the owner has confirmed: who holds it decides what runs on every computer
+# Where Muda lives; root believes it too. Only an account that the owner has confirmed: who holds it decides what runs on
+# every computer. A move: the new one goes in front, and stays there with the old one until all computers have moved
 homes=(https://github.com/notalerion/muda.git)
 
-# The copy moves to the first home by itself, once that one has all that is installed here: never back to something older
-move_home() { # branch
-    local old here there
-    ((${#homes[@]} > 1)) || return 0
-    [[ $(git -C "$share/repo" remote get-url origin 2>/dev/null) == "${homes[1]}" ]] && old=$(current) || return 0
-    GIT_TERMINAL_PROMPT=0 timeout 60 git -C "$share/repo" -c credential.helper= fetch -q "${homes[0]}" "+refs/heads/$1:refs/muda/home" 2>/dev/null || return 0
-    there=$(git -C "$share/repo" rev-parse refs/muda/home)
-    here=$(git -C "$share/repo" rev-parse -q --verify "refs/heads/$1") || here=''
-    if [[ $here ]] && newer "$(commit_of "$old")" "$there" && newer "$here" "$there"; then
-        git -C "$share/repo" remote set-url origin "${homes[0]}"
-        say "updates come from ${homes[0]} now"
-    fi
-    git -C "$share/repo" update-ref -d refs/muda/home
+take_in() { # repository [option of git...]: all its branches and tags, as ours. What arrives must match its checksums
+    git init -q --bare "$share/repo"
+    git -C "$share/repo" config fetch.fsckObjects true
+    git -C "$share/repo" "${@:2}" -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=30 \
+        fetch -q --prune "$1" '+refs/heads/*:refs/heads/*' '+refs/tags/*:refs/tags/*' 9>&-
 }
 
 fetch() { # sets `wanted` to the newest commit of the channel
-    local branch=stable target=$share/repo tmp=''
+    local branch=stable
     [[ $channel ]] || channel=$(cat "$share/channel" 2>/dev/null || echo stable)
     [[ $channel == stable ]] || branch=main
-    [[ $from ]] || move_home "$branch"
-    if [[ $from || ! -d $share/repo ]] || ! git -C "$share/repo" remote get-url origin >/dev/null 2>&1; then
-        from=${from:-$(git -C "$tree" remote get-url origin 2>/dev/null || echo "$tree")}
-        tmp=$share/repo.new.$$
-        rm -rf "$tmp"
-        git init -q --bare "$tmp"
-        git -C "$tmp" config fetch.fsckObjects true # what arrives must match its checksums
-        git -C "$tmp" remote add origin "$from"
-        target=$tmp
-    fi
-    git -C "$target" fetch -q --prune origin '+refs/heads/*:refs/heads/*' '+refs/tags/*:refs/tags/*' || {
-        [[ ! $tmp ]] || rm -rf "$tmp"
-        die "cannot fetch from $(git -C "$target" remote get-url origin 2>/dev/null || echo "$from")"
-    }
-    wanted=$(git -C "$target" rev-parse -q --verify "refs/heads/$branch") || {
-        [[ ! $tmp ]] || rm -rf "$tmp"
-        die "the source has no '$branch' branch (channel $channel)"
-    }
-    if [[ $tmp ]]; then
-        rm -rf "$share/repo.old"
-        [[ ! -e $share/repo ]] || mv "$share/repo" "$share/repo.old"
-        mv "$tmp" "$share/repo"
-        rm -rf "$share/repo.old"
-    fi
+    from=${from:-$(git --git-dir="$share/repo" remote get-url origin 2>/dev/null || git -C "$tree" remote get-url origin 2>/dev/null || echo "$tree")}
+    take_in "$from" || die "cannot fetch from $from"
+    wanted=$(git -C "$share/repo" rev-parse -q --verify "refs/heads/$branch") || die "the source has no '$branch' branch (channel $channel)"
+    git -C "$share/repo" config remote.origin.url "$from"
 }
 
 # Root asks the public repository itself: nothing of a user's folder is believed
 published() { # commit
     local home branch
-    git init -q --bare "$share/repo"
-    git -C "$share/repo" config fetch.fsckObjects true
     for home in "${homes[@]}"; do
-        GIT_TERMINAL_PROMPT=0 timeout 600 git -C "$share/repo" -c credential.helper= -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=30 \
-            fetch -q --prune "$home" '+refs/heads/*:refs/heads/*' '+refs/tags/*:refs/tags/*' 9>&- || continue
+        GIT_TERMINAL_PROMPT=0 take_in "$home" -c credential.helper= || continue
         for branch in stable main; do
             ! git -C "$share/repo" merge-base --is-ancestor "$1" "refs/heads/$branch" 2>/dev/null || return 0
         done
@@ -528,15 +511,12 @@ renew() { # commit. Its source alone: what root runs is not compiled
     sweep "$was" "$wanted"
     dir=$releases/${wanted:0:10}-root
     if [[ ! -d $dir ]]; then
-        rm -rf "$dir.new"
-        git clone -q --no-checkout "$share/repo" "$dir.new"
-        git -C "$dir.new" checkout -q --detach "$wanted"
+        lay_out "$share/repo" "$wanted" "$dir.new"
         sync -f "$dir.new"
         mv -T "$dir.new" "$dir"
         sync -f "$releases"
     fi
-    ln -sfn "releases/${dir##*/}" "$share/current.new"
-    mv -T "$share/current.new" "$share/current"
+    ln -sfT "releases/${dir##*/}" "$share/current"
     sync -f "$share"
     # The release of the image stays: the users have links to it
     for each in "$releases"/*-root "$releases"/*-root.new; do
@@ -689,22 +669,12 @@ update() { # both install and update
 }
 
 rollback() {
-    local -a ids
-    local i
+    local now to
     lock
-    mapfile -t ids < <(cat "$share/history" 2>/dev/null)
-    for ((i = ${#ids[@]} - 2; i >= 0; i--)); do
-        is_ok "$releases/${ids[i]}" || continue
-        # The one we leave becomes the oldest, so a second rollback goes further back
-        printf '%s\n' "${ids[-1]}" "${ids[@]:0:${#ids[@]}-1}" >"$share/history.new"
-        mv "$share/history.new" "$share/history"
-        activate "$releases/${ids[i]}"
-        say "back to ${ids[i]}. It is used from the next login."
-        [[ $(built_for "$releases/${ids[i]}") == "$(versions)" ]] ||
-            say "it was built for an older system: it is rebuilt at the next login, or now with 'muda rebuild'"
-        return
-    done
-    die "there is no earlier release"
+    now=$(current) && to=$(before "$now" true) || die "there is no earlier release"
+    activate "$to" "$now"
+    say "back to ${to##*/}. It is used from the next login."
+    [[ $(built_for "$to") == "$(versions)" ]] || say "it was built for an older system: it is rebuilt at the next login, or now with 'muda rebuild'"
 }
 
 rebuild() {
@@ -857,19 +827,10 @@ worked() { grep -qsxF "${1##*/}" "$state/good"; }
 
 # Leaves a release that never worked for the last one that did, without a question. Prints it
 go_back() { # release
-    local id dir ids
-    ids=$(cat "$share/history" 2>/dev/null) || return 1
-    while read -r id; do
-        dir=$(realpath -e "$releases/$id" 2>/dev/null) || continue
-        [[ $dir != "$1" ]] && is_ok "$dir" && worked "$dir" || continue
-        # The one we leave becomes the oldest, as in rollback
-        { echo "${1##*/}"; grep -vxF -e "${1##*/}" -e "$id" <<<"$ids"; } >"$share/history.new"
-        mv "$share/history.new" "$share/history" && activate "$releases/$id" >/dev/null || return 1
-        echo "${1##*/}" >"$runtime/muda-back" # for tell_safe
-        echo "$dir"
-        return
-    done < <(tac <<<"$ids")
-    return 1
+    local to
+    to=$(before "$1" worked) && activate "$to" "$1" >/dev/null || return 1
+    echo "${1##*/}" >"$runtime/muda-back" # for tell_safe
+    echo "$to"
 }
 
 # Whether this Hyprland has the plugins, from now on

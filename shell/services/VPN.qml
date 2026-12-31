@@ -20,6 +20,7 @@ Singleton {
             server: ""
         })
 
+    property bool statusAgain: false
     property bool connectPending: false
     property bool disconnectPending: false
     readonly property bool connecting: connectProc.running || connectPending
@@ -220,9 +221,9 @@ Singleton {
     }
 
     function checkStatus(): void {
-        if (root.selectedProvider.length > 0) {
+        statusAgain = statusProc.running;
+        if (root.selectedProvider.length > 0)
             statusProc.running = true;
-        }
     }
 
     // Refresh live In/Out byte counters, tunnel latency and - for providers
@@ -529,7 +530,7 @@ Singleton {
         root.bytesIn = "";
         root.bytesOut = "";
         root.pingMs = -1;
-        statusCheckTimer.start();
+        Qt.callLater(root.checkStatus);
     }
 
     Component.onCompleted: {
@@ -537,7 +538,7 @@ Singleton {
         root.ensureSelection();
         if (root.selectedProvider.length > 0) {
             root.autoConnectPending = GlobalConfig.utilities.vpn.enabled;
-            statusCheckTimer.start();
+            Qt.callLater(root.checkStatus);
         }
     }
 
@@ -609,10 +610,10 @@ Singleton {
         target: root.selectedProvider.length > 0 ? Nmcli : null
 
         function onDeviceInfoChanged(): void {
-            statusCheckTimer.restart();
+            Qt.callLater(root.checkStatus);
         }
         function onIsConnectedChanged(): void {
-            statusCheckTimer.restart();
+            Qt.callLater(root.checkStatus);
         }
     }
 
@@ -620,6 +621,10 @@ Singleton {
         id: statusProc
 
         command: root.active.statusCmd
+        onRunningChanged: {
+            if (!running && root.statusAgain)
+                Qt.callLater(root.checkStatus);
+        }
         // qmllint disable incompatible-type
         environment: ({
                 // qmllint enable incompatible-type
@@ -682,7 +687,7 @@ Singleton {
                     return;
                 }
 
-                statusCheckTimer.start();
+                Qt.callLater(root.checkStatus);
             });
         }
         stdout: SplitParser {
@@ -742,7 +747,7 @@ Singleton {
             // Still connected: the other one is not to start at some later end
             if (exitCode !== 0)
                 root.pendingSwitchProvider = "";
-            statusCheckTimer.start();
+            Qt.callLater(root.checkStatus);
         }
         stderr: StdioCollector {
             onStreamFinished: {
@@ -759,7 +764,7 @@ Singleton {
 
         onExited: exitCode => {
             if (exitCode === 0) {
-                statusCheckTimer.start();
+                Qt.callLater(root.checkStatus);
             }
         }
     }
@@ -809,10 +814,11 @@ Singleton {
         }
     }
 
+    // warp-cli and tailscale come back before the tunnel stands, and tell nobody when it does
     Timer {
-        id: statusCheckTimer
-
-        interval: 500
+        interval: 1000
+        repeat: true
+        running: root.status.state === "connecting"
         onTriggered: root.checkStatus()
     }
 

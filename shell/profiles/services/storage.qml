@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // What takes the space, and cleaning what the user ticked (storage.py). Only when a page asks.
-// Same file in shell/profiles/services and prototype/profiles/services.
 import QtQuick
 import Quickshell
 

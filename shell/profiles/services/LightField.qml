@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Any colour: how strong and how light in the field, which one in the strip below.
-// Same file in shell/profiles/services and prototype/profiles/services.
 import QtQuick
 
 Item {

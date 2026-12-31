@@ -2,17 +2,16 @@
 // Clock, time zone and languages of the system for the settings pages: read when a page asks (load()).
 // "Set the time zone by itself" is off until the user switches it on: then a new network asks ip-api.com
 // where it is (the service the weather uses), nothing else is sent.
-// Same file in shell/profiles/services and prototype/profiles/services.
 pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Caelestia.I18n
 
 Scope {
     id: root
 
-    property var tr: text => text
     // The network in use, "" without one: a new one can be a new place
     property string place: ""
 
@@ -39,9 +38,9 @@ Scope {
 
     function explain(error: string): string {
         return ({
-                denied: root.tr("Nothing was changed: the password was not given."),
-                missing: root.tr("The system service for this is not there (systemd)."),
-                silent: root.tr("The time server did not answer. Is there a connection?")
+                denied: Tr.tr("Nothing was changed: the password was not given."),
+                missing: Tr.tr("The system service for this is not there (systemd)."),
+                silent: Tr.tr("The time server did not answer. Is there a connection?")
             })[error] ?? error;
     }
 
@@ -158,7 +157,7 @@ Scope {
                 zone = String(JSON.parse(request.responseText).timezone ?? "");
             } catch (e) {}
             if (!/^[A-Za-z_]+(\/[A-Za-z0-9_+-]+)+$/.test(zone)) {
-                root.error = root.tr("The place could not be found.");
+                root.error = Tr.tr("The place could not be found.");
                 return;
             }
             helper.call(["status"], said => {

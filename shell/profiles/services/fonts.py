@@ -8,7 +8,6 @@
   fonts.py remove FAMILY      only files in the user's own folders; they go to the Recycle Bin
 
 Fontconfig (fc-list, fc-scan, fc-cache). Nothing is overwritten and nothing of the system is touched.
-Same file in shell/profiles/services and prototype/profiles/services.
 """
 
 import filecmp

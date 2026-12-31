@@ -40,6 +40,10 @@ Singleton {
     // A file to choose: { title, filters, done }; modules/signin shows the dialog
     property var picking: null
 
+    function pick(title: string, filters: var, done: var): void {
+        root.picking = { title, filters, done };
+    }
+
     function pickFile(what: string, done: var): void {
         const kinds = {
             school: [Tr.tr("Select the file of your school"), ["*.eap-config", "*.xml"]],

@@ -28,8 +28,10 @@ def missing(path):
         out.append("`Use:` the pieces to build from (files of this tree or links that exist)")
     if not rules:
         out.append("`- [ ] ...` closed yes/no rules, here or in the page of docs/goals it names; none is open")
-    elif len(rules) > 40:
-        out.append(f"at most 40 rules, these are {len(rules)}")
+    elif len(rules) > 12:
+        out.append(f"at most 12 open rules, these are {len(rules)}")
+    if len(rules) > 2 and not re.search(r"^Yours alone: *\S", text, re.M):
+        out.append("`Yours alone:` the one area (files) all points lie in; points of another area are a ticket for another agent")
     return out
 
 

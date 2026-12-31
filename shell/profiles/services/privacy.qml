@@ -2,7 +2,6 @@
 // Opened files, camera, microphone and screen, saved passwords, for the settings pages: read when a page asks.
 // Which program recorded last is written down when PipeWire tells of a new recording (events, no polling).
 // A saved password is read only after the user's own, is kept here for 15 seconds and nowhere else.
-// Same file in shell/profiles/services and prototype/profiles/services.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -10,11 +9,11 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Services.Pam
 import Quickshell.Services.Pipewire
+import Caelestia.I18n
 
 Scope {
     id: root
 
-    property var tr: text => text
     // The folder with the PAM file "passwd"; without it no password can be checked and none is shown
     property string pamDir: ""
 
@@ -163,7 +162,7 @@ Scope {
             return;
         root.hide();
         if (root.pamDir === "") {
-            root.error = root.tr("Your password cannot be checked here.");
+            root.error = Tr.tr("Your password cannot be checked here.");
             return;
         }
         root.error = "";
@@ -194,7 +193,7 @@ Scope {
                 reader.command = ["python3", Qt.resolvedUrl("privacy.py").toString().replace(/^file:\/\//, ""), "secret", wanted];
                 reader.running = true;
             } else {
-                root.error = result === PamResult.MaxTries ? root.tr("Too many wrong passwords. Wait a while.") : root.tr("The password is incorrect.");
+                root.error = result === PamResult.MaxTries ? Tr.tr("Too many wrong passwords. Wait a while.") : Tr.tr("The password is incorrect.");
             }
         }
     }
@@ -208,9 +207,9 @@ Scope {
                 const said = JSON.parse(text);
                 if (!said.ok) {
                     root.error = ({
-                            missing: root.tr("No program that keeps passwords is running."),
-                            locked: root.tr("The keyring is still locked."),
-                            binary: root.tr("This entry holds data, not a text.")
+                            missing: Tr.tr("No program that keeps passwords is running."),
+                            locked: Tr.tr("The keyring is still locked."),
+                            binary: Tr.tr("This entry holds data, not a text.")
                         })[said.error] ?? said.error;
                     return;
                 }

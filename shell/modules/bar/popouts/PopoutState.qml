@@ -4,6 +4,7 @@ QtObject {
     property string currentName
     property bool hasCurrent
     property string screenName
+    property string passwordSsid
 
     property bool byDrag
     property Item dragged: null
