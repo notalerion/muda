@@ -15,23 +15,19 @@ What the themes share is `login/common/Login.qml`; each theme has a link to it. 
 ## Available themes
 
 `login/muda/Main.qml` chooses: `Plain.qml` after the start of the computer, after signing out the look of the style that
-was on. The session leaves an empty folder `UID.LOOK` in `/run/muda-login`; only names in the fixed list count. A look
+was on. The session leaves an empty folder `UID.LOOK` in `/run/muda-login`; only names in the fixed list count. Beside it
+lies the wallpaper, `UID.jpg` (`shell/profiles/SignInLook.qml`); before each sign-in `login/common/pictures.py` copies it as
+root to `/run/muda-sign-in` when it is a normal JPEG of that account of at most 8 MB. Without it: the look without it. A look
 that does not load, or Ctrl+Shift+Escape, brings `Plain.qml`. Each of the others can also be installed alone.
 
 - **`login/muda/` (`muda`)**: the default of the installed system, in the look of the start menu (`os/grub`) and of
   the disk password (`os/plymouth/muda`), with the same pictures at the same place. They are made by `os/grub/make.py`.
 - **`login/default/` (`muda-default`)**: the lock of Caelestia: clock in two colours, picture in the clam shell, pill.
-- **`login/nothing/` (`muda-nothing`)**: Monochrome Nothing/Glyph login screen
-  with a semicircular camera-dial session wheel, 32-glyph tachometer password
-  feedback, keyboard-navigable power ring, responsive landscape and rotated
-  portrait layouts, and a minute-aligned idle clock (`showSeconds=false` by
-  default). Adapted from `upstream/glyph-rice/config/sddm/glyph` (GPL-3.0).
-- **`login/windows/` (`muda-windows`)**: Brand-free Windows 11 style login
-  screen using free fonts (`Selawik` / `Inter`), pure QML avatar geometry,
-  MIT-licensed Fluent System Icons (`login/windows/icons/`), optional curtain
-  view, minute-aligned idle clock, session/keyboard/power flyouts, and
-  responsive landscape + portrait layout. No proprietary Windows fonts, icons,
-  or wallpapers are shipped.
+- **`login/nothing/` (`muda-nothing`)**: the lock of the style: `Gauge.qml` is a link to `prototype/profiles/slots/lock/nothing`,
+  `Main.qml` gives it what SDDM knows. Left and right turn the wheel of sessions, up opens the power ring, Tab changes the
+  user; the place after the last one takes a name. From `upstream/glyph-rice/config/sddm/glyph` (GPL-3.0).
+- **`login/windows/` (`muda-windows`)**: the lock of the style: `SignIn.qml`, `Press.qml` and `Flyout.qml` are links to
+  `prototype/profiles/slots/lock/windows`, `Main.qml` gives them what SDDM knows. Icons: links to the free ones of the style.
 
 ## Fonts (`muda-nothing`)
 
@@ -66,7 +62,7 @@ sddm-greeter-qt6 --test-mode --theme ./login/default
 | `startOnCurtain` | `false` | Show lock-style curtain first (`true`) or go straight to sign-in (`false`) |
 | `fontFamily` | `Selawik` | UI font family (free SIL OFL fallback: `Inter`, `Noto Sans`) |
 | `accent` | `#4cc2ff` | Focus indicator and progress bar accent color |
-| `background` | *(empty)* | Optional path to a custom background image (matches Windows lock screen) |
+| `background` | *(empty)* | Optional path to a picture that is always shown, instead of the wallpaper of the session |
 | `avatar` | *(empty)* | Optional path to a user avatar image on single-user systems (falls back to SDDM user icon / silhouette) |
 | `displayName` | *(empty)* | Optional display name override on single-user systems (falls back to SDDM user real name / login name) |
 | `locale` | *(empty)* | Optional locale (e.g. `en_US`, `es_ES`) matching the desktop lock screen |

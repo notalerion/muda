@@ -6,8 +6,8 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
-import Quickshell.Io
 import Caelestia.I18n
+import qs.utils
 
 Scope {
     id: root
@@ -19,9 +19,9 @@ Scope {
     property var clock: ({ ok: true, zone: "", auto: false, canAuto: false, synced: false, last: 0, server: "", canSync: false })
     // [{ id, offset, text }], from west to east
     property var zones: []
-    property bool autoZone: false
+    readonly property bool autoZone: kept.values.autoZone
     // Zones of the clocks the user added
-    property var clocks: []
+    readonly property var clocks: kept.values.clocks
     // { LANG, LC_TIME... } as set for the next sign-in
     property var locale: ({})
     property var installed: []
@@ -113,35 +113,28 @@ Scope {
     }
 
     function setAutoZone(on: bool): void {
-        root.autoZone = on;
-        root.save();
+        kept.change({ autoZone: on });
         if (on)
             root.findZone();
     }
 
     function addClock(zone: string): void {
         if (!root.clocks.includes(zone))
-            root.clocks = [...root.clocks, zone];
-        root.save();
+            kept.change({ clocks: [...root.clocks, zone] });
     }
 
     function removeClock(zone: string): void {
-        root.clocks = root.clocks.filter(c => c !== zone);
-        root.save();
-    }
-
-    function save(): void {
-        file.setText(JSON.stringify({ version: 1, autoZone: root.autoZone, clocks: root.clocks }));
+        kept.change({ clocks: root.clocks.filter(c => c !== zone) });
     }
 
     onPlaceChanged: {
         if (root.autoZone && root.place !== "")
-            settled.restart();
+            asking.restart();
     }
 
     // A network that just came up does not answer yet
     Timer {
-        id: settled
+        id: asking
 
         interval: 5000
         onTriggered: root.findZone()
@@ -185,6 +178,50 @@ Scope {
         return l.name === "C" ? id : l.nativeTerritoryName || id;
     }
 
+    function named(ids: var): var {
+        return ids.map(l => ({ text: root.languageName(l), value: l })).sort((a, b) => a.text.localeCompare(b.text));
+    }
+
+    readonly property var everyId: [...new Set([...root.installed, ...root.available])]
+    readonly property var readyLanguages: root.named(root.installed)
+    readonly property var moreLanguages: root.named(root.available.filter(l => !root.installed.includes(l)))
+    readonly property var everyFormat: root.named(root.everyId)
+    // One entry for each country, in the language of the user where the country has it
+    readonly property var countries: {
+        const best = {};
+        const mine = String(root.locale.LANG ?? "").split("_")[0];
+        for (const l of root.everyId) {
+            const land = l.slice(l.indexOf("_") + 1, l.indexOf("_") + 3);
+            if (!best[land] || (l.split("_")[0] === mine && best[land].split("_")[0] !== mine))
+                best[land] = l;
+        }
+        return Object.values(best).map(l => ({ text: root.countryName(l), value: l })).sort((a, b) => a.text.localeCompare(b.text));
+    }
+
+    // How the chosen format writes things: [{ text, value }]
+    function samples(date: date): var {
+        const form = Qt.locale(root.formats.split(/[.@]/)[0]);
+        return [
+            { text: Tr.tr("Short date"), value: date.toLocaleDateString(form, Locale.ShortFormat) },
+            { text: Tr.tr("Long date"), value: date.toLocaleDateString(form, Locale.LongFormat) },
+            { text: Tr.tr("Time"), value: date.toLocaleTimeString(form, Locale.ShortFormat) },
+            { text: Tr.tr("First day of week"), value: form.standaloneDayName(form.firstDayOfWeek % 7) },
+            { text: Tr.tr("Number"), value: (1234567.89).toLocaleString(form, "f", 2) },
+            { text: Tr.tr("Currency"), value: (1234.5).toLocaleCurrencyString(form) }
+        ];
+    }
+
+    // Programs and the desktop: the same language, else that of another country, else as the system says
+    function speak(id: string): void {
+        root.setLanguage(id, ok => {
+            if (!ok)
+                return;
+            const ours = Tr.supportedLanguages;
+            const bare = id.split(/[.@]/)[0];
+            Tr.language = ours.find(l => l === bare) ?? ours.find(l => l.split("_")[0] === bare.split("_")[0]) ?? "";
+        });
+    }
+
     function setLocale(values: var, done: var): void {
         root.error = "";
         helper.call(["set-locale", ...Object.keys(values).map(k => `${k}=${values[k]}`)], said => {
@@ -217,20 +254,14 @@ Scope {
         script: "timelang.py"
     }
 
-    FileView {
-        id: file
+    Kept {
+        id: kept
 
-        path: `${Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state"}/muda/time.json`
-        atomicWrites: true
-        printErrors: false
-        onLoaded: {
-            try {
-                const kept = JSON.parse(text());
-                root.clocks = (kept.clocks ?? []).map(String);
-                root.autoZone = kept.autoZone === true;
-                if (root.autoZone && root.place !== "")
-                    settled.restart();
-            } catch (e) {}
+        name: "time"
+        standards: ({ autoZone: false, clocks: [] })
+        onRead: {
+            if (root.autoZone && root.place !== "")
+                asking.restart();
         }
     }
 }

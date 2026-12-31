@@ -5,13 +5,22 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import qs.utils
 
 Scope {
     id: root
 
     // { id (the shipped key), key (now, "" none), keys (["Win", "V"]), group, text, changed, twin (what else is on this key) }
     property var list: []
-    property var own: ({})
+    readonly property var own: {
+        const own = Object.assign({}, kept.values);
+        if (!own.format && "SUPER + P" in own) {
+            own["CTRL + SUPER + T"] = own["SUPER + P"];
+            delete own["SUPER + P"];
+        }
+        delete own.format;
+        return own;
+    }
     // The one that waits for its new key
     property string waiting: ""
 
@@ -79,8 +88,7 @@ Scope {
             delete next[id];
         else
             next[id] = key;
-        root.own = next;
-        file.setText(JSON.stringify(Object.assign({}, next, { format: "2" })));
+        kept.put(Object.assign(next, { format: "2" }));
     }
 
     function reset(id: string): void {
@@ -88,8 +96,7 @@ Scope {
     }
 
     function resetAll(): void {
-        root.own = ({});
-        file.setText('{"format":"2"}');
+        kept.put({ format: "2" });
     }
 
     readonly property var special: ({
@@ -198,25 +205,10 @@ Scope {
         onTriggered: asker.running = true
     }
 
-    FileView {
-        id: file
+    Kept {
+        id: kept
 
-        path: `${Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state"}/muda/keys.json`
-        atomicWrites: true
-        printErrors: false
-        onLoaded: {
-            try {
-                const read = JSON.parse(text());
-                if (read && typeof read === "object" && !Array.isArray(read)) {
-                    if (!read.format && "SUPER + P" in read) {
-                        read["CTRL + SUPER + T"] = read["SUPER + P"];
-                        delete read["SUPER + P"];
-                    }
-                    delete read.format;
-                    root.own = read;
-                }
-            } catch (e) {}
-        }
+        name: "keys"
         onSaved: {
             root.hypr("read()");
             again.restart();

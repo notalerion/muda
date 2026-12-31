@@ -47,6 +47,22 @@ theme() { # folder in login/
     printf '# Written by login/install of Muda\n[Theme]\nCurrent=%s\n' "$name" >"$conf"
 }
 
+# What SDDM runs as root before each sign-in
+before_sign_in() {
+    mkdir -p /usr/local/lib/muda
+    install -m 644 "$here/common/pictures.py" /usr/local/lib/muda/login-pictures.py
+    # X knows the keyboard of the computer only after the first key, and the page would name the wrong one until then
+    cat >/usr/local/lib/muda/login-keyboard.new <<'END'
+#!/bin/sh
+/usr/share/sddm/scripts/Xsetup
+[ ! -r /etc/vconsole.conf ] || . /etc/vconsole.conf
+[ -z "$XKBLAYOUT" ] || setxkbmap -layout "$XKBLAYOUT" -variant "$XKBVARIANT"
+timeout 3 /usr/bin/python3 -I /usr/local/lib/muda/login-pictures.py || true
+END
+    chmod 755 /usr/local/lib/muda/login-keyboard.new
+    mv -T /usr/local/lib/muda/login-keyboard{.new,}
+}
+
 if [[ $what == off ]]; then
     rm -f "$conf" "$word"
     rm -rf "$themes"/muda{,-windows,-nothing,-default}
@@ -54,21 +70,15 @@ elif [[ $what == --refresh ]]; then
     [[ $here == "$(realpath /usr/lib/muda/current)/login" && $(stat -c %u "$here") == 0 ]] || { echo "only the copy that belongs to root does this" >&2; exit 1; }
     [[ -f $conf && $(<"$conf") == $'# Written by login/install of Muda\n[Theme]\nCurrent=muda' ]] || exit 0
     theme muda
+    [[ ! -e /usr/local/lib/muda/login-keyboard ]] || before_sign_in
 elif [[ $what != --system ]]; then
     theme "$what"
     ! grep -qs '^ *Current *=' /etc/sddm.conf || echo "/etc/sddm.conf names another one and wins: take its line Current= out." >&2
 else
     theme windows # stays as a choice
     theme muda
-    # X knows the keyboard of the computer only after the first key, and the page would name the wrong one until then
-    mkdir -p /etc/systemd/system/sddm.service.d /usr/local/lib/muda
-    cat >/usr/local/lib/muda/login-keyboard <<'EOF'
-#!/bin/sh
-/usr/share/sddm/scripts/Xsetup
-[ ! -r /etc/vconsole.conf ] || . /etc/vconsole.conf
-[ -z "$XKBLAYOUT" ] || setxkbmap -layout "$XKBLAYOUT" -variant "$XKBVARIANT"
-EOF
-    chmod 755 /usr/local/lib/muda/login-keyboard
+    before_sign_in
+    mkdir -p /etc/systemd/system/sddm.service.d
     # A file of its own: choosing another theme writes $conf anew
     printf '[X11]\nDisplayCommand=/usr/local/lib/muda/login-keyboard\n' >"${conf%/*}/10-muda-keyboard.conf"
     # The password of the disk waits for two minutes in the memory of the kernel, where only root reads it. The automatic

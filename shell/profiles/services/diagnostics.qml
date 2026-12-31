@@ -9,6 +9,7 @@ import Quickshell
 import Quickshell.Io
 import Caelestia.I18n
 import Caelestia.Services
+import qs.utils
 
 Scope {
     id: root
@@ -20,7 +21,7 @@ Scope {
     readonly property bool locked: SessionManager.locked
     property var occupied: () => false
 
-    readonly property string folder: `${String(Quickshell.env("MUDA_MODULES_ROOT") || "") || Quickshell.shellPath("../modules")}/diagnostics`
+    readonly property string folder: `${Paths.modules}/diagnostics`
     // False when the module is not there
     property bool available: true
     property bool on: true

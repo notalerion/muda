@@ -28,6 +28,25 @@ PanelWindow {
     readonly property int cardWidth: Math.min(320, Math.floor((root.width - root.gap) / root.columns) - root.gap)
     readonly property int cardHeight: Math.round(root.cardWidth * 0.625) + 32
 
+    // What a card of Alt+Tab asks of the page it lies in
+    readonly property bool panelVisible: root.visible
+    readonly property int headerHeight: 32
+    readonly property QtObject switcher: QtObject {
+        readonly property bool pointerMoved: true
+
+        function isChosen(address: string, index: int): bool {
+            return false;
+        }
+        function hover(index: int): void {
+        }
+        function pick(address: string, index: int): void {
+            root.services?.wm?.pickSnapWindow?.(address);
+        }
+        function closeWindow(address: string, index: int): void {
+            root.services?.wm?.closeWindow?.(address);
+        }
+    }
+
     visible: root.offered.length > 0
     color: "transparent"
     implicitWidth: root.place?.w ?? 1
@@ -75,12 +94,8 @@ PanelWindow {
 
                         required property var modelData
 
-                        services: root.services
-                        toplevel: tile.modelData
-                        cardWidth: root.cardWidth
-                        cardHeight: root.cardHeight
-                        onActivateRequested: root.services?.wm?.pickSnapWindow?.(tile.address)
-                        onCloseWindowRequested: root.services?.wm?.closeWindow?.(tile.address)
+                        content: root
+                        entry: ({ win: tile.modelData, cardWidth: root.cardWidth, cardHeight: root.cardHeight, flatIndex: -1 })
                     }
                 }
             }

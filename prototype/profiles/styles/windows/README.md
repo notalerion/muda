@@ -31,14 +31,14 @@ Connections {
   - Alpha helpers: `backgroundTransparency`, `panelBackgroundTransparency`, `panelLayerTransparency`, `contentTransparency`, `applyBackgroundTransparency(col)`, `applyContentTransparency(col)`
   - Palettes: `darkColors`, `lightColors`, `colors` (`shadow`, `ambientShadow`, `bgPanelFooterBase`, `bgPanelFooterBackground`, `bgPanelFooter`, `bgPanelBodyBase`, `bgPanelBody`, `bgPanelSeparator`, `bg0Base`, `bg0`, `bg0Border`, `bg1Base`, `bg1`, `bg1Hover`, `bg1Active`, `bg1Border`, `bg2Base`, `bg2`, `bg2Hover`, `bg2Active`, `bg2Border`, `subfg`, `fg`, `fg1`, `inactiveIcon`, `link`, `controlBgInactive`, `controlBg`, `controlBgHover`, `controlFg`, `inputBg`, `danger`, `dangerActive`, `warning`, `accent`, `accentHover`, `accentActive`, `accentUnfocused`, `accentFg`, `selection`, `selectionFg`)
   - Metrics & typography: `radius` (`none`, `small`, `medium`, `large`, `xLarge`), `font` (`family.ui`, `weight.{thin,regular,strong,stronger,strongest}`, `pixelSize.{normal,large,larger,xlarger}`, `variableAxes.ui`)
-  - Animations: `transition` (`velocity`, `easing.bezierCurve.{easeInOut,easeIn,easeOut}`, `Component` properties: `color`, `opacity`, `resize`, `enter`, `exit`, `move`, `rotate`, `anchor`, `longMovement`, `scroll`)
+  - Animations: `transition` (`velocity`, `easing.bezierCurve.{easeInOut,easeIn,easeOut}`, `Component` properties: `color`, `opacity`, `resize`, `enter`, `exit`, `move`, `rotate`, `anchor`, `scroll`)
 - **`WIcons`** (`WIcons.qml`)
   - Reactive icon names (from `services` synced via `Looks.sync`, or `WIcons.services`): `internetIcon`, `batteryIcon`, `batteryLevelIcon`, `volumeIcon`, `micIcon`, `bluetoothIcon`, `nightLightIcon`, `notificationsIcon`, `powerProfileIcon`
-  - Helpers: `pathForName(iconName)`, `wifiIconForStrength(strength)`, `audioDeviceIcon(node)`, `audioAppIcon(node)`, `bluetoothDeviceIcon(device)`, `fluentFromMaterial(icon)`, `guessIconForName(name)` (maps store/shop to `"shopping-bag"`, no Microsoft marks)
-- **`ColorUtils`** (`ColorUtils.qml`): `colorWithHueOf`, `colorWithSaturationOf`, `colorWithLightness`, `colorWithLightnessOf`, `adaptToAccent`, `mix`, `transparentize`, `applyAlpha`, `isDark`, `clamp01`, `solveOverlayColor`
-- **`StringUtils`** (`StringUtils.qml`): `format`, `getDomain`, `getBaseUrl`, `shellSingleQuoteEscape`, `splitMarkdownBlocks`, `escapeBackslashes`, `wordWrap`, `cleanMusicTitle`, `friendlyTimeForSeconds`, `escapeHtml`, `cleanCliphistEntry`, `stringListContainsSubstring`, `cleanPrefix`, `cleanOnePrefix`, `toTitleCase`
+  - Helpers: `wifiIconForStrength(strength)`, `audioDeviceIcon(node)`, `audioAppIcon(node)`, `bluetoothDeviceIcon(device)`, `guessIconForName(name)` (maps store/shop to `"shopping-bag"`, no Microsoft marks)
+- **`ColorUtils`** (`ColorUtils.qml`): `colorWithLightness`, `mix`, `transparentize`, `applyAlpha`, `clamp01`, `solveOverlayColor`
+- **`StringUtils`** (`StringUtils.qml`): `format`, `cleanMusicTitle`, `toTitleCase`
 - **`DateUtils`** (`DateUtils.qml`): `getFirstDayOfWeek(date, firstDay)`, `sameDate(d1, d2)`, `getIthDayDateOfSameWeek(date, i, firstDay)`
-- **`NotificationUtils`** (`NotificationUtils.qml`): `findSuitableMaterialSymbol(summary)`, `getFriendlyNotifTimeString(timestamp)`, `processNotificationBody(body, appName)`
+- **`NotificationUtils`** (`NotificationUtils.qml`): `getFriendlyNotifTimeString(timestamp)`, `processNotificationBody(body, appName)`
 
 ## Icons & Avatars
 
@@ -62,7 +62,6 @@ Connections {
 - **`WAmbientShadow.qml`**: `required var target`, `border`, `radius`
 - **`WRectangularShadow.qml`**: `StyledRectangularShadow` (`required var target`, `blur: 10`, `spread: 2`, `offset: Qt.vector2d(0, 4)`, `color: Looks.colors.shadow`)
 - **`WPane.qml`**: `Item contentItem`, `real radius: Looks.radius.large`, `alias color`, `alias border`, `alias borderColor`, `alias borderWidth`
-- **`WBarAttachedPanelContent.qml`**: `required Item contentItem`, `real visualMargin: 12`, `int closeAnimDuration: 150`, `bool revealFromSides: false`, `bool revealFromLeft: true`, `bool barAtBottom: true`, `close()`, signal `closed()`
 - **`WPanelPageColumn.qml`**: `ColumnLayout` (`spacing: 0`)
 - **`WPanelSeparator.qml`**: `Rectangle` (1px `Looks.colors.bgPanelSeparator`)
 - **`WButton.qml`**: `Button` (`colBackground`, `colBackgroundHover`, `colBackgroundActive`, `colBackgroundToggled`, `colBackgroundToggledHover`, `colBackgroundToggledActive`, `colForeground`, `colForegroundToggled`, `colForegroundDisabled`, `backgroundOpacity`, `color`, `fgColor`, `horizontalAlignment`, `shouldShowTooltip`, `hoverTimer`, `monochromeIcon`, `buttonSpacing`, `forceShowIcon`, `real iconLeftMargin: 0`, `var altAction`, `var middleClickAction`, `real inset: 0`, `radius`, `topLeftRadius`, `topRightRadius`, `bottomLeftRadius`, `bottomRightRadius`, `border`, signal `hoverTimedOut()`)
@@ -94,14 +93,14 @@ Connections {
 - **`WToolTip.qml`**: `StyledToolTip` (`Item realContentItem`, `text`, `extraVisibleCondition`, `alternativeVisibleCondition`, `verticalPadding`, `horizontalPadding`)
 - **`WPopupToolTip.qml`**: `PopupToolTip` (`Item realContentItem`, `real visualMargin: 11`, `text`, `extraVisibleCondition`, `alternativeVisibleCondition`, `anchorEdges`, `anchorGravity`, `updateAnchor()`)
 
-## Common Widgets, Notification Helpers, Models & Quick Toggles
+## Common Widgets, Notification Helpers & Models
 
 - **`Circle.qml`**: `Rectangle` (`double diameter`)
 - **`StyledImage.qml`**: `Image` (`list<string> fallbacks`, `int currentFallbackIndex`, async opacity fade-in, DPR `sourceSize`)
 - **`FadeLoader.qml`**: `Loader` (`bool shown: true`, `alias fade`, `alias animation`)
 - **`FocusedScrollMouseArea.qml`**: `MouseArea` (`bool hovered`, `real moveThreshold: 20`; signals `scrollUp(int delta)`, `scrollDown(int delta)`, `movedAway()`)
-- **`StyledListView.qml`**: `ListView` (`real removeOvershoot: 20`, `int dragIndex: -1`, `real dragDistance: 0`, `bool popin: true`, `bool animateAppearance: true`, `bool animateMovement: false`, `real scrollTargetY: 0`, `real touchpadScrollFactor: 100`, `real mouseScrollFactor: 50`, `real mouseScrollDeltaThreshold: 120`, `bool fasterTouchpadScroll: false`, `resetDrag()`)
-- **`StyledFlickable.qml`**: `Flickable` (`real scrollTargetY: 0`, `real touchpadScrollFactor: 100`, `real mouseScrollFactor: 50`, `real mouseScrollDeltaThreshold: 120`, `bool fasterTouchpadScroll: false`)
+- **`StyledListView.qml`**: `ListView`
+- **`StyledFlickable.qml`**: `Flickable`, a `contentY` that is set glides there
 - **`StyledScrollBar.qml`**: `ScrollBar` (used by `StyledListView` / `StyledFlickable`)
 - **`StyledRectangularShadow.qml`**: `RectangularShadow` (`required var target`, `blur`, `offset`, `spread`, `color`, `cached`)
 - **`StyledToolTipContent.qml`**: `required string text`, `bool shown: false`, `real horizontalPadding: 10`, `real verticalPadding: 5`, `alias font`, `bool isVisible`
@@ -114,10 +113,6 @@ Connections {
 - **`WNotificationList.qml`**: `WListView` for notifications: a closed one slides out while the others take its place (`readonly real shownHeight`: the height in step with them)
 - **`WSingleNotification.qml`**: `MouseArea` (`required var notification`, `bool expanded`, `string groupExpandControlMessage`, `readonly bool isPopup`, `real dragDismissThreshold: 100`, `var services: Looks.services`, `var bus: Looks.bus`, `string screenName: ""`, `dismiss()`, signal `groupExpandToggle()`)
 - **`IndexModel.qml`**: `ScriptModel` (`required int count`, `values: [0..count-1]`)
-- **`LauncherSearchResult.qml`**: `QtObject` (`enum IconType { Material, Text, System, None }`, `enum FontType { Normal, Monospace }`, `type`, `fontType`, `name`, `rawValue`, `iconName`, `iconType`, `verb`, `blurImage`, `execute`, `actions`, `id`, `shown`, `comment`, `runInTerminal`, `genericName`, `keywords`, `category`)
-- **`QuickToggleModel.qml`**: `QtObject` (`required string name`, `string statusText`, `string tooltipText`, `string icon`, `bool hasStatusText`, `bool available`, `bool toggled`, `required var mainAction`, `bool hasMenu`, `var altAction`, `default list<QtObject> data`)
-- **Backed Quick Toggles** (each inherits `QuickToggleModel` with `var services: Looks.services`, `var bus: Looks.bus`, `string screenName: ""`):
-  - `AudioToggle.qml`, `BluetoothToggle.qml`, `ColorPickerToggle.qml`, `DarkModeToggle.qml`, `GameModeToggle.qml`, `IdleInhibitorToggle.qml`, `MicToggle.qml`, `NetworkToggle.qml`, `NotificationToggle.qml`, `PowerProfilesToggle.qml`, `ScreenSnipToggle.qml`
 
 ## Connections (tray, quick settings, settings/pages/Network*, Bluetooth*)
 Studied on real captures of Windows 11 (Wi-Fi and Bluetooth flyouts, Bluetooth & devices, "Edit IP settings") and the glyphs of its icon font:

@@ -157,9 +157,9 @@ Page {
         page: root
         icon: "download"
         title: root.tr("Do not ask for known devices")
-        sub: root.tr("Their files arrive at once")
-        on: Boolean(root.near?.trust)
-        onMoved: v => root.near.setTrust(v)
+        sub: root.tr("Not possible yet: Muda cannot be sure who is sending")
+        on: false
+        enabled: false
     }
     SwitchRow {
         page: root

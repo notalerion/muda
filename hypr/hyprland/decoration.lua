@@ -1,41 +1,14 @@
-local json = require("utils.json")
-local vars = require("variables")
+local files = require("utils.files")
+local vars  = require("variables")
 
 -- Read ~/.config/caelestia/shell.json for the single reduced-effects / transparency switch
 -- without ever writing to user files.
 local function shell_reduced_effects()
-    local cfg_root = os.getenv("XDG_CONFIG_HOME")
-    if not cfg_root or cfg_root == "" then
-        local home = os.getenv("HOME") or ""
-        if home == "" then
-            return false
-        end
-        cfg_root = home .. "/.config"
-    end
-    local f = io.open(cfg_root .. "/caelestia/shell.json", "r")
-    if not f then
+    local app = files.read(files.config("caelestia/shell.json")).appearance
+    if type(app) ~= "table" then
         return false
     end
-    local raw = f:read("*a")
-    f:close()
-    if not raw or raw == "" then
-        return false
-    end
-    local ok, data = pcall(json.decode, raw)
-    if not ok or type(data) ~= "table" then
-        return false
-    end
-    local app = type(data.appearance) == "table" and data.appearance or nil
-    if not app then
-        return false
-    end
-    if app.reducedEffects == true then
-        return true
-    end
-    if type(app.transparency) == "table" and app.transparency.blurEnabled == false then
-        return true
-    end
-    return false
+    return app.reducedEffects == true or type(app.transparency) == "table" and app.transparency.blurEnabled == false
 end
 
 local function is_reduced_effects(look)

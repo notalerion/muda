@@ -7,6 +7,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Caelestia.I18n
+import qs.utils
 
 Scope {
     id: root
@@ -20,8 +21,8 @@ Scope {
     property var quiet: () => false
 
     // The user's choices, kept in sounds.json
-    property bool on: true
-    property var off: []
+    readonly property bool on: kept.values.on
+    readonly property var off: kept.values.off
 
     // The most important first
     readonly property var order: ["battery", "unplugged", "plugged", "added", "removed", "picture", "login", "notice"]
@@ -42,7 +43,7 @@ Scope {
     property var files: ({})
     property string next: ""
     property string last: ""
-    property bool loaded: false
+    readonly property bool loaded: kept.settled
     property bool loginWaits: false
 
     function rank(event: string): int {
@@ -51,17 +52,11 @@ Scope {
     }
 
     function setOn(on: bool): void {
-        root.on = on;
-        root.save();
+        kept.change({ on });
     }
 
     function setEvent(id: string, on: bool): void {
-        root.off = on ? root.off.filter(e => e !== id) : [...root.off.filter(e => e !== id), id];
-        root.save();
-    }
-
-    function save(): void {
-        choices.setText(JSON.stringify({ version: 1, on: root.on, off: root.off }, null, 2));
+        kept.change({ off: [...root.off.filter(e => e !== id), ...(on ? [] : [id])] });
     }
 
     function play(event: string): void {
@@ -120,7 +115,7 @@ Scope {
 
     Timer {
         interval: 1500
-        running: root.loaded
+        running: kept.settled
         onTriggered: helper.call(["first"], said => {
             root.loginWaits = Boolean(said.first);
             root.signedIn();
@@ -145,20 +140,10 @@ Scope {
         id: player
     }
 
-    FileView {
-        id: choices
+    Kept {
+        id: kept
 
-        path: `${Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state"}/muda/sounds.json`
-        atomicWrites: true
-        printErrors: false
-        onLoaded: {
-            try {
-                const kept = JSON.parse(text());
-                root.on = kept.on !== false;
-                root.off = Array.isArray(kept.off) ? kept.off.map(String) : [];
-            } catch (e) {}
-            root.loaded = true;
-        }
-        onLoadFailed: root.loaded = true
+        name: "sounds"
+        standards: ({ on: true, off: [] })
     }
 }

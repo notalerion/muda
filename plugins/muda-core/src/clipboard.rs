@@ -103,6 +103,42 @@ impl Places {
         Ok(done.stdout)
     }
 
+    fn picture(&self, number: &str) -> PathBuf {
+        self.cache.join(format!("{number}.picture"))
+    }
+
+    fn bring_pictures(&self, history: &[(String, About)]) -> Answer<()> {
+        let missing: Vec<&str> =
+            history.iter().filter(|(number, about)| !about.mime.is_empty() && !self.picture(number).exists()).map(|(number, _)| number.as_str()).collect();
+        for some in missing.chunks(8) {
+            std::thread::scope(|scope| {
+                let asked: Vec<_> = some
+                    .iter()
+                    .map(|number| {
+                        scope.spawn(move || match self.cliphist(&["decode", number], None) {
+                            Ok(data) => write(&self.picture(number), &data),
+                            Err(_dropped_since_the_list) => Ok(()),
+                        })
+                    })
+                    .collect();
+                asked.into_iter().try_for_each(|a| a.join().unwrap_or_else(|_| Err(std::io::Error::other("a picture could not be read"))))
+            })?;
+        }
+        Ok(())
+    }
+
+    fn let_pictures_go(&self) -> std::io::Result<()> {
+        if !self.cache.exists() {
+            return Ok(());
+        }
+        for file in fs::read_dir(&self.cache)?.flatten() {
+            if file.path().extension().is_some_and(|end| end == "picture") {
+                fs::remove_file(file.path())?;
+            }
+        }
+        Ok(())
+    }
+
     /// One entry; it is read once and remembered in the cache
     fn look(&self, number: &str) -> Answer<About> {
         let note = self.cache.join(format!("{number}.json"));
@@ -112,7 +148,7 @@ impl Places {
         let data = self.cliphist(&["decode", number], None)?;
         let about = describe(&data);
         if !about.mime.is_empty() {
-            write(&self.cache.join(format!("{number}.picture")), &data)?;
+            write(&self.picture(number), &data)?;
         }
         write(&note, &serde_json::to_vec(&about)?)?;
         Ok(about)
@@ -147,6 +183,12 @@ impl Places {
         Ok(out)
     }
 
+    fn delete_file_and_cache(&self) -> std::io::Result<()> {
+        let gone = |done: std::io::Result<()>| done.or_else(|e| if e.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(e) });
+        gone(fs::remove_file(self.runtime.join("history.db")))?;
+        gone(fs::remove_dir_all(&self.cache))
+    }
+
     fn pin_file(&self, pin: &str, end: &str) -> PathBuf {
         self.pins.join(format!("{pin}.{end}"))
     }
@@ -179,9 +221,11 @@ impl Places {
             })
         };
         let mut out = vec![];
-        for (number, about) in self.history()? {
+        let history = self.history()?;
+        self.bring_pictures(&history)?;
+        for (number, about) in history.into_iter().filter(|(number, about)| about.mime.is_empty() || self.picture(number).exists()) {
             let pin = kept.iter().position(|k| k.sha == about.sha).map(|at| kept.remove(at).sha).unwrap_or_default();
-            out.push(item(&number, &pin, &about, self.cache.join(format!("{number}.picture"))));
+            out.push(item(&number, &pin, &about, self.picture(&number)));
         }
         out.extend(kept.iter().map(|about| item("", &about.sha, about, self.pin_file(&about.sha, "data"))));
         Ok(json!({ "ok": true, "items": out }))
@@ -247,8 +291,12 @@ fn act(action: &str, key: &str) -> Answer<Value> {
     folder(&at.runtime)?;
     match action {
         "list" => return at.items(),
+        "rest" => {
+            at.let_pictures_go()?;
+            return Ok(json!({ "ok": true }));
+        }
         "clear" => {
-            at.cliphist(&["wipe"], None)?;
+            at.delete_file_and_cache()?;
             return at.items();
         }
         _ if number.is_empty() && pin.is_empty() => return Err("bad key".into()),

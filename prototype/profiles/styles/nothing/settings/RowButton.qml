@@ -42,7 +42,7 @@ PillRow {
         anchors.verticalCenter: parent.verticalCenter
         text: root.titleText
         elide: Text.ElideRight
-        color: root.over || area.activeFocus ? root.fg : root.grey
+        color: root.control?.sure ? root.danger : root.over || area.activeFocus ? root.fg : root.grey
     }
     SettingsIcon {
         visible: root.trailingKey !== ""

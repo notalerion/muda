@@ -38,4 +38,4 @@
 3. **`services.wallpaper` facade & styled pickers (`slots/wallpaper/{default,nothing,windows}/Surface.qml`)**
    - Per-monitor overlay slot (`mustMap: false`, unmapped when closed), opened via `bus.toggle("wallpaper", screenName)` (or IPC/quick action).
    - Supports search, category filter, orientation filter/sorting (surfacing portrait images on rotated `height > width` monitors), target toggle (`All screens` vs `This screen`), random (orientation-aware on rotated screens), live preview on browse (`commit = false`), `Enter`/click to `commit()`, and `Escape` to `reset()` & close.
-   - Drawn in each active style: `nothing` (Glyph `Doto` counter + circular filmstrip & 60-dot `GlyphRing`, adapted from `glyph-rice` `wall/Walls.qml`, GPL-3.0), `windows` (Fluent/Waffle Personalization card using `styles/windows`), and `default` (Caelestia dark/light surface card).
+   - Drawn in each active style: `nothing` (Glyph `Doto` counter + circular filmstrip, adapted from `glyph-rice` `wall/Walls.qml`, GPL-3.0), `windows` (Fluent/Waffle Personalization card using `styles/windows`), and `default` (Caelestia dark/light surface card).

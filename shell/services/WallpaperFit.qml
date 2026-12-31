@@ -13,13 +13,7 @@ import qs.utils
 Singleton {
     id: root
 
-    property var all: {
-        try {
-            return JSON.parse(store.text() || "{}") ?? {};
-        } catch (e) {
-            return {};
-        }
-    }
+    readonly property alias all: store.stored
 
     // The day and the night of one wallpaper (DayNight) share their place
     function key(screen: string, path: string): string {
@@ -30,13 +24,7 @@ Singleton {
         return root.all[root.key(screen, path)] ?? null;
     }
 
-    property var found: {
-        try {
-            return JSON.parse(focus.text() || "{}") ?? {};
-        } catch (e) {
-            return {};
-        }
-    }
+    readonly property alias found: focus.stored
     property var asked: ({})
 
     // Of a screen turned upright; 0: any other, or none of this name
@@ -85,8 +73,7 @@ Singleton {
                 // A film cannot be read and gives no text: the middle
                 onStreamFinished: {
                     if (text.trim() !== "") {
-                        root.found = Object.assign({}, root.found, { [proc.name]: JSON.parse(text) });
-                        focus.setText(JSON.stringify(root.found, null, 2));
+                        focus.change({ [proc.name]: JSON.parse(text) });
                     }
                     proc.destroy();
                 }
@@ -94,31 +81,27 @@ Singleton {
         }
     }
 
-    FileView {
+    Kept {
         id: focus
 
-        path: `${Paths.state}/wallpaper-focus.json`
-        blockLoading: true
-        atomicWrites: true
-        printErrors: false
+        name: "wallpaper-focus"
+        folder: Paths.state
     }
 
     // null: back to what is shown without a choice
     function put(screen: string, path: string, fit: var): void {
-        const next = Object.assign({}, root.all);
-        delete next[root.key(screen, path)];
-        if (fit)
-            next[root.key(screen, path)] = fit;
-        root.all = next;
-        store.setText(JSON.stringify(next, null, 2));
+        store.change({ [root.key(screen, path)]: fit || undefined });
     }
 
-    FileView {
+    Kept {
         id: store
 
-        path: `${Paths.state}/wallpaper-fit.json`
-        blockLoading: true
-        atomicWrites: true
-        printErrors: false
+        name: "wallpaper-fit"
+        folder: Paths.state
+    }
+
+    Component.onCompleted: {
+        store.waitForJob();
+        focus.waitForJob();
     }
 }

@@ -27,6 +27,33 @@ QtObject {
         { text: Tr.tr("When unplugged"), value: 100 }
     ]
 
+    readonly property var modes: [
+        { text: Tr.tr("Saver"), value: "power-saver" },
+        { text: Tr.tr("Balanced"), value: "balanced" },
+        ...(root.power.hasPerformanceProfile ? [{ text: Tr.tr("Performance"), value: "performance" }] : [])
+    ]
+    readonly property var times: [60, 120, 180, 300, 600, 900, 1200, 1500, 1800, 2700, 3600, 7200, 10800, 14400, 18000, 0].map(s => ({ text: s > 0 ? root.span(s) : Tr.tr("Never"), value: s }))
+    readonly property var steps: [
+        { key: "dim", text: Tr.tr("Dim the screen") },
+        { key: "lock", text: Tr.tr("Lock") },
+        { key: "screenOff", text: Tr.tr("Screen off") },
+        ...(root.power.canSuspend ? [{ key: "sleep", text: Tr.tr("Sleep") }] : []),
+        ...(root.power.canHibernate ? [{ key: "hibernate", text: Tr.tr("Hibernate") }] : [])
+    ]
+    readonly property var buttons: [
+        { key: "powerButton", text: Tr.tr("Power button"), sub: "" },
+        { key: "sleepButton", text: Tr.tr("Sleep button"), sub: "" },
+        ...(root.power.hasLid ? [{ key: "lidClosed", text: Tr.tr("Closing the lid"), sub: Tr.tr("Does nothing while another screen is connected") }] : [])
+    ]
+    readonly property var actions: [
+        { text: Tr.tr("Do nothing"), value: "nothing" },
+        { text: Tr.tr("Screen off"), value: "screenOff" },
+        { text: Tr.tr("Lock"), value: "lock" },
+        ...(root.power.canSuspend ? [{ text: Tr.tr("Sleep"), value: "sleep" }] : []),
+        ...(root.power.canHibernate ? [{ text: Tr.tr("Hibernate"), value: "hibernate" }] : []),
+        { text: Tr.tr("Shut down"), value: "shutdown" }
+    ]
+
     function addProgram(name: string): void {
         root.power.setAwake("programs", [...root.power.awakePrograms, name].join(","));
     }

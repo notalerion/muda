@@ -15,4 +15,5 @@ Line {
     title: String(root.control?.label ?? "")
     sub: String(root.control?.subtext ?? "")
     value: String(root.control?.value ?? "")
+    actions: root.control?.actions ?? []
 }

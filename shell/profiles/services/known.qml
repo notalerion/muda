@@ -11,20 +11,23 @@ import Quickshell.Hyprland
 import Quickshell.Io
 import Caelestia.I18n
 import Caelestia.Services
+import qs.services
+import "known.js" as Tables
+import qs.utils
 
 Scope {
     id: root
 
-    // The other services, from Services.qml. A missing one: that part is left alone
-    property var displays: null
-    property var system: null
-    property var taskbar: null
-    property var brightness: null
-    property var wallpaper: null
-    property var power: null
-    property var battery: null
-    property var printers: null
-    property var inputs: null
+    // The other services, from Services.qml
+    required property var displays
+    required property var system
+    required property var taskbar
+    required property var brightness
+    required property var wallpaper
+    required property var power
+    required property var battery
+    required property var printers
+    required property var inputs
     // PipeWire nodes of the outputs, and the one in use
     property var sinks: []
     property var sink: null
@@ -36,7 +39,7 @@ Scope {
     //   sets: { setKey: { mode } }, sound: { device: { title, use, volume } },
     //   places: [{ id, name, kind, screens, network, dock, set: { what: value } }],
     //   input: { device: { title, speed, natural, layout } }, padOff }
-    property var kept: ({})
+    readonly property alias kept: store.stored
     property bool started: false
     // While things are set here, a change is not the user's
     property bool busy: true
@@ -46,8 +49,9 @@ Scope {
     property string network: ""
     property var docks: []
 
-    readonly property var list: root.displays?.list ?? []
+    readonly property var list: root.displays.list
     property var here: [] // keys of the screens that are together
+    readonly property var outer: root.here.filter(k => root.kept.screens?.[k]?.kind !== "panel")
     property string setKey: ""
 
     // --- Look, then set everything ---------------------------------------------------------------
@@ -56,12 +60,16 @@ Scope {
         soon.restart();
     }
 
-    function apply(): void {
+    // What changes in the next moments is our own work
+    function hold(): void {
         root.busy = true;
         unbusy.restart();
+    }
+
+    function apply(): void {
+        root.hold();
         // Duplicated or off, Hyprland does not list a screen: the set stays the one from before
-        const free = Boolean(root.displays?.free);
-        if (free && root.list.length > 0) {
+        if (root.displays.free && root.list.length > 0) {
             root.here = root.list.map(s => s.key);
             root.setKey = root.here.slice().sort().join(" + ");
             const first = root.kept.screens === undefined;
@@ -73,10 +81,9 @@ Scope {
                 else
                     root.meet(s, first);
             }
-            const outer = root.list.filter(s => root.kindOf(s.name) !== "panel");
-            const mode = root.kept.sets?.[root.setKey]?.mode ?? (outer.length === 1 ? root.kept.screens?.[outer[0].key]?.mode : undefined);
-            if (mode && !root.question && mode !== root.system?.displayMode)
-                root.system?.setDisplayMode(mode);
+            const mode = root.kept.sets?.[root.setKey]?.mode ?? (root.outer.length === 1 ? root.kept.screens[root.outer[0]].mode : undefined);
+            if (mode && !root.question && mode !== root.system.displayMode)
+                root.system.setDisplayMode(mode);
         }
         root.applySound();
         root.applyPlace();
@@ -89,21 +96,12 @@ Scope {
         root.keep({ [part]: all });
     }
 
+    function drop(part: string, key: string): void {
+        root.keep({ [part]: Tables.without(root.kept[part], key) });
+    }
+
     function keep(values: var): void {
-        root.kept = Object.assign({ version: 1 }, root.kept, values);
-        Qt.callLater(root.save);
-    }
-
-    function save(): void {
-        store.setText(JSON.stringify(root.kept, null, 2));
-    }
-
-    // [[key, value]] to an object; the engine has no Object.fromEntries
-    function gather(pairs: var): var {
-        const out = {};
-        for (const [key, value] of pairs)
-            out[key] = value;
-        return out;
+        store.change(values);
     }
 
     function infoOf(connector: string): var {
@@ -121,12 +119,12 @@ Scope {
 
     function meet(s: var, quiet: bool): void {
         const kind = root.kindOf(s.name);
-        const known = quiet || Boolean(root.displays.has?.(s.key));
+        const known = quiet || Boolean(root.displays.has(s.key));
         root.change("screens", s.key, { name: s.model || s.name, kind });
         if (known)
             return;
         // The picture that is on this connector belongs to the screen before
-        if (root.wallpaper?.hasScreenOverride(s.name))
+        if (root.wallpaper.hasScreenOverride(s.name))
             root.wallpaper.clearScreen(s.name, true);
         if (kind === "panel")
             return;
@@ -135,12 +133,14 @@ Scope {
         const main = others.find(o => o.key === root.lastMain) ?? others[0];
         if (main && root.displays.main !== main.name)
             root.displays.setMain(main.name);
-        const ask = others.length > 0 && (root.system?.displays?.length ?? 0) > 1;
-        root.displays.change({ [s.name]: root.bestFor(s, main, ask) }, main?.name ?? s.name);
-        if (ask)
+        const ask = others.length > 0 && root.system.displays.length > 1;
+        const best = { [s.name]: root.bestFor(s, main, ask) };
+        if (ask) {
+            root.displays.change(best, main?.name ?? s.name);
             root.question = { key: s.key, name: s.model || s.name, connector: s.name, kind };
-        else
-            confirm.restart();
+        } else {
+            root.displays.adopt(best, main?.name ?? s.name);
+        }
     }
 
     // Native size, a scale after its real size, to the right of the main one. The highest rate only
@@ -172,16 +172,14 @@ Scope {
         const q = root.question;
         if (!q)
             return;
-        root.busy = true;
-        unbusy.restart();
+        root.hold();
         const s = root.list.find(s => s.name === q.connector);
         if (root.displays.asking) {
             root.displays.keep();
         } else if (s) {
             // Too late: it went back to the careful mode, which is kept
             const main = root.list.find(o => o.name === root.displays.main && o !== s);
-            root.displays.change({ [s.name]: root.bestFor(s, main, false) }, root.displays.main);
-            confirm.restart();
+            root.displays.adopt({ [s.name]: root.bestFor(s, main, false) }, root.displays.main);
         }
         if (always) {
             root.change("screens", q.key, { mode });
@@ -204,39 +202,59 @@ Scope {
         root.answer("extend", false);
     }
 
+    // What is kept for a screen. now: undefined while it cannot be told; usual: not worth keeping by itself
+    readonly property var screenParts: [
+        {
+            key: "brightness", type: "number",
+            now: s => root.brightness.canSet(s.name) ? Math.round(root.brightness.levelFor(s.name) * 100) / 100 : undefined,
+            put: (s, value) => {
+                if (Math.abs(root.brightness.levelFor(s.name) - value) > 0.02)
+                    root.brightness.setLevel(s.name, value);
+            },
+            fact: value => Tr.tr("Brightness %1%").arg(Math.round(value * 100))
+        },
+        {
+            key: "wallpaper", type: "string", usual: "",
+            now: s => !root.wallpaper.active ? undefined : root.wallpaper.hasScreenOverride(s.name) ? root.wallpaper.forScreen(s.name) : "",
+            put: (s, value) => value === "" ? root.wallpaper.clearScreen(s.name, true) : root.wallpaper.setWallpaper(value, s.name, true),
+            fact: value => value !== "" ? Tr.tr("Its own wallpaper") : ""
+        },
+        {
+            key: "bar", type: "boolean", usual: true,
+            now: s => !root.taskbar.get("hiddenScreens").includes(s.name),
+            put: (s, value) => {
+                const others = root.taskbar.get("hiddenScreens").filter(n => n !== s.name);
+                root.taskbar.set("hiddenScreens", value ? others : [...others, s.name]);
+            },
+            fact: value => value ? "" : Tr.tr("No taskbar")
+        },
+        {
+            key: "night", type: "boolean", usual: false,
+            now: () => root.system.hasNightLight ? root.system.nightLight : undefined,
+            // One night light for all: the main screen decides
+            put: (s, value) => {
+                if (s.name === root.displays.main)
+                    root.system.setNightLight(value);
+            },
+            fact: value => value ? Tr.tr("Night light") : ""
+        }
+    ]
+
     function restoreScreen(s: var, old: var): void {
-        if (typeof old.brightness === "number" && root.brightness?.canSet?.(s.name) && Math.abs(root.brightness.levelFor(s.name) - old.brightness) > 0.02)
-            root.brightness.setLevel(s.name, old.brightness);
-        if (typeof old.wallpaper === "string" && root.wallpaper?.active !== false) {
-            const now = root.wallpaper?.hasScreenOverride(s.name) ? root.wallpaper.forScreen(s.name) : "";
-            if (old.wallpaper === "" && now !== "")
-                root.wallpaper.clearScreen(s.name, true);
-            else if (old.wallpaper !== now)
-                root.wallpaper?.setWallpaper(old.wallpaper, s.name, true);
+        for (const part of root.screenParts) {
+            const value = old[part.key], now = part.now(s);
+            if (typeof value === part.type && now !== undefined && now !== value)
+                part.put(s, value);
         }
-        if (typeof old.bar === "boolean" && root.taskbar) {
-            const hidden = root.taskbar.get("hiddenScreens");
-            if (hidden.includes(s.name) === old.bar)
-                root.taskbar.set("hiddenScreens", old.bar ? hidden.filter(n => n !== s.name) : [...hidden, s.name]);
-        }
-        // One night light for all: the main screen decides
-        if (typeof old.night === "boolean" && s.name === root.displays.main && root.system?.hasNightLight && root.system.nightLight !== old.night)
-            root.system.setNightLight(old.night);
         const out = old.sound ? root.sinks.find(n => n.name === old.sound) : null;
         if (out && !root.wasHere.includes(s.key))
             root.useSink(out);
     }
 
     function forgetScreen(key: string): void {
-        const screens = Object.assign({}, root.kept.screens);
-        delete screens[key];
-        const without = sets => root.gather(Object.entries(sets ?? {}).filter(([name]) => !name.split(" + ").includes(key)));
-        root.keep({ screens, sets: without(root.kept.sets) });
-        if (!root.displays?.stored || !root.displays.write)
-            return;
-        const modes = Object.assign({}, root.displays.stored.screens);
-        delete modes[key];
-        root.displays.write(Object.assign({}, root.displays.stored, { screens: modes, sets: without(root.displays.stored.sets) }));
+        const rest = data => ({ screens: Tables.without(data.screens, key), sets: Tables.setsWithout(data.sets, key) });
+        root.keep(rest(root.kept));
+        root.displays.write(Object.assign({}, root.displays.stored, rest(root.displays.stored)));
     }
 
     function renameScreen(key: string, title: string): void {
@@ -245,18 +263,14 @@ Scope {
 
     // For the page: [{ key, name, kind, here, facts: [text] }], those that are here first
     readonly property var screens: Object.entries(root.kept.screens ?? {}).map(([key, s]) => {
-        const mode = root.displays?.stored?.screens?.[key];
+        const mode = root.displays.stored.screens?.[key];
         const facts = [];
         if (mode)
             facts.push(`${mode.width} × ${mode.height}`, Tr.tr("%1 Hz").arg(Math.round(mode.rate)), `${Math.round(mode.scale * 100)}%`);
-        if (typeof s.brightness === "number")
-            facts.push(Tr.tr("Brightness %1%").arg(Math.round(s.brightness * 100)));
-        if (s.wallpaper)
-            facts.push(Tr.tr("Its own wallpaper"));
-        if (s.bar === false)
-            facts.push(Tr.tr("No taskbar"));
-        if (s.night)
-            facts.push(Tr.tr("Night light"));
+        for (const part of root.screenParts) {
+            if (typeof s[part.key] === part.type)
+                facts.push(part.fact(s[part.key]));
+        }
         if (s.mode)
             facts.push(({ extend: Tr.tr("Extend"), duplicate: Tr.tr("Duplicate"), first: Tr.tr("PC screen only"), second: Tr.tr("Second screen only") })[s.mode] ?? "");
         return { key, name: s.title || s.name || key, kind: s.kind ?? "monitor", mode: s.mode ?? "", here: root.here.includes(key), facts: facts.filter(Boolean) };
@@ -265,8 +279,7 @@ Scope {
     function setMode(key: string, mode: string): void {
         root.change("screens", key, { mode });
         // Chosen again for the screen: what single sets had goes
-        const sets = root.gather(Object.entries(root.kept.sets ?? {}).filter(([name]) => !name.split(" + ").includes(key)));
-        root.keep({ sets });
+        root.keep({ sets: Tables.setsWithout(root.kept.sets, key) });
         if (root.here.includes(key))
             root.look();
     }
@@ -276,83 +289,62 @@ Scope {
     property string lastMain: ""
     property var wasHere: []
 
-    function learnScreens(what: string): void {
-        if (root.busy || !root.displays?.free)
+    function learn(what: string, screens: var): void {
+        if (root.busy)
             return;
-        for (const s of root.list) {
+        const part = root.screenParts.find(p => p.key === what);
+        for (const s of screens) {
             const old = root.kept.screens?.[s.key];
-            if (!old)
-                continue;
-            const now = what === "wallpaper" ? (root.wallpaper.hasScreenOverride(s.name) ? root.wallpaper.forScreen(s.name) : "")
-                : what === "bar" ? !root.taskbar.get("hiddenScreens").includes(s.name) : root.system.nightLight;
-            // Never different from the rest: nothing to keep
-            if (old[what] !== now && !(old[what] === undefined && (now === "" || what === "bar" && now === true || what === "night" && now === false)))
+            const now = part.now(s);
+            if (old && now !== undefined && old[what] !== now && (what in old || now !== part.usual))
                 root.change("screens", s.key, { [what]: now });
         }
     }
 
+    function learnAll(what: string): void {
+        if (root.displays.free)
+            root.learn(what, root.list);
+    }
+
     Connections {
         target: root.wallpaper
-        ignoreUnknownSignals: true
 
         function onScreenWallpapersChanged(): void {
-            root.learnScreens("wallpaper");
+            root.learnAll("wallpaper");
         }
     }
 
     Connections {
         target: root.taskbar
-        ignoreUnknownSignals: true
 
         function onChanged(): void {
-            root.learnScreens("bar");
+            root.learnAll("bar");
         }
     }
 
     Connections {
         target: root.brightness
-        ignoreUnknownSignals: true
 
         function onLevelChanged(screenName: string): void {
-            const s = root.list.find(s => s.name === screenName);
-            if (!root.busy && s && root.kept.screens?.[s.key] && root.brightness.canSet?.(screenName))
-                root.change("screens", s.key, { brightness: Math.round(root.brightness.levelFor(screenName) * 100) / 100 });
+            root.learn("brightness", root.list.filter(s => s.name === screenName));
         }
     }
 
     Connections {
         target: root.system
-        ignoreUnknownSignals: true
 
         function onNightLightChanged(): void {
-            root.learnScreens("night");
-        }
-
-        // Pulling a screen out or reading the configuration again changes it too: those stop this timer
-        function onDisplayModeChanged(): void {
-            if (!root.displays?.trying && !root.busy && root.setKey !== "" && !(root.system.displayMode === "extend" && Date.now() - root.shaken < 1000))
-                chosen.restart();
+            root.learnAll("night");
         }
     }
 
     Connections {
         target: root.displays
-        ignoreUnknownSignals: true
 
         function onModeKept(screens: string, mode: string): void {
             if (screens !== "")
                 root.change("sets", screens, { mode });
         }
-    }
-
-    // When a screen went away or the configuration was read again
-    property real shaken: 0
-
-    Timer {
-        id: chosen
-
-        interval: 1200
-        onTriggered: root.change("sets", root.setKey, { mode: root.system.displayMode })
     }
 
     // --- Sound -------------------------------------------------------------------------------------
@@ -367,8 +359,7 @@ Scope {
     // Every screen on an HDMI connector has the same output: then the screen belongs to the name
     function soundKey(node: var): string {
         const name = String(node?.name ?? "");
-        const outer = root.here.filter(k => root.kept.screens?.[k]?.kind !== "panel");
-        return /hdmi|displayport/i.test(name) && outer.length === 1 ? `${name} @ ${outer[0]}` : name;
+        return /hdmi|displayport/i.test(name) && root.outer.length === 1 ? `${name} @ ${root.outer[0]}` : name;
     }
 
     function soundOf(model: string): var {
@@ -400,9 +391,7 @@ Scope {
     }
 
     function forgetSound(id: string): void {
-        const sound = Object.assign({}, root.kept.sound);
-        delete sound[id];
-        root.keep({ sound });
+        root.drop("sound", id);
     }
 
     function applySound(): void {
@@ -482,57 +471,87 @@ Scope {
     readonly property var places: root.kept.places ?? []
     readonly property var place: root.places.find(p => p.id === root.placeId) ?? null
 
-    // What a place can set, and how it is now
-    readonly property var now: ({
-            main: root.list.find(s => s.name === root.displays?.main)?.key ?? "",
-            sound: String(root.sink?.name ?? ""),
-            wallpaper: String(root.wallpaper?.current ?? ""),
-            power: root.power?.hasProfiles ? root.power.profile : "",
-            charge: root.battery?.available ? root.battery.limit : -1,
-            saver: root.power?.hasBattery ? root.power.saverBelow : -1,
-            printer: (root.printers?.printers ?? []).find(p => p.default)?.name ?? "",
-            bar: root.taskbar ? JSON.stringify(root.taskbar.stored) : ""
-        })
+    // What a place can set. now: undefined while it cannot be told; text: the value in words
+    readonly property var parts: [
+        {
+            key: "main", title: Tr.tr("Main display"),
+            now: () => root.list.find(s => s.name === root.displays.main)?.key,
+            text: value => root.screens.find(s => s.key === value)?.name ?? "",
+            put: value => root.displays.setMain(root.list.find(s => s.key === value)?.name ?? "")
+        },
+        {
+            key: "sound", title: Tr.tr("Sound output"),
+            now: () => root.sink?.name,
+            text: value => String(root.sinks.find(n => n.name === value)?.description ?? root.kept.sound?.[value]?.title ?? value),
+            put: value => root.useSink(root.sinks.find(n => n.name === value) ?? null)
+        },
+        {
+            key: "wallpaper", title: Tr.tr("Wallpaper"),
+            now: () => root.wallpaper.current,
+            text: value => value.split("/").pop(),
+            put: value => root.wallpaper.setWallpaper(value, "", true)
+        },
+        {
+            key: "power", title: Tr.tr("Power mode"),
+            now: () => root.power.hasProfiles ? root.power.profile : undefined,
+            text: value => ({ "power-saver": Tr.tr("Best power efficiency"), balanced: Tr.tr("Balanced"), performance: Tr.tr("Best performance") })[value] ?? "",
+            put: value => root.power.setProfile(value)
+        },
+        {
+            key: "charge", number: true, title: Tr.tr("Charge limit"),
+            now: () => root.battery.available ? root.battery.limit : undefined,
+            text: value => value === 100 ? Tr.tr("Off") : `${value}%`,
+            put: value => {
+                if (root.battery.available)
+                    root.battery.setLimit(value);
+            }
+        },
+        {
+            key: "saver", number: true, title: Tr.tr("Energy saver"),
+            now: () => root.power.hasBattery ? root.power.saverBelow : undefined,
+            text: value => value === 0 ? Tr.tr("Never") : Tr.tr("Below %1%").arg(value),
+            put: value => root.power.setSaverBelow(value)
+        },
+        {
+            key: "printer", title: Tr.tr("Default printer"),
+            now: () => root.printers.printers.find(p => p.default)?.name,
+            text: value => value,
+            put: value => root.printers.setDefault(value)
+        },
+        {
+            key: "bar", title: Tr.tr("Taskbar"),
+            now: () => JSON.stringify(root.taskbar.stored),
+            text: () => Tr.tr("As it is there"),
+            put: value => {
+                try {
+                    root.taskbar.restore(JSON.parse(value));
+                    root.taskbar.changed();
+                } catch (e) {
+                    console.warn(`known.json: the taskbar of a place cannot be read: ${e}`);
+                }
+            }
+        }
+    ]
 
-    // [{ key, title }] that make sense on this computer
-    readonly property var placeParts: [
-        { key: "main", title: Tr.tr("Main display") },
-        { key: "sound", title: Tr.tr("Sound output") },
-        { key: "wallpaper", title: Tr.tr("Wallpaper") },
-        { key: "power", title: Tr.tr("Power mode") },
-        { key: "charge", title: Tr.tr("Charge limit") },
-        { key: "saver", title: Tr.tr("Energy saver") },
-        { key: "printer", title: Tr.tr("Default printer") },
-        { key: "bar", title: Tr.tr("Taskbar") }
-    ].filter(p => root.now[p.key] !== "" && root.now[p.key] !== -1 || root.places.some(q => p.key in (q.set ?? {})))
+    // { key: value } of all that can be told
+    readonly property var now: Tables.gather(root.parts.map(p => [p.key, p.now()]).filter(([, value]) => value !== undefined && value !== ""))
+
+    // Those that make sense on this computer
+    readonly property var placeParts: root.parts.filter(p => p.key in root.now || root.places.some(q => p.key in (q.set ?? {})))
+
+    // A file from another computer can hold anything
+    function fits(part: var, value: var): bool {
+        return part.number ? Number.isInteger(value) : typeof value === "string" && value !== "";
+    }
 
     function valueText(key: string, value: var): string {
-        if (value === undefined || value === "" || value === -1)
-            return "";
-        switch (key) {
-        case "main":
-            return root.screens.find(s => s.key === value)?.name ?? "";
-        case "sound":
-            return String(root.sinks.find(n => n.name === value)?.description ?? root.kept.sound?.[value]?.title ?? value);
-        case "wallpaper":
-            return String(value).split("/").pop();
-        case "power":
-            return ({ "power-saver": Tr.tr("Best power efficiency"), balanced: Tr.tr("Balanced"), performance: Tr.tr("Best performance") })[value] ?? "";
-        case "charge":
-            return value === 100 ? Tr.tr("Off") : `${value}%`;
-        case "saver":
-            return value === 0 ? Tr.tr("Never") : Tr.tr("Below %1%").arg(value);
-        case "bar":
-            return Tr.tr("As it is there");
-        }
-        return String(value);
+        const part = root.parts.find(p => p.key === key);
+        return root.fits(part, value) ? part.text(value) : "";
     }
 
     // Several marks: the place with most of them. A laptop alone says nothing about where it is
     function findPlace(): var {
-        const outer = root.here.some(k => root.kept.screens?.[k]?.kind !== "panel");
-        const same = (a, b) => a.length === b.length && a.every(k => b.includes(k));
-        const points = p => (outer && p.screens?.length > 0 && same(p.screens, root.here) ? 4 : 0)
+        const points = p => (root.outer.length > 0 && p.screens?.length > 0 && Tables.sameKeys(p.screens, root.here) ? 4 : 0)
             + (p.dock && root.docks.includes(p.dock) ? 2 : 0) + (p.network && p.network === root.network ? 1 : 0);
         return root.places.map(p => ({ p, n: points(p) })).filter(e => e.n > 0).sort((a, b) => b.n - a.n)[0]?.p ?? null;
     }
@@ -543,27 +562,10 @@ Scope {
         if (id === root.placeId)
             return;
         root.placeId = id;
-        const set = p?.set ?? {};
-        const main = root.list.find(s => s.key === set.main);
-        if (main)
-            root.displays.setMain(main.name);
-        if (set.sound)
-            root.useSink(root.sinks.find(n => n.name === set.sound) ?? null);
-        if (set.wallpaper && set.wallpaper !== root.wallpaper?.current)
-            root.wallpaper?.setWallpaper(set.wallpaper, "", true);
-        if (set.power && root.power?.hasProfiles)
-            root.power.setProfile(set.power);
-        if (Number.isInteger(set.charge) && root.battery?.available && set.charge !== root.battery.limit)
-            root.battery.setLimit(set.charge);
-        if (Number.isInteger(set.saver))
-            root.power?.setSaverBelow?.(set.saver);
-        if (set.printer)
-            root.printers?.setDefault(set.printer);
-        if (set.bar && root.taskbar && set.bar !== root.now.bar) {
-            try {
-                root.taskbar.restore(JSON.parse(set.bar));
-                root.taskbar.changed();
-            } catch (e) {}
+        for (const part of root.parts) {
+            const value = p?.set?.[part.key];
+            if (root.fits(part, value) && value !== root.now[part.key])
+                part.put(value);
         }
     }
 
@@ -582,11 +584,7 @@ Scope {
         onTriggered: {
             if (root.busy || !root.place)
                 return;
-            const set = Object.assign({}, root.place.set);
-            for (const key of Object.keys(set)) {
-                if (root.now[key] !== "" && root.now[key] !== -1 && root.now[key] !== undefined)
-                    set[key] = root.now[key];
-            }
+            const set = Tables.gather(Object.entries(root.place.set).map(([key, value]) => [key, root.now[key] ?? value]));
             if (JSON.stringify(set) !== JSON.stringify(root.place.set))
                 root.changePlace(root.placeId, { set });
         }
@@ -596,20 +594,20 @@ Scope {
         root.keep({ places: root.places.map(p => p.id === id ? Object.assign({}, p, values) : p) });
     }
 
-    readonly property bool canAddPlace: root.place === null && (root.network !== "" || root.docks.length > 0 || root.here.some(k => root.kept.screens?.[k]?.kind !== "panel"))
+    // What this place is known by
+    readonly property var marksHere: ({ screens: root.outer.length > 0 ? root.here : [], network: root.network, dock: root.docks[0] ?? "" })
+    readonly property bool canAddPlace: root.place === null && (root.network !== "" || root.docks.length > 0 || root.outer.length > 0)
 
     // kind: "home", "school", "work" or "other"
     function addPlace(name: string, kind: string): void {
-        const outer = root.here.some(k => root.kept.screens?.[k]?.kind !== "panel");
         const id = Date.now().toString(36);
-        root.keep({ places: [...root.places, { id, name: name.trim(), kind, screens: outer ? root.here : [], network: root.network, dock: root.docks[0] ?? "", set: {} }] });
+        root.keep({ places: [...root.places, Object.assign({ id, name: name.trim(), kind, set: {} }, root.marksHere)] });
         root.placeId = id;
     }
 
-    // What this place is known by, renewed: another router, another screen
+    // Another router, another screen
     function hereIs(id: string): void {
-        const outer = root.here.some(k => root.kept.screens?.[k]?.kind !== "panel");
-        root.changePlace(id, { screens: outer ? root.here : [], network: root.network, dock: root.docks[0] ?? "" });
+        root.changePlace(id, root.marksHere);
         root.look();
     }
 
@@ -623,10 +621,9 @@ Scope {
         const p = root.places.find(p => p.id === id);
         if (!p)
             return;
-        const set = Object.assign({}, p.set);
-        delete set[key];
+        const set = Tables.without(p.set, key);
         if (on)
-            set[key] = root.now[key];
+            set[key] = root.now[key] ?? "";
         root.changePlace(id, { set });
     }
 
@@ -660,9 +657,7 @@ Scope {
     }
 
     function forgetInput(name: string): void {
-        const input = Object.assign({}, root.kept.input);
-        delete input[name];
-        root.keep({ input });
+        root.drop("input", name);
         // Hyprland gives a device its usual values only when it reads its configuration
         Quickshell.execDetached(["hyprctl", "reload"]);
     }
@@ -675,28 +670,11 @@ Scope {
     }
 
     function sendInput(): void {
-        const lines = [];
-        const add = (name, parts) => {
-            // The names go into Lua
-            if (/^[\w .:()+-]+$/.test(name) && parts.length > 0)
-                lines.push(`hl.device({ name = "${name}", ${parts.join(", ")} })`);
-        };
         const mouse = root.devices.some(d => d.kind === "mouse");
         const pads = root.devices.filter(d => d.kind === "touchpad").map(d => d.name);
-        const names = Object.keys(root.kept.input ?? {}).concat(pads).filter((n, i, all) => all.indexOf(n) === i);
-        for (const name of names) {
-            const k = root.inputOf(name);
-            const parts = [];
-            if (typeof k.speed === "number")
-                parts.push(`sensitivity = ${Math.max(-1, Math.min(1, k.speed)).toFixed(2)}`);
-            if (typeof k.natural === "boolean")
-                parts.push(`natural_scroll = ${k.natural}`);
-            if (/^[a-z]{2,10}$/.test(k.layout ?? ""))
-                parts.push(`kb_layout = "${k.layout}"`);
-            if (pads.includes(name) && "padOff" in root.kept)
-                parts.push(`enabled = ${root.inputs?.values?.touchpad !== false && !(root.padOff && mouse)}`);
-            add(name, parts);
-        }
+        const padOn = "padOff" in root.kept ? root.inputs.values.touchpad !== false && !(root.padOff && mouse) : undefined;
+        const lines = [...new Set([...Object.keys(root.kept.input ?? {}), ...pads])]
+            .map(name => Tables.deviceLine(name, root.inputOf(name), pads.includes(name) ? padOn : undefined)).filter(Boolean);
         if (lines.length > 0)
             Quickshell.execDetached(["hyprctl", "eval", lines.join(" ")]);
     }
@@ -708,13 +686,7 @@ Scope {
         stdout: StdioCollector {
             onStreamFinished: {
                 try {
-                    const all = JSON.parse(text);
-                    const skip = /virtual|power-button|sleep-button|video-bus|consumer-control|system-control|hotkeys|lid-switch|trackpoint/i;
-                    const title = name => name.replace(/-+/g, " ").replace(/\b\w/g, c => c.toUpperCase());
-                    const pointers = (all.mice ?? []).map(m => m.name).filter(n => !skip.test(n));
-                    const boards = (all.keyboards ?? []).map(k => k.name).filter(n => !skip.test(n) && !pointers.includes(n));
-                    root.devices = pointers.map(name => ({ name, title: title(name), kind: /touchpad|trackpad/i.test(name) ? "touchpad" : "mouse" }))
-                        .concat(boards.map(name => ({ name, title: title(name), kind: "keyboard" })));
+                    root.devices = Tables.devicesOf(JSON.parse(text));
                     root.sendInput();
                 } catch (e) {}
             }
@@ -732,26 +704,28 @@ Scope {
     }
 
     function exportFile(hide: bool): void {
-        if (writer.running)
+        if (helper.running === "export")
             return;
-        writer.command = ["python3", root.script, "export", hide ? "1" : "0"];
-        writer.running = true;
-        writer.write(JSON.stringify({ displays: root.displays?.stored ?? {}, known: root.kept }));
-        writer.stdinEnabled = false;
+        helper.call(["export", hide ? "1" : "0"], said => {
+            root.say(said, Tr.tr("Saved as %1").arg(said.path));
+            root.findFiles();
+        }, null, JSON.stringify({ displays: root.displays.stored, known: root.kept }));
+    }
+
+    function say(said: var, done: string): void {
+        root.failed = !said.ok;
+        root.message = said.ok ? done : said.error;
     }
 
     // What is here already wins; the file adds the rest
     function importFile(path: string): void {
         helper.call(["import", path], said => {
-            root.failed = !said.ok;
-            root.message = said.ok ? Tr.tr("The known screens and places were added.") : said.error;
+            root.say(said, Tr.tr("The known screens and places were added."));
             if (!said.ok)
                 return;
             const both = (a, b) => Object.assign({}, a, b);
-            if (root.displays?.write) {
-                const mine = root.displays.stored;
-                root.displays.write(Object.assign({}, mine, { screens: both(said.displays.screens, mine.screens), sets: both(said.displays.sets, mine.sets) }));
-            }
+            const mine = root.displays.stored;
+            root.displays.write(Object.assign({}, mine, { screens: both(said.displays.screens, mine.screens), sets: both(said.displays.sets, mine.sets) }));
             const next = { places: [...root.places, ...said.known.places.filter(p => !root.places.some(q => q.id === p.id))] };
             for (const part of ["screens", "sets", "sound", "input"])
                 next[part] = both(said.known[part], root.kept[part]);
@@ -763,42 +737,14 @@ Scope {
     // A file without serials has the MD5 of a key: give it its name when the screen is here
     function unhide(key: string): void {
         const mark = `md5:${Qt.md5(key)}`;
-        const swap = data => {
-            const text = JSON.stringify(data);
-            if (!text.includes(mark))
-                return null;
-            const next = JSON.parse(text.split(mark).join(JSON.stringify(key).slice(1, -1)));
-            if (next.sets)
-                next.sets = root.gather(Object.entries(next.sets).map(([name, v]) => [name.split(" + ").sort().join(" + "), v]));
-            return next;
-        };
-        const mine = swap(root.kept);
+        const mine = Tables.named(root.kept, mark, key);
         if (mine)
             root.keep(mine);
-        const modes = root.displays?.write ? swap(root.displays.stored) : null;
+        const modes = Tables.named(root.displays.stored, mark, key);
         if (modes) {
             root.displays.write(modes);
             root.displays.restore();
         }
-    }
-
-    readonly property string script: Qt.resolvedUrl("known.py").toString().replace(/^file:\/\//, "")
-
-    Process {
-        id: writer
-
-        stdinEnabled: true
-        stdout: StdioCollector {
-            onStreamFinished: {
-                try {
-                    const said = JSON.parse(text);
-                    root.failed = !said.ok;
-                    root.message = said.ok ? Tr.tr("Saved as %1").arg(said.path) : said.error;
-                    root.findFiles();
-                } catch (e) {}
-            }
-        }
-        onExited: writer.stdinEnabled = true // qmllint disable signal-handler-parameters
     }
 
     // --- Events --------------------------------------------------------------------------------------
@@ -809,23 +755,30 @@ Scope {
         script: "known.py"
     }
 
-    // Several events in one second are one. After displays.qml (800 ms), which sets modes and places
+    // A dock brings many devices and routes, and nobody says which is the last
     Timer {
         id: soon
 
         interval: 900
-        onTriggered: helper.call(["look"], said => {
+        onTriggered: root.see()
+    }
+
+    function see(): void {
+        if (!store.settled)
+            return root.look();
+        soon.stop();
+        helper.call(["look"], said => {
             if (said.ok) {
                 root.seen = said.screens;
                 root.network = said.network;
                 root.docks = said.docks;
-                const sums = root.gather(said.screens.filter(s => s.weak).map(s => [s.connector, s.sum]));
-                if (root.displays && "sums" in root.displays && JSON.stringify(sums) !== JSON.stringify(root.displays.sums))
+                const sums = Tables.gather(said.screens.filter(s => s.weak).map(s => [s.connector, s.sum]));
+                if (JSON.stringify(sums) !== JSON.stringify(root.displays.sums))
                     root.displays.sums = sums;
             }
             root.started = true;
             root.apply();
-        }, null)
+        }, null);
     }
 
     Timer {
@@ -835,16 +788,8 @@ Scope {
         onTriggered: {
             root.busy = false;
             root.wasHere = root.here;
-            root.lastMain = root.now.main;
+            root.lastMain = root.now.main ?? "";
         }
-    }
-
-    // displays.qml keeps what Hyprland says: that needs a moment after a change
-    Timer {
-        id: confirm
-
-        interval: 1400
-        onTriggered: root.displays.keep()
     }
 
     Timer {
@@ -853,12 +798,12 @@ Scope {
         property string mode: ""
 
         interval: 1800
-        onTriggered: root.system?.setDisplayMode(later.mode)
+        onTriggered: root.system.setDisplayMode(later.mode)
     }
 
     onListChanged: {
         // The screen that was asked about is gone
-        if (root.question && root.displays?.free && !root.list.some(s => s.name === root.question.connector))
+        if (root.question && root.displays.free && !root.list.some(s => s.name === root.question.connector))
             root.question = null;
     }
     onLockedChanged: {
@@ -870,58 +815,54 @@ Scope {
         target: Hyprland
 
         function onRawEvent(event: HyprlandEvent): void {
-            if (["monitoradded", "monitorremoved", "configreloaded"].includes(event.name)) {
-                if (event.name !== "monitoradded") {
-                    root.shaken = Date.now();
-                    if (root.system?.displayMode === "extend")
-                        chosen.stop();
-                }
-                root.busy = true;
-                unbusy.restart();
-                // Our own switching of a screen comes here too; duplicated it stays as it is
-                root.look();
+            if (["monitoradded", "monitorremoved", "configreloaded"].includes(event.name))
+                root.hold();
+        }
+    }
+
+    Connections {
+        target: Hypr
+
+        function onScreensPlaced(): void {
+            root.see();
+        }
+    }
+
+    component Listener: Process {
+        id: listener
+
+        required property var program
+        required property var means
+
+        signal heard
+
+        command: ["setpriv", "--pdeathsig", "TERM", ...listener.program]
+        stdout: SplitParser {
+            onRead: line => {
+                if (listener.means.test(line))
+                    listener.heard();
             }
         }
     }
 
     // Docks, mice and routers say it themselves. Only when something depends on them
-    Process {
+    Listener {
         running: root.started && (root.padOff || root.places.some(p => p.dock))
-        command: ["udevadm", "monitor", "--udev", "--subsystem-match=usb/usb_device", "--subsystem-match=thunderbolt", "--subsystem-match=input"]
-        stdout: SplitParser {
-            onRead: line => {
-                if (/ (add|remove) /.test(line))
-                    root.look();
-            }
-        }
+        program: ["udevadm", "monitor", "--udev", "--subsystem-match=usb/usb_device", "--subsystem-match=thunderbolt", "--subsystem-match=input"]
+        means: / (add|remove) /
+        onHeard: root.look()
     }
 
-    Process {
+    Listener {
         running: root.started && root.places.some(p => p.network)
-        command: ["ip", "monitor", "route"]
-        stdout: SplitParser {
-            onRead: line => {
-                if (line.includes("default"))
-                    root.look();
-            }
-        }
+        program: ["ip", "monitor", "route"]
+        means: /default/
+        onHeard: root.look()
     }
 
-    FileView {
+    Kept {
         id: store
 
-        path: `${Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state"}/muda/known.json`
-        blockLoading: true
-        atomicWrites: true
-        printErrors: false
-        onLoaded: {
-            try {
-                const data = JSON.parse(text());
-                if (data && typeof data === "object" && !root.started)
-                    root.kept = data;
-            } catch (e) {}
-        }
+        name: "known"
     }
-
-    Component.onCompleted: root.look()
 }

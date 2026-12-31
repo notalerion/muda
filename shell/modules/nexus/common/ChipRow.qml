@@ -16,15 +16,32 @@ ConnectedRect {
     property var choices: []
     property var value: null
 
+    readonly property var menuItems: root.choices
+    readonly property var active: root.choices.find(c => c.value === root.value) ?? null
+    readonly property bool useKit: kitLoader.used
+
     signal picked(value: var)
+    signal selected(item: var)
+
+    onSelected: item => root.picked(item.value)
+    useKitChrome: root.useKit
+    z: kitLoader.item?.expanded ? 10 : 0
 
     Layout.fillWidth: true
-    implicitHeight: body.implicitHeight + Tokens.padding.medium * 2
-    opacity: enabled ? 1 : 0.5
+    implicitHeight: root.useKit ? kitLoader.implicitHeight : body.implicitHeight + Tokens.padding.medium * 2
+    opacity: root.enabled || root.useKit ? 1 : 0.5
+
+    KitLoader {
+        id: kitLoader
+
+        row: root
+        name: "SelectRow"
+    }
 
     ColumnLayout {
         id: body
 
+        visible: !root.useKit
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter

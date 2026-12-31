@@ -40,6 +40,7 @@ MaterialIcon {
                     clipboard: root.past,
                     i18n: root.services.i18n,
                     session: root.services.session,
+                    wm: root.services.wm,
                     profile: { mode: Colours.mode === ColoursImpl.Light ? "light" : "dark" }
                 },
                 tokens: {

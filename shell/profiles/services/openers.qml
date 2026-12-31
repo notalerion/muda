@@ -18,7 +18,7 @@ Scope {
     HelperProcess {
         id: helper
 
-        script: `file://${Quickshell.env("MUDA_MODULES_ROOT") || Quickshell.shellPath("../modules")}/../build/plugins/muda-core`
+        script: `file://${Paths.core}`
     }
 
     Connections {

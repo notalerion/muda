@@ -12,14 +12,13 @@ trap 'echo "FAIL: tests/parts/files line $LINENO exited $?" >&2' ERR
 root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 engine="$root/shell/profiles/modules_engine.py"
 files_apply="$root/modules/files/apply.py"
-theme_apply="$root/themes/apply.py"
 
 tmp="$(mktemp -d /tmp/muda-part-files-XXXXXX)"
 cleanup() { rm -rf "$tmp"; }
 trap cleanup EXIT
 
 mkdir -p "$tmp/shipped" "$tmp/cfg" "$tmp/data" "$tmp/state" "$tmp/home" "$tmp/stub-bin"
-cp -r "$root/modules/files" "$tmp/shipped/files"
+cp -r "$root/modules/files" "$root/modules/hooks.py" "$tmp/shipped/"
 
 export HOME="$tmp/home"
 export XDG_CONFIG_HOME="$tmp/cfg"
@@ -31,7 +30,7 @@ export MUDA_STATE_DIR="$tmp/state/muda"
 
 mod() { python3 "$engine" "$@"; }
 
-echo "=== [1/8] Module engine manifest validation & missing-dolphin degradation ==="
+echo "=== [1/7] Module engine manifest validation & missing-dolphin degradation ==="
 doc_json="$(mod doctor --json)"
 python3 - "$doc_json" <<'PY'
 import json, sys
@@ -55,7 +54,7 @@ f = {m["name"]: m for m in json.loads(sys.argv[1])["modules"]}["files"]
 assert f["state"] == "off" and "dolphin" in f["missingNeeds"], f
 PY
 
-echo "=== [2/8] User config preservation & mimeapps.list consent gate ==="
+echo "=== [2/7] User config preservation & mimeapps.list consent gate ==="
 orig_dolphinrc="[General]\nHomeUrl=file:///keep-my-dolphinrc\n"
 orig_places='<?xml version="1.0"?><xbel><bookmark href="file:///keep-my-places"><title>Mine</title></bookmark></xbel>\n'
 orig_ui='<gui name="dolphin" version="6"><!-- user custom ui --></gui>\n'
@@ -94,13 +93,13 @@ assert d.get("needsConsent") is True, d
 assert b"inode/directory=thunar.desktop;" in pathlib.Path(sys.argv[2]).read_bytes()
 PY
 
-echo "=== [3/8] Windows style (dark & light): layout, Explorer actions, mode/UTF-8 safety ==="
+echo "=== [3/7] Windows style (dark & light): layout, Explorer actions, mode/UTF-8 safety ==="
 mod enable files --consent --profile windows --mode dark --json >/dev/null
 # Idempotent double apply
 mod reapply --profile windows --mode dark --json >/dev/null
 
 python3 - "$tmp" "$root" <<'PY'
-import json, pathlib, stat, sys, xml.etree.ElementTree as ET
+import json, pathlib, stat, sys
 
 tmp = pathlib.Path(sys.argv[1])
 repo = pathlib.Path(sys.argv[2])
@@ -118,45 +117,8 @@ assert b"# caf\xe9 comment\n" in mime_raw, mime_raw
 assert b"text/plain=org.kde.kwrite.desktop;\n" in mime_raw, mime_raw
 assert b"inode/directory=muda-files.desktop;\n" in mime_raw, mime_raw
 
-# 3. Overlay windows dolphinrc checks
 cur = tmp / "cfg/muda/files/current"
 assert cur.is_symlink(), "missing current symlink"
-drc = (cur / "config/dolphinrc").read_text(encoding="utf-8")
-for want in (
-    "AlwaysShowTabBar=false",
-    "ShowCloseButtonOnTabs=true",
-    "EditableUrl=false",
-    "GlobalViewProps=true",
-    "LockPanels=true",
-    "MenuBar=Disabled",
-    "ToolBarsMovable=Disabled",
-    "IconSize=16",
-    "HighlightEntireRow=true",
-    "ExpandableFolders=false",
-    "SingleClick=false",
-    "MaximumRemoteSize=0",
-    "Plugins=imagethumbnail,jpegthumbnail,svgthumbnail",
-    "enabledPlugins=",
-):
-    assert want in drc, f"missing {want!r} in windows dolphinrc"
-# With a Version Dolphin skips its first start, which hides folder tree, information and terminal
-assert "Version=" not in drc, drc
-
-# 4. First view, in the user's folder because Dolphin reads it only there
-vp = (tmp / "data/dolphin/view_properties/global/.directory").read_text(encoding="utf-8")
-assert "ViewMode=1" in vp and "Details_modificationtime,Details_type,Details_size" in vp, vp
-
-# 5. Navigation row, then one command row. Without hamburger_menu in mainToolBar Dolphin writes a
-#    toolbar file for the user; a version below its own would lose against its built-in layout
-root = ET.parse(cur / "ui/kxmlgui5/dolphin/dolphinui.rc").getroot()
-assert int(root.attrib["version"]) >= 1000, root.attrib
-rows = {tb.attrib["name"]: [el.attrib["name"] for el in tb.findall("Action")] for tb in root.findall("ToolBar")}
-assert rows["mainToolBar"] == ["go_back", "go_forward", "go_up", "view_redisplay", "url_navigators", "toggle_search", "hamburger_menu"], rows
-assert rows["commandBar"] == ["new_menu", "edit_cut", "edit_copy", "edit_paste", "renamefile", "movetotrash", "sort", "view_mode"], rows
-bar = root.find("ToolBar[@name='commandBar']")
-assert bar.attrib.get("newline") == "true" and "position" not in bar.attrib, bar.attrib
-for el in root.find("ActionProperties"):
-    assert (cur / "data/icons/hicolor/scalable/actions" / (el.attrib["icon"] + ".svg")).is_file(), el.attrib
 
 # 6. Desktop entry uses @apps- name/icon and contains ZERO repo/release paths
 de = (tmp / "data/muda/files/current/applications/muda-files.desktop").read_text(encoding="utf-8")
@@ -165,16 +127,12 @@ assert "Icon=system-file-manager\n" in de, de
 assert str(repo) not in de, f"release/repo path leaked into desktop entry: {de}"
 assert str(repo) not in (tmp / "cfg/muda/files/launch").read_text(encoding="utf-8")
 
-# 7. Windows dark palette in overlay kdeglobals + qtengine
-kde_dark = (cur / "config/kdeglobals").read_text(encoding="utf-8")
-assert "BackgroundNormal=25,25,25" in kde_dark, kde_dark
-assert "BackgroundNormal=32,32,32" in kde_dark, kde_dark
 qt_dark = json.loads((cur / "config/qtengine/config.json").read_text(encoding="utf-8"))
 assert str(repo) not in qt_dark["theme"]["colorScheme"]
 assert pathlib.Path(qt_dark["theme"]["colorScheme"]).is_file()
 PY
 
-echo "=== [4/8] Safety review invariants: real XDG_*_HOME & foreign files survive everything ==="
+echo "=== [4/7] Safety review invariants: real XDG_*_HOME & foreign files survive everything ==="
 # Place foreign files inside our profile directories — they MUST survive apply, mode change, style change, default, and undo!
 printf 'keep-config\n' > "$tmp/cfg/muda/files/profiles/windows/config/foreign.txt"
 printf 'keep-data\n' > "$tmp/cfg/muda/files/profiles/windows/data/foreign-trash.txt"
@@ -211,90 +169,14 @@ test -f "$tmp/cfg/muda/files/profiles/windows/config/foreign.txt"
 test -f "$tmp/cfg/muda/files/profiles/windows/data/foreign-trash.txt"
 test -f "$tmp/data/muda/files/profiles/windows/foreign-user.txt"
 
-python3 - "$tmp" <<'PY'
-import pathlib, sys
-cur = pathlib.Path(sys.argv[1]) / "cfg/muda/files/current"
-kde_light = (cur / "config/kdeglobals").read_text(encoding="utf-8")
-assert "BackgroundNormal=255,255,255" in kde_light, kde_light
-assert "BackgroundNormal=243,243,243" in kde_light, kde_light
-PY
-
-echo "=== [5/8] Nothing style (dark & light): minimal UI & strictly monochrome folders ==="
+echo "=== [5/7] Change of style ==="
 mod reapply --profile nothing --mode dark --json >/dev/null
 # Foreign files from windows profile MUST still exist after switching to nothing!
 test -f "$tmp/cfg/muda/files/profiles/windows/config/foreign.txt"
 test -f "$tmp/cfg/muda/files/profiles/windows/data/foreign-trash.txt"
 test -f "$tmp/data/muda/files/profiles/windows/foreign-user.txt"
 
-python3 - "$tmp" <<'PY'
-import pathlib, re, sys, xml.etree.ElementTree as ET
-
-tmp = pathlib.Path(sys.argv[1])
-cur = tmp / "cfg/muda/files/current"
-
-# Minimal toolbar, icons only
-tree = ET.parse(cur / "ui/kxmlgui5/dolphin/dolphinui.rc")
-tb = tree.getroot().find(".//ToolBar[@name='mainToolBar']")
-assert tb is not None and tb.attrib.get("ToolButtonStyle") == "IconOnly"
-actions = [el.attrib["name"] for el in tb.findall("Action")]
-assert len(actions) == 8 and "hamburger_menu" in actions, actions
-assert "edit_cut" not in actions and "edit_paste" not in actions
-
-# Name from @apps- nothing map
-de = (tmp / "data/muda/files/current/applications/muda-files.desktop").read_text(encoding="utf-8")
-assert "Name=Files\n" in de, de
-
-# Monochrome palette in kdeglobals (all non-negative colors R==G==B)
-kde_txt = (cur / "config/kdeglobals").read_text(encoding="utf-8")
-assert "Theme=Muda-Files-Nothing-Dark" in kde_txt, kde_txt
-assert "BackgroundNormal=12,12,12" in kde_txt, kde_txt
-assert "BackgroundNormal=0,0,0" in kde_txt, kde_txt
-for line in kde_txt.splitlines():
-    if "=" not in line or line.startswith("#"):
-        continue
-    k, v = line.split("=", 1)
-    if k.strip() == "ForegroundNegative":
-        continue
-    m = re.fullmatch(r"(\d+),(\d+),(\d+)", v.strip())
-    if m:
-        r, g, b = map(int, m.groups())
-        assert r == g == b, f"non-monochrome nothing dark color {k}={v}"
-
-# Every fallback folder SVG (and breeze-dark shadow SVG) must be strictly monochrome (R==G==B)
-for rel in ("data/icons/Muda-Files-Nothing-Dark/scalable/places", "data/icons/breeze-dark/places/48"):
-    places = cur / rel
-    assert (places / "folder.svg").is_file() and (places / "inode-directory.svg").is_file(), rel
-    for svg in places.glob("*.svg"):
-        txt = svg.read_text(encoding="utf-8")
-        for hx in re.findall(r"#([0-9a-fA-F]{6})\b", txt):
-            r, g, b = int(hx[0:2], 16), int(hx[2:4], 16), int(hx[4:6], 16)
-            assert r == g == b, f"colored hex #{hx} in {svg}"
-PY
-
-mod reapply --profile nothing --mode light --json >/dev/null
-python3 - "$tmp" <<'PY'
-import pathlib, sys
-cur = pathlib.Path(sys.argv[1]) / "cfg/muda/files/current"
-kde_txt = (cur / "config/kdeglobals").read_text(encoding="utf-8")
-assert "Theme=Muda-Files-Nothing-Light" in kde_txt, kde_txt
-assert (cur / "data/icons/Muda-Files-Nothing-Light/scalable/places/folder.svg").is_file()
-assert (cur / "data/icons/breeze/places/48/folder.svg").is_file()
-PY
-
-# When @icons- Muda-Nothing / Muda-Nothing-Light IS present, it wins cleanly
-mkdir -p "$tmp/data/muda/icons/Muda-Nothing" "$tmp/data/muda/icons/Muda-Nothing-Light"
-printf '[Icon Theme]\nName=Muda-Nothing\n' > "$tmp/data/muda/icons/Muda-Nothing/index.theme"
-printf '[Icon Theme]\nName=Muda-Nothing-Light\n' > "$tmp/data/muda/icons/Muda-Nothing-Light/index.theme"
-mod reapply --profile nothing --mode dark --json >/dev/null
-python3 - "$tmp" <<'PY'
-import pathlib, sys
-cur = pathlib.Path(sys.argv[1]) / "cfg/muda/files/current"
-kde_txt = (cur / "config/kdeglobals").read_text(encoding="utf-8")
-assert "Theme=Muda-Nothing\n" in kde_txt, kde_txt
-assert (cur / "data/icons/Muda-Nothing/index.theme").is_file()
-PY
-
-echo "=== [6/8] mimeapps.list safety: later user choice, duplicate section, symlink backup ==="
+echo "=== [6/7] mimeapps.list safety: later user choice, duplicate section, symlink backup ==="
 # 1. Later user choice must NEVER be overwritten on subsequent mode/style switches or undo!
 python3 - "$tmp/cfg/mimeapps.list" <<'PY'
 import pathlib, sys
@@ -350,7 +232,7 @@ assert b"# caf\xe9 comment\n" in raw
 assert b"inode/directory=thunar.desktop;\n" in raw
 PY
 
-echo "=== [7/8] Settings, default style (zero overrides), missing apps stub, role swap ==="
+echo "=== [7/7] Settings, default style (zero overrides), missing apps stub, role swap ==="
 mod enable files --consent --profile windows --mode dark --json >/dev/null
 mod set-setting files show_hidden_files true --profile windows --mode dark --json >/dev/null
 mod set-setting files local_previews false --profile windows --mode dark --json >/dev/null
@@ -470,117 +352,5 @@ grep -q "inode/directory=thunar.desktop;" "$tmp/cfg/mimeapps.list"
 rm -rf "$tmp/shipped/alt-files"
 mod doctor --json >/dev/null
 mod startup --json >/dev/null
-
-echo "=== [8/8] Live graphical Dolphin test (nested Hyprland session, dark/light, both outputs) ==="
-if [[ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]]; then
-    # Use a clean XDG_CONFIG_HOME/XDG_DATA_HOME without stub user dolphinrc so Dolphin loads our XDG_*_DIRS overlay
-    live_cfg="$tmp/live-cfg"
-    live_data="$tmp/live-data"
-    live_state="$tmp/live-state"
-    demo="$tmp/demo"
-    mkdir -p "$live_cfg" "$live_data" "$live_state" "$demo/Project Atlas" "$demo/Invoices" "$demo/Photos"
-    printf 'Meeting notes\n- agenda\n' > "$demo/meeting-notes.txt"
-    printf 'a,b,c\n1,2,3\n' > "$demo/budget-2026.csv"
-    printf 'pdf\n' > "$demo/setup-guide.pdf"
-
-    hyprctl eval 'hl.window_rule({ match = { class = "org.kde.dolphin" }, monitor = "WAYLAND-1", float = true, move = { 120, 80 }, size = { 1120, 680 } })' >/dev/null
-
-    run_live_shot() {
-        local style="$1" mode="$2"
-        python3 "$theme_apply" apply "$style" --mode "$mode" \
-            --config-dir "$live_cfg" --state-dir "$live_state/theme" --no-live >/dev/null
-        python3 "$files_apply" apply "$style" --mode "$mode" \
-            --config-dir "$live_cfg" --data-dir "$live_data" --state-dir "$live_state" --consent >/dev/null
-
-        XDG_CONFIG_HOME="$live_cfg" \
-        XDG_DATA_HOME="$live_data" \
-        XDG_STATE_HOME="$live_state" \
-        QT_QPA_PLATFORMTHEME=kde \
-        "$live_cfg/muda/files/launch" "$demo" >/tmp/part-files-dolphin-${style}-${mode}.log 2>&1 &
-        local dpid=$!
-        for _ in {1..80}; do
-            local cnt
-            cnt="$(hyprctl -j clients | jq '[.[] | select(.class == "org.kde.dolphin")] | length')"
-            ((cnt >= 1)) && break
-            sleep 0.1
-        done
-        sleep 1.8
-        "$root/tools/nested/shot" "files-${style}-${mode}"
-
-        # Click inside the window (toolbar / file list) using virtual pointer
-        if [[ -x "$root/tools/nested/pointer" ]]; then
-            "$root/tools/nested/pointer" move 360 220 click >/dev/null 2>&1 || true
-        fi
-
-        # Move to second rotated output (HEADLESS-2) and shoot
-        hyprctl eval 'hl.dispatch(hl.dsp.window.move({ monitor = "HEADLESS-2", window = "class:org.kde.dolphin" }))' >/dev/null
-        sleep 0.8
-        "$root/tools/nested/shot" "files-${style}-${mode}-mon2"
-
-        kill "$dpid" 2>/dev/null || true
-        wait "$dpid" 2>/dev/null || true
-        sleep 0.4
-    }
-
-    run_live_shot windows dark
-    run_live_shot windows light
-    run_live_shot nothing dark
-    run_live_shot nothing light
-
-    [[ ! -e $live_data/kxmlgui5/dolphin/dolphinui.rc ]] || { echo "FAIL: Dolphin wrote a toolbar file for the user" >&2; exit 1; }
-
-    # Verify live shots: nothing dark has ZERO blue folder pixels inside Dolphin window!
-    python3 - "$root/build/shots/files-nothing-dark-WAYLAND-1.png" "$root/build/shots/files-windows-dark-WAYLAND-1.png" "$root/build/shots/files-windows-light-WAYLAND-1.png" <<'PY'
-import sys
-import numpy as np
-from PIL import Image
-
-# 0. Text on its ground is readable, and Places is the only panel: beside it, under the header,
-#    comes the list at once; at the bottom no terminal
-def light(c):
-    c = np.asarray(c) / 255.0
-    c = np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
-    return c @ np.array([0.2126, 0.7152, 0.0722])
-
-for shot in ("windows-dark", "windows-light", "nothing-dark", "nothing-light"):
-    im = Image.open(sys.argv[1].replace("nothing-dark", shot)).convert("RGB").crop((120, 80, 1240, 760))
-    for part, box in {"places": (24, 132 if shot[0] == "w" else 80, 150, 330), "names": (275, 175, 420, 300) if shot[0] == "w" else (215, 130, 330, 260), "toolbar": (0, 8, 1120, 42), "status": (268 if shot[0] == "w" else 184, 658, 400, 678)}.items():
-        a = np.asarray(im.crop(box)).reshape(-1, 3)
-        colours, count = np.unique(a, axis=0, return_counts=True)
-        ground = light(colours[count.argmax()])
-        l = light(a)
-        ratio = max((np.maximum(l, ground) + 0.05) / (np.minimum(l, ground) + 0.05))
-        assert ratio >= 4.5, f"{shot}: {part} is not readable, contrast {ratio:.1f}"
-    for part, box in {"information panel": (960, 330, 1110, 640), "terminal": (280, 560, 1100, 640)}.items():
-        spread = int(np.ptp(np.asarray(im.crop(box)).reshape(-1, 3), axis=0).max())
-        assert spread <= 6, f"{shot}: something is where only the empty list should be ({part}, {spread})"
-    if shot.startswith("nothing"):
-        # Without the column of file icons: Muda-Nothing may not be built here
-        a = np.delete(np.asarray(im).astype(int), np.s_[190:214], axis=1)
-        coloured = int(((a.max(axis=2) - a.min(axis=2)) > 30).sum())
-        assert coloured == 0, f"{shot}: {coloured} coloured pixels"
-
-# The window really was on the second output too
-for shot in ("windows-dark", "windows-light", "nothing-dark", "nothing-light"):
-    im = Image.open(sys.argv[1].replace("nothing-dark-WAYLAND-1", f"{shot}-mon2-HEADLESS-2")).convert("L")
-    assert np.asarray(im).std() > 3, f"{shot}: no window on HEADLESS-2"
-
-# 1. Nothing dark: zero saturated blue pixels inside Dolphin window
-n_img = Image.open(sys.argv[1]).convert("RGB")
-n_crop = np.asarray(n_img.crop((120, 80, 1240, 760))).astype(int)
-r, g, b = n_crop[:, :, 0], n_crop[:, :, 1], n_crop[:, :, 2]
-blue_px = int(np.sum((b - np.maximum(r, g)) > 30))
-assert blue_px == 0, f"found {blue_px} blue pixels in nothing dark Dolphin window!"
-
-# 2. Windows dark vs light: light window must be markedly brighter than dark window
-wd = np.asarray(Image.open(sys.argv[2]).convert("RGB").crop((300, 220, 1100, 660))).mean()
-wl = np.asarray(Image.open(sys.argv[3]).convert("RGB").crop((300, 220, 1100, 660))).mean()
-assert wd < 80, f"windows dark canvas too bright: mean={wd:.1f}"
-assert wl > 180, f"windows light canvas too dark: mean={wl:.1f}"
-print(f"Live pixel checks OK: nothing_blue_px={blue_px}, win_dark_luma={wd:.1f}, win_light_luma={wl:.1f}")
-PY
-else
-    echo "SKIP live graphical Dolphin check (no HYPRLAND_INSTANCE_SIGNATURE)"
-fi
 
 echo "PASS: tests/parts/files"

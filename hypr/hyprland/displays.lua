@@ -7,39 +7,21 @@
 -- Settings > Display writes STATE/caelestia/displays.json (shell/profiles/services/displays.qml,
 -- which has the same rule for the main screen).
 
-local json = require("utils.json")
+local files = require("utils.files")
+local windows = require("utils.windows")
 local snap = require("hyprland.snap")
 local floating = require("hyprland.floating")
+
+local screens = windows.monitors
 
 local M      = {}
 local kept   = {}
 local closed = {}    -- class -> name of the screen its last window was closed on
 local active = false -- a window had the focus before the newest one opened
 
-local function state_dir()
-    if MUDA_STATE_HOME then return MUDA_STATE_HOME end -- tools/live: that shell keeps its own
-    local base = os.getenv("XDG_STATE_HOME")
-    return base and base ~= "" and base or (os.getenv("HOME") or "") .. "/.local/state"
-end
-local closed_path = state_dir() .. "/muda/window-screens.json"
+local closed_path = files.lasting("window-screens.json")
 local told -- the main screen at the last read
 local style_holds = true
-
-local function read_json(path)
-    local file = io.open(path, "r")
-    if not file then return {} end
-    local ok, data = pcall(json.decode, file:read("a"))
-    file:close()
-    return ok and type(data) == "table" and data or {}
-end
-
-local function screens()
-    local out = {}
-    for _, mon in ipairs(hl.get_monitors() or {}) do
-        if mon.name ~= "FALLBACK" and mon.enabled ~= false and not mon.is_mirror then out[#out + 1] = mon end
-    end
-    return out
-end
 
 local function is_panel(name)
     return name:match("^eDP") or name:match("^LVDS") or name:match("^DSI")
@@ -85,7 +67,7 @@ function M.main()
 
     local best, score
     for _, each in ipairs(all) do
-        local r     = snap.monitor_rect(each)
+        local r     = windows.screen(each)
         local zero  = r and r.x == 0 and r.y == 0 and 1 or 0
         local value = is_panel(each.name) and math.huge
             or r and r.w >= r.h and each.width * each.height + zero
@@ -124,7 +106,7 @@ end
 
 --- What Settings > Display wrote
 function M.read()
-    kept = read_json(state_dir() .. "/caelestia/displays.json")
+    kept = files.read(files.state("caelestia/displays.json"))
     apply_hold()
     local mon = tell_main()
     -- "Only the main screen changes" (desktops.lua) goes by it
@@ -173,11 +155,7 @@ local writing
 local function write_closed()
     if not writing then return end
     writing = nil
-    local file = io.open(closed_path .. ".tmp", "w")
-    if not file then return end
-    file:write(json.encode({ version = 1, screens = closed }))
-    file:close()
-    os.rename(closed_path .. ".tmp", closed_path)
+    files.write(closed_path, { version = 1, screens = closed })
 end
 
 local function closing(win)
@@ -196,39 +174,30 @@ end
 
 local last = {} -- address -> screen at the last look
 
-local function inside(r, x, y)
-    return r and x >= r.x and x < r.x + r.w and y >= r.y and y < r.y + r.h
-end
-
 function M.stands(win, rect)
-    return inside(snap.monitor_rect(win.monitor), rect.x + rect.w / 2, rect.y + rect.h / 2)
+    local screen = windows.screen(win.monitor)
+    return screen and windows.contains(screen, rect.x + rect.w / 2, rect.y + rect.h / 2)
         or not style_holds and snap.may_stay(rect, snap.titlebar_inset_for(win), win.monitor)
 end
 
 local function fit(win)
     local mon = win.monitor
-    if not win.floating or not mon or mon.name == "FALLBACK" or win.mapped == false or (tonumber(win.fullscreen) or 0) ~= 0
+    if not win.floating or not mon or mon.name == "FALLBACK" or win.mapped == false or windows.fullscreen(win) ~= 0
         or win.workspace and win.workspace.special then
         return
     end
     local bar   = snap.titlebar_inset_for(win)
-    local rect  = { x = win.at.x, y = win.at.y, w = win.size.x, h = win.size.y }
+    local rect  = windows.rect_of(win)
     local moved = last[win.address] and last[win.address] ~= mon.name
     last[win.address] = mon.name
     if M.stands(win, rect) then
         if not moved then return end
         -- Dragged here: it stays under the hand
         local hand = hl.get_cursor_pos()
-        if hand and inside({ x = rect.x, y = rect.y - bar, w = rect.w, h = rect.h + bar }, hand.x, hand.y) then return end
+        if hand and windows.contains({ x = rect.x, y = rect.y - bar, w = rect.w, h = rect.h + bar }, hand.x, hand.y) then return end
     end
     local to = floating.fit_single_screen(rect, snap.usable_area(mon, 0, bar))
-    if not to then return end
-    if math.abs(to.w - rect.w) > 1 or math.abs(to.h - rect.h) > 1 then
-        hl.dispatch(hl.dsp.window.resize({ window = win, x = to.w, y = to.h, relative = false }))
-    end
-    if math.abs(to.x - rect.x) > 1 or math.abs(to.y - rect.y) > 1 then
-        hl.dispatch(hl.dsp.window.move({ window = win, x = to.x, y = to.y, relative = false }))
-    end
+    if to and not windows.near(to, rect, 1) then windows.put(win, to) end
 end
 
 local net
@@ -328,7 +297,7 @@ local function changed()
 end
 
 function M.start()
-    local saved = read_json(closed_path)
+    local saved = files.read(closed_path)
     if saved.version == 1 and type(saved.screens) == "table" then closed = saved.screens end
     active = hl.get_active_window() ~= nil
     M.read()
@@ -344,6 +313,7 @@ function M.start()
     hl.on("monitor.added", changed)
     hl.on("monitor.removed", changed)
     hl.on("monitor.layout_changed", changed)
+    hl.on("monitor.layout_changed", function() hl.dispatch(hl.dsp.event("muda-screens")) end)
     look()
     hl.on("hyprland.start", function()
         local mon = M.main()

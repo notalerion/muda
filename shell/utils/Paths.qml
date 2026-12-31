@@ -16,6 +16,19 @@ Singleton {
     readonly property string cache: `${Quickshell.env("XDG_CACHE_HOME") || `${home}/.cache`}/caelestia`
     readonly property string config: `${Quickshell.env("XDG_CONFIG_HOME") || `${home}/.config`}/caelestia`
 
+    readonly property string kept: `${Quickshell.env("XDG_STATE_HOME") || `${home}/.local/state`}/muda`
+    readonly property string own: Quickshell.env("MUDA_USER_DIR") || `${Quickshell.env("XDG_CONFIG_HOME") || `${home}/.config`}/muda`
+    readonly property string modules: Quickshell.env("MUDA_MODULES_ROOT") || Quickshell.shellPath("../modules")
+    readonly property string core: `${modules}/../build/plugins/muda-core`
+
+    function openFolder(path: string): void {
+        Quickshell.execDetached([`${modules}/files/open`, path]);
+    }
+
+    function showInFolder(path: string): void {
+        Quickshell.execDetached([`${modules}/files/open`, "--select", path]);
+    }
+
     function toLocalFile(path: url): string {
         path = Qt.resolvedUrl(path);
         return path.toString() ? CUtils.toLocalFile(path) : "";

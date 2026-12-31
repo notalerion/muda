@@ -8,6 +8,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Caelestia
+import qs.utils
 
 Scope {
     id: root
@@ -128,7 +129,7 @@ Scope {
     property int textId: 0
     property int users: 0
 
-    readonly property string program: `${Quickshell.env("MUDA_MODULES_ROOT") || Quickshell.shellPath("../modules")}/../build/plugins/muda-find`
+    readonly property string program: `${Paths.modules}/../build/plugins/muda-find`
     readonly property string home: Quickshell.env("HOME")
 
     // One call for each panel that opens, end() when it closes
@@ -182,12 +183,12 @@ Scope {
     }
 
     function open(hit: var): void {
-        Quickshell.execDetached([`${Quickshell.env("MUDA_MODULES_ROOT") || Quickshell.shellPath("../modules")}/files/open`, hit.path]);
+        Paths.openFolder(hit.path);
     }
 
     // The folder, with the file selected
     function show(hit: var): void {
-        Quickshell.execDetached([`${Quickshell.env("MUDA_MODULES_ROOT") || Quickshell.shellPath("../modules")}/files/open`, "--select", hit.path]);
+        Paths.showInFolder(hit.path);
     }
 
     function place(hit: var): string {

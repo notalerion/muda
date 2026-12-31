@@ -82,7 +82,7 @@ Item {
         model: root.entries
         boundsBehavior: Flickable.StopAtBounds
 
-        delegate: Rectangle {
+        delegate: ListRow {
             id: entry
 
             required property var modelData
@@ -91,8 +91,15 @@ Item {
             x: 4
             width: ListView.view.width - 8
             height: root.past ? 68 : 56
-            radius: 4
-            color: entryMouse.containsMouse ? root.ui.hover : "transparent"
+            ui: root.ui
+            onClicked: {
+                if (root.past)
+                    root.pad.calc.recallHistory(index);
+                else
+                    root.pad.calc.remember("recall", index);
+                root.pad.turn++;
+                root.picked();
+            }
 
             Words {
                 visible: root.past
@@ -115,21 +122,6 @@ Item {
                 size: 24
                 strong: true
                 text: root.pad.calc.pretty(root.past ? entry.modelData.t : root.pad.calc.plain(entry.modelData), root.pad.point, root.pad.group)
-            }
-
-            MouseArea {
-                id: entryMouse
-
-                anchors.fill: parent
-                hoverEnabled: true
-                onClicked: {
-                    if (root.past)
-                        root.pad.calc.recallHistory(entry.index);
-                    else
-                        root.pad.calc.remember("recall", entry.index);
-                    root.pad.turn++;
-                    root.picked();
-                }
             }
         }
     }

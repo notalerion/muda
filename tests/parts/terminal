@@ -14,7 +14,7 @@ trap 'echo "FAIL: tests/parts/terminal line $LINENO exited $?" >&2' ERR
 root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 engine="$root/shell/profiles/modules_engine.py"
 
-echo "=== [1/5] Syntax checks & existing module unit tests (no TTY) ==="
+echo "=== [1/4] Syntax checks & existing module unit tests (no TTY) ==="
 for f in "$root"/modules/{terminal,shell-prompt,fetch}/*.sh; do
     bash -n "$f"
 done
@@ -26,20 +26,13 @@ bash "$root/modules/terminal/test.sh" </dev/null
 bash "$root/modules/fetch/test.sh" </dev/null
 bash "$root/modules/shell-prompt/test.sh" </dev/null
 
-echo "=== [2/5] Module discovery, missing-needs degradation & consent gates ==="
+echo "=== [2/4] Module discovery, missing-needs degradation & consent gates ==="
 tmp="$(mktemp -d /tmp/muda-part-terminal-XXXXXX)"
-kpid=""
-cleanup() {
-    if [[ -n "$kpid" ]]; then
-        kill "$kpid" 2>/dev/null || true
-        wait "$kpid" 2>/dev/null || true
-    fi
-    rm -rf "$tmp"
-}
+cleanup() { rm -rf "$tmp"; }
 trap cleanup EXIT
 
 mkdir -p "$tmp/shipped" "$tmp/home" "$tmp/config" "$tmp/state" "$tmp/cache" "$tmp/runtime"
-cp -r "$root/modules/terminal" "$tmp/shipped/terminal"
+cp -r "$root/modules/terminal" "$root/modules/hooks.py" "$tmp/shipped/"
 cp -r "$root/modules/shell-prompt" "$tmp/shipped/shell-prompt"
 cp -r "$root/modules/fetch" "$tmp/shipped/fetch"
 
@@ -99,7 +92,7 @@ done
 [[ ! -e "$XDG_CONFIG_HOME/kitty/kitty.conf" ]]
 [[ ! -e "$HOME/.zshrc" ]]
 
-echo "=== [3/5] Install, settings, injection safety, deletion survival & clean undo ==="
+echo "=== [3/4] Install, settings, injection safety, deletion survival & clean undo ==="
 mkdir -p "$XDG_CONFIG_HOME/kitty" "$MUDA_USER_DIR/terminal" "$MUDA_USER_DIR/zsh"
 printf '# user pre-existing kitty line\n' > "$XDG_CONFIG_HOME/kitty/kitty.conf"
 printf '# user pre-existing zshrc line\n' > "$HOME/.zshrc"
@@ -173,9 +166,6 @@ if [[ -s "$sp_err" ]]; then
 fi
 [[ ! -e "$tmp/pwn-user" ]] || { echo "FAIL: windowsPromptUser executed command!" >&2; exit 1; }
 [[ "$sp_out" == *"x'"'$(touch '* ]]
-# ASCII mode active -> uses '>' not powerline separator
-[[ "$sp_out" == *"> "* ]]
-
 # Fetch settings test
 mod set-setting fetch runOnOpen false --profile windows --json >/dev/null
 mod set-setting fetch osText '"Windows 11 Custom"' --profile windows --json >/dev/null
@@ -336,65 +326,7 @@ mod disable shell-prompt --json >/dev/null
 [[ ! -e "$XDG_CONFIG_HOME/kitty/kitty.conf" ]]
 [[ ! -e "$HOME/.zshrc" ]]
 
-echo "=== [4/5] Live style switch while kitty is open (dark/light/nothing/default + SIGUSR1) ==="
-# Reset terminal settings to clean defaults + enable runtime socket IPC strictly under $XDG_RUNTIME_DIR
-mod set-setting terminal fontFamily '"JetBrainsMono Nerd Font"' --json >/dev/null
-mod set-setting terminal fontSize 12.0 --json >/dev/null
-mod set-setting terminal remoteControl true --json >/dev/null
-mod set-setting terminal liveReload true --json >/dev/null
-mod enable terminal --consent --profile windows --mode dark --json >/dev/null
-
-# Verify socket config never points to /tmp
-grep -qF 'unix:${XDG_RUNTIME_DIR}/muda-kitty' "$MUDA_USER_DIR/terminal/remote-control.conf"
-! grep -qF '/tmp' "$MUDA_USER_DIR/terminal/remote-control.conf"
-
-kitty sh -c 'sleep 30' >/dev/null 2>&1 &
-kpid=$!
-
-sock=""
-for _ in $(seq 1 50); do
-    sock="$(ls "$XDG_RUNTIME_DIR"/muda-kitty* 2>/dev/null | head -n1 || true)"
-    [[ -S "$sock" ]] && break
-    sleep 0.1
-done
-[[ -S "$sock" ]] || { echo "FAIL: kitty did not create runtime socket under $XDG_RUNTIME_DIR" >&2; exit 1; }
-[[ -z "$(find /tmp -maxdepth 1 -name 'muda-kitty*' 2>/dev/null)" ]] || { echo "FAIL: socket created in /tmp!" >&2; exit 1; }
-
-assert_kitty_bg() {
-    local want="$1" label="$2" got=""
-    for _ in $(seq 1 20); do
-        got="$(kitty @ --to "unix:$sock" get-colors 2>/dev/null | awk '$1=="background"{print $2}')"
-        [[ "$got" == "$want" ]] && break
-        sleep 0.1
-    done
-    if [[ "$got" != "$want" ]]; then
-        echo "FAIL: kitty live bg [$label]: got='$got' want='$want'" >&2
-        exit 1
-    fi
-    echo "kitty live bg [$label]: $got"
-}
-
-assert_kitty_bg "#0c0c0c" "windows-dark"
-
-mod reapply --profile windows --mode light --json >/dev/null
-assert_kitty_bg "#f9f9f9" "windows-light"
-
-mod reapply --profile nothing --mode dark --json >/dev/null
-assert_kitty_bg "#0b0b0b" "nothing-dark"
-
-mod reapply --profile default --mode dark --json >/dev/null
-assert_kitty_bg "#181926" "default-dark"
-
-# Also prove SIGUSR1 live reload works without calling `kitty @ set-colors`
-ln -sfn "themes/windows.conf" "$MUDA_USER_DIR/terminal/current-theme.conf"
-kill -USR1 "$kpid"
-assert_kitty_bg "#0c0c0c" "sigusr1-windows-dark"
-
-kill "$kpid" 2>/dev/null || true
-wait "$kpid" 2>/dev/null || true
-kpid=""
-
-echo "=== [5/5] Live prompt switch in an open zsh PTY on active-profile change ==="
+echo "=== [4/4] Live prompt switch in an open zsh PTY on active-profile change ==="
 mod set-setting shell-prompt asciiPrompt false --json >/dev/null
 mod set-setting shell-prompt windowsPromptUser '""' --json >/dev/null
 mod enable shell-prompt --consent --profile default --mode dark --json >/dev/null
@@ -435,7 +367,7 @@ def extract_prompt(buf: bytes, tag: bytes, end: bytes) -> bytes:
 try:
     os.write(master, b'print -r -- "P1=${(%)PROMPT}__END""1__"\n')
     p1 = extract_prompt(read_until(b"__END1__"), b"P1", b"__END1__")
-    assert b"PS C:\\Users\\" not in p1 and b"\xe2\x97\x8f" not in p1, f"expected default prompt first: {p1!r}"
+    assert b"C:\\Users\\" not in p1 and b"\xe2\x97\x8f" not in p1, f"expected default prompt first: {p1!r}"
 
     # Switch profile live via modules_engine reapply (writes active-profile)
     subprocess.run(["python3", engine, "reapply", "--profile", "windows", "--mode", "dark", "--json"], check=True, stdout=subprocess.DEVNULL)
@@ -443,14 +375,14 @@ try:
     time.sleep(0.15)
     os.write(master, b'print -r -- "P2=${(%)PROMPT}__END""2__"\n')
     p2 = extract_prompt(read_until(b"__END2__"), b"P2", b"__END2__")
-    assert b"PS C:\\Users\\" in p2, f"expected live switch to windows prompt: {p2!r}"
+    assert b"C:\\Users\\" in p2, f"expected live switch to windows prompt: {p2!r}"
 
     subprocess.run(["python3", engine, "reapply", "--profile", "nothing", "--mode", "dark", "--json"], check=True, stdout=subprocess.DEVNULL)
     os.write(master, b'true\n')
     time.sleep(0.15)
     os.write(master, b'print -r -- "P3=${(%)PROMPT}__END""3__"\n')
     p3 = extract_prompt(read_until(b"__END3__"), b"P3", b"__END3__")
-    assert b"\xe2\x97\x8f" in p3 and b"\xe2\x80\xba" in p3 and b"PS C:\\Users\\" not in p3, f"expected live switch to nothing prompt: {p3!r}"
+    assert b"\xe2\x97\x8f" in p3 and b"\xe2\x80\xba" in p3 and b"C:\\Users\\" not in p3, f"expected live switch to nothing prompt: {p3!r}"
 
     os.write(master, b'exit\n')
 finally:

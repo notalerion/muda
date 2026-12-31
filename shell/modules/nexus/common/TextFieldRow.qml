@@ -23,11 +23,11 @@ ConnectedRect {
     property bool smallField
     readonly property alias field: input
 
-    readonly property url kitUrl: SettingsKit.componentUrl("TextFieldRow")
-    readonly property bool useKit: kitUrl.toString() !== "" && kitLoader.status !== Loader.Error
+    readonly property bool useKit: kitLoader.used
 
     signal valueEdited(value: string)
     signal editingFinished(value: string)
+    signal accepted(value: string)
 
     function clear(): void {
         input.clear();
@@ -49,32 +49,11 @@ ConnectedRect {
         ? kitLoader.implicitHeight
         : (rowLayout.implicitHeight + Tokens.padding.medium + Math.max(0, Tokens.padding.large - input.verticalPadding) * 2)
 
-    Loader {
+    KitLoader {
         id: kitLoader
 
-        anchors.fill: parent
-        active: root.kitUrl.toString() !== ""
-        visible: root.useKit
-        source: root.kitUrl
-        onLoaded: {
-            if (!kitLoader.item)
-                return;
-            kitLoader.item.control = root;
-        }
-
-        Binding {
-            target: kitLoader.item
-            property: "kit"
-            value: SettingsKit.kit
-            when: kitLoader.item !== null
-        }
-
-        Binding {
-            target: kitLoader.item
-            property: "tokens"
-            value: SettingsKit.tokens
-            when: kitLoader.item !== null
-        }
+        row: root
+        name: "TextFieldRow"
     }
 
     RowLayout {
@@ -123,6 +102,7 @@ ConnectedRect {
 
             onTextEdited: root.valueEdited(text)
             onEditingFinished: root.editingFinished(text)
+            onAccepted: root.accepted(text)
         }
     }
 }

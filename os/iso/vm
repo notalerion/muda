@@ -6,6 +6,7 @@
 #   os/iso/vm key KEY...       such as down, ret, meta_l-ret
 #   os/iso/vm type TEXT        and Enter
 #   DISK=build/iso/disk.img os/iso/vm start    with a disk to install to; BOOT=disk too: starts from it; DISK2 to DISK4: more
+#   PARTS=/folder: disks may be files in it too, when there is no room here; such a machine cannot be kept
 #   os/iso/vm click X Y [2]    in a picture of 1920x1080
 #   os/iso/vm hold X Y         4 seconds, for the last button of the installer
 #   os/iso/vm log | stop
@@ -107,12 +108,12 @@ case ${1:-} in
         iso=${ISO:-$(command ls -t "$main"/build/iso/muda-*.iso | head -n1)}
         docker rm -f $name >/dev/null 2>&1 || true
         rm -rf "$live"; mkdir -p "$live"
-        ln "$iso" "$live/iso" # a new image does not take it away
+        ln "$iso" "$live/iso" 2>/dev/null || ln -s "$(realpath "$iso")" "$live/iso" # a new image does not take it away
         disks='' vars=$live/vars
         for which in DISK DISK2 DISK3 DISK4; do # only files of build/iso and build/iso-disks, never a real disk; what the firmware remembers is kept beside the first
             [[ ${!which:-} ]] || continue
             file=$(realpath "${!which}")
-            [[ -f $file && ($file == "$main"/build/iso/* || $file == "$main"/build/iso-disks/*) ]] || { echo "$which is a file in build/iso: truncate -s 80G build/iso/disk.img" >&2; exit 2; }
+            [[ -f $file && ($file == "$main"/build/iso/* || $file == "$main"/build/iso-disks/* || ${PARTS:-} == /*/* && $file == "$(realpath "$PARTS")"/*) ]] || { echo "$which is a file in build/iso: truncate -s 80G build/iso/disk.img" >&2; exit 2; }
             disks+="$which " ; printf -v "$which" %s "$file"
             [[ $which != DISK ]] || vars=$file.vars
         done
@@ -223,5 +224,5 @@ PY
             docker exec -i $name socat - unix-connect:/run/qmp >/dev/null ;;
     log) docker exec $name cat /serial.log ;;
     stop) docker rm -f $name >/dev/null; rm -rf "$live" ;;
-    *) sed -n '4,24p' "$0"; exit 2 ;;
+    *) sed -n '4,25p' "$0"; exit 2 ;;
 esac

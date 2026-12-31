@@ -11,7 +11,6 @@ GlyphMenu 1.0 GlyphMenu.qml
 GlyphLabel 1.0 GlyphLabel.qml
 GlyphNum 1.0 GlyphNum.qml
 GlyphPalette 1.0 GlyphPalette.qml
-GlyphRing 1.0 GlyphRing.qml
 GlyphSegments 1.0 GlyphSegments.qml
 GlyphTheme 1.0 GlyphTheme.qml
 PanelLife 1.0 PanelLife.qml
@@ -19,3 +18,4 @@ KeyPanel 1.0 KeyPanel.qml
 KeyText 1.0 KeyText.qml
 KeyIcon 1.0 KeyIcon.qml
 KeySearch 1.0 KeySearch.qml
+GlyphPanel 1.0 GlyphPanel.qml

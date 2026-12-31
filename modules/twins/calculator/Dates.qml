@@ -30,7 +30,6 @@ FocusScope {
         id: field
 
         property string label: ""
-        property var date: new Date()
         signal picked(date: var)
 
         spacing: 6
@@ -41,35 +40,17 @@ FocusScope {
             text: field.label
         }
 
-        Rectangle {
-            width: 200
-            height: 32
-            radius: 4
-            color: root.ui.control
-            border.color: input.acceptable ? root.ui.stroke : "#c42b1c"
+        InputBox {
+            id: input
 
-            TextInput {
-                id: input
+            readonly property var read: Date.fromLocaleDateString(Qt.locale(), text, "dd/MM/yyyy")
 
-                readonly property var read: Date.fromLocaleDateString(Qt.locale(), text, "dd/MM/yyyy")
-                readonly property bool acceptable: !isNaN(read)
-
-                anchors.fill: parent
-                anchors.margins: 8
-                verticalAlignment: TextInput.AlignVCenter
-                color: root.ui.text
-                selectionColor: root.ui.accentColor
-                font.family: root.ui.font
-                font.pixelSize: 14
-                text: Qt.formatDate(field.date, "dd/MM/yyyy")
-                onTextEdited: {
-                    if (acceptable)
-                        field.picked(read);
-                }
-
-                HoverHandler {
-                    cursorShape: Qt.IBeamCursor
-                }
+            ui: root.ui
+            value: Qt.formatDate(new Date(), "dd/MM/yyyy")
+            wrong: isNaN(read)
+            onEdited: {
+                if (!wrong)
+                    field.picked(read);
             }
 
             Icon {
@@ -96,13 +77,11 @@ FocusScope {
 
         DateField {
             label: root.ui.tr("From")
-            date: new Date()
             onPicked: d => root.from = d
         }
 
         DateField {
             label: root.ui.tr("To")
-            date: new Date()
             onPicked: d => root.to = d
         }
 

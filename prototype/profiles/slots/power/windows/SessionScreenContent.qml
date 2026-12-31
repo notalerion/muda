@@ -4,18 +4,17 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import QtQuick.Window
+import qs.pieces
 import "../../../styles/windows"
 
-FocusScope {
+PanelView {
     id: contentRoot
 
     required property var services
-    signal closeRequested()
-
     property int selectedIndex: 0
 
-    focus: true
+    motion: way
+    onOpening: contentRoot.selectedIndex = 0
 
     // Top to bottom, only what is offered; the last one is the power button
     readonly property var buttons: [lockButton, switchButton, signOutButton, passwordButton, taskManagerButton, cancelButton, powerButton].filter(b => b !== switchButton || contentRoot.services.session.canSwitchUser)
@@ -27,27 +26,6 @@ FocusScope {
 
     function activateSelected(): void {
         contentRoot.selected?.clicked();
-    }
-
-    Component.onCompleted: {
-        contentRoot.selectedIndex = 0;
-        contentRoot.forceActiveFocus();
-    }
-
-    onVisibleChanged: {
-        if (contentRoot.visible) {
-            contentRoot.selectedIndex = 0;
-            contentRoot.forceActiveFocus();
-        }
-    }
-
-    Connections {
-        target: contentRoot.Window.window
-
-        function onActiveChanged(): void {
-            if (contentRoot.Window.active && contentRoot.visible)
-                contentRoot.forceActiveFocus();
-        }
     }
 
     Keys.onPressed: event => {
@@ -67,9 +45,13 @@ FocusScope {
         }
     }
 
-    MouseArea {
+    AtOnce {
+        id: way
+    }
+
+    Rectangle {
         anchors.fill: parent
-        onClicked: contentRoot.closeRequested()
+        color: "#000000"
     }
 
     ColumnLayout {

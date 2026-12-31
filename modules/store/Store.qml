@@ -740,6 +740,12 @@ Scope {
             Qt.quit();
     }
 
+    readonly property bool needsRootCopy: root.error.includes("muda root-copy")
+
+    function rootCopy(): void {
+        Quickshell.execDetached([Quickshell.shellPath("../../bin/muda"), "app", "root-copy"]);
+    }
+
     function fault(a: var): void {
         if (a.error === "stale") {
             root.tooOld = true;

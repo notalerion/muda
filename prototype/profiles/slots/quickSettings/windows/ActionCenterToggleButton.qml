@@ -8,18 +8,17 @@ import "../../../styles/windows"
 ColumnLayout {
     id: root
 
-    required property QuickToggleModel toggleModel
+    required property string name
     required property string icon
-    property string name: root.toggleModel?.name ?? ""
-    property bool available: root.toggleModel?.available ?? true
-    property bool toggled: root.toggleModel?.toggled ?? false
-    property var mainAction: root.toggleModel?.mainAction ?? null
-    property bool hasMenu: (root.toggleModel?.hasMenu ?? false) && root.menu !== null
-    property Component menu: null
+    required property bool toggled
+    required property bool hasMenu
     // Accessibility and Project: one button that only opens its list
-    property bool menuOnly: false
+    required property bool menuOnly
 
-    signal openMenuRequested(pageComp: Component)
+    readonly property bool split: root.hasMenu && !root.menuOnly
+
+    signal pressed()
+    signal menuRequested()
 
     property color colBackground: root.toggled ? Looks.colors.accent : Looks.colors.bg2
     property color colBorder: root.toggled ? Looks.colors.accentHover : Looks.colors.bg2Border
@@ -42,35 +41,25 @@ ColumnLayout {
             ToggleFragment {
                 topLeftRadius: Looks.radius.medium
                 bottomLeftRadius: Looks.radius.medium
-                topRightRadius: root.hasMenu && !root.menuOnly ? 0 : Looks.radius.medium
-                bottomRightRadius: root.hasMenu && !root.menuOnly ? 0 : Looks.radius.medium
+                topRightRadius: root.split ? 0 : Looks.radius.medium
+                bottomRightRadius: root.split ? 0 : Looks.radius.medium
                 withChevron: root.menuOnly
                 iconName: root.icon
-                enabled: root.available
-                opacity: root.available ? 1 : 0.4
                 Accessible.name: root.name
-                onClicked: {
-                    if (root.menuOnly)
-                        root.openMenuRequested(root.menu);
-                    else if (root.mainAction)
-                        root.mainAction();
-                }
+                onClicked: root.pressed()
             }
 
             FadeLoader {
                 Layout.fillHeight: true
                 Layout.fillWidth: true
-                shown: root.hasMenu && !root.menuOnly
+                shown: root.split
                 sourceComponent: ToggleFragment {
                     topLeftRadius: 0
                     bottomLeftRadius: 0
                     topRightRadius: Looks.radius.medium
                     bottomRightRadius: Looks.radius.medium
                     iconName: "chevron-right"
-                    onClicked: {
-                        if (root.menu)
-                            root.openMenuRequested(root.menu);
-                    }
+                    onClicked: root.menuRequested()
                 }
             }
         }

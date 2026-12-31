@@ -3,133 +3,32 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import Quickshell
+import qs.pieces as Pieces
 import "../../../styles/windows"
 
-// Permission prompt UI only: the engine owns the single always-on PolkitAgent.
-Scope {
+Pieces.PasswordSurface {
     id: root
 
-    property ShellScreen screen: null
-    required property var tokens
-    required property var services
-    required property var bus
-    property bool committed: false
-
-    property bool busOpen: false
-    property string lockedScreenName: ""
-    readonly property bool surfaceReady: true
-    readonly property bool mustMap: false
-    readonly property bool polkitActive: Boolean(root.services?.polkit?.active)
-    readonly property bool sessionLocked: Boolean(root.services?.session?.locked)
-    readonly property bool shouldShow: root.committed && !root.sessionLocked && (root.polkitActive || root.busOpen)
-
-    function pickDialogScreen(): string {
-        const screens = Quickshell.screens;
-        if (!screens || screens.length === 0)
-            return "";
-        const focused = String(root.services?.wm?.focusedMonitor ?? "");
-        if (focused !== "") {
-            for (let i = 0; i < screens.length; i++) {
-                if (screens[i].name === focused)
-                    return focused;
-            }
-        }
-        return root.services?.displays?.main || screens[0].name;
-    }
-
-    function ensureValidDialogScreen(): void {
-        if (!root.shouldShow)
-            return;
-        const screens = Quickshell.screens;
-        if (!screens || screens.length === 0) {
-            root.lockedScreenName = "";
-            return;
-        }
-        for (let i = 0; i < screens.length; i++) {
-            if (screens[i].name === root.lockedScreenName)
-                return;
-        }
-        root.lockedScreenName = root.pickDialogScreen();
-    }
-
-    function dismiss(): void {
-        if (root.services?.polkit && typeof root.services.polkit.cancel === "function")
-            root.services.polkit.cancel();
-        if (root.busOpen) {
-            root.busOpen = false;
-            root.bus.close("polkit", "");
-        }
-    }
-
-    Component.onCompleted: {
+    function syncTheme(): void {
         Looks.sync(root.tokens, root.services, root.bus);
-        if (root.shouldShow)
-            root.lockedScreenName = root.pickDialogScreen();
-        polkitWindow.active = root.shouldShow;
-    }
-    onTokensChanged: Looks.sync(root.tokens, root.services, root.bus)
-
-    onShouldShowChanged: {
-        if (root.shouldShow)
-            root.lockedScreenName = root.pickDialogScreen();
-        polkitWindow.active = root.shouldShow; // after the screen is chosen
     }
 
-    Connections {
-        target: Quickshell
-
-        function onScreensChanged(): void {
-            root.ensureValidDialogScreen();
-        }
-    }
-
-    onCommittedChanged: {
-        if (!root.committed)
-            root.busOpen = false;
-    }
+    surfaceNamespace: "muda-polkit-windows"
+    leaveTime: Motion.panelOut + 50
+    Component.onCompleted: root.syncTheme()
+    onTokensChanged: root.syncTheme()
 
     Connections {
         target: root.services?.profile ?? null
 
         function onModeChanged(): void {
-            Looks.sync(root.tokens, root.services, root.bus);
+            root.syncTheme();
         }
     }
 
-    Connections {
-        target: root.bus
-
-        function onSlotOpenChanged(slot: string, screenName: string, isOpen: bool): void {
-            if (slot === "polkit")
-                root.busOpen = isOpen;
-        }
-    }
-
-    Connections {
-        target: root.services?.session ?? null
-
-        function onLockedChanged(): void {
-            if (root.services?.session?.locked && root.busOpen) {
-                root.busOpen = false;
-                root.bus.close("polkit", "");
-            }
-        }
-    }
-
-    FullscreenPolkitWindow {
-        id: polkitWindow
-
-        services: root.services
-        focusScreenName: root.lockedScreenName
-        active: false
-
-        contentComponent: Component {
-            WPolkitContent {
-                services: root.services
-                dialogScreenName: root.lockedScreenName
-                onDismissRequested: root.dismiss()
-            }
+    content: Component {
+        WPolkitContent {
+            services: root.services
         }
     }
 }

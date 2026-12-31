@@ -9,25 +9,14 @@ AppButton {
 
     plate: Boolean(root.options?.get("plateSystem"))
 
-    required property var services
-    required property var bus
-    required property string screenName
-    property bool barAtBottom: true
-    property string openSlot: ""
-
     iconName: "system-search"
     separateLightDark: true
 
-    onClicked: {
-        const opening = root.openSlot !== "launcher";
+    tip: root.services.i18n.tr("Search")
+    press: () => {
+        const opening = root.bar.openSlot !== "launcher";
         root.bus.toggle("launcher", root.screenName);
         if (opening)
             root.bus.emit("launcher.focusSearch", root.screenName, null);
-    }
-
-    BarToolTip {
-        barAtBottom: root.barAtBottom
-        text: root.services.i18n.tr("Search")
-        extraVisibleCondition: root.shouldShowTooltip && !root.checked
     }
 }

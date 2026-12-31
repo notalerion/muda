@@ -7,36 +7,17 @@ import Quickshell
 import Quickshell.Wayland
 import "../../../styles/windows"
 
-Scope {
+WPanel {
     id: root
 
-    required property ShellScreen screen
-    required property var tokens
-    required property var services
-    required property var bus
-    property bool committed: false
-
-    readonly property bool surfaceReady: true
-    readonly property bool mustMap: false
-    readonly property string surfaceNamespace: "muda-proto-notifications-windows"
-    readonly property int reportedExclusiveZone: 0
-
-    readonly property string myScreenName: root.screen ? root.screen.name : ""
-    readonly property bool isFocusedScreen: {
-        if (root.services?.displays)
-            return root.services.displays.shows(root.myScreenName);
-        const fm = String(root.services?.wm?.focusedMonitor ?? "");
-        return fm === "" || fm === root.myScreenName;
-    }
-    readonly property bool barAtBottom: root.services?.taskbar?.get("place") === "top" ? false : root.tokens?.barAtBottom !== undefined ? Boolean(root.tokens.barAtBottom) : true
-    readonly property bool force2CharDayOfWeek: Boolean(root.tokens?.force2CharDayOfWeek ?? true)
-
-    property bool centerOpen: false
-    property bool centerActive: false
-    property bool warmed: false
     // Folded stays folded the next time, as in Windows
     property bool calendarCollapsed: false
-
+    readonly property bool isFocusedScreen: {
+        if (root.services?.displays)
+            return root.services.displays.shows(root.screenName);
+        const fm = String(root.services?.wm?.focusedMonitor ?? "");
+        return fm === "" || fm === root.screenName;
+    }
     readonly property var rawPopups: root.services?.notifications?.popups ?? []
     readonly property var popupEntries: {
         const list = root.rawPopups;
@@ -63,16 +44,23 @@ Scope {
         return result;
     }
     property bool popupsKept: false
-    readonly property bool popupsVisible: root.committed && root.isFocusedScreen && !root.centerOpen
+    readonly property bool popupsVisible: root.committed && root.isFocusedScreen && !root.open
         && !(root.services?.session?.locked ?? false)
         && !(root.services?.notifications?.muted ?? false)
         && root.popupsKept
 
-    readonly property bool visible: root.committed && (root.centerActive || root.popupsVisible)
-    readonly property bool backingWindowVisible: Boolean((centerLoader.item as CenterWindow)?.backingWindowVisible || (popupLoader.item as PopupWindow)?.backingWindowVisible)
+    slot: "notifications"
+    edges: ["top", "bottom", "right"]
 
-    function syncTheme(): void {
-        Looks.sync(root.tokens, root.services, root.bus);
+    view: NotificationCenterContent {
+        services: root.services
+        bus: root.bus
+        screenName: root.screenName
+        barAtBottom: root.barAtBottom
+        force2CharDayOfWeek: root.tokens?.force2CharDayOfWeek !== false
+        collapsed: root.calendarCollapsed
+        showClock: Boolean(root.tokens?.showClock)
+        onToggleCollapsed: root.calendarCollapsed = !root.calendarCollapsed
     }
 
     function keepPopups(): void {
@@ -93,162 +81,11 @@ Scope {
         onTriggered: root.popupsKept = false
     }
 
-    Component.onCompleted: {
-        syncTheme();
-        root.keepPopups();
-        if (root.bus && root.bus.isOpen("notifications", root.myScreenName)) {
-            root.centerOpen = true;
-            root.centerActive = true;
-            root.warmed = true;
-        }
-    }
-    onTokensChanged: syncTheme()
-
-    onCommittedChanged: {
-        if (!root.committed) {
-            root.centerOpen = false;
-            root.centerActive = false;
-        }
-    }
-
-    PanelLife {
-        bus: root.bus
-        slot: "notifications"
-        screenName: root.screen ? root.screen.name : ""
-        committed: root.committed
-        built: root.warmed
-        showing: root.centerActive
-        content: centerLoader.item
-        onBuild: root.warmed = true
-        onRelease: root.warmed = false
-    }
-
-    Connections {
-        target: root.services?.profile ?? null
-
-        function onModeChanged(): void {
-            root.syncTheme();
-        }
-    }
-
-    Connections {
-        target: root.bus
-
-        function onSlotOpenChanged(slot: string, screenName: string, isOpen: bool): void {
-            if (slot !== "notifications")
-                return;
-            if (screenName !== "" && screenName !== root.myScreenName)
-                return;
-            root.centerOpen = isOpen;
-            if (isOpen) {
-                if (!root.warmed || centerLoader.status !== Loader.Ready) {
-                    centerLoader.asynchronous = false;
-                    root.warmed = true;
-                }
-                root.centerActive = true;
-                const win = centerLoader.item as CenterWindow;
-                if (win)
-                    win.requestOpen();
-            } else if (centerLoader.item) {
-                const win = centerLoader.item as CenterWindow;
-                if (win)
-                    win.requestClose();
-                else
-                    root.centerActive = false;
-            } else {
-                root.centerActive = false;
-            }
-        }
-    }
-
-    Backdrop {
-        readonly property CenterWindow card: centerLoader.item as CenterWindow
-
-        screen: root.screen
-        bus: root.bus
-        slot: "notifications"
-        open: root.committed && root.centerOpen && root.centerActive
-        panel: Qt.rect(area.width - (card?.width ?? 0), 0, card?.width ?? 0, area.height)
-        onPressed: root.bus.close("notifications", root.myScreenName)
-    }
+    Component.onCompleted: root.keepPopups()
 
     Loader {
-        id: centerLoader
-
-        asynchronous: !root.centerActive
-        active: root.committed && (root.warmed || root.centerActive)
-        sourceComponent: CenterWindow {}
-    }
-
-    Loader {
-        id: popupLoader
-
         active: root.popupsVisible
         sourceComponent: PopupWindow {}
-    }
-
-    // qmllint disable uncreatable-type
-    component CenterWindow: PanelWindow {
-        // qmllint enable uncreatable-type
-        id: centerWin
-
-        function requestOpen(): void {
-            centerContent.open();
-        }
-
-        function requestClose(): void {
-            centerContent.close();
-        }
-
-        screen: root.screen
-        visible: root.committed && root.centerActive
-        color: "transparent"
-        exclusiveZone: 0
-        implicitWidth: Math.max(1, Math.ceil(centerContent.implicitWidth) + 8)
-
-        WlrLayershell.namespace: "muda-proto-notifications-windows"
-        WlrLayershell.layer: WlrLayer.Overlay
-        WlrLayershell.exclusionMode: ExclusionMode.Normal
-        WlrLayershell.keyboardFocus: centerWin.visible ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
-
-        anchors {
-            top: true
-            bottom: true
-            right: true
-        }
-
-        Item {
-            anchors.fill: parent
-            focus: centerWin.visible
-            Keys.onEscapePressed: root.bus.close("notifications", root.myScreenName)
-
-            NotificationCenterContent {
-                id: centerContent
-
-                anchors {
-                    top: parent.top
-                    bottom: parent.bottom
-                    right: parent.right
-                }
-                visible: centerWin.visible
-                services: root.services
-                bus: root.bus
-                screenName: root.myScreenName
-                barAtBottom: root.barAtBottom
-                force2CharDayOfWeek: root.force2CharDayOfWeek
-                collapsed: root.calendarCollapsed
-                showClock: Boolean(root.tokens?.showClock)
-                startOpen: root.centerActive
-                onToggleCollapsed: root.calendarCollapsed = !root.calendarCollapsed
-
-                onClosed: {
-                    root.centerOpen = false;
-                    root.centerActive = false;
-                    if (root.bus && root.bus.isOpen("notifications", root.myScreenName))
-                        root.bus.close("notifications", root.myScreenName);
-                }
-            }
-        }
     }
 
     // qmllint disable uncreatable-type
@@ -330,7 +167,7 @@ Scope {
                 notification: popupNotif.modelData
                 services: root.services
                 bus: root.bus
-                screenName: root.myScreenName
+                screenName: root.screenName
                 width: ListView.view ? (ListView.view.width - ListView.view.leftMargin - ListView.view.rightMargin) : 364
             }
         }

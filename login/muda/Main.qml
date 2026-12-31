@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // Which sign-in is shown: after the start of the computer the plain one, after signing out that of the style that was on.
-// The session leaves its look as the name of a folder in /run/muda-login (shell/profiles/LockHost.qml): UID.LOOK, the
-// newest counts. Only names are read, nothing of a user is opened. Whatever is not in the list is the plain one.
+// The session leaves its look as the name of a folder in /run/muda-login (shell/profiles/SignInLook.qml): UID.LOOK, the
+// newest counts. Only names are read there. Its wallpaper comes from /run/muda-sign-in, where login/common/pictures.py puts
+// what it has checked. Whatever is not in the list is the plain one.
 // New: looked at the themes of SDDM, none of them chooses.
 import QtQuick
 import Qt.labs.folderlistmodel
@@ -20,13 +21,16 @@ Rectangle {
     function decide(): void {
         if (page.source.toString() !== "")
             return;
-        const newest = left.status === FolderListModel.Ready && left.count > 0 ? String(left.get(0, "fileName")) : "";
-        const look = newest.match(/^[0-9]+\.([a-z]+)$/)?.[1] ?? "";
-        page.source = root.looks.includes(look) ? Qt.resolvedUrl(`${look}/Main.qml`) : root.plain;
+        const newest = words.status === FolderListModel.Ready && words.count > 0 ? String(words.get(0, "fileName")) : "";
+        const [, account, look] = newest.match(/^([0-9]+)\.([a-z]+)$/) ?? [];
+        if (root.looks.includes(look))
+            page.setSource(Qt.resolvedUrl(`${look}/Main.qml`), { sessionPicture: `file:///run/muda-sign-in/${account}.jpg` });
+        else
+            page.source = root.plain;
     }
 
     FolderListModel {
-        id: left
+        id: words
 
         folder: "file:///run/muda-login"
         showFiles: false

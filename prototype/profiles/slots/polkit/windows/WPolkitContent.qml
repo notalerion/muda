@@ -5,73 +5,19 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import Quickshell
+import qs.pieces as Pieces
 import "../../../styles/windows"
 
-Rectangle {
+Pieces.PasswordContent {
     id: contentRoot
 
-    required property var services
-    property string dialogScreenName: ""
-    signal dismissRequested()
-
-    // The last question while the window fades out
-    readonly property var ask: contentRoot.services?.polkit?.active ? contentRoot.services.polkit : contentRoot.services?.polkit?.asked ?? contentRoot.services?.polkit ?? null
-    readonly property bool responseVisible: Boolean(contentRoot.services?.polkit?.responseVisible)
-    readonly property string iconName: String(contentRoot.ask?.iconName ?? "")
-    readonly property string rawMessage: String(contentRoot.ask?.message ?? "").trim()
-    readonly property string rawPrompt: String(contentRoot.ask?.prompt ?? "").trim()
-    readonly property string errorText: String(contentRoot.services?.polkit?.error ?? "").trim()
-    readonly property string myScreenName: String((QsWindow.window as QsWindow)?.screen?.name ?? "")
-    readonly property bool showDialogHere: contentRoot.dialogScreenName === "" || contentRoot.myScreenName === "" || contentRoot.myScreenName === contentRoot.dialogScreenName
-    readonly property bool canSubmit: contentRoot.rawPrompt === "" || inputField.text.length > 0
     readonly property color errorColor: Looks.dark ? "#FF99A4" : "#C42B1C"
-
-    // Set by the window, once it is on the screen
-    property bool shown: false
-    property bool detailsShown: false
     readonly property string actionId: String(contentRoot.ask?.actionId ?? "")
     readonly property string identity: String(contentRoot.ask?.identity ?? "")
     readonly property string programPath: String(contentRoot.ask?.programPath ?? "")
     readonly property string programName: String(contentRoot.ask?.programName ?? "")
-    // Only for our own programs, checked by the service: what is wanted, in words
-    readonly property string says: String(contentRoot.ask?.says ?? "")
-    readonly property string command: String(contentRoot.ask?.command ?? "")
 
-    onRawMessageChanged: contentRoot.detailsShown = false
-
-    onErrorTextChanged: {
-        if (contentRoot.errorText !== "") {
-            inputField.text = "";
-            if (contentRoot.showDialogHere)
-                inputField.forceActiveFocus();
-        }
-    }
-
-    onShowDialogHereChanged: {
-        if (contentRoot.showDialogHere)
-            inputField.forceActiveFocus();
-    }
-
-    function tr(text: string): string {
-        return contentRoot.services?.i18n ? contentRoot.services.i18n.tr(text) : text;
-    }
-
-    function submitResponse(): void {
-        if (!contentRoot.canSubmit)
-            return;
-        const pw = inputField.text;
-        inputField.text = "";
-        if (contentRoot.services?.polkit && typeof contentRoot.services.polkit.submit === "function")
-            contentRoot.services.polkit.submit(pw);
-        if (!Boolean(contentRoot.services?.polkit?.active))
-            contentRoot.dismissRequested();
-    }
-
-    color: "transparent"
-    focus: contentRoot.showDialogHere
-
-    Keys.onEscapePressed: contentRoot.dismissRequested()
+    field: inputField
 
     Rectangle {
         id: scrim
@@ -90,10 +36,7 @@ Rectangle {
             id: dialog
 
             readonly property int dialogWidth: Math.min(456, Math.max(280, scrim.width - 32))
-            property real dragOffsetX: 0
-            property real dragOffsetY: 0
 
-            visible: contentRoot.showDialogHere
             opacity: contentRoot.shown ? 1 : 0
             scale: contentRoot.shown ? 1 : 0.92
 
@@ -111,30 +54,13 @@ Rectangle {
             }
             radius: Looks.radius.large
             borderColor: Looks.dark ? "#26FFFFFF" : "#1F000000"
-            x: Math.max(8, Math.min(scrim.width - dialog.width - 8, Math.round((scrim.width - dialog.width) / 2 + dialog.dragOffsetX)))
-            y: Math.max(8, Math.min(scrim.height - dialog.height - 8, Math.round((scrim.height - dialog.height) / 2 + dialog.dragOffsetY)))
+            x: Math.max(8, Math.min(scrim.width - dialog.width - 8, Math.round((scrim.width - dialog.width) / 2 + dragHandler.persistentTranslation.x)))
+            y: Math.max(8, Math.min(scrim.height - dialog.height - 8, Math.round((scrim.height - dialog.height) / 2 + dragHandler.persistentTranslation.y)))
 
             DragHandler {
                 id: dragHandler
 
-                property real startOffsetX: 0
-                property real startOffsetY: 0
-
                 target: null
-                onActiveChanged: {
-                    if (dragHandler.active) {
-                        dragHandler.startOffsetX = dialog.dragOffsetX;
-                        dragHandler.startOffsetY = dialog.dragOffsetY;
-                    }
-                }
-                xAxis.onActiveValueChanged: {
-                    if (dragHandler.active)
-                        dialog.dragOffsetX = Math.round(dragHandler.startOffsetX + dragHandler.xAxis.activeValue);
-                }
-                yAxis.onActiveValueChanged: {
-                    if (dragHandler.active)
-                        dialog.dragOffsetY = Math.round(dragHandler.startOffsetY + dragHandler.yAxis.activeValue);
-                }
             }
 
             contentItem: WPanelPageColumn {
@@ -162,7 +88,7 @@ Rectangle {
                         width: 46
                         height: 32
                         hoverEnabled: true
-                        onClicked: contentRoot.dismissRequested()
+                        onClicked: contentRoot.cancel()
 
                         background: Rectangle {
                             color: captionCloseBtn.down
@@ -276,7 +202,7 @@ Rectangle {
                                 font.pixelSize: 18
                                 font.weight: Looks.font.weight.regular
                                 color: Looks.colors.fg
-                                text: (contentRoot.says !== "" ? String(contentRoot.ask?.ours?.name ?? "") : "") || contentRoot.programName || contentRoot.programPath || contentRoot.tr("Authentication Required")
+                                text: contentRoot.ownName || contentRoot.programName || contentRoot.programPath || contentRoot.tr("Authentication Required")
                             }
                         }
 
@@ -290,9 +216,7 @@ Rectangle {
                             lineHeightMode: Text.FixedHeight
                             color: Looks.colors.fg
                             textFormat: Text.PlainText
-                            text: contentRoot.says !== "" ? contentRoot.says : contentRoot.rawMessage !== ""
-                                ? contentRoot.rawMessage
-                                : contentRoot.tr("Administrator privileges are required to perform this action.")
+                            text: contentRoot.wish
                         }
 
                         WText {
@@ -388,16 +312,16 @@ Rectangle {
                                     Layout.fillWidth: true
                                     Layout.fillHeight: true
                                     verticalAlignment: TextInput.AlignVCenter
-                                    focus: contentRoot.showDialogHere
+                                    focus: true
                                     font.pixelSize: 14
                                     font.weight: Looks.font.weight.regular
                                     color: Looks.colors.fg
                                     echoMode: (contentRoot.responseVisible || revealBtn.down) ? TextInput.Normal : TextInput.Password
                                     inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText
-                                    onAccepted: contentRoot.submitResponse()
+                                    onAccepted: contentRoot.submit()
                                     KeyNavigation.tab: yesButton.enabled ? yesButton : noButton
 
-                                    Keys.onEscapePressed: contentRoot.dismissRequested()
+                                    Keys.onEscapePressed: contentRoot.cancel()
 
                                     WText {
                                         anchors {
@@ -414,21 +338,6 @@ Rectangle {
                                         anchors.fill: parent
                                         acceptedButtons: Qt.NoButton
                                         cursorShape: Qt.IBeamCursor
-                                    }
-
-                                    Component.onCompleted: {
-                                        if (contentRoot.showDialogHere)
-                                            inputField.forceActiveFocus();
-                                    }
-
-                                    Connections {
-                                        target: contentRoot.services?.polkit ?? null
-
-                                        function onActiveChanged(): void {
-                                            inputField.text = "";
-                                            if (contentRoot.services?.polkit?.active && contentRoot.showDialogHere)
-                                                inputField.forceActiveFocus();
-                                        }
                                     }
                                 }
 
@@ -513,7 +422,7 @@ Rectangle {
                             enabled: contentRoot.canSubmit
                             accentStyle: false
                             KeyNavigation.tab: noButton
-                            onClicked: contentRoot.submitResponse()
+                            onClicked: contentRoot.submit()
                         }
 
                         DialogActionButton {
@@ -523,7 +432,7 @@ Rectangle {
                             labelText: contentRoot.tr("No")
                             accentStyle: true
                             KeyNavigation.tab: inputField
-                            onClicked: contentRoot.dismissRequested()
+                            onClicked: contentRoot.cancel()
                         }
                     }
                 }
@@ -542,7 +451,7 @@ Rectangle {
 
         Keys.onReturnPressed: actBtn.clicked()
         Keys.onEnterPressed: actBtn.clicked()
-        Keys.onEscapePressed: contentRoot.dismissRequested()
+        Keys.onEscapePressed: contentRoot.cancel()
 
         background: Rectangle {
             radius: Looks.radius.medium

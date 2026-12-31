@@ -4,55 +4,13 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Effects
 import QtQuick.Layouts
-import Quickshell.Wayland
+import qs.pieces as Pieces
 import "../../../styles/windows"
 
-Item {
+Pieces.SwitcherCard {
     id: card
 
-    required property var services
-    required property var toplevel
-    property bool panelVisible: true
-    property bool selected: false
-    property bool pointerEnabled: true
-    property int cardWidth: 248
-    property int cardHeight: 186
-    property int headerHeight: 32
-
-    readonly property bool hovered: card.pointerEnabled && hoverHandler.hovered
-    readonly property string address: String(card.toplevel?.address ?? "")
-    readonly property string title: String(card.toplevel?.title ?? "")
-    readonly property string appId: String(card.toplevel?.appId ?? "")
-    readonly property string displayTitle: {
-        const _rev = card.services?.apps?.identityRevision ?? 0;
-        const apps = card.services?.apps;
-        if (apps && typeof apps.formatTitle === "function" && card.appId !== "") {
-            const formatted = String(apps.formatTitle(card.appId, card.title) ?? "");
-            if (formatted !== "")
-                return formatted;
-        }
-        void _rev;
-        const mappedName = String(card.toplevel?.displayName ?? "");
-        if (mappedName !== "" && (card.title === "" || card.title.toLowerCase() === card.appId.toLowerCase()))
-            return mappedName;
-        return card.title || mappedName || card.appId || card.services.i18n.tr("Window");
-    }
-    readonly property bool isMinimized: Boolean(card.toplevel?.isMinimized)
-    readonly property var waylandToplevel: card.toplevel?.wayland ?? null
-    readonly property real winWidth: Number(card.toplevel?.width) > 0 ? Number(card.toplevel.width) : 240
-    readonly property real winHeight: Number(card.toplevel?.height) > 0 ? Number(card.toplevel.height) : 150
-
-    signal activateRequested()
-    signal closeWindowRequested()
-
-    implicitWidth: card.cardWidth
-    implicitHeight: card.cardHeight
-    width: card.cardWidth
-    height: card.cardHeight
-
-    HoverHandler {
-        id: hoverHandler
-    }
+    readonly property string displayTitle: Looks.titleOf(card.toplevel)
 
     Rectangle {
         id: cardBg
@@ -77,20 +35,6 @@ Item {
                 duration: 80
                 easing.type: Easing.BezierSpline
                 easing.bezierCurve: Looks.transition.easing.bezierCurve.easeIn
-            }
-        }
-    }
-
-    MouseArea {
-        z: 0
-        anchors.fill: parent
-        acceptedButtons: Qt.LeftButton | Qt.MiddleButton
-        onClicked: event => {
-            if (event.button === Qt.LeftButton) {
-                card.activateRequested();
-            } else if (event.button === Qt.MiddleButton) {
-                card.closeWindowRequested();
-                event.accepted = true;
             }
         }
     }
@@ -153,7 +97,7 @@ Item {
                 implicitWidth: 26
                 implicitHeight: 26
                 radius: Looks.radius.medium
-                onClicked: card.closeWindowRequested()
+                onClicked: card.closeWindow()
             }
         }
 
@@ -176,7 +120,7 @@ Item {
             Rectangle {
                 id: previewViewport
 
-                readonly property bool hasPreview: Boolean((livePreview.item as ScreencopyView)?.hasContent)
+                readonly property bool hasPreview: livePreview.hasContent
 
                 anchors.fill: parent
                 color: Looks.colors.bg0Base
@@ -190,31 +134,22 @@ Item {
                     maskSpreadAtMin: 1
                 }
 
-                readonly property real fitScale: Math.min(
-                    Math.max(1, previewViewport.width) / Math.max(1, card.winWidth),
-                    Math.max(1, previewViewport.height) / Math.max(1, card.winHeight)
-                )
-                readonly property int fittedWidth: Math.max(1, Math.round(card.winWidth * previewViewport.fitScale))
-                readonly property int fittedHeight: Math.max(1, Math.round(card.winHeight * previewViewport.fitScale))
+                readonly property size fitted: card.fitted(Qt.size(previewViewport.width, previewViewport.height))
 
-                Loader {
+                Pieces.WindowPicture {
                     id: livePreview
 
                     anchors.centerIn: parent
-                    width: previewViewport.fittedWidth
-                    height: previewViewport.fittedHeight
-                    active: card.panelVisible && card.visible && card.waylandToplevel !== null
-
-                    sourceComponent: ScreencopyView {
-                        captureSource: card.waylandToplevel
-                        live: Boolean(card.services?.wm?.liveWindows) && card.panelVisible && card.visible
-                        constraintSize: Qt.size(previewViewport.fittedWidth, previewViewport.fittedHeight)
-                    }
+                    width: previewViewport.fitted.width
+                    height: previewViewport.fitted.height
+                    window: card.toplevel
+                    shown: card.panelVisible
+                    live: Boolean(card.services?.wm?.liveWindows)
                 }
 
                 Item {
                     anchors.fill: parent
-                    visible: !Boolean((livePreview.item as ScreencopyView)?.hasContent)
+                    visible: !livePreview.hasContent
 
                     Column {
                         anchors.centerIn: parent

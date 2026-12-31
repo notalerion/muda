@@ -147,6 +147,28 @@
       "icon": "kdeconnect",
       "desktopIds": ["muda-phone"],
       "wmClasses": ["muda-phone"]
+    },
+    "feedback": {
+      "name": "",
+      "icon": "preferences-desktop-feedback",
+      "desktopIds": ["muda-feedback"],
+      "wmClasses": ["muda-feedback"]
+    },
+    "shared-mouse": {
+      "name": "",
+      "icon": "input-mouse",
+      "desktopIds": ["de.feschber.LanMouse"],
+      "wmClasses": ["de.feschber.LanMouse"]
+    }
+  },
+  "pictures": {
+    "sets": ["Win11", "Win11-dark"],
+    "names": {
+      "utilities-system-monitor": "task-manager.svg",
+      "kdeconnect": "phone-link.svg",
+      "preferences-system-services": "preferences/32/yast-sysconfig.svg",
+      "partitionmanager": "apps/scalable/drive-removable-media.svg",
+      "system-software-install": "preferences/32/cs-software-properties.svg"
     }
   }
 }

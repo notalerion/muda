@@ -10,12 +10,6 @@ import "../menu.js" as Menu
 BarButton {
     id: root
 
-    required property var services
-    required property var bus
-    required property string screenName
-    property bool barAtBottom: true
-    property string openSlot: ""
-
     readonly property bool isDnd: Boolean(root.services.notifications.dnd)
     readonly property int unreadCount: Number(root.services.notifications.count ?? 0)
 
@@ -41,10 +35,9 @@ BarButton {
 
     leftPadding: 8
     rightPadding: 8
-    checked: root.openSlot === "notifications"
-
-    onHoveredChanged: root.bus.emit("slot.soon", root.screenName, { slot: "notifications", soon: root.hovered })
-    onClicked: root.bus.toggle("notifications", root.screenName)
+    slot: "notifications"
+    rows: Menu.items("clock", root.services, root.screenName, null)
+    tip: root.shouldShowTooltip ? root.uiLocale.toString(root.services.clock.date, root.uiLocale.name === "en_US" ? "dddd, MMMM d, yyyy" : "dddd, d MMMM yyyy") : ""
 
     contentItem: Item {
         implicitHeight: contentRow.implicitHeight
@@ -107,21 +100,5 @@ BarButton {
                 color: !filled ? root.fg : root.dark === Looks.dark ? Looks.colors.accentText : root.dark ? Qt.lighter(Looks.accentBase, 1.6) : Qt.darker(Looks.accentBase, 1.3)
             }
         }
-    }
-
-    altAction: () => contextMenu.toggle()
-
-    BarMenu {
-        id: contextMenu
-
-        anchorItem: root
-        barAtBottom: root.barAtBottom
-        model: Menu.items("clock", root.services, root.screenName, null)
-    }
-
-    BarToolTip {
-        barAtBottom: root.barAtBottom
-        extraVisibleCondition: root.shouldShowTooltip && !root.checked && !contextMenu.active
-        text: root.shouldShowTooltip ? Qt.locale(root.services.i18n.locale).toString(root.services.clock.date, root.uiLocale.name === "en_US" ? "dddd, MMMM d, yyyy" : "dddd, d MMMM yyyy") : ""
     }
 }

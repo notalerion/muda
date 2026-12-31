@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// From: upstream/glyph-rice/config/quickshell/glyph/clip/Clip.qml (`Entry`): the chosen one is white; live ScreencopyView,
+// From: upstream/glyph-rice/config/quickshell/glyph/clip/Clip.qml (`Entry`): the chosen one is white; live picture,
 // drag feedback, and right-click Nothing context menu.
 pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import Quickshell.Wayland
+import qs.pieces
 import "../../../styles/nothing"
 import "../../../styles/nothing/glyph"
 
@@ -32,7 +32,6 @@ Item {
     readonly property bool isMinimized: Boolean(winCard.toplevel?.isMinimized)
     readonly property bool isFloating: Boolean(winCard.toplevel?.floating)
     readonly property bool isPinned: Boolean(winCard.toplevel?.pinned)
-    readonly property var waylandToplevel: winCard.toplevel?.wayland ?? null
 
     function tr(text: string): string {
         return winCard.services?.i18n ? winCard.services.i18n.tr(text) : text;
@@ -201,22 +200,18 @@ Item {
                     color: winCard.theme.bg
                 }
 
-                Loader {
+                WindowPicture {
                     id: livePreview
 
                     anchors.fill: parent
-                    active: winCard.panelVisible && winCard.visible && winCard.waylandToplevel !== null
-
-                    sourceComponent: ScreencopyView {
-                        captureSource: winCard.waylandToplevel
-                        live: Boolean(winCard.services?.wm?.liveWindows) && winCard.panelVisible && winCard.visible
-                        constraintSize: Qt.size(Math.max(1, Math.round(previewArea.width)), Math.max(1, Math.round(previewArea.height)))
-                    }
+                    window: winCard.toplevel
+                    shown: winCard.panelVisible
+                    live: Boolean(winCard.services?.wm?.liveWindows)
                 }
 
                 Item {
                     anchors.fill: parent
-                    visible: !Boolean((livePreview.item as ScreencopyView)?.hasContent)
+                    visible: !livePreview.hasContent
 
                     Column {
                         anchors.centerIn: parent

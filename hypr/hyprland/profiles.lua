@@ -4,7 +4,7 @@
 -- Applies hypr/profiles/<name>.lua (gaps, borders, decoration, animations,
 -- rules, keybinds, optional title bars) live and restores base settings on switch.
 
-local json       = require("utils.json")
+local files      = require("utils.files")
 local animations = require("hyprland.animations")
 local decoration = require("hyprland.decoration")
 local keymap     = require("hyprland.keymap")
@@ -95,15 +95,6 @@ local function is_safe_name(name)
     return type(name) == "string" and name:match("^[a-zA-Z0-9_%-]+$") ~= nil
 end
 
-local function file_exists(path)
-    local f = io.open(path, "r")
-    if not f then
-        return false
-    end
-    f:close()
-    return true
-end
-
 local function profiles_dir()
     if type(_G.MUDA_HYPR_PROFILES_DIR) == "string" and _G.MUDA_HYPR_PROFILES_DIR ~= "" then
         return _G.MUDA_HYPR_PROFILES_DIR
@@ -118,24 +109,7 @@ local function profiles_dir()
 end
 
 local function state_file_path()
-    local override = os.getenv("MUDA_HYPR_PROFILE_STATE")
-    if override and override ~= "" then
-        return override
-    end
-    if type(_G.MUDA_HYPR_PROFILE_STATE) == "string" and _G.MUDA_HYPR_PROFILE_STATE ~= "" then
-        return _G.MUDA_HYPR_PROFILE_STATE
-    end
-
-    local runtime_dir = os.getenv("XDG_RUNTIME_DIR")
-    local his         = os.getenv("HYPRLAND_INSTANCE_SIGNATURE")
-    if runtime_dir and runtime_dir ~= "" then
-        if his and his ~= "" then
-            return runtime_dir .. "/hypr/" .. his .. "/muda-profile.json"
-        end
-        return runtime_dir .. "/muda-profile.json"
-    end
-
-    return "/tmp/muda-profile.json"
+    return os.getenv("MUDA_HYPR_PROFILE_STATE") or MUDA_HYPR_PROFILE_STATE or files.session("muda-profile.json")
 end
 
 local function deep_copy(val, seen)
@@ -155,7 +129,6 @@ local function deep_copy(val, seen)
 end
 
 local function save_state()
-    local path = state_file_path()
     local payload = { name = active.name }
     if active.fallback and active.fallback ~= "" then
         payload.fallback = active.fallback
@@ -172,48 +145,11 @@ local function save_state()
         end
     end
 
-    local ok, encoded = pcall(json.encode, payload)
-    if not ok then
-        return false
-    end
-
-    local tmp = path .. ".tmp"
-    local f = io.open(tmp, "w")
-    if f then
-        f:write(encoded)
-        f:close()
-        if os.rename(tmp, path) then
-            return true
-        end
-        os.remove(tmp)
-    end
-
-    f = io.open(path, "w")
-    if not f then
-        return false
-    end
-    f:write(encoded)
-    f:close()
-    return true
+    files.write(state_file_path(), payload)
 end
 
 local function read_saved_state()
-    local path = state_file_path()
-    local f = io.open(path, "r")
-    if not f then
-        return nil, nil
-    end
-    local content = f:read("*a")
-    f:close()
-    if not content or content == "" then
-        return nil, nil
-    end
-
-    local ok, decoded = pcall(json.decode, content)
-    if not ok or type(decoded) ~= "table" then
-        return nil, nil
-    end
-
+    local decoded = files.read(state_file_path())
     local name = is_safe_name(decoded.name) and decoded.name or nil
     local fallback = is_safe_name(decoded.fallback) and decoded.fallback or nil
     local look = type(decoded.look) == "table" and normalize_look(decoded.look) or nil
@@ -235,10 +171,7 @@ local function collect_config_leaves(tbl, prefix, out)
         if type(v) ~= "table" then
             out[#out + 1] = { key = key, value = v }
         else
-            local existing, err = nil, nil
-            if hl.get_config then
-                existing, err = hl.get_config(key)
-            end
+            local existing, err = hl.get_config(key)
             if (err == nil and existing ~= nil) or is_composite_leaf(v) or next(v) == nil then
                 out[#out + 1] = { key = key, value = v }
             else
@@ -272,7 +205,7 @@ local function apply_tracked_config(cfg)
     local leaves = {}
     collect_config_leaves(cfg, "", leaves)
     for _, item in ipairs(leaves) do
-        if active.saved_config[item.key] == nil and hl.get_config then
+        if active.saved_config[item.key] == nil then
             local cur, err = hl.get_config(item.key)
             if err == nil and cur ~= nil then
                 active.saved_config[item.key] = deep_copy(cur)
@@ -284,14 +217,8 @@ local function apply_tracked_config(cfg)
 end
 
 local function has_plugin(plugin_name)
-    if type(plugin_name) ~= "string" or plugin_name == "" then
-        return false
-    end
-    if not hl.get_loaded_plugins then
-        return false
-    end
-    for _, plugin in ipairs(hl.get_loaded_plugins() or {}) do
-        if plugin and plugin.name == plugin_name then
+    for _, plugin in ipairs(hl.get_loaded_plugins()) do
+        if plugin.name == plugin_name then
             return true
         end
     end
@@ -299,12 +226,7 @@ local function has_plugin(plugin_name)
 end
 
 local function add_tracked_rule(kind, rule_spec, cache_suffix)
-    local creator = kind == "window" and hl.window_rule
-        or kind == "workspace" and hl.workspace_rule
-        or kind == "layer" and hl.layer_rule
-    if not creator then
-        return nil
-    end
+    local creator = hl[kind .. "_rule"]
 
     -- Hyprland has one rule for each selector: the one of the style takes the place of ours (rules.lua)
     local own = kind == "workspace" and (_G._muda_workspace_rules or {})[rule_spec.workspace] or nil
@@ -319,7 +241,7 @@ local function add_tracked_rule(kind, rule_spec, cache_suffix)
     end
 
     local handle = cache_key and rule_cache[kind][cache_key] or nil
-    if handle and handle.set_enabled then
+    if handle then
         handle:set_enabled(true)
     else
         handle = creator(rule_spec)
@@ -335,9 +257,6 @@ local function add_tracked_rule(kind, rule_spec, cache_suffix)
 end
 
 local function add_tracked_bind(key, action, flags, about)
-    if not hl.bind then
-        return nil
-    end
     local kb = keymap.bind(key, action, flags, about)
     active.keybinds[#active.keybinds + 1] = kb
     return kb
@@ -351,11 +270,9 @@ end
 local function shipped_binds_by_id()
     local by_id = {}
     for _, own in ipairs(_G._muda_keybinds or {}) do
-        if own.bind and own.bind.set_enabled then
-            local id = keymap.id(own.key)
-            by_id[id] = by_id[id] or {}
-            table.insert(by_id[id], own.bind)
-        end
+        local id = keymap.id(own.key)
+        by_id[id] = by_id[id] or {}
+        table.insert(by_id[id], own.bind)
     end
     return by_id
 end
@@ -383,20 +300,15 @@ local function drop_binds_until_undo(keys)
 end
 
 local function add_tracked_event(event, cb)
-    if not hl.on then
-        return nil
-    end
     local sub = hl.on(event, cb)
-    if sub then
-        active.subscriptions[#active.subscriptions + 1] = sub
-    end
+    active.subscriptions[#active.subscriptions + 1] = sub
     return sub
 end
 
-local function take_windows_loose(ctx, loose)
+local function take_windows_loose(loose)
     require("hyprland.displays").hold_unless_chosen(false)
-    require("hyprland.floating").enable(ctx)
-    require("hyprland.snap").enable(ctx, loose)
+    require("hyprland.floating").enable()
+    require("hyprland.snap").enable(loose)
 end
 
 local function give_windows_back()
@@ -448,22 +360,12 @@ local function undo_active()
     end
 
     for _, sub in ipairs(active.subscriptions) do
-        if sub and sub.remove then
-            pcall(sub.remove, sub)
-        end
+        pcall(sub.remove, sub)
     end
     active.subscriptions = {}
 
     for _, kb in ipairs(active.keybinds) do
-        if kb then
-            if kb.remove then
-                pcall(kb.remove, kb)
-            elseif kb.unbind then
-                pcall(kb.unbind, kb)
-            elseif kb.set_enabled then
-                pcall(kb.set_enabled, kb, false)
-            end
-        end
+        pcall(kb.remove, kb)
     end
     active.keybinds = {}
 
@@ -473,9 +375,7 @@ local function undo_active()
     active.replaced_binds = {}
 
     for _, handle in ipairs(active.rules) do
-        if handle and handle.set_enabled then
-            pcall(handle.set_enabled, handle, false)
-        end
+        pcall(handle.set_enabled, handle, false)
     end
     active.rules = {}
 
@@ -485,11 +385,7 @@ local function undo_active()
     active.replaced_rules = {}
 
     if active.touched_animations then
-        if animations and animations.restore_base then
-            pcall(animations.restore_base)
-        elseif animations and animations.apply_defaults then
-            pcall(animations.apply_defaults)
-        end
+        pcall(animations.restore_base)
         active.touched_animations = false
     end
 
@@ -528,12 +424,12 @@ end
 local function resolve_profile_file(name, fallback)
     local dir = profiles_dir()
     local direct = dir .. "/" .. name .. ".lua"
-    if file_exists(direct) then
+    if files.exists(direct) then
         return direct
     end
     if fallback and fallback ~= "" and fallback ~= name then
         local fb = dir .. "/" .. fallback .. ".lua"
-        if file_exists(fb) then
+        if files.exists(fb) then
             return fb
         end
     end
@@ -605,7 +501,7 @@ local function apply_spec(resolved_file, spec, look)
     end
 
     if spec.loose_windows then
-        take_windows_loose(active.ctx, spec.loose_windows)
+        take_windows_loose(spec.loose_windows)
     end
     if spec.keys then
         take_keys(spec.keys)

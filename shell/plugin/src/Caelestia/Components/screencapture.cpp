@@ -29,8 +29,9 @@ QFuture<QImage> CaptureSession::capture(const QScreen* screen) {
         return {};
     }
 
-    return screenshot::capture(screen).then(this, [this, screen](QImage image) {
-        m_images.insert(screen, image);
+    const Shot blank{ screen->geometry(), screen->devicePixelRatio(), {} };
+    return screenshot::capture(screen).then(this, [this, name = screen->name(), blank](QImage image) {
+        m_shotByScreenName.insert(name, { blank.geometry, blank.scale, image });
         return image;
     });
 }
@@ -49,14 +50,14 @@ AnnotationDocument* CaptureSession::document() const {
 
 QImage CaptureSession::compose(const QRect& region) const {
     qreal scale = 0.0;
-    for (auto it = m_images.cbegin(); it != m_images.cend(); ++it) {
-        if (!it.key()->geometry().intersects(region))
+    for (const auto& shot : m_shotByScreenName) {
+        if (!shot.geometry.intersects(region))
             continue;
 
-        if (it.value().isNull())
+        if (shot.image.isNull())
             return {};
 
-        scale = std::max(scale, it.key()->devicePixelRatio());
+        scale = std::max(scale, shot.scale);
     }
     if (scale <= 0.0)
         return {};
@@ -65,17 +66,17 @@ QImage CaptureSession::compose(const QRect& region) const {
     result.fill(Qt::transparent);
 
     QPainter painter(&result);
-    for (auto it = m_images.cbegin(); it != m_images.cend(); ++it) {
-        const auto geometry = it.key()->geometry();
+    for (const auto& shot : m_shotByScreenName) {
+        const auto& geometry = shot.geometry;
         const auto part = geometry.intersected(region);
         if (part.isEmpty())
             continue;
 
-        const auto srcScale = static_cast<qreal>(it.value().width()) / geometry.width();
+        const auto srcScale = static_cast<qreal>(shot.image.width()) / geometry.width();
         const QRectF source(
             QRectF(part.translated(-geometry.topLeft())).topLeft() * srcScale, QSizeF(part.size()) * srcScale);
         const QRectF target(QRectF(part.translated(-region.topLeft())).topLeft() * scale, QSizeF(part.size()) * scale);
-        painter.drawImage(target, it.value(), source);
+        painter.drawImage(target, shot.image, source);
     }
 
     painter.scale(scale, scale);

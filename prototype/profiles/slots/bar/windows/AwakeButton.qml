@@ -8,9 +8,6 @@ import "../../../styles/windows"
 BarButton {
     id: root
 
-    required property var services
-    property bool barAtBottom: true
-
     readonly property var power: root.services.power
 
     function tr(text: string): string {
@@ -28,9 +25,21 @@ BarButton {
 
     leftPadding: 6
     rightPadding: 6
-    checked: menu.active
-    onClicked: menu.toggle()
-    altAction: () => menu.toggle()
+    checked: root.menu.active
+    tipAllowed: true
+    press: () => root.menu.toggle()
+    tip: root.power.awakeProgram !== "" && !root.power.awakeByHand ? root.tr("Awake while %1 runs").arg(root.power.awakeProgram) : root.power.awakeUntil > 0 ? root.tr("Awake until %1").arg(new Date(root.power.awakeUntil).toLocaleTimeString(Qt.locale(), Locale.ShortFormat)) : root.tr("Awake until you turn it off")
+    rows: [
+        root.time(30, "30 minutes"),
+        root.time(60, "1 hour"),
+        root.time(120, "2 hours"),
+        root.time(0, "Until I turn it off"),
+        { type: "separator" },
+        { text: root.tr("Keep the screen on"), checkable: true, checked: root.power.awakeScreen, action: () => root.power.setAwake("screen", !root.power.awakeScreen) },
+        { text: root.tr("Power settings"), action: () => root.services.session.openSettings("power") },
+        { type: "separator" },
+        { text: root.tr("Off"), action: () => root.power.keepAwake(-1) }
+    ]
 
     contentItem: Item {
         implicitWidth: row.implicitWidth
@@ -57,29 +66,5 @@ BarButton {
                 color: root.fg
             }
         }
-    }
-
-    BarMenu {
-        id: menu
-
-        anchorItem: root
-        barAtBottom: root.barAtBottom
-        model: [
-            root.time(30, "30 minutes"),
-            root.time(60, "1 hour"),
-            root.time(120, "2 hours"),
-            root.time(0, "Until I turn it off"),
-            { type: "separator" },
-            { text: root.tr("Keep the screen on"), checkable: true, checked: root.power.awakeScreen, action: () => root.power.setAwake("screen", !root.power.awakeScreen) },
-            { text: root.tr("Power settings"), action: () => root.services.session.openSettings("power") },
-            { type: "separator" },
-            { text: root.tr("Off"), action: () => root.power.keepAwake(-1) }
-        ]
-    }
-
-    BarToolTip {
-        barAtBottom: root.barAtBottom
-        extraVisibleCondition: root.shouldShowTooltip && !menu.active
-        text: root.power.awakeProgram !== "" && !root.power.awakeByHand ? root.tr("Awake while %1 runs").arg(root.power.awakeProgram) : root.power.awakeUntil > 0 ? root.tr("Awake until %1").arg(new Date(root.power.awakeUntil).toLocaleTimeString(Qt.locale(), Locale.ShortFormat)) : root.tr("Awake until you turn it off")
     }
 }

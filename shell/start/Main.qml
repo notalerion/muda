@@ -65,6 +65,10 @@ Scope {
         })
     }
 
+    Loader {
+        source: "Fingers.qml"
+    }
+
     // Profile system (inactive when MUDA_PROFILE is unset; shell behaves unchanged without a profile)
     ProfileHost {
         id: profileHost

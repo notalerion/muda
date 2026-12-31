@@ -4,31 +4,13 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import Quickshell
-import Quickshell.Wayland
+import qs.pieces
 import "../../../styles/nothing"
 
-Scope {
+PanelSurface {
     id: root
 
-    property ShellScreen screen: null
-    required property var tokens
-    required property var services
-    required property var bus
-    property bool committed: false
-
-    readonly property bool surfaceReady: true
-    readonly property bool mustMap: false
-    readonly property string surfaceNamespace: "muda-proto-clipboard-nothing"
-    readonly property int reportedExclusiveZone: 0
-    readonly property string screenName: root.screen ? root.screen.name : ""
     readonly property var past: root.services.clipboard
-    readonly property bool visible: Boolean((winLoader.item as PanelWindow)?.visible)
-    readonly property bool backingWindowVisible: Boolean((winLoader.item as PanelWindow)?.backingWindowVisible)
-    readonly property real width: (winLoader.item as PanelWindow)?.width || (root.screen?.width ?? 1920)
-    readonly property real height: (winLoader.item as PanelWindow)?.height || (root.screen?.height ?? 1080)
-
-    property bool open: false
     property var place: null
 
     // Where a card of this size goes: under or beside the button, or in the middle
@@ -42,18 +24,15 @@ Scope {
         return Math.round(Math.max(8, Math.min(root.height - height - 8, y)));
     }
 
-    function dismiss(): void {
-        root.bus.close("clipboard", root.screenName);
-    }
-
     function paste(key: string): void {
         root.dismiss();
         root.past.paste(key);
     }
 
-    function tr(text: string): string {
-        return root.services.i18n.tr(text);
-    }
+    slot: "clipboard"
+    style: "nothing"
+    overBar: true
+    fresh: true
 
     GlyphTheme {
         id: theme
@@ -62,69 +41,27 @@ Scope {
         services: root.services
     }
 
-    Connections {
-        target: root.bus
-
-        function onSlotOpenChanged(slot: string, screenName: string, isOpen: bool): void {
-            if (slot !== "clipboard" || (screenName !== "" && screenName !== root.screenName))
-                return;
-            const place = root.past.takePlace();
-            if (isOpen)
-                root.place = place;
-            if (isOpen && root.services.session?.locked)
-                root.dismiss();
-            else
-                root.open = isOpen;
+    view: PanelView {
+        focus: false
+        firstFocus: null
+        motion: way
+        onOpening: {
+            root.place = root.past.takePlace();
+            content.active = true;
         }
-    }
 
-    Connections {
-        target: root.services.session ?? null
-
-        function onLockedChanged(): void {
-            if (root.services.session.locked && root.open)
-                root.dismiss();
+        AtOnce {
+            id: way
         }
-    }
 
-    Loader {
-        id: winLoader
+        Loader {
+            id: content
 
-        active: root.committed && root.open
-
-        // qmllint disable uncreatable-type
-        sourceComponent: PanelWindow {
-            // qmllint enable uncreatable-type
-            id: win
-
-            screen: root.screen
-            visible: root.committed && root.open
-            color: "transparent"
-
-            WlrLayershell.namespace: root.surfaceNamespace
-            WlrLayershell.layer: WlrLayer.Overlay
-            WlrLayershell.exclusionMode: ExclusionMode.Ignore
-            WlrLayershell.keyboardFocus: root.open ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
-
-            anchors {
-                top: true
-                bottom: true
-                left: true
-                right: true
-            }
-
-            MouseArea {
-                anchors.fill: parent
-                onClicked: root.dismiss()
-            }
-
-            Loader {
-                x: root.cardX(width)
-                y: root.cardY(height)
-                active: win.visible
-                focus: true
-                sourceComponent: root.place?.menu ? menuCard : listCard
-            }
+            x: root.cardX(width)
+            y: root.cardY(height)
+            active: false
+            focus: true
+            sourceComponent: root.place?.menu ? menuCard : listCard
         }
     }
 
@@ -144,7 +81,6 @@ Scope {
             border.color: theme.s3
             focus: true
             Component.onCompleted: menu.forceActiveFocus()
-            Keys.onEscapePressed: root.dismiss()
 
             MouseArea {
                 anchors.fill: parent
@@ -221,9 +157,11 @@ Scope {
             border.color: theme.s3
 
             Component.onCompleted: {
+                root.past.hold(true);
                 root.past.refresh();
                 list.forceActiveFocus();
             }
+            Component.onDestruction: root.past?.hold(false)
 
             // A click on an empty place is not a click beside it
             MouseArea {
@@ -289,7 +227,6 @@ Scope {
                 visible: root.past.enabled && root.past.available && list.count > 0
                 model: root.past.items
 
-                Keys.onEscapePressed: root.dismiss()
                 Keys.onReturnPressed: root.paste(root.past.items[list.currentIndex].key)
                 Keys.onDeletePressed: root.past.remove(root.past.items[list.currentIndex].key)
 

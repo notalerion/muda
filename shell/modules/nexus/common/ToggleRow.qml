@@ -15,8 +15,7 @@ StyledSwitch {
     property alias last: bg.last
     readonly property alias bg: bg
 
-    readonly property url kitUrl: SettingsKit.componentUrl("ToggleRow")
-    readonly property bool useKit: kitUrl.toString() !== "" && kitLoader.status !== Loader.Error
+    readonly property bool useKit: kitLoader.used
 
     Layout.fillWidth: true
 
@@ -60,6 +59,8 @@ StyledSwitch {
     background: ConnectedRect {
         id: bg
 
+        first: (root.parent as GroupRows)?.firstRow === root
+        last: (root.parent as GroupRows)?.lastRow === root
         useKitChrome: root.useKit
 
         StateLayer {
@@ -77,32 +78,11 @@ StyledSwitch {
             around: bg
         }
 
-        Loader {
+        KitLoader {
             id: kitLoader
 
-            anchors.fill: parent
-            active: root.kitUrl.toString() !== ""
-            visible: root.useKit
-            source: root.kitUrl
-            onLoaded: {
-                if (!kitLoader.item)
-                    return;
-                kitLoader.item.control = root;
-            }
-
-            Binding {
-                target: kitLoader.item
-                property: "kit"
-                value: SettingsKit.kit
-                when: kitLoader.item !== null
-            }
-
-            Binding {
-                target: kitLoader.item
-                property: "tokens"
-                value: SettingsKit.tokens
-                when: kitLoader.item !== null
-            }
+            row: root
+            name: "ToggleRow"
 
             Binding {
                 target: kitLoader.item

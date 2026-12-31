@@ -6,6 +6,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import qs.utils
 import "../kit" as Kit
 
 Scope {
@@ -23,15 +24,12 @@ Scope {
     readonly property string home: Quickshell.env("HOME")
     readonly property string folder: Qt.resolvedUrl("..").toString().replace(/^file:\/\//, "").replace(/\/$/, "")
     readonly property string ownFolder: `${Quickshell.env("MUDA_USER_DIR") || (Quickshell.env("XDG_CONFIG_HOME") || root.home + "/.config") + "/muda"}/widgets`
-    readonly property string stateFolder: `${Quickshell.env("XDG_STATE_HOME") || root.home + "/.local/state"}/muda`
 
     // Every widget there is: what widget.json says, and id, folder, icon, user
     property var catalog: []
     property var items: []
     property var data: ({})
-    property bool loaded: false
-    // A file of a newer version or a damaged one that could not be put aside: never written over
-    property bool readOnly: false
+    readonly property alias loaded: kept.settled
     readonly property bool ready: root.loaded && root.catalog.length > 0
 
     property int boards: 0 // open ones
@@ -86,9 +84,13 @@ Scope {
         return out;
     }
 
+    function keep(items: var): void {
+        root.items = items;
+        kept.change({ items });
+    }
+
     function change(key: string, what: var): void {
-        root.items = root.items.map(i => i.key === key ? Object.assign({}, i, what) : i);
-        root.write();
+        root.keep(root.items.map(i => i.key === key ? Object.assign({}, i, what) : i));
     }
 
     function add(id: string, size: string, settings: var): string {
@@ -96,8 +98,7 @@ Scope {
         if (!w)
             return "";
         const key = `${id}-${Date.now().toString(36)}`;
-        root.items = [...root.items, { key, id, size: w.sizes.includes(size) ? size : w.sizes[0], settings: settings ?? {}, board: true, desktop: null }];
-        root.write();
+        root.keep([...root.items, { key, id, size: w.sizes.includes(size) ? size : w.sizes[0], settings: settings ?? {}, board: true, desktop: null }]);
         return key;
     }
 
@@ -110,8 +111,7 @@ Scope {
     }
 
     function forget(key: string): void {
-        root.items = root.items.filter(i => i.key !== key);
-        root.write();
+        root.keep(root.items.filter(i => i.key !== key));
     }
 
     function resize(key: string, size: string): void {
@@ -126,14 +126,16 @@ Scope {
             return;
         const next = [...root.items];
         next.splice(to, 0, next.splice(from, 1)[0]);
-        root.items = next;
-        root.write();
+        root.keep(next);
     }
 
     function set(key: string, name: string, value: var): void {
         const i = root.item(key);
-        if (i)
-            root.change(key, { settings: Object.assign({}, i.settings, { [name]: value }) });
+        if (!i)
+            return;
+        if (root.arranging)
+            root.remember();
+        root.change(key, { settings: Object.assign({}, i.settings, { [name]: value }) });
     }
 
     function pin(key: string, screen: string): void {
@@ -160,9 +162,8 @@ Scope {
     function undo(): void {
         if (root.before.length === 0)
             return;
-        root.items = root.before[root.before.length - 1];
+        root.keep(root.before[root.before.length - 1]);
         root.before = root.before.slice(0, -1);
-        root.write();
     }
 
     // Ready-made desktops: widget, size, x, y, dress, zoom. A place up to 1 is a part of the free room, else pixels; less than
@@ -327,8 +328,7 @@ Scope {
         root.roomsBefore = Object.assign({}, root.roomsBefore, root.rooms);
         if (next.every((i, n) => i === root.items[n]))
             return;
-        root.items = next;
-        root.write();
+        root.keep(next);
     }
 
     function settleAll(screen: string): void {
@@ -350,9 +350,8 @@ Scope {
         if (!w)
             return "";
         const key = `${id}-${Date.now().toString(36)}${root.items.length}`;
-        root.items = [...root.items, { key, id, size: w.sizes.includes(size) ? size : w.sizes[0], settings: at.settings ?? {}, board: false, of: at.of,
-            desktop: { screen, x: at.x, y: at.y, dress: at.dress ?? "card", zoom: at.zoom ?? 1, order: root.above(), room: root.rooms[screen], plan: at.plan } }];
-        root.write();
+        root.keep([...root.items, { key, id, size: w.sizes.includes(size) ? size : w.sizes[0], settings: at.settings ?? {}, board: false, of: at.of,
+            desktop: { screen, x: at.x, y: at.y, dress: at.dress ?? "card", zoom: at.zoom ?? 1, order: root.above(), room: root.rooms[screen], plan: at.plan } }]);
         return key;
     }
 
@@ -381,14 +380,12 @@ Scope {
 
     function bring(items: var): void {
         root.arrange(false);
-        root.items = root.sound(items);
+        root.keep(root.sound(items));
         root.refit();
-        root.write();
     }
 
     function clearDesktop(screen: string): void {
-        root.items = root.items.filter(i => i.board || i.desktop?.screen !== screen).map(i => i.desktop?.screen === screen ? Object.assign({}, i, { desktop: null }) : i);
-        root.write();
+        root.keep(root.items.filter(i => i.board || i.desktop?.screen !== screen).map(i => i.desktop?.screen === screen ? Object.assign({}, i, { desktop: null }) : i));
     }
 
     onLockedChanged: {
@@ -427,12 +424,20 @@ Scope {
 
     function save(id: string, value: var): void {
         root.data = Object.assign({}, root.data, { [id]: value });
-        root.write();
+        kept.change({ data: root.data });
     }
 
     // --- Questions to widgets.py ---
 
+    readonly property int mostKnown: 32
     property var known: ({}) // answers, by question
+
+    function keepAnswer(name: string, said: var): void {
+        delete root.known[name];
+        root.known[name] = { at: Date.now(), said };
+        for (const oldest of Object.keys(root.known).slice(0, -root.mostKnown))
+            delete root.known[oldest];
+    }
 
     // Asks again only when the last good answer is older than `seconds`
     function ask(args: var, seconds: real, done: var): void {
@@ -468,7 +473,7 @@ Scope {
                     said = JSON.parse(answer.text);
                 } catch (e) {}
                 if (said.ok)
-                    root.known[proc.name] = { at: Date.now(), said };
+                    root.keepAnswer(proc.name, said);
                 // Something known stays on the screen when the network is gone
                 if (said.ok || !proc.old)
                     proc.done(said);
@@ -490,67 +495,17 @@ Scope {
 
     readonly property var first: [["weather", "medium"], ["calendar", "medium"], ["performance", "medium"], ["music", "small"], ["alarms", "small"], ["notes", "small"]]
 
-    function start(): void {
-        root.items = root.first.map(([id, size]) => ({ key: `${id}-1`, id, size, settings: {}, board: true, desktop: null }));
-        root.loaded = true;
-    }
+    readonly property var firstItems: root.first.map(([id, size]) => ({ key: `${id}-1`, id, size, settings: {}, board: true, desktop: null }))
 
-    function write(): void {
-        if (root.loaded && !root.readOnly)
-            soon.restart();
-    }
+    Kept {
+        id: kept
 
-    function flush(): void {
-        if (!soon.running)
-            return;
-        soon.stop();
-        file.setText(JSON.stringify({ version: 1, items: root.items, data: root.data }, null, 1));
-    }
-
-    // Typing in a note is many changes
-    Timer {
-        id: soon
-
-        interval: 600
-        onTriggered: file.setText(JSON.stringify({ version: 1, items: root.items, data: root.data }, null, 1))
-    }
-
-    FileView {
-        id: file
-
-        path: `${root.stateFolder}/widgets.json`
-        atomicWrites: true
-        printErrors: false
-        onLoaded: {
-            if (root.loaded)
-                return;
-            let kept = null;
-            try {
-                kept = JSON.parse(text());
-            } catch (e) {}
-            if (!kept || !Array.isArray(kept.items)) {
-                aside.setText(text());
-                console.warn("widgets: widgets.json is damaged; it is kept as widgets.json.damaged");
-                root.start();
-                return;
-            }
-            root.readOnly = Number(kept.version) > 1;
-            root.items = root.sound(kept.items);
-            root.data = kept.data ?? {};
-            root.loaded = true;
+        name: "widgets"
+        standards: ({ items: root.firstItems, data: {} })
+        onRead: values => {
+            root.items = root.sound(values.items);
+            root.data = values.data;
         }
-        onLoadFailed: error => {
-            root.readOnly = error !== FileViewError.FileNotFound;
-            root.start();
-        }
-    }
-
-    FileView {
-        id: aside
-
-        path: `${root.stateFolder}/widgets.json.damaged`
-        preload: false
-        printErrors: false
     }
 
     Component.onCompleted: {
@@ -558,7 +513,6 @@ Scope {
         root.look.zoomed = Qt.binding(() => root.zoomed);
         root.reloadCatalog();
     }
-    Component.onDestruction: root.flush()
 
     // The user's widgets see the kit through a link, which Qt takes for another kit
     Loader {

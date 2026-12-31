@@ -57,6 +57,15 @@ Singleton {
         Quickshell.execDetached(context);
     }
 
+    // Whoever shows a sentence that names this command offers the button that does it
+    function needsRootCopy(text: string): bool {
+        return text.includes("muda root-copy");
+    }
+
+    function rootCopy(): void {
+        root.start([`${Quickshell.env("MUDA_RELEASE") || Quickshell.shellPath("..")}/bin/muda`, "app", "root-copy"], "");
+    }
+
     // The program chosen in Settings; if it is not installed, the first of `others` that is
     function role(name: string, args: var): void {
         root.start([`${Quickshell.shellDir}/assets/run-role.sh`, ...(GlobalConfig.general.apps[name] ?? []), "--", ...(root.others[name] ?? []), "--", ...(args ?? [])], "");

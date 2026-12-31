@@ -55,7 +55,7 @@ for ir in icon_roots:
 if available_icons:
     for r, spec in win_data["roles"].items():
         ic = spec.get("icon", "")
-        if ic:
+        if ic and not ic.startswith("muda-"):  # OWN_ICONS in apply.py
             assert ic in available_icons, f"windows.json role {r!r} icon {ic!r} not found in Win11/breeze"
 
 def run_apply(*args, stdin_text=None, env=None, expect_ok=True):
@@ -252,11 +252,11 @@ with tempfile.TemporaryDirectory(prefix="muda-apps-test-") as td:
     # Apply again with private windows-icons/{icons,sounds} present, then reset -> private assets stay untouched
     priv_icons = data_dir / "muda" / "private" / "windows-icons" / "icons"
     priv_sounds = data_dir / "muda" / "private" / "windows-icons" / "sounds"
-    priv_icons.mkdir(parents=True, exist_ok=True)
+    (priv_icons / "Muda-Windows-Private").mkdir(parents=True, exist_ok=True)
     priv_sounds.mkdir(parents=True, exist_ok=True)
     run_apply("apply", "windows", *common)
     assert cur_link.is_symlink()
-    assert (cur_link / "icons").is_symlink()
+    assert (cur_link / "icons" / "Muda-Windows-Private").is_symlink()
     assert (cur_link / "sounds").is_symlink()
     run_apply("reset", "--data-dir", str(data_dir), "--state-dir", str(state_dir))
     assert not cur_link.exists()

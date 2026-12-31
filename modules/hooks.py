@@ -1,0 +1,238 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# New: from modules/{files,apps,icons,terminal,shell-prompt,fetch}, where each had its own; nothing of the standard library
+# keeps the mode of a file or a block in it
+"""What the hooks of the modules do alike: folders, JSON, whole files, one marked block in a file of the user, the way in.
+
+A hook takes it in with `sys.path.insert(0, str(Path(__file__).resolve().parent.parent))`. For a module of the user, which
+does not lie beside this file, the engine names the folder in PYTHONPATH. The contract is docs/MODULES.md.
+"""
+from __future__ import annotations
+
+import contextlib
+import fcntl
+import json
+import os
+import re
+import shutil
+import stat
+import sys
+import tempfile
+from collections.abc import Callable, Iterable, Iterator
+from dataclasses import dataclass
+from pathlib import Path, PurePosixPath
+from typing import Any
+
+XDG = {"CONFIG": ".config", "DATA": ".local/share", "STATE": ".local/state", "CACHE": ".cache"}
+
+
+def xdg(kind: str) -> Path:
+    return Path(os.environ.get(f"XDG_{kind}_HOME", "").strip() or Path.home() / XDG[kind])
+
+
+def config_dir(asked: dict[str, Any] | None = None) -> Path:
+    return Path((asked or {}).get("configDir") or os.environ.get("MUDA_USER_DIR", "").strip() or xdg("CONFIG") / "muda")
+
+
+def state_dir(asked: dict[str, Any] | None = None) -> Path:
+    return Path((asked or {}).get("stateDir") or os.environ.get("MUDA_STATE_DIR", "").strip() or xdg("STATE") / "muda")
+
+
+def asked_on_stdin() -> dict[str, Any]:
+    raw = "" if sys.stdin.isatty() else sys.stdin.read().strip()
+    try:
+        asked = json.loads(raw or "{}")
+    except ValueError as error:
+        raise ValueError(f"invalid hook JSON on stdin: {error}") from None
+    return asked if isinstance(asked, dict) else {}
+
+
+def settings_of(asked: dict[str, Any]) -> dict[str, Any]:
+    return asked["settings"] if isinstance(asked.get("settings"), dict) else {}
+
+
+def is_safe_name(name: Any) -> bool:
+    return isinstance(name, str) and re.fullmatch(r"[a-zA-Z0-9_-]+", name) is not None
+
+
+def desktop_value(text: Any) -> str:
+    """One line, so that a name can never bring keys of its own into a .desktop file"""
+    return re.sub(r"[\x00-\x1f\x7f]", "", str(text or "")).strip()
+
+
+def data_dirs_with(first: Path) -> str:
+    usual = os.environ.get("XDG_DATA_DIRS", "/usr/local/share:/usr/share").split(":")
+    return ":".join([str(first), *(d for d in usual if d and d != str(first))])
+
+
+def owned(base: Path, *parts: str) -> Path:
+    """Our folder in `base`; never through a link, never in a folder of the system"""
+    if base.resolve() in (Path("/"), Path("/usr"), Path("/etc")):
+        raise ValueError(f"refusing unsafe base directory: {base}")
+    folder = base
+    for part in parts:
+        folder = folder / part
+        if folder.is_symlink():
+            raise ValueError(f"refusing to write through symlink: {folder}")
+    return folder
+
+
+def clamp(value: Any, lowest: float, highest: float, usual: Any) -> Any:
+    if isinstance(value, bool):
+        return usual
+    try:
+        return max(lowest, min(highest, type(usual)(value)))
+    except (TypeError, ValueError, OverflowError):
+        return usual
+
+
+def read_json(path: Path) -> dict[str, Any] | None:
+    try:
+        found = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return found if isinstance(found, dict) else None
+
+
+def read(path: Path) -> str:
+    """A file of the user, byte for byte: `write` gives back line ends and letters that are not UTF-8 as they were"""
+    try:
+        return path.read_bytes().decode("utf-8", "surrogateescape")
+    except FileNotFoundError:
+        return ""
+
+
+def write(path: Path, content: str | bytes, *, executable: bool = False) -> None:
+    """Whole or not at all, with the mode the file had. Takes the place of a link; for the file behind it give path.resolve()"""
+    data = content if isinstance(content, bytes) else content.encode("utf-8", "surrogateescape")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    ours = path.is_file() and not path.is_symlink()
+    had = stat.S_IMODE(path.stat().st_mode) if ours else 0o644
+    mode = had | 0o111 if executable else had
+    if ours and mode == had and path.read_bytes() == data:
+        os.utime(path)
+        return
+    handle, fresh = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
+    try:
+        with os.fdopen(handle, "wb") as out:
+            out.write(data)
+            out.flush()
+            os.fsync(out.fileno())
+        os.chmod(fresh, mode)
+        os.replace(fresh, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(fresh)
+        raise
+
+
+def write_json(path: Path, content: dict[str, Any]) -> None:
+    write(path, json.dumps(content, indent=2, sort_keys=True, ensure_ascii=False) + "\n")
+
+
+def link(target: str, path: Path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fresh = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    fresh.unlink(missing_ok=True)
+    fresh.symlink_to(target)
+    try:
+        fresh.replace(path)
+    except OSError:
+        fresh.unlink()
+        raise
+
+
+@contextlib.contextmanager
+def locked(path: Path) -> Iterator[None]:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "a") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        yield
+
+
+def take_away(folder: Path, names: Iterable[Any]) -> None:
+    """Only the named files, never one outside the folder; then the folders that are empty"""
+    root = folder.resolve()
+    parents = {folder}
+    for name in names:
+        if not isinstance(name, str) or not name or name.startswith("/") or ".." in PurePosixPath(name).parts:
+            continue
+        path = folder / name
+        if not path.parent.resolve().is_relative_to(root):
+            continue
+        with contextlib.suppress(OSError):
+            path.unlink(missing_ok=True)
+        parents.update(folder / above for above in PurePosixPath(name).parents)
+    for parent in sorted(parents, key=lambda p: len(p.parts), reverse=True):
+        with contextlib.suppress(OSError):
+            parent.rmdir()
+
+
+@dataclass(frozen=True)
+class Block:
+    """Three lines in a file of the user: our mark, one line, our mark. `starts` is how that line may begin"""
+
+    module: str
+    starts: tuple[str, ...]
+
+    def text(self, user_file: Path, line: str | None) -> str:
+        """The file with `line` in the block, or without the block, before anything is written: marks that are not as we wrote them are a ValueError"""
+        begin = f"# >>> muda {self.module} module (managed; undo removes this block) >>>"
+        end = f"# <<< muda {self.module} module <<<"
+        block = f"{begin}\n{line}\n{end}\n" if line else ""
+        text = read(user_file)
+        lines = text.splitlines(keepends=True)
+        begins = [i for i, each in enumerate(lines) if each.rstrip("\r\n") == begin]
+        ends = [i for i, each in enumerate(lines) if each.rstrip("\r\n") == end]
+        if not begins and not ends:
+            return text + ("\n" if block and text and not text.endswith("\n") else "") + block
+        if len(begins) != 1 or len(ends) != 1:
+            why = "malformed or duplicated muda managed block markers"
+        elif ends[0] != begins[0] + 2:
+            why = "managed block markers do not enclose a single managed line"
+        elif not lines[begins[0] + 1].startswith(self.starts):
+            why = "unexpected line inside muda managed block"
+        else:
+            return "".join(lines[: begins[0]]) + block + "".join(lines[ends[0] + 1 :])
+        raise ValueError(f"refusing to modify {user_file}: {why}")
+
+    def put(self, user_file: Path, text: str, before: dict[str, Any], copy: Path) -> dict[str, Any]:
+        """Writes `text`, after a copy of a file that was there. Gives what `take` needs, for the state of the module"""
+        existed = bool(before["existedBefore"]) if "existedBefore" in before else user_file.exists() or user_file.is_symlink()
+        kept = str(before.get("backupPath") or "")
+        if existed and not kept and user_file.is_file():
+            copy.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(user_file, copy)
+            kept = str(copy)
+        write(user_file.resolve(), text)
+        return {"existedBefore": existed, "backupPath": kept}
+
+    def take(self, user_file: Path, state: dict[str, Any]) -> None:
+        if user_file.is_file():
+            text = self.text(user_file, None)
+            copy = Path(state.get("backupPath") or "/nonexistent")
+            if text == read(copy) + "\n":
+                text = text[:-1]
+            if not state.get("existedBefore", True) and not user_file.is_symlink() and not text.strip():
+                user_file.unlink()
+            elif text != read(user_file):
+                write(user_file.resolve(), text)
+
+    @staticmethod
+    def forget_copy(state: dict[str, Any]) -> None:
+        if state.get("backupPath"):
+            copy = Path(state["backupPath"])
+            with contextlib.suppress(OSError):
+                copy.unlink(missing_ok=True)
+                copy.parent.rmdir()
+
+
+def run(name: str, **actions: Callable[[dict[str, Any]], None]) -> None:
+    """`hook.py ACTION`, what is asked as JSON on stdin; an error is one line, the engine shows it"""
+    action = actions.get(sys.argv[1]) if len(sys.argv) > 1 else None
+    if action is None:
+        print(f"usage: hook.py {'|'.join(actions)}", file=sys.stderr)
+        raise SystemExit(2)
+    try:
+        action(asked_on_stdin())
+    except (OSError, ValueError, KeyError) as error:
+        raise SystemExit(f"{name}: {error}") from None

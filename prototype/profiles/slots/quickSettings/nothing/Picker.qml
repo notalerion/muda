@@ -18,9 +18,8 @@ Rectangle {
 
     readonly property var net: root.services.network
     readonly property var bt: root.services.bluetooth
-    readonly property bool isWifi: root.shown === "wifi"
+    readonly property bool isWifi: root.shown === "network"
     readonly property bool on: root.isWifi ? root.net.wifiEnabled && root.net.wifiProblem !== "adapter" && root.net.wifiProblem !== "service" : root.bt.available && root.bt.enabled
-    readonly property alias dragging: fl.dragging
 
     signal leaving
     signal done
@@ -56,16 +55,12 @@ Rectangle {
     }
 
     function watch(kind: string): void {
-        const service = of => of === "wifi" ? root.net : root.bt;
         if (kind === root.watched)
             return;
-        if (root.watched !== "")
-            service(root.watched).watch(false);
+        root.services[root.watched]?.watch(false);
         root.watched = kind;
-        if (kind !== "") {
-            service(kind).clearError();
-            service(kind).watch(true);
-        }
+        root.services[kind]?.clearError();
+        root.services[kind]?.watch(true);
     }
 
     function bars(n: var): string {
@@ -107,10 +102,10 @@ Rectangle {
     Component.onDestruction: root.watch("")
     onKindChanged: root.begin()
     function begin(): void {
-        if (root.kind === "wifi" || root.kind === "bt")
+        if (root.kind !== "")
             root.shown = root.kind;
         root.ask = "";
-        root.watch(root.kind === "wifi" || root.kind === "bt" ? root.kind : "");
+        root.watch(root.kind);
         fl.contentY = 0;
     }
 
@@ -130,7 +125,7 @@ Rectangle {
         target: root.net
 
         function onConnectErrorSsidChanged(): void {
-            if (root.kind === "wifi" && root.net.connectErrorKind === "password")
+            if (root.kind === "network" && root.net.connectErrorKind === "password")
                 root.ask = root.net.connectErrorSsid;
         }
     }

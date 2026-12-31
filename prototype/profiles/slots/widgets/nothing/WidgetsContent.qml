@@ -3,57 +3,37 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import qs.pieces
 import "../../../styles/nothing"
 
-Item {
+PanelView {
     id: root
 
     required property var services
     required property GlyphTheme theme
-    required property var bus
     property string screenName: ""
-    property bool startOpen: false
-    property bool isOpen: false
-    property real availableWidth: 1896
-    property real availableHeight: 1000
-    property alias openProgress: motion.progress
+    property bool barAtBottom: false
+    readonly property int away: 12
+    readonly property real availableWidth: root.width - root.away * 2
+    readonly property real availableHeight: root.height - root.away * 2
     readonly property int padding: 20
     readonly property var board: loader.item
 
-    signal closeRequested()
-    signal closed()
-
-    function open(): void {
-        root.isOpen = true;
-        Motion.services = root.services;
-        motion.open();
-    }
-
-    function close(): void {
-        root.isOpen = false;
-        motion.close();
-    }
-
-    implicitWidth: (root.board?.implicitWidth ?? 300) + root.padding * 2
-    implicitHeight: Math.min(root.availableHeight, Math.max(560, (root.board?.implicitHeight ?? 0) + root.padding * 2))
-
-    Component.onCompleted: {
-        if (root.startOpen)
-            root.open();
-    }
+    motion: way
 
     PanelMotion {
-        id: motion
-
-        onClosed: root.closed()
+        id: way
     }
 
     Rectangle {
-        anchors.fill: parent
+        x: root.away
+        y: root.barAtBottom ? root.height - height - root.away : root.away
+        width: (root.board?.implicitWidth ?? 300) + root.padding * 2
+        height: Math.min(root.availableHeight, Math.max(560, (root.board?.implicitHeight ?? 0) + root.padding * 2))
         transform: Translate {
-            x: Math.round((1 - root.openProgress) * -28)
+            x: Math.round((1 - way.progress) * -28)
         }
-        opacity: motion.fade
+        opacity: way.fade
         radius: 28
         color: root.theme.bg
         border.width: 1
@@ -80,7 +60,7 @@ Item {
             onBoardChanged: put()
             Component.onCompleted: put()
             onLoaded: {
-                item.live = Qt.binding(() => root.isOpen);
+                item.live = Qt.binding(() => way.shown);
                 item.screen = Qt.binding(() => root.screenName);
                 item.room = Qt.binding(() => root.availableHeight - root.padding * 2);
                 item.most = Qt.binding(() => root.availableWidth >= 1500 ? 3 : root.availableWidth >= 700 ? 2 : 1);

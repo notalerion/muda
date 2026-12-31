@@ -4,19 +4,15 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
-import Quickshell.Wayland
+import qs.pieces
 import "../../../styles/nothing"
 import "../../../styles/nothing/glyph"
 
-// qmllint disable uncreatable-type
-PanelWindow {
-    // qmllint enable uncreatable-type
+PanelView {
     id: root
 
-    required property var tokens
+    required property ShellScreen screen
     required property var services
-    required property var bus
-    property bool committed: false
     property bool open: false
 
     property int filter: 0
@@ -24,12 +20,7 @@ PanelWindow {
     property string ask: ""
     property int choice: 0
 
-    readonly property bool surfaceReady: true
-    readonly property bool mustMap: false
-    readonly property string surfaceNamespace: WlrLayershell.namespace
-    readonly property int reportedExclusiveZone: 0
-    readonly property string screenNameKey: root.screen?.name ?? ""
-    readonly property real t: motion.progress
+    readonly property real t: way.progress
     readonly property var past: root.services.clipboard
     readonly property bool keeps: root.past.available && root.past.enabled
     readonly property string query: search.text.toLowerCase()
@@ -84,7 +75,7 @@ PanelWindow {
     }
 
     function close(): void {
-        root.bus.close("clipboard", root.screenNameKey);
+        root.closeRequested();
     }
 
     function move(by: int): void {
@@ -110,7 +101,12 @@ PanelWindow {
             root.past.remove(root.cur.key);
     }
 
-    function start(): void {
+    Component.onCompleted: root.past.hold(true)
+    Component.onDestruction: root.past?.hold(false)
+
+    motion: way
+    firstFocus: search.input
+    onOpening: {
         const place = root.past.takePlace();
         search.text = "";
         root.filter = 0;
@@ -118,74 +114,22 @@ PanelWindow {
         root.choice = 0;
         root.ask = place?.menu ? "menu" : "";
         root.past.refresh();
-        search.input.forceActiveFocus();
-    }
-
-    function show(): void {
-        Motion.services = root.services;
-        if (root.open && root.committed)
-            motion.open();
-        else
-            motion.close();
-    }
-
-    onOpenChanged: {
-        if (root.open)
-            root.start();
-        root.show();
-    }
-    onCommittedChanged: root.show()
-    Component.onCompleted: {
-        if (root.open)
-            root.start();
-        root.show();
-    }
-    onVisibleChanged: {
-        if (root.visible)
-            search.input.forceActiveFocus();
     }
     onQueryChanged: root.sel = 0
     onFilterChanged: root.sel = 0
     onViewChanged: root.sel = Math.max(0, Math.min(root.sel, root.view.length - 1))
     onSelChanged: rows.positionViewAtIndex(root.sel, ListView.Contain)
 
-    visible: root.committed && (root.open || motion.running)
-    color: "transparent"
-    anchors { top: true; bottom: true; left: true; right: true }
-    WlrLayershell.namespace: "muda-proto-clipboard-nothing"
-    WlrLayershell.layer: WlrLayer.Overlay
-    WlrLayershell.exclusionMode: ExclusionMode.Ignore
-    WlrLayershell.keyboardFocus: root.open && root.visible ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
-
-    Skin {
-        tokens: root.tokens
-        services: root.services
-    }
-
     PanelMotion {
-        id: motion
+        id: way
 
         enterTime: Math.round(350 * Motion.factor)
-    }
-
-    Connections {
-        target: root.services.session ?? null
-
-        function onLockedChanged(): void {
-            if (root.services.session.locked && root.open)
-                root.close();
-        }
     }
 
     Rectangle {
         anchors.fill: parent
         color: Theme.scrim
-        opacity: motion.fade
-
-        MouseArea {
-            anchors.fill: parent
-            onClicked: root.close()
-        }
+        opacity: way.fade
     }
 
     FocusScope {
@@ -199,7 +143,6 @@ PanelWindow {
         scale: stage.s
         transformOrigin: Item.TopLeft
         focus: true
-        enabled: root.open
 
         Rectangle {
             id: panel
@@ -208,7 +151,7 @@ PanelWindow {
             y: stage.edge + 24 * (1 - root.t)
             width: Math.min(1120, stage.width - 32)
             height: Math.min(stage.height - 2 * stage.edge, 760)
-            opacity: motion.fade
+            opacity: way.fade
             radius: Theme.corner(44)
             color: Theme.surf("panels")
             border { width: 1; color: Theme.rim("panels") }

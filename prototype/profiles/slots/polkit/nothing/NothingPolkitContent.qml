@@ -5,75 +5,18 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
+import qs.pieces
 import "../../../styles/nothing"
 import "../../../styles/nothing/glyph"
 
-Item {
+PasswordContent {
     id: contentRoot
 
-    required property var services
     required property GlyphTheme theme
-    property bool showDialogHere: true
-    property bool shown: true
-
-    signal dismissRequested()
-
-    // The last question while the window fades out
-    readonly property var ask: contentRoot.services?.polkit?.active ? contentRoot.services.polkit : contentRoot.services?.polkit?.asked ?? contentRoot.services?.polkit ?? null
-    readonly property bool responseVisible: Boolean(contentRoot.services?.polkit?.responseVisible)
-    readonly property string iconName: String(contentRoot.ask?.iconName ?? "").trim()
-    readonly property string rawMessage: String(contentRoot.ask?.message ?? "").trim()
-    readonly property string rawPrompt: String(contentRoot.ask?.prompt ?? "").trim()
-    readonly property string errorText: String(contentRoot.services?.polkit?.error ?? "").trim()
-    // Only for our own programs, checked by the service: what is wanted, in words
-    readonly property string says: String(contentRoot.ask?.says ?? "")
-    readonly property string command: String(contentRoot.ask?.command ?? "")
-    property bool detailsShown: false
     readonly property bool hasError: contentRoot.errorText !== ""
-    readonly property bool canSubmit: contentRoot.rawPrompt === "" || inputField.text.length > 0
 
-    function tr(text: string): string {
-        return contentRoot.services?.i18n ? contentRoot.services.i18n.tr(text) : text;
-    }
-
-    function clearAndCancel(): void {
-        inputField.text = "";
-        contentRoot.dismissRequested();
-    }
-
-    function submitResponse(): void {
-        if (!contentRoot.canSubmit)
-            return;
-        const pw = inputField.text;
-        inputField.text = "";
-        if (contentRoot.services?.polkit && typeof contentRoot.services.polkit.submit === "function")
-            contentRoot.services.polkit.submit(pw);
-        if (!Boolean(contentRoot.services?.polkit?.active))
-            contentRoot.dismissRequested();
-    }
-
-    onRawMessageChanged: contentRoot.detailsShown = false
-
-    onErrorTextChanged: {
-        if (contentRoot.errorText !== "") {
-            inputField.text = "";
-            shakeAnim.restart();
-            if (contentRoot.showDialogHere)
-                inputField.forceActiveFocus();
-        }
-    }
-
-    onShowDialogHereChanged: {
-        if (contentRoot.showDialogHere)
-            inputField.forceActiveFocus();
-    }
-
-    Component.onDestruction: {
-        inputField.text = "";
-    }
-
-    focus: contentRoot.showDialogHere
-    Keys.onEscapePressed: contentRoot.clearAndCancel()
+    field: inputField
+    onRefused: shakeAnim.restart()
 
     // Fullscreen monochrome scrim across every monitor
     Rectangle {
@@ -95,11 +38,8 @@ Item {
             id: dialog
 
             readonly property int dialogWidth: Math.min(520, Math.max(280, scrim.width - 32))
-            property real dragOffsetX: 0
-            property real dragOffsetY: 0
             property real shakeOffset: 0
 
-            visible: contentRoot.showDialogHere
             scale: contentRoot.shown ? 1 : 0.94
 
             Behavior on scale {
@@ -118,30 +58,13 @@ Item {
                 width: 1
                 color: contentRoot.hasError ? Theme.red : Theme.rim("panels")
             }
-            x: Math.max(8, Math.min(scrim.width - dialog.width - 8, Math.round((scrim.width - dialog.width) / 2 + dialog.dragOffsetX + dialog.shakeOffset)))
-            y: Math.max(8, Math.min(scrim.height - dialog.height - 8, Math.round((scrim.height - dialog.height) / 2 + dialog.dragOffsetY)))
+            x: Math.max(8, Math.min(scrim.width - dialog.width - 8, Math.round((scrim.width - dialog.width) / 2 + dragHandler.persistentTranslation.x + dialog.shakeOffset)))
+            y: Math.max(8, Math.min(scrim.height - dialog.height - 8, Math.round((scrim.height - dialog.height) / 2 + dragHandler.persistentTranslation.y)))
 
             DragHandler {
                 id: dragHandler
 
-                property real startOffsetX: 0
-                property real startOffsetY: 0
-
                 target: null
-                onActiveChanged: {
-                    if (dragHandler.active) {
-                        dragHandler.startOffsetX = dialog.dragOffsetX;
-                        dragHandler.startOffsetY = dialog.dragOffsetY;
-                    }
-                }
-                xAxis.onActiveValueChanged: {
-                    if (dragHandler.active)
-                        dialog.dragOffsetX = Math.round(dragHandler.startOffsetX + dragHandler.xAxis.activeValue);
-                }
-                yAxis.onActiveValueChanged: {
-                    if (dragHandler.active)
-                        dialog.dragOffsetY = Math.round(dragHandler.startOffsetY + dragHandler.yAxis.activeValue);
-                }
             }
 
             SequentialAnimation {
@@ -212,7 +135,7 @@ Item {
                             anchors.fill: parent
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
-                            onClicked: contentRoot.clearAndCancel()
+                            onClicked: contentRoot.cancel()
                         }
                     }
                 }
@@ -270,7 +193,7 @@ Item {
                             textFormat: Text.PlainText
                             elide: Text.ElideRight
                             maximumLineCount: 1
-                            text: (contentRoot.says !== "" ? String(contentRoot.ask?.ours?.name ?? "") : "") || contentRoot.tr("Authentication Required")
+                            text: contentRoot.ownName || contentRoot.tr("Authentication Required")
                             color: contentRoot.theme.fg
                             font {
                                 family: contentRoot.theme.fonts.ui
@@ -283,9 +206,7 @@ Item {
                             Layout.fillWidth: true
                             textFormat: Text.PlainText
                             wrapMode: Text.Wrap
-                            text: contentRoot.says !== "" ? contentRoot.says : contentRoot.rawMessage !== ""
-                                ? contentRoot.rawMessage
-                                : contentRoot.tr("Administrator privileges are required to perform this action.")
+                            text: contentRoot.wish
                             color: contentRoot.theme.grey
                             font {
                                 family: contentRoot.theme.fonts.ui
@@ -359,7 +280,7 @@ Item {
                             Layout.fillWidth: true
                             Layout.fillHeight: true
                             verticalAlignment: TextInput.AlignVCenter
-                            focus: contentRoot.showDialogHere
+                            focus: true
                             clip: true
                             color: contentRoot.theme.fg
                             selectionColor: contentRoot.theme.fade(contentRoot.theme.fg, 0.25)
@@ -379,8 +300,8 @@ Item {
                             }
 
                             KeyNavigation.tab: confirmBtn.enabled ? confirmBtn : cancelBtn
-                            onAccepted: contentRoot.submitResponse()
-                            Keys.onEscapePressed: contentRoot.clearAndCancel()
+                            onAccepted: contentRoot.submit()
+                            Keys.onEscapePressed: contentRoot.cancel()
 
                             Text {
                                 anchors {
@@ -398,21 +319,6 @@ Item {
                                 font {
                                     family: Theme.ui
                                     pixelSize: 22
-                                }
-                            }
-
-                            Component.onCompleted: {
-                                if (contentRoot.showDialogHere)
-                                    inputField.forceActiveFocus();
-                            }
-
-                            Connections {
-                                target: contentRoot.services?.polkit ?? null
-
-                                function onActiveChanged(): void {
-                                    inputField.text = "";
-                                    if (contentRoot.services?.polkit?.active && contentRoot.showDialogHere)
-                                        inputField.forceActiveFocus();
                                 }
                             }
                         }
@@ -476,7 +382,7 @@ Item {
                         primary: true
                         enabled: contentRoot.canSubmit
                         KeyNavigation.tab: cancelBtn
-                        onTriggered: contentRoot.submitResponse()
+                        onTriggered: contentRoot.submit()
                     }
 
                     ActionPill {
@@ -486,7 +392,7 @@ Item {
                         label: contentRoot.tr("cancel")
                         primary: false
                         KeyNavigation.tab: inputField
-                        onTriggered: contentRoot.clearAndCancel()
+                        onTriggered: contentRoot.cancel()
                     }
                 }
             }
@@ -515,7 +421,7 @@ Item {
             if (pill.enabled)
                 pill.triggered();
         }
-        Keys.onEscapePressed: contentRoot.clearAndCancel()
+        Keys.onEscapePressed: contentRoot.cancel()
 
         Rectangle {
             anchors.fill: parent

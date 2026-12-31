@@ -12,8 +12,6 @@
 #include <qquickimageprovider.h>
 #include <quuid.h>
 
-#include <caelestia/utils/process.hpp>
-
 #include <algorithm>
 
 #include "config/rootnodes.hpp"
@@ -104,18 +102,10 @@ QString NotifAction::text() const {
 }
 
 void NotifAction::invoke() {
-    if (m_parent) {
-        const auto argv = m_parent->hints().value(u"x-caelestia-action-"_s + m_identifier).toStringList();
-        if (!argv.isEmpty()) {
-            utils::execDetached(argv.first(), argv.mid(1));
-            return;
-        }
-    }
-
     if (m_backer)
         QMetaObject::invokeMethod(m_backer, "invoke");
-    else if (m_parent)
-        m_parent->dismiss();
+    else if (auto* const parent = qobject_cast<NotifData*>(m_parent.data()))
+        parent->dismiss();
 }
 
 NotifData::NotifData(QObject* parent)

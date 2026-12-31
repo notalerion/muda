@@ -242,7 +242,6 @@ ShellRoot {
                     id: entry
 
                     required property var modelData
-                    readonly property bool current: modelData.id === window.mode
 
                     width: nav.width
                     height: 40
@@ -257,23 +256,15 @@ ShellRoot {
                         text: entry.modelData.group ?? ""
                     }
 
-                    Rectangle {
+                    ListRow {
                         visible: !entry.modelData.group
                         x: 4
                         y: 2
                         width: parent.width - 8
                         height: 36
-                        radius: 4
-                        color: entryMouse.containsMouse || entry.current ? window.hover : "transparent"
-
-                        Rectangle {
-                            visible: entry.current
-                            y: 10
-                            width: 3
-                            height: 16
-                            radius: 1.5
-                            color: window.accentColor
-                        }
+                        ui: window
+                        current: entry.modelData.id === window.mode
+                        onClicked: window.setMode(entry.modelData.id)
 
                         Icon {
                             x: 12
@@ -289,14 +280,6 @@ ShellRoot {
                             ui: window
                             size: 14
                             text: entry.modelData.text ?? ""
-                        }
-
-                        MouseArea {
-                            id: entryMouse
-
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            onClicked: window.setMode(entry.modelData.id)
                         }
                     }
                 }

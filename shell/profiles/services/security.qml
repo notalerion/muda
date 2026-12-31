@@ -9,6 +9,7 @@ import Quickshell.Io
 import Caelestia.I18n
 import Caelestia.Services
 import qs.services
+import qs.utils
 
 Scope {
     id: root
@@ -292,16 +293,20 @@ Scope {
         root.act([root.panicked ? "panic" : "calm"], null);
     }
 
-    function install(): void {
+    readonly property int noCopy: 90
+
+    function setUp(verb: string): void {
         root.error = "";
-        setup.command = ["pkexec", `${root.folder}/system/setup`, "install"];
+        setup.command = ["sh", "-c", `[ -x "$1" ] || exit ${root.noCopy}; exec pkexec "$@"`, "sh", "/usr/lib/muda/current/modules/security/system/setup", verb];
         setup.running = true;
     }
 
+    function install(): void {
+        root.setUp("install");
+    }
+
     function uninstall(): void {
-        root.error = "";
-        setup.command = ["pkexec", `${root.folder}/system/setup`, "remove"];
-        setup.running = true;
+        root.setUp("remove");
     }
 
     function verdict(l: var): string {
@@ -328,7 +333,7 @@ Scope {
             })[c.id] ?? { title: c.id, sub: d };
     }
 
-    readonly property string folder: `${String(Quickshell.env("MUDA_MODULES_ROOT") || "") || Quickshell.shellPath("../modules")}/security`
+    readonly property string folder: `${Paths.modules}/security`
     readonly property string program: `${root.folder}/security.py`
 
     function count(): void {
@@ -384,7 +389,7 @@ Scope {
             id: setupError
         }
         onExited: code => { // qmllint disable signal-handler-parameters
-            root.error = code === 0 || code === 126 || code === 127 ? "" : setupError.text.trim().split("\n").pop();
+            root.error = code === root.noCopy ? Tr.tr("The part for the administrator is not on this computer yet. Once, in a terminal: muda root-copy") : code === 0 || code === 126 || code === 127 ? "" : setupError.text.trim().split("\n").pop();
             written.reload();
             root.load();
         }
@@ -444,15 +449,9 @@ Scope {
         }
     }
 
-    // While the screen is shared, chosen windows are black for the others. The rules are gone when Hyprland reads its config again
     readonly property var sharing: state.sharing ?? []
-
-    function hideWindows(): void {
-        for (const c of root.sharing)
-            Quickshell.execDetached(["hyprctl", "eval", `hl.window_rule({ match = { class = ${JSON.stringify(`^(${c.replace(/[.]/g, "\\.")})$`)} }, no_screen_share = true })`]);
-    }
-
-    onSharingChanged: root.hideWindows()
+    readonly property string hidden: root.sharing.join()
+    onHiddenChanged: Hypr.extras.message('eval require("hyprland.hidden").apply()')
 
     FileView {
         id: written

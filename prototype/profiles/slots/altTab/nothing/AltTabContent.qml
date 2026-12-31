@@ -6,40 +6,29 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
+import qs.pieces
 import "../../../styles/nothing"
 import "../../../styles/nothing/glyph"
 
-Item {
+SwitcherContent {
     id: contentRoot
 
-    required property var services
     required property GlyphTheme theme
-    property string screenName: ""
-    property bool panelVisible: true
-    property int initialStep: 1
-    property bool initialAltHeld: false
-
-    property alias openProgress: motion.progress
-
-    signal closeRequested()
-    signal closed()
-
-    readonly property var switcher: contentRoot.services.switcher
 
     readonly property bool portrait: contentRoot.width < contentRoot.height
     readonly property int outerMarginX: Math.max(20, Math.round(contentRoot.width * 0.04))
     readonly property int outerMarginY: Math.max(24, Math.round(contentRoot.height * 0.06))
     readonly property int panePaddingX: contentRoot.portrait ? 24 : 34
     readonly property int panePaddingY: 30
-    readonly property int tileSpacing: contentRoot.portrait ? 14 : 18
-    readonly property int previewHeight: Math.round(
+    tileSpacing: contentRoot.portrait ? 14 : 18
+    previewHeight: Math.round(
         Math.max(108, Math.min(contentRoot.height * 0.22, contentRoot.width * (contentRoot.portrait ? 0.24 : 0.18)))
     )
-    readonly property int headerHeight: 56
-    readonly property int minPreviewWidth: contentRoot.portrait ? 156 : 180
-    readonly property int maxPreviewWidth: Math.round(contentRoot.previewHeight * 1.82)
+    headerHeight: 56
+    minPreviewWidth: contentRoot.portrait ? 156 : 180
+    maxPreviewWidth: Math.round(contentRoot.previewHeight * 1.82)
 
-    readonly property int maxInnerWidth: Math.max(
+    maxInnerWidth: Math.max(
         240,
         Math.min(
             Math.round(contentRoot.width * (contentRoot.portrait ? 0.90 : 0.78)),
@@ -51,91 +40,24 @@ Item {
         contentRoot.height - contentRoot.outerMarginY * 2 - 140
     )
 
-    readonly property var arrangedRows: contentRoot.panelVisible ? contentRoot.switcher.rows({
-        spacing: contentRoot.tileSpacing,
-        room: contentRoot.maxInnerWidth,
-        header: contentRoot.headerHeight,
-        preview: contentRoot.previewHeight,
-        minWidth: contentRoot.minPreviewWidth,
-        maxWidth: contentRoot.maxPreviewWidth
-    }) : []
-    readonly property size rowsSize: contentRoot.switcher.sizeOf(contentRoot.arrangedRows, contentRoot.tileSpacing)
+    motion: way
+    list: rowsView
+    otherKeys: ({ [Qt.Key_H]: Qt.Key_Left, [Qt.Key_J]: Qt.Key_Down, [Qt.Key_K]: Qt.Key_Up, [Qt.Key_L]: Qt.Key_Right })
+    onOpening: Motion.services = contentRoot.services
 
     function tr(text: string): string {
         return contentRoot.services?.i18n ? contentRoot.services.i18n.tr(text) : text;
     }
 
-    function ensureSelectedRowVisible(): void {
-        const rows = contentRoot.arrangedRows;
-        for (let r = 0; r < rows.length; r++) {
-            for (let c = 0; c < rows[r].length; c++) {
-                if (rows[r][c].flatIndex === contentRoot.switcher.index) {
-                    const step = contentRoot.headerHeight + contentRoot.previewHeight + contentRoot.tileSpacing;
-                    const top = r * step - rowsView.topMargin;
-                    const bottom = (r + 1) * step - contentRoot.tileSpacing + rowsView.bottomMargin - rowsView.height;
-                    rowsView.contentY = Math.min(top, Math.max(bottom, rowsView.contentY));
-                    return;
-                }
-            }
-        }
-    }
-
-    function open(stepDir: int, holdAltModifier: bool): void {
-        rowsView.contentY = 0;
-        contentRoot.switcher.begin(contentRoot.screenName, stepDir, holdAltModifier);
-        Motion.services = contentRoot.services;
-        motion.open();
-        contentRoot.forceActiveFocus();
-    }
-
-    function close(): void {
-        contentRoot.switcher.altHeld = false;
-        motion.close();
-    }
-
-    focus: true
-
-    Component.onCompleted: {
-        if (contentRoot.panelVisible)
-            contentRoot.open(contentRoot.initialStep, contentRoot.initialAltHeld);
-    }
-
-    readonly property var viKeys: ({ [Qt.Key_H]: Qt.Key_Left, [Qt.Key_J]: Qt.Key_Down, [Qt.Key_K]: Qt.Key_Up, [Qt.Key_L]: Qt.Key_Right })
-
-    onPanelVisibleChanged: {
-        if (!contentRoot.panelVisible)
-            contentRoot.switcher.end(contentRoot.screenName);
-    }
-    Component.onDestruction: contentRoot.services?.switcher?.end(contentRoot.screenName)
-
-    Keys.onPressed: event => event.accepted = contentRoot.switcher.press(contentRoot.viKeys[event.key] ?? event.key, event.modifiers, event.isAutoRepeat, contentRoot.arrangedRows)
-    Keys.onReleased: event => event.accepted = contentRoot.switcher.release(event.key, event.isAutoRepeat)
-
-    Connections {
-        target: contentRoot.panelVisible ? contentRoot.switcher : null
-
-        function onStepped(): void {
-            contentRoot.ensureSelectedRowVisible();
-        }
-    }
-
     PanelMotion {
-        id: motion
-
-        onClosed: contentRoot.closed()
-    }
-
-    HoverHandler {
-        id: rootPointerTracker
-
-        onPointChanged: contentRoot.switcher.pointerAt(rootPointerTracker.point.position.x, rootPointerTracker.point.position.y)
+        id: way
     }
 
     // Subtle monochrome scrim; clicking outside dismisses.
     Rectangle {
         anchors.fill: parent
         color: Theme.scrim
-        opacity: motion.fade
+        opacity: way.fade
 
         MouseArea {
             anchors.fill: parent
@@ -167,7 +89,7 @@ Item {
         radius: Theme.corner(44)
         color: Theme.surf("panels")
         border { width: 1; color: Theme.rim("panels") }
-        opacity: motion.fade
+        opacity: way.fade
 
         MouseArea {
             anchors.fill: parent
@@ -271,22 +193,9 @@ Item {
 
                                 required property var modelData
 
-                                services: contentRoot.services
+                                content: contentRoot
+                                entry: tileCard.modelData
                                 theme: contentRoot.theme
-                                toplevel: tileCard.modelData.win
-                                panelVisible: contentRoot.panelVisible
-                                pointerEnabled: contentRoot.switcher.pointerMoved
-                                selected: contentRoot.switcher.isChosen(tileCard.address, tileCard.modelData.flatIndex)
-                                cardWidth: Number(tileCard.modelData.cardWidth) || 220
-                                cardHeight: Number(tileCard.modelData.cardHeight) || 176
-                                headerHeight: contentRoot.headerHeight
-
-                                onHoveredChanged: {
-                                    if (tileCard.hovered)
-                                        contentRoot.switcher.hover(tileCard.modelData.flatIndex);
-                                }
-                                onActivateRequested: contentRoot.switcher.pick(tileCard.address, Number(tileCard.modelData.flatIndex))
-                                onCloseWindowRequested: contentRoot.switcher.closeWindow(tileCard.address, Number(tileCard.modelData.flatIndex))
                             }
                         }
                     }

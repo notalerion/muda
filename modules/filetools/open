@@ -1,43 +1,24 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Opens a tool for files: open rename|picture|pdf|media|archive|pack|using FILES...
+# Opens a tool for files: open TOOL FILES...         one of tools/
 #                         open now VERB FILES...     without a window, see filetools.py
 #                         open versions FILE         the page of `muda care`
 set -euo pipefail
-src=${BASH_SOURCE[0]}
-while [[ -L $src ]]; do
-    dir=$(cd -P "${src%/*}" && pwd)
-    src=$(readlink "$src")
-    [[ $src == /* ]] || src=$dir/$src
-done
-here=$(cd -P "${src%/*}" && pwd)
+here=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")
 tool=${1:?usage: open TOOL FILES...}
 shift
 case $tool in
     now) exec python3 -B "$here/filetools.py" now "$@" ;;
     versions) exec "$here/../../bin/muda" care versions "$1" ;;
-    rename | picture | pdf | media | archive | pack | using) ;;
-    *) echo "open: no tool $tool" >&2; exit 2 ;;
 esac
-MUDA_TOOL=$tool
-fast_json="["
-need_py=0
+[[ $tool =~ ^[a-z]+$ && -f $here/tools/$tool.qml ]] || { echo "open: no tool $tool" >&2; exit 2; }
+# One file on each line, read by parts/Desk.qml. Python would take 35 ms to write JSON
+files=
 for f in "$@"; do
-    if [[ $f == *$'\n'* || $f == *$'\r'* || $f == *$'\t'* ]]; then
-        need_py=1
-        break
-    fi
-    [[ $f == /* ]] && abs=$f || abs="$PWD/$f"
-    esc=${abs//\\/\\\\}
-    esc=${esc//\"/\\\"}
-    [[ $fast_json == "[" ]] || fast_json+=","
-    fast_json+="\"$esc\""
+    [[ $f == /* ]] || f=$PWD/$f
+    f=${f//%/%25}
+    files+=${f//$'\n'/%0A}$'\n'
 done
-fast_json+="]"
-if ((need_py)); then
-    MUDA_TOOL_FILES=$(python3 -c 'import json, os, sys; print(json.dumps([os.path.abspath(f) for f in sys.argv[1:]]))' "$@")
-else
-    MUDA_TOOL_FILES=$fast_json
-fi
-export MUDA_TOOL MUDA_TOOL_FILES QT_QUICK_CONTROLS_STYLE=Basic
+export MUDA_TOOL=$tool MUDA_TOOL_FILES=$files QT_QUICK_CONTROLS_STYLE=Basic
+export QML_IMPORT_PATH=$here/../../build/prefix/lib/qt6/qml${QML_IMPORT_PATH:+:$QML_IMPORT_PATH}
 exec setsid -f qs -p "$here/tools.qml" >/dev/null 2>&1

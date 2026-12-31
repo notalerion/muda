@@ -9,22 +9,8 @@ AppButton {
 
     plate: Boolean(root.options?.get("plateSystem"))
 
-    required property var services
-    required property var bus
-    required property string screenName
-    property bool barAtBottom: true
-    property string openSlot: ""
-
     iconName: "task-view"
     separateLightDark: true
-    checked: root.openSlot === "taskView"
-
-    onHoveredChanged: root.bus.emit("slot.soon", root.screenName, { slot: "taskView", soon: root.hovered })
-    onClicked: root.bus.toggle("taskView", root.screenName)
-
-    BarToolTip {
-        barAtBottom: root.barAtBottom
-        text: root.services.i18n.tr("Task View")
-        extraVisibleCondition: root.shouldShowTooltip && !root.checked
-    }
+    slot: "taskView"
+    tip: root.services.i18n.tr("Task View")
 }

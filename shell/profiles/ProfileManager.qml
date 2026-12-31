@@ -1,153 +1,58 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The change from one style to another: its parts are compiled and built, then they take the place of the old ones at
+// once. A style that does not stand gives the place back to the last one that did
 import QtQuick
-import Qt.labs.folderlistmodel
 import Quickshell
-import Quickshell.Io
 import qs.utils
+import "profileRules.js" as Rules
 
 Scope {
     id: root
 
+    required property ProfileFiles files
     required property var services
     required property var bus
     property var engineHosts: ({})
-
-    onEngineHostsChanged: syncEngineHosts()
-
-    readonly property bool active: currentProfile !== ""
-    readonly property int switchTimeoutMs: 2000
-    readonly property var allowedProfileKeys: ["name", "extends", "mode", "tokens", "look", "slots"]
-    readonly property var allowedSlotKeys: ["impl", "tokens"]
-    readonly property var allowedSlotMetaKeys: ["scope", "mustMap", "engineHosted"]
-
-    property string currentProfile: ""
-    property string stableProfile: ""
-    property var currentSpec: null
-    property var stableSpec: null
-    property var activeSlotNames: []
     property var curtain: null // Curtain.qml, once the first style stands
+
+    property var worn: root.bare()
+    property var pending: null
+    property var stable: null
     property string switchState: "idle"
     property string lastError: ""
-    property int switchCount: 0
-    property int rollbackCount: 0
-    property bool rollingBack: false
-    property bool pendingRollbackOnUnlock: false
-
-    property var activeComponents: ({})
-    property var activeHostedErrors: ({})
-    property var activeSurfaces: ({ perMonitor: ({}), global: ({}) })
-    property var pendingTx: null
-    property int txSeq: 0
+    property bool rollBackOnUnlock: false
     property bool tokensMissed: false
 
-    onPendingTxChanged: {
-        if (!pendingTx && tokensMissed)
-            Qt.callLater(refreshTokens);
-    }
+    readonly property bool active: root.currentProfile !== ""
+    readonly property string currentProfile: root.worn.profile
+    readonly property var currentSpec: root.worn.spec
+    readonly property var activeSlotNames: Object.keys(root.currentSpec?.slots ?? ({}))
+    readonly property string stableProfile: root.stable?.profile ?? ""
+    readonly property bool locked: Boolean(root.services?.session?.locked)
 
-    // The user's own profiles, styles and slots. Found like ours, win over ours, never written by us.
-    readonly property string userRoot: {
-        const dir = String(Quickshell.env("MUDA_USER_DIR") || "");
-        if (dir !== "")
-            return dir.replace(/\/+$/, "");
-        const config = String(Quickshell.env("XDG_CONFIG_HOME") || "") || `${Quickshell.env("HOME")}/.config`;
-        return `${config.replace(/\/+$/, "")}/muda`;
-    }
-    // Goes up when a profile or style file comes or goes: read list() again
-    property int listRevision: 0
-
-    signal profileCommitted(name: string, fallback: string)
+    signal profileCommitted
     signal profileUnloaded
     signal roomChanged
     signal tokensRefreshed
 
+    onEngineHostsChanged: root.syncEngineHosts()
+    onPendingChanged: {
+        if (!root.pending && root.tokensMissed)
+            Qt.callLater(root.refreshTokens);
+    }
+    onLockedChanged: {
+        if (root.locked)
+            return;
+        if (root.tokensMissed)
+            Qt.callLater(root.refreshTokens);
+        if (root.rollBackOnUnlock) {
+            root.rollBackOnUnlock = false;
+            root.rollBack();
+        }
+    }
+
     Scope {
         id: surfaceHost
-    }
-
-    Component {
-        id: fileViewComp
-
-        FileView {
-            preload: false
-            blockLoading: true
-            blockAllReads: true
-            printErrors: false
-        }
-    }
-
-    component Names: FolderListModel {
-        showDirs: false
-        nameFilters: ["*.json"]
-        onCountChanged: root.listRevision += 1
-
-        function names(): list<string> {
-            const out = [];
-            for (let i = 0; i < count; i++)
-                out.push(String(get(i, "fileBaseName")));
-            return out;
-        }
-    }
-
-    Names {
-        id: shippedProfiles
-
-        folder: `file://${root.resolveProfilesRoot()}/profiles`
-    }
-
-    Names {
-        id: shippedStyles
-
-        folder: `file://${root.resolveProfilesRoot()}/styles`
-        showDirs: true
-        showFiles: false
-    }
-
-    Names {
-        id: userProfiles
-    }
-
-    Process {
-        running: true
-        command: ["mkdir", "-p", `${root.userRoot}/profiles`, `${root.userRoot}/styles`, `${root.userRoot}/slots`]
-        onExited: userProfiles.folder = `file://${root.userRoot}/profiles`
-    }
-
-    Component {
-        id: writerComp
-
-        FileView {
-            preload: false
-            blockWrites: true
-            atomicWrites: true
-            printErrors: false
-        }
-    }
-
-    property var parts: ({})
-
-    Process {
-        id: partFinder
-
-        running: true
-        command: ["find", "-L", `${root.resolveProfilesRoot()}/slots`, `${root.userRoot}/slots`, "-mindepth", "3", "-maxdepth", "3", "-name", "Surface.qml"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                const found = ({});
-                const lines = text.trim().split("\n").sort();
-                for (let i = 0; i < lines.length; i++) {
-                    const [slot, impl] = lines[i].split("/").slice(-3);
-                    if (!impl)
-                        continue;
-                    found[slot] = found[slot] || [];
-                    if (!found[slot].includes(impl))
-                        found[slot].push(impl);
-                }
-                if (JSON.stringify(found) !== JSON.stringify(root.parts)) {
-                    root.parts = found;
-                    root.listRevision += 1;
-                }
-            }
-        }
     }
 
     Connections {
@@ -161,13 +66,6 @@ Scope {
         }
     }
 
-    Timer {
-        id: deadline
-
-        interval: root.switchTimeoutMs
-        onTriggered: root.giveUp()
-    }
-
     Connections {
         target: Quickshell
 
@@ -176,988 +74,369 @@ Scope {
         }
     }
 
-    Connections {
-        target: root.services ? root.services.session : null
+    Timer {
+        id: deadline
 
-        function onLockedChanged(): void {
-            if (root.isSessionLocked())
-                return;
-            if (root.tokensMissed)
-                Qt.callLater(root.refreshTokens);
-            if (root.pendingRollbackOnUnlock) {
-                root.pendingRollbackOnUnlock = false;
-                root.rollBack();
-            }
+        interval: 2000
+        onTriggered: root.giveUp()
+    }
+
+    function bare(profile = "", spec = null, isRollback = false): var {
+        return { profile, spec, isRollback, components: ({}), hostedErrors: ({}), surfaces: { perMonitor: ({}), global: ({}) } };
+    }
+
+    function providesSlot(slot: string): bool {
+        return root.activeSlotNames.includes(slot);
+    }
+
+    // The normal style is Caelestia itself: the profile "default" only fills gaps of the others, it is no desktop
+    function isPlain(name: string): bool {
+        return ["", "none", "default"].includes(name);
+    }
+
+    function answer(ok: bool): var {
+        return { ok: ok, profile: root.currentProfile, state: root.switchState, error: ok ? "" : root.lastError };
+    }
+
+    function fail(reason: string): void {
+        root.lastError = reason;
+        console.warn(`[profiles] ${reason}`);
+    }
+
+    function switchProfile(name: string): var {
+        if (root.locked) {
+            root.fail("cannot change the style while the session is locked");
+            return root.answer(false);
         }
+        if (root.isPlain(name)) {
+            if (root.curtain === null || (!root.active && !root.pending))
+                return root.unloadProfile();
+            root.dropPending();
+            root.curtain.raise(() => {
+                const aNewerWish = root.pending;
+                if (!aNewerWish)
+                    root.unloadProfile();
+            });
+            return { ok: true, profile: root.currentProfile, state: "staging", error: "" };
+        }
+        const { spec, error } = root.files.load(name);
+        if (spec)
+            return root.begin(root.bare(name, spec));
+        root.fail(error);
+        return root.answer(false);
     }
 
-    function isSessionLocked() {
-        return Boolean(root.services?.session?.locked);
-    }
-
-    function rollBack() {
-        if (stableSpec !== null)
-            beginSwitch(stableProfile, true, stableSpec);
+    function rollBack(): void {
+        if (root.stable)
+            root.begin(root.bare(root.stable.profile, root.stable.spec, true));
         else
-            unloadProfile();
+            root.unloadProfile();
     }
 
-    function providesSlot(slotName) {
-        return activeSlotNames.includes(slotName);
-    }
-
-    function resolveProfilesRoot() {
-        const envRoot = String(Quickshell.env("MUDA_PROFILES_ROOT") || "");
-        if (envRoot !== "")
-            return envRoot;
-        const localRoot = Quickshell.shellPath("profiles");
-        if (readFileSync(`${localRoot}/profiles/default.json`).ok)
-            return localRoot;
-        return Quickshell.shellPath("../prototype/profiles");
-    }
-
-    function componentUrlFor(rootDir, slot, impl) {
-        if (rootDir === Quickshell.shellPath("profiles"))
-            return Qt.resolvedUrl(`slots/${slot}/${impl}/Surface.qml`);
-        return Qt.resolvedUrl(`file://${rootDir}/slots/${slot}/${impl}/Surface.qml`);
-    }
-
-    function cloneValue(val) {
-        return val === null || val === undefined ? null : JSON.parse(JSON.stringify(val));
-    }
-
-    function isPlainObject(val) {
-        return val !== null && typeof val === "object" && !Array.isArray(val);
-    }
-
-    function isSafeName(value) {
-        return typeof value === "string" && /^[a-zA-Z0-9_-]+$/.test(value);
-    }
-
-    function readFileSync(filePath) {
-        const fv = fileViewComp.createObject(root);
-        if (!fv)
-            return { ok: false, notFound: false, error: "failed to allocate FileView" };
-
-        let loadErr = "";
-        let notFound = false;
-        const onFail = err => {
-            loadErr = FileViewError.toString(err);
-            notFound = err === FileViewError.FileNotFound;
-        };
-        fv.loadFailed.connect(onFail);
-        fv.path = filePath;
-        const content = fv.text();
-        const loaded = fv.loaded;
-        fv.loadFailed.disconnect(onFail);
-        fv.destroy();
-
-        if (loadErr !== "")
-            return { ok: false, notFound: notFound, error: loadErr };
-        if (!loaded && content === "")
-            return { ok: false, notFound: false, error: "file not loaded" };
-        return { ok: true, text: content };
-    }
-
-    // Where a part comes from: the user's folder, ours, or "" when nobody has it
-    function partRoot(rootDir, slot, impl) {
-        const roots = [userRoot, rootDir];
-        for (let i = 0; i < roots.length; i++) {
-            if (readFileSync(`${roots[i]}/slots/${slot}/${impl}/Surface.qml`).ok)
-                return roots[i];
+    function unloadProfile(): var {
+        if (root.locked) {
+            root.fail("cannot unload the style while the session is locked");
+            return root.answer(false);
         }
-        return "";
-    }
-
-    // Every profile that can be offered, for the settings app
-    function list() {
-        const rootDir = resolveProfilesRoot();
-        const styles = shippedStyles.names();
-        const mine = userProfiles.names();
-        // Ours without a style folder are test profiles
-        const names = shippedProfiles.names().filter(n => (n === "default" || styles.includes(n)) && !mine.includes(n)).concat(mine);
-        return names.sort().map(name => {
-            const user = mine.includes(name);
-            const loaded = loadProfileSpec(name);
-            const spec = loaded.ok ? loaded.spec : null;
-            const error = loaded.ok ? userPartError(spec) : loaded.error;
-            return {
-                name: name,
-                label: spec ? spec.name : name,
-                source: user ? "user" : "shipped",
-                state: error === "" ? "ok" : "broken",
-                error: error,
-                extends: spec ? spec.parentName : "",
-                mode: spec ? spec.mode : "",
-                tokens: spec ? spec.tokens : ({}),
-                slots: spec ? spec.slots : ({}),
-                current: name === currentProfile
-            };
-        });
-    }
-
-    // { slot: [implementation, ...] }. Looks again each time; listRevision goes up if that changes it.
-    function listSlots() {
-        partFinder.running = true;
-        return parts;
-    }
-
-    property var savedTexts: ({})
-
-    // Saves a profile of the user's own. What it replaces is kept as <name>.json.bak, .bak2 and
-    // so on, unless we wrote that ourselves since the start.
-    function saveUserProfile(name, text) {
-        const fail = error => ({ ok: false, path: "", error: error });
-        if (!isSafeName(name))
-            return fail(`invalid profile name "${name}"`);
-        if (name.toLowerCase() === "none")
-            return fail(`"${name}" means no profile, choose another name`);
-        if (shippedProfiles.names().includes(name))
-            return fail(`"${name}" is a name of ours, choose another`);
-        try {
-            if (!isPlainObject(JSON.parse(text)))
-                return fail("a profile must be a JSON object");
-        } catch (e) {
-            return fail(`invalid JSON: ${e}`);
-        }
-        const path = `${userRoot}/profiles/${name}.json`;
-        const old = readFileSync(path);
-        let error = "";
-        if (!old.ok && !old.notFound)
-            return fail(old.error);
-        if (old.ok && old.text !== text && old.text !== savedTexts[name]) {
-            let copy = `${path}.bak`;
-            for (let i = 2; !readFileSync(copy).notFound; i++)
-                copy = `${path}.bak${i}`;
-            error = writeFileSync(copy, old.text);
-        }
-        if (error === "")
-            error = writeFileSync(path, text);
-        if (error === "")
-            savedTexts[name] = text;
-        if (error !== "")
-            return fail(error);
-        const loaded = loadProfileSpec(name);
-        return { ok: true, path: path, error: loaded.ok ? "" : loaded.error };
-    }
-
-    function writeFileSync(path, text) {
-        const file = writerComp.createObject(root);
-        let error = "";
-        file.saveFailed.connect(err => error = FileViewError.toString(err));
-        file.path = path;
-        file.setText(text);
-        file.destroy();
-        return error;
-    }
-
-    // Our parts are tested, the user's are compiled here to find out
-    function userPartError(spec) {
-        const slots = Object.keys(spec.slots);
-        for (let i = 0; i < slots.length; i++) {
-            const part = spec.slots[slots[i]];
-            if (part.dir !== userRoot)
-                continue;
-            const comp = Qt.createComponent(componentUrlFor(part.dir, slots[i], part.impl), Component.PreferSynchronous);
-            const error = comp.status === Component.Error ? comp.errorString().trim() : "";
-            comp.destroy();
-            if (error !== "")
-                return error;
-        }
-        return "";
-    }
-
-    function loadSlotMeta(rootDir, slot) {
-        // Ours first: a user part may not change how a slot of ours works
-        let res = readFileSync(`${rootDir}/slots/${slot}/slot.json`);
-        if (!res.ok && res.notFound)
-            res = readFileSync(`${userRoot}/slots/${slot}/slot.json`);
-        if (!res.ok) {
-            if (res.notFound)
-                return { ok: true, meta: { scope: "perMonitor", mustMap: false, engineHosted: false } };
-            return { ok: false, error: `failed reading slots/${slot}/slot.json: ${res.error}` };
-        }
-
-        let parsed;
-        try {
-            parsed = JSON.parse(res.text);
-        } catch (e) {
-            return { ok: false, error: `invalid JSON in slots/${slot}/slot.json: ${e}` };
-        }
-
-        if (!isPlainObject(parsed))
-            return { ok: false, error: `slots/${slot}/slot.json must be a JSON object` };
-
-        const keys = Object.keys(parsed);
-        for (let i = 0; i < keys.length; i++) {
-            if (!allowedSlotMetaKeys.includes(keys[i]))
-                return { ok: false, error: `unknown key "${keys[i]}" in slots/${slot}/slot.json` };
-        }
-
-        const scope = parsed.scope === undefined ? "perMonitor" : parsed.scope;
-        if (scope !== "perMonitor" && scope !== "global")
-            return { ok: false, error: `invalid scope "${scope}" in slots/${slot}/slot.json` };
-
-        const mustMap = parsed.mustMap === undefined ? false : parsed.mustMap;
-        if (typeof mustMap !== "boolean")
-            return { ok: false, error: `mustMap must be boolean in slots/${slot}/slot.json` };
-
-        const engineHosted = parsed.engineHosted === undefined ? false : parsed.engineHosted;
-        if (typeof engineHosted !== "boolean")
-            return { ok: false, error: `engineHosted must be boolean in slots/${slot}/slot.json` };
-
-        return { ok: true, meta: { scope: scope, mustMap: mustMap, engineHosted: engineHosted } };
-    }
-
-    function readRawProfile(rootDir, name, shippedOnly) {
-        if (!isSafeName(name))
-            return { ok: false, error: `invalid profile name "${name}"` };
-
-        const candidates = [];
-        const userDir = Quickshell.env("MUDA_PROFILES_DIR");
-        if (userDir && String(userDir).length > 0)
-            candidates.push(`${userDir}/${name}.json`);
-        if (!shippedOnly)
-            candidates.push(`${userRoot}/profiles/${name}.json`);
-        candidates.push(`${rootDir}/profiles/${name}.json`);
-
-        let raw = null;
-        let fromUser = false;
-        let lastReadErr = "profile file not found";
-        for (let i = 0; i < candidates.length; i++) {
-            const res = readFileSync(candidates[i]);
-            if (res.ok) {
-                raw = res.text;
-                fromUser = candidates[i].startsWith(`${userRoot}/`);
-                break;
-            }
-            lastReadErr = res.error;
-            if (!res.notFound)
-                break;
-        }
-
-        if (raw === null)
-            return { ok: false, error: `profile "${name}" not found (${lastReadErr})` };
-
-        let parsed;
-        try {
-            parsed = JSON.parse(raw);
-        } catch (e) {
-            return { ok: false, error: `invalid JSON in profile "${name}": ${e}` };
-        }
-
-        if (!isPlainObject(parsed))
-            return { ok: false, error: `profile "${name}" root must be a JSON object` };
-
-        const keys = Object.keys(parsed);
-        for (let i = 0; i < keys.length; i++) {
-            if (!allowedProfileKeys.includes(keys[i]))
-                console.warn(`[profiles] ignoring unknown key "${keys[i]}" in profile "${name}"`); // from a newer release
-        }
-
-        if (parsed.name !== undefined && (typeof parsed.name !== "string" || parsed.name.length === 0))
-            return { ok: false, error: `profile "${name}" "name" must be a non-empty string` };
-
-        if (parsed.extends !== undefined && !isSafeName(parsed.extends))
-            return { ok: false, error: `profile "${name}" has invalid "extends" value "${parsed.extends}"` };
-
-        if (parsed.mode !== undefined && parsed.mode !== "dark" && parsed.mode !== "light")
-            return { ok: false, error: `profile "${name}" has invalid "mode" "${parsed.mode}"` };
-
-        const profileTokens = parsed.tokens === undefined ? ({}) : parsed.tokens;
-        if (!isPlainObject(profileTokens))
-            return { ok: false, error: `profile "${name}" "tokens" must be a JSON object` };
-
-        const rawSlots = parsed.slots === undefined ? ({}) : parsed.slots;
-        if (!isPlainObject(rawSlots))
-            return { ok: false, error: `profile "${name}" "slots" must be a JSON object` };
-
-        const slotKeys = Object.keys(rawSlots);
-        const validatedSlots = ({});
-        for (let i = 0; i < slotKeys.length; i++) {
-            const slot = slotKeys[i];
-            if (!isSafeName(slot))
-                return { ok: false, error: `profile "${name}" has invalid slot name "${slot}"` };
-            const entry = rawSlots[slot];
-            if (!isPlainObject(entry))
-                return { ok: false, error: `profile "${name}" slot "${slot}" must be a JSON object` };
-
-            const entryKeys = Object.keys(entry);
-            for (let j = 0; j < entryKeys.length; j++) {
-                if (!allowedSlotKeys.includes(entryKeys[j]))
-                    console.warn(`[profiles] ignoring unknown key "${entryKeys[j]}" in slot "${slot}" of profile "${name}"`);
-            }
-
-            if (entry.impl !== undefined && !isSafeName(entry.impl))
-                return { ok: false, error: `profile "${name}" slot "${slot}" has invalid impl "${entry.impl}"` };
-
-            const slotTokens = entry.tokens === undefined ? ({}) : entry.tokens;
-            if (!isPlainObject(slotTokens))
-                return { ok: false, error: `profile "${name}" slot "${slot}" tokens must be a JSON object` };
-
-            validatedSlots[slot] = {
-                impl: entry.impl,
-                tokens: slotTokens
-            };
-        }
-
-        return {
-            ok: true,
-            raw: {
-                name: parsed.name ?? name,
-                fromUser: fromUser,
-                extendsName: parsed.extends ?? "",
-                mode: parsed.mode,
-                tokens: profileTokens,
-                look: isPlainObject(parsed.look) ? parsed.look : ({}),
-                slots: validatedSlots
-            }
-        };
-    }
-
-    function mergeSlotMaps(baseSlots, childSlots) {
-        const merged = cloneValue(baseSlots) || ({});
-        const keys = Object.keys(childSlots);
-        for (let i = 0; i < keys.length; i++) {
-            const slot = keys[i];
-            const parentEntry = merged[slot];
-            const childEntry = childSlots[slot];
-            const impl = childEntry.impl !== undefined ? childEntry.impl : (parentEntry ? parentEntry.impl : undefined);
-            const sameImpl = parentEntry && parentEntry.impl === impl;
-            const tokens = sameImpl
-                ? Object.assign({}, parentEntry.tokens, childEntry.tokens)
-                : Object.assign({}, childEntry.tokens);
-            merged[slot] = {
-                impl: impl,
-                tokens: tokens
-            };
-        }
-        return merged;
-    }
-
-    function mergeLooks(under, over) {
-        const out = Object.assign({}, under, over);
-        for (const group of ["colours", "accents", "fonts", "shape"])
-            out[group] = Object.assign({}, under[group], isPlainObject(over[group]) ? over[group] : {});
-        return out;
-    }
-
-    function resolveChain(rootDir, name, chain, shippedOnly) {
-        const link = shippedOnly ? `${name} (shipped)` : name;
-        if (chain.includes(link))
-            return { ok: false, error: `profile inheritance cycle: ${chain.concat([link]).join(" -> ")}` };
-
-        const loaded = readRawProfile(rootDir, name, shippedOnly);
-        if (!loaded.ok)
-            return loaded;
-
-        const raw = loaded.raw;
-        let base = { parentName: "", mode: "dark", profileTokens: ({}), look: ({}), rawSlots: ({}) };
-
-        if (raw.extendsName !== "") {
-            let parent = resolveChain(rootDir, raw.extendsName, chain.concat([link]), shippedOnly || (raw.fromUser && raw.extendsName === name)); // a user "windows" may extend ours
-            if (!parent.ok && !raw.fromUser && !shippedOnly) // ours does not fall with a broken one of the user
-                parent = resolveChain(rootDir, raw.extendsName, chain.concat([link]), true);
-            if (!parent.ok)
-                return parent;
-            base = parent.resolved;
-        }
-
-        return {
-            ok: true,
-            resolved: {
-                name: raw.name,
-                parentName: raw.extendsName !== "" ? raw.extendsName : (base.parentName || ""),
-                mode: raw.mode !== undefined ? raw.mode : base.mode,
-                profileTokens: Object.assign({}, base.profileTokens, raw.tokens),
-                look: mergeLooks(base.look, raw.look),
-                rawSlots: mergeSlotMaps(base.rawSlots, raw.slots)
-            }
-        };
-    }
-
-    function loadProfileSpec(name) {
-        const rootDir = resolveProfilesRoot();
-        const res = resolveChain(rootDir, name, []);
-        if (!res.ok)
-            return res;
-
-        let resolved = res.resolved;
-
-        if (name !== "default") {
-            let defRes = resolveChain(rootDir, "default", []);
-            if (!defRes.ok) // a broken default of the user must not take every profile down
-                defRes = resolveChain(rootDir, "default", [], true);
-            if (!defRes.ok)
-                return defRes;
-            resolved.look = mergeLooks(defRes.resolved.look, resolved.look);
-            const defSlots = defRes.resolved.rawSlots;
-            const defKeys = Object.keys(defSlots);
-            for (let i = 0; i < defKeys.length; i++) {
-                const slot = defKeys[i];
-                if (!resolved.rawSlots[slot])
-                    resolved.rawSlots[slot] = cloneValue(defSlots[slot]);
-            }
-        }
-
-        // The accent colour the user chose for this style
-        const shippedAccent = String(resolved.profileTokens.accent ?? "");
-        const chosenTokens = root.services?.accent?.tokensFor(name) ?? ({});
-
-        const mode = root.services?.profile?.chosen || resolved.mode;
-        const slotKeys = Object.keys(resolved.rawSlots).sort();
-        if (slotKeys.length === 0)
-            return { ok: false, error: `profile "${name}" defines no slots` };
-
-        const finalizedSlots = ({});
-        for (let i = 0; i < slotKeys.length; i++) {
-            const slot = slotKeys[i];
-            const entry = resolved.rawSlots[slot];
-            if (!isSafeName(entry.impl))
-                return { ok: false, error: `profile "${name}" slot "${slot}" missing valid impl` };
-
-            const metaRes = loadSlotMeta(rootDir, slot);
-            if (!metaRes.ok)
-                return metaRes;
-
-            const hasHost = Boolean(root.engineHosts && Object.prototype.hasOwnProperty.call(root.engineHosts, slot));
-            if (metaRes.meta.engineHosted && !hasHost)
-                return { ok: false, error: `slot "${slot}" declares engineHosted but no engine host is registered` };
-
-            const dir = partRoot(rootDir, slot, entry.impl);
-            if (dir === "" && !hasHost)
-                return { ok: false, error: `profile "${name}": there is no part ${slot}/${entry.impl}` };
-
-            finalizedSlots[slot] = {
-                impl: entry.impl,
-                dir: dir || rootDir,
-                scope: hasHost ? "global" : metaRes.meta.scope,
-                mustMap: hasHost ? false : metaRes.meta.mustMap,
-                engineHosted: hasHost,
-                tokens: Object.assign({ mode: mode }, resolved.profileTokens, entry.tokens, chosenTokens)
-            };
-        }
-
-        return {
-            ok: true,
-            spec: {
-                name: resolved.name,
-                parentName: resolved.parentName || "",
-                rootDir: rootDir,
-                mode: mode,
-                tokens: Object.assign({}, resolved.profileTokens, chosenTokens),
-                shippedAccent: shippedAccent,
-                look: resolved.look,
-                slots: finalizedSlots
-            }
-        };
-    }
-
-    function destroySurface(obj) {
-        if (!obj)
-            return;
-        if (obj.committed !== undefined) {
-            try {
-                obj.committed = false;
-            } catch (e) {}
-        }
-        if (obj.visible !== undefined) {
-            try {
-                obj.visible = false;
-            } catch (e) {}
-        }
-        obj.destroy();
-    }
-
-    function surfacesOf(set) {
-        const found = [];
-        for (const slots of [...Object.values(set.perMonitor).map(m => m.slots), set.global]) {
-            for (const slot of Object.keys(slots))
-                found.push({ slot: slot, obj: slots[slot] });
-        }
-        return found;
-    }
-
-    function destroySurfaceSet(set) {
-        for (const { obj } of surfacesOf(set))
-            destroySurface(obj);
-    }
-
-    function destroyComponentMap(components) {
-        for (const comp of Object.values(components))
-            comp?.destroy();
-    }
-
-    function clearPendingTx() {
-        deadline.stop();
-        if (!pendingTx)
-            return;
-        destroySurfaceSet(pendingTx.surfaces);
-        destroyComponentMap(pendingTx.components);
-        pendingTx = null;
-    }
-
-    function abortPending(txId, reason) {
-        if (!pendingTx || pendingTx.id !== txId)
-            return;
-        const wasRollback = pendingTx.isRollback;
-        clearPendingTx();
-        lastError = reason;
-        if (!wasRollback)
-            rollbackCount += 1;
-        rollingBack = false;
-        if (currentProfile === "")
-            switchState = "idle";
-        else if (wasRollback)
-            switchState = "error";
-        else
-            awaitMapped();
-        console.warn(`[profiles] switch aborted: ${reason}`);
-    }
-
-    function unloadProfile() {
-        if (isSessionLocked()) {
-            lastError = "cannot unload profile while session is locked";
-            return { ok: false, profile: currentProfile, state: switchState, error: lastError };
-        }
-        clearPendingTx();
-        if (root.bus)
-            root.bus.closeAll("");
-        destroySurfaceSet(activeSurfaces);
-        destroyComponentMap(activeComponents);
-        activeSurfaces = { perMonitor: ({}), global: ({}) };
-        activeComponents = ({});
-        activeHostedErrors = ({});
-        currentSpec = null;
-        stableSpec = null;
-        currentProfile = "";
-        stableProfile = "";
-        activeSlotNames = [];
-        rollingBack = false;
-        switchState = "idle";
-        lastError = "";
+        root.dropPending();
+        root.bus.closeAll("");
+        const old = root.worn;
+        root.destroyParts(old);
+        root.stable = null;
+        root.worn = root.bare();
+        root.switchState = "idle";
+        root.lastError = "";
         root.services.profile.name = "";
         root.services.profile.look = ({});
         root.services.apps.loadIdentityMap("", "", "");
         root.profileUnloaded();
         Broom.sweep();
-        return { ok: true, profile: "", state: "idle", error: "" };
+        return root.answer(true);
     }
 
-    // The normal style is Caelestia itself: the profile "default" only fills gaps of the others, it is no desktop
-    function isPlain(name) {
-        return name === "" || name === "none" || name === "default";
+    function begin(next: var): var {
+        root.dropPending();
+        root.pending = next;
+        root.switchState = next.isRollback ? "rolling_back" : "staging";
+        for (const slot of Object.keys(next.spec.slots)) {
+            const component = Qt.createComponent(next.spec.slots[slot].url, Component.PreferSynchronous);
+            next.components[slot] = component;
+            if (component.status === Component.Loading)
+                component.statusChanged.connect(() => root.whenCompiled(next));
+        }
+        root.whenCompiled(next);
+        const stands = root.pending === null && root.currentProfile === next.profile && root.switchState !== "error";
+        return root.answer(root.pending === next || stands);
     }
 
-    function switchProfile(name) {
-        if (isPlain(name)) {
-            if (root.curtain === null || (currentProfile === "" && !pendingTx) || isSessionLocked())
-                return JSON.stringify(unloadProfile());
-            root.curtain.raise(() => unloadProfile());
-            return JSON.stringify({ ok: true, profile: currentProfile, state: "staging", error: "" });
-        }
-        return JSON.stringify(beginSwitch(name, false, null));
-    }
-
-    function beginSwitch(name, isRollback, overrideSpec) {
-        if (!isRollback && isSessionLocked()) {
-            lastError = "cannot switch profile while session is locked";
-            console.warn(`[profiles] ${lastError}`);
-            return {
-                ok: false,
-                profile: currentProfile,
-                state: switchState,
-                error: lastError
-            };
-        }
-
-        let spec = overrideSpec ? cloneValue(overrideSpec) : null;
-        if (!spec) {
-            const loaded = loadProfileSpec(name);
-            if (!loaded.ok) {
-                lastError = loaded.error;
-                rollbackCount += 1;
-                console.warn(`[profiles] ${loaded.error}`);
-                return {
-                    ok: false,
-                    profile: currentProfile,
-                    state: switchState,
-                    error: lastError
-                };
-            }
-            spec = loaded.spec;
-        }
-
-        clearPendingTx();
-        const txId = ++txSeq;
-        const tx = {
-            id: txId,
-            profileName: name,
-            spec: spec,
-            isRollback: !!isRollback,
-            veiled: root.curtain !== null && !isRollback,
-            components: ({}),
-            hostedErrors: ({}),
-            surfaces: { perMonitor: ({}), global: ({}) }
-        };
-        pendingTx = tx;
-        rollingBack = !!isRollback;
-        switchState = isRollback ? "rolling_back" : "staging";
-
-        const slotKeys = Object.keys(tx.spec.slots);
-        for (let i = 0; i < slotKeys.length; i++) {
-            const slot = slotKeys[i];
-            const impl = tx.spec.slots[slot].impl;
-            const url = componentUrlFor(tx.spec.slots[slot].dir, slot, impl);
-            const comp = Qt.createComponent(url, Component.PreferSynchronous);
-            tx.components[slot] = comp;
-            if (comp.status === Component.Loading)
-                comp.statusChanged.connect(() => evaluatePendingComponents(txId));
-        }
-
-        evaluatePendingComponents(txId);
-
-        const ok = (pendingTx !== null && pendingTx.id === txId) || (pendingTx === null && currentProfile === name && switchState !== "error");
-        return {
-            ok: ok,
-            profile: currentProfile,
-            state: switchState,
-            error: ok ? "" : lastError
-        };
-    }
-
-    function evaluatePendingComponents(txId) {
-        if (!pendingTx || pendingTx.id !== txId)
+    function whenCompiled(next: var): void {
+        if (root.pending !== next)
             return;
-
-        const tx = pendingTx;
-        const slotKeys = Object.keys(tx.spec.slots);
-        for (let i = 0; i < slotKeys.length; i++) {
-            const slot = slotKeys[i];
-            const slotSpec = tx.spec.slots[slot];
-            const comp = tx.components[slot];
-            if (!comp) {
-                if (slotSpec.engineHosted)
-                    continue;
-                abortPending(txId, `missing component for slot "${slot}"`);
-                return;
-            }
-            if (comp.status === Component.Error) {
-                const errStr = `QML error in ${slot}/${slotSpec.impl}: ${comp.errorString().trim()}`;
-                if (slotSpec.engineHosted) {
-                    tx.hostedErrors[slot] = errStr;
-                    comp.destroy();
-                    tx.components[slot] = null;
-                    continue;
-                }
-                abortPending(txId, errStr);
-                return;
-            }
-            if (comp.status === Component.Loading) {
-                deadline.restart();
-                return;
-            }
-            if (comp.status !== Component.Ready) {
-                if (slotSpec.engineHosted) {
-                    tx.hostedErrors[slot] = `unexpected component status ${comp.status} for slot "${slot}"`;
-                    comp.destroy();
-                    tx.components[slot] = null;
-                    continue;
-                }
-                abortPending(txId, `unexpected component status ${comp.status} for slot "${slot}"`);
-                return;
-            }
+        const components = Object.values(next.components);
+        if (components.some(c => c?.status === Component.Loading)) {
+            deadline.restart();
+            return;
         }
-
+        for (const slot of Object.keys(next.components)) {
+            const component = next.components[slot];
+            if (!component || component.status === Component.Ready)
+                continue;
+            const error = `QML error in ${slot}/${next.spec.slots[slot].impl}: ${component.errorString().trim()}`;
+            if (!next.spec.slots[slot].engineHosted) {
+                root.abort(next, error);
+                return;
+            }
+            next.hostedErrors[slot] = error;
+            next.components[slot] = null;
+            component.destroy();
+        }
         deadline.stop();
-        if (tx.veiled)
-            root.curtain.raise(() => stageAndCommit(txId));
+        if (root.curtain && !next.isRollback)
+            root.curtain.raise(() => root.stageAndCommit(next));
         else
-            stageAndCommit(txId);
+            root.stageAndCommit(next);
     }
 
-    function instantiateSlot(slot, slotSpec, comp, screen) {
-        const obj = comp.createObject(surfaceHost, {
-            screen: screen,
-            tokens: slotSpec.tokens,
-            services: root.services,
-            bus: root.bus,
-            committed: false
-        });
-        if (!obj || obj.surfaceReady !== true) {
-            destroySurface(obj);
-            const where = screen ? screen.name : "global";
-            return { ok: false, error: `failed to create ${slot}/${slotSpec.impl} on ${where}` };
-        }
-        if (obj.reportedExclusiveZoneChanged)
-            obj.reportedExclusiveZoneChanged.connect(root.roomChanged);
-        return { ok: true, obj: obj };
-    }
-
-    function surfaceMustMap(slotSpec, obj) {
-        return Boolean((slotSpec && slotSpec.mustMap) || (obj && obj.mustMap === true));
-    }
-
-    function syncEngineHosts() {
-        if (!currentSpec)
+    function stageAndCommit(next: var): void {
+        if (root.pending !== next)
             return;
-        const hostKeys = Object.keys(root.engineHosts || ({}));
-        for (let i = 0; i < hostKeys.length; i++) {
-            const slot = hostKeys[i];
-            const host = root.engineHosts[slot];
-            if (!host || !host.applyPart)
-                continue;
-            const slotSpec = currentSpec.slots[slot];
-            if (slotSpec && slotSpec.engineHosted)
-                host.applyPart(activeComponents[slot] || null, slotSpec.impl, slotSpec.tokens, activeHostedErrors[slot] || "");
-            else
-                host.applyPart(null, "", ({}), "");
-        }
-    }
-
-    function stageAndCommit(txId) {
-        if (!pendingTx || pendingTx.id !== txId)
-            return;
-
-        if (isSessionLocked()) {
-            abortPending(txId, "cannot commit profile switch while session is locked");
+        try {
+            Rules.must(!root.locked, "cannot change the style while the session is locked");
+            for (const screen of Quickshell.screens)
+                root.buildScreen(next, screen);
+            root.buildParts(next, null, next.surfaces.global);
+        } catch (e) {
+            root.abort(next, e.message);
             return;
         }
-
-        const tx = pendingTx;
-        const fail = error => abortPending(txId, error);
-
-        for (const scr of Quickshell.screens) {
-            const built = buildSlots(tx.spec, tx.components, scr);
-            tx.surfaces.perMonitor[scr.name] = { screen: scr, slots: built.slots };
-            if (built.error !== "")
-                return fail(built.error);
-        }
-        const global = buildSlots(tx.spec, tx.components, null);
-        tx.surfaces.global = global.slots;
-        if (global.error !== "")
-            return fail(global.error);
-
-        const oldSurfaces = activeSurfaces;
-        const oldComponents = activeComponents;
-
+        const old = root.worn;
         root.bus.closeAll("");
-        destroySurfaceSet(oldSurfaces);
-
-        activeSurfaces = tx.surfaces;
-        activeComponents = tx.components;
-        activeHostedErrors = tx.hostedErrors;
-        currentSpec = tx.spec;
-        currentProfile = tx.profileName;
-        activeSlotNames = Object.keys(tx.spec.slots).sort();
-        pendingTx = null;
-
-        const profile = root.services.profile;
-        profile.look = currentSpec.look;
-        profile.name = currentProfile;
-        profile.mode = currentSpec.mode;
-        const nameOf = style => style === "default" ? "" : style;
-        root.services.apps.loadIdentityMap(nameOf(currentProfile), nameOf(currentSpec.parentName), currentSpec.rootDir);
-
-        for (const { slot, obj } of surfacesOf(activeSurfaces))
-            commitSurface(slot, obj);
-        syncEngineHosts();
-        destroyComponentMap(oldComponents);
-
-        if (!tx.isRollback) {
-            switchCount += 1;
-            lastError = "";
-        }
-
-        root.profileCommitted(currentProfile, currentSpec.parentName);
+        root.destroySurfaces(old);
+        root.worn = next;
+        root.pending = null;
+        root.tellServices(next);
+        for (const { slot, part } of root.partsOf(next))
+            root.commitPart(slot, part);
+        root.syncEngineHosts();
+        root.destroyComponents(old);
+        if (!next.isRollback)
+            root.lastError = "";
+        root.profileCommitted();
         Broom.sweep();
-        awaitMapped();
+        root.awaitMapped();
     }
 
-    function buildSlots(spec, components, screen) {
-        const slots = ({});
-        for (const slot of Object.keys(spec.slots)) {
-            const slotSpec = spec.slots[slot];
-            if (slotSpec.engineHosted || (slotSpec.scope === "global") !== (screen === null))
+    function tellServices(style: var): void {
+        const { profile, apps } = root.services;
+        const withIdentities = name => name === "default" ? "" : name;
+        profile.look = style.spec.look;
+        profile.name = style.profile;
+        profile.mode = style.spec.mode;
+        apps.loadIdentityMap(withIdentities(style.profile), withIdentities(style.spec.parentName), style.spec.rootDir);
+    }
+
+    function buildScreen(style: var, screen: ShellScreen): void {
+        const parts = ({});
+        style.surfaces.perMonitor[screen.name] = { screen: screen, slots: parts };
+        root.buildParts(style, screen, parts);
+    }
+
+    function buildParts(style: var, screen: ShellScreen, into: var): void {
+        for (const slot of Object.keys(style.spec.slots)) {
+            const { impl, scope, engineHosted, tokens } = style.spec.slots[slot];
+            if (engineHosted || (scope === "global") !== (screen === null))
                 continue;
-            const built = instantiateSlot(slot, slotSpec, components[slot], screen);
-            if (!built.ok)
-                return { slots: slots, error: built.error };
-            slots[slot] = built.obj;
+            const part = style.components[slot].createObject(surfaceHost, { screen: screen, tokens: tokens, services: root.services, bus: root.bus, committed: false });
+            into[slot] = part;
+            Rules.must(part?.surfaceReady === true, `failed to create ${slot}/${impl} on ${screen?.name ?? "global"}`);
+            part.reportedExclusiveZoneChanged?.connect(root.roomChanged);
         }
-        return { slots: slots, error: "" };
     }
 
-    function commitSurface(slot, obj) {
-        if (surfaceMustMap(currentSpec.slots[slot], obj) && obj.backingWindowVisibleChanged)
-            obj.backingWindowVisibleChanged.connect(root.checkCommittedReady);
-        obj.committed = true;
+    function commitPart(slot: string, part: var): void {
+        if (root.mustMap(slot, part))
+            part.backingWindowVisibleChanged?.connect(root.checkMapped);
+        part.committed = true;
     }
 
-    function allRequiredMapped() {
-        return currentSpec !== null && surfacesOf(activeSurfaces).every(({ slot, obj }) => !surfaceMustMap(currentSpec.slots[slot], obj) || obj.backingWindowVisible);
+    function mustMap(slot: string, part: var): bool {
+        return Boolean(root.worn.spec?.slots[slot]?.mustMap) || part.mustMap === true;
     }
 
-    function awaitMapped() {
-        switchState = "committing";
+    function awaitMapped(): void {
+        root.switchState = "committing";
         deadline.restart();
-        checkCommittedReady();
+        root.checkMapped();
     }
 
-    function checkCommittedReady() {
-        if (switchState !== "committing" || !allRequiredMapped())
+    function checkMapped(): void {
+        const mapped = ({ slot, part }) => !root.mustMap(slot, part) || part.backingWindowVisible;
+        if (root.switchState !== "committing" || !root.partsOf(root.worn).every(mapped))
             return;
-
         deadline.stop();
-        rollingBack = false;
-        switchState = "ready";
-        stableProfile = currentProfile;
-        stableSpec = cloneValue(currentSpec);
+        root.stable = { profile: root.currentProfile, spec: root.currentSpec };
+        root.switchState = "ready";
     }
 
-    function giveUp() {
-        if (pendingTx) {
-            abortPending(pendingTx.id, `the parts of "${pendingTx.profileName}" did not load within ${switchTimeoutMs} ms`);
+    function abort(next: var, reason: string): void {
+        if (root.pending !== next)
             return;
-        }
-        if (switchState !== "committing")
-            return;
-
-        lastError = `${rollingBack ? "rollback to" : "profile"} "${currentProfile}" did not map within ${switchTimeoutMs} ms`;
-        console.warn(`[profiles] ${lastError}`);
-        const again = !rollingBack;
-        rollingBack = false;
-        switchState = "error";
-        if (!again)
-            return;
-        rollbackCount += 1;
-        pendingRollbackOnUnlock = isSessionLocked();
-        if (!pendingRollbackOnUnlock)
-            rollBack();
+        root.dropPending();
+        root.fail(reason);
+        if (!root.active)
+            root.switchState = "idle";
+        else if (next.isRollback)
+            root.switchState = "error";
+        else
+            root.awaitMapped();
     }
 
-    // New tokens for the parts that are on screen, without building them again
-    function refreshTokens() {
-        if (!currentSpec)
+    function giveUp(): void {
+        const waited = `within ${deadline.interval} ms`;
+        if (root.pending) {
+            root.abort(root.pending, `the parts of "${root.pending.profile}" did not load ${waited}`);
             return;
-        // Light, dark or the accent changed at a moment when the parts may not be touched: made up for afterwards
-        tokensMissed = Boolean(pendingTx) || isSessionLocked();
-        if (tokensMissed)
-            return;
-        const loaded = loadProfileSpec(currentProfile);
-        if (!loaded.ok)
-            return;
-        const next = Object.assign({}, currentSpec, { tokens: loaded.spec.tokens, slots: Object.assign({}, currentSpec.slots) });
-        for (const slot of Object.keys(next.slots)) {
-            if (loaded.spec.slots[slot]?.impl === next.slots[slot].impl)
-                next.slots[slot] = Object.assign({}, next.slots[slot], { tokens: loaded.spec.slots[slot].tokens });
         }
-        if (stableProfile === currentProfile)
-            stableSpec = next;
-        currentSpec = next;
-        for (const { slot, obj } of surfacesOf(activeSurfaces))
-            obj.tokens = next.slots[slot].tokens;
-        syncEngineHosts();
+        if (root.switchState !== "committing")
+            return;
+        root.fail(`${root.worn.isRollback ? "rollback to" : "profile"} "${root.currentProfile}" did not map ${waited}`);
+        root.switchState = "error";
+        if (root.worn.isRollback)
+            return;
+        if (root.locked)
+            root.rollBackOnUnlock = true;
+        else
+            root.rollBack();
+    }
+
+    function dropPending(): void {
+        deadline.stop();
+        const dropped = root.pending;
+        root.pending = null;
+        if (dropped)
+            root.destroyParts(dropped);
+    }
+
+    function partsOf(style: var): var {
+        const screens = [...Object.values(style.surfaces.perMonitor).map(m => m.slots), style.surfaces.global];
+        return [].concat(...screens.map(slots => Object.keys(slots).map(slot => ({ slot: slot, part: slots[slot] }))));
+    }
+
+    function destroyParts(style: var): void {
+        root.destroySurfaces(style);
+        root.destroyComponents(style);
+    }
+
+    function destroySurfaces(style: var): void {
+        for (const { part } of root.partsOf(style))
+            root.destroyPart(part);
+    }
+
+    function destroyComponents(style: var): void {
+        for (const component of Object.values(style.components))
+            component?.destroy();
+    }
+
+    function destroyPart(part: var): void {
+        for (const shown of ["committed", "visible"]) {
+            try {
+                if (part?.[shown] !== undefined)
+                    part[shown] = false;
+            } catch (thePartDecidesItself) {}
+        }
+        part?.destroy();
+    }
+
+    function syncEngineHosts(): void {
+        if (!root.worn.spec)
+            return;
+        for (const slot of Object.keys(root.engineHosts)) {
+            const part = root.worn.spec.slots[slot];
+            root.engineHosts[slot]?.applyPart(root.worn.components[slot] ?? null, part?.impl ?? "", part?.tokens ?? ({}), root.worn.hostedErrors[slot] ?? "");
+        }
+    }
+
+    function refreshTokens(): void {
+        if (!root.worn.spec)
+            return;
+        root.tokensMissed = Boolean(root.pending) || root.locked;
+        if (root.tokensMissed)
+            return;
+        const spec = root.files.inChosenColours(root.worn.profile, root.worn.spec);
+        if (root.stableProfile === root.currentProfile)
+            root.stable = { profile: root.currentProfile, spec: spec };
+        root.worn = Object.assign({}, root.worn, { spec: spec });
+        for (const { slot, part } of root.partsOf(root.worn))
+            part.tokens = spec.slots[slot].tokens;
+        root.syncEngineHosts();
         root.tokensRefreshed();
     }
 
-    function reconcileMonitors() {
-        if (!currentSpec)
+    function reconcileMonitors(): void {
+        if (!root.worn.spec)
             return;
-
-        const known = activeSurfaces.perMonitor;
-        for (const name of Object.keys(known)) {
-            if (Quickshell.screens.includes(known[name].screen))
-                continue;
-            Object.values(known[name].slots).forEach(destroySurface);
-            delete known[name];
-            root.bus.closeAll(name);
-        }
-
-        for (const scr of Quickshell.screens) {
-            if (known[scr.name])
-                continue;
-            const built = buildSlots(currentSpec, activeComponents, scr);
-            if (built.error !== "") {
-                lastError = built.error;
-                console.warn(`[profiles] hotplug surface error: ${built.error}`);
-                Object.values(built.slots).forEach(destroySurface);
-                continue;
+        const known = root.worn.surfaces.perMonitor;
+        for (const name of Object.keys(known).filter(n => !Quickshell.screens.includes(known[n].screen)))
+            root.dropScreen(name);
+        for (const screen of Quickshell.screens.filter(s => !known[s.name])) {
+            try {
+                root.buildScreen(root.worn, screen);
+                for (const slot of Object.keys(known[screen.name].slots))
+                    root.commitPart(slot, known[screen.name].slots[slot]);
+            } catch (e) {
+                root.fail(`a new screen: ${e.message}`);
+                root.dropScreen(screen.name);
             }
-            for (const slot of Object.keys(built.slots))
-                commitSurface(slot, built.slots[slot]);
-            known[scr.name] = { screen: scr, slots: built.slots };
         }
-
-        checkCommittedReady();
+        root.checkMapped();
     }
 
-    function describeSurface(slot, obj) {
-        if (!obj)
-            return { loaded: false };
-        const slotSpec = currentSpec && currentSpec.slots ? currentSpec.slots[slot] : null;
-        return {
-            impl: slotSpec ? slotSpec.impl : "",
-            namespace: obj.surfaceNamespace !== undefined ? String(obj.surfaceNamespace) : "",
-            loaded: true,
-            visible: Boolean(obj.visible),
-            backingWindowVisible: Boolean(obj.backingWindowVisible),
-            mustMap: surfaceMustMap(slotSpec, obj),
-            exclusiveZone: obj.reportedExclusiveZone !== undefined ? Number(obj.reportedExclusiveZone) : 0
-        };
+    function dropScreen(name: string): void {
+        const known = root.worn.surfaces.perMonitor;
+        Object.values(known[name].slots).forEach(root.destroyPart);
+        delete known[name];
+        root.bus.closeAll(name);
     }
 
-    function statusJson() {
-        const monitors = ({});
-        const monNames = Object.keys(activeSurfaces.perMonitor || ({})).sort();
-        for (let i = 0; i < monNames.length; i++) {
-            const name = monNames[i];
-            const entry = activeSurfaces.perMonitor[name];
-            const surfaces = ({});
-            const slots = Object.keys(entry.slots || ({})).sort();
-            for (let j = 0; j < slots.length; j++)
-                surfaces[slots[j]] = describeSurface(slots[j], entry.slots[slots[j]]);
-
-            monitors[name] = {
-                width: entry.screen ? entry.screen.width : 0,
-                height: entry.screen ? entry.screen.height : 0,
-                surfaces: surfaces
-            };
-        }
-
-        const globals = ({});
-        const globalSlots = Object.keys(activeSurfaces.global || ({})).sort();
-        for (let i = 0; i < globalSlots.length; i++)
-            globals[globalSlots[i]] = describeSurface(globalSlots[i], activeSurfaces.global[globalSlots[i]]);
-
-        const hostKeys = Object.keys(root.engineHosts || ({})).sort();
-        for (let i = 0; i < hostKeys.length; i++) {
-            const slot = hostKeys[i];
-            const host = root.engineHosts[slot];
-            if (!host)
-                continue;
-            globals[slot] = {
+    function status(): var {
+        const partStatus = (slot, part) => ({
+                impl: root.currentSpec?.slots[slot]?.impl ?? "",
+                namespace: String(part.surfaceNamespace ?? ""),
+                loaded: true,
+                visible: Boolean(part.visible),
+                backingWindowVisible: Boolean(part.backingWindowVisible),
+                mustMap: root.mustMap(slot, part),
+                exclusiveZone: Number(part.reportedExclusiveZone ?? 0)
+            });
+        const hostStatus = (slot, host) => ({
                 impl: String(host.activeImpl || ""),
                 hosted: true,
                 loaded: Boolean(host.ready),
                 usingBuiltinFallback: Boolean(host.usingBuiltinFallback),
                 error: String(host.lastError || "")
-            };
-        }
-
-        return JSON.stringify({
-            profile: currentProfile,
+            });
+        const each = (from, make) => {
+            const made = ({});
+            for (const name of Object.keys(from).filter(n => from[n]).sort())
+                made[name] = make(name, from[name]);
+            return made;
+        };
+        const { perMonitor, global } = root.worn.surfaces;
+        return {
+            profile: root.currentProfile,
             active: root.active,
-            mode: currentSpec ? currentSpec.mode : "",
-            locked: root.isSessionLocked(),
-            stableProfile: stableProfile,
-            slots: activeSlotNames,
-            state: switchState,
-            lastError: lastError,
-            switchCount: switchCount,
-            rollbackCount: rollbackCount,
-            monitors: monitors,
-            global: globals
-        });
+            mode: root.currentSpec?.mode ?? "",
+            locked: root.locked,
+            stableProfile: root.stableProfile,
+            slots: root.activeSlotNames,
+            state: root.switchState,
+            lastError: root.lastError,
+            monitors: each(perMonitor, (_, { screen, slots }) => ({
+                        width: screen?.width ?? 0,
+                        height: screen?.height ?? 0,
+                        surfaces: each(slots, partStatus)
+                    })),
+            global: Object.assign(each(global, partStatus), each(root.engineHosts, hostStatus))
+        };
     }
 }

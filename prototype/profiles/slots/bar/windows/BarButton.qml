@@ -17,6 +17,46 @@ AcrylicButton {
     rightInset: 0
     horizontalPadding: 8
 
+    // The taskbar it stands on (BarContent.qml)
+    required property var bar
+    readonly property var services: root.bar.services
+    readonly property var bus: root.bar.bus
+    readonly property string screenName: root.bar.screenName
+    readonly property bool barAtBottom: root.bar.barAtBottom
+
+    // The panel it opens, its words and the rows of its menu
+    property string slot: ""
+    property string tip: ""
+    property bool tipAllowed: !root.checked
+    property var rows: []
+    property alias menu: ownMenu
+    property var press: root.slot === "" ? null : () => root.bus.toggle(root.slot, root.screenName)
+
+    checked: root.slot !== "" && root.bar.openSlot === root.slot
+    onClicked: root.press?.()
+    altAction: () => {
+        if (root.rows.length > 0)
+            ownMenu.toggle();
+    }
+    onHoveredChanged: {
+        if (root.slot !== "")
+            root.bus.emit("slot.soon", root.screenName, { slot: root.slot, soon: root.hovered });
+    }
+
+    BarMenu {
+        id: ownMenu
+
+        anchorItem: root
+        barAtBottom: root.barAtBottom
+        model: root.rows
+    }
+
+    BarToolTip {
+        barAtBottom: root.barAtBottom
+        extraVisibleCondition: root.shouldShowTooltip && root.tipAllowed && root.tip !== "" && !ownMenu.active
+        text: root.tip
+    }
+
     // Second plate behind an app with several windows
     property bool stacked: false
     // Can be moved along the bar. The place of the pointer is told in the coordinates of the parent
@@ -31,7 +71,7 @@ AcrylicButton {
 
     // Start, Search and Task View have no square behind them (owner); programs do
     property bool plate: true
-    readonly property var options: Looks.services?.taskbar ?? null
+    readonly property var options: root.services.taskbar ?? null
     // Light or dark parts: the bar knows what is behind it, a flyout follows the style
     // qmllint disable missing-property
     readonly property bool dark: root.QsWindow.window?.dark ?? Looks.dark

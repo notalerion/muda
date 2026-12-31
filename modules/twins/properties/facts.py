@@ -14,6 +14,7 @@ longer the one the window was opened for. Rights are changed on the opened file,
 
 from __future__ import annotations
 
+import contextlib
 import grp
 import importlib.machinery
 import importlib.util
@@ -26,6 +27,7 @@ import stat
 import subprocess
 import sys
 import time
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -210,19 +212,25 @@ def size(paths: list[str]) -> None:
     print(json.dumps({**total, "done": True}), flush=True)
 
 
-def _chmod(path: str, change: Any, same: tuple[int, int] | None = None, folders: bool = True) -> None:
-    """New rights for the file itself: opened without following a link, compared, then changed."""
+@contextlib.contextmanager
+def _opened(path: str, same: tuple[int, int] | None = None) -> Iterator[tuple[str, os.stat_result]]:
+    """The file itself, not what a link of its name leads to; refused when it is no longer the one of `same`."""
     fd = os.open(path, os.O_PATH | os.O_NOFOLLOW | os.O_CLOEXEC)
     try:
         st = os.fstat(fd)
         if same and (st.st_dev, st.st_ino) != same:
             raise ValueError("The file has changed in the meantime")
+        yield f"/proc/self/fd/{fd}", st
+    finally:
+        os.close(fd)
+
+
+def _chmod(path: str, change: Any, same: tuple[int, int] | None = None, folders: bool = True) -> None:
+    with _opened(path, same) as (file, st):
         if stat.S_ISREG(st.st_mode) or folders and stat.S_ISDIR(st.st_mode):
             old = stat.S_IMODE(st.st_mode)
             if change(old) != old:
-                os.chmod(f"/proc/self/fd/{fd}", change(old))
-    finally:
-        os.close(fd)
+                os.chmod(file, change(old))
 
 
 def apply() -> dict[str, Any]:
@@ -236,15 +244,8 @@ def apply() -> dict[str, Any]:
         if not os.path.isabs(path) or (st.st_dev, st.st_ino) != same:
             raise ValueError("The file has changed in the meantime")
         if "group" in new:
-            gid = grp.getgrnam(str(new["group"])).gr_gid
-            fd = os.open(path, os.O_PATH | os.O_NOFOLLOW | os.O_CLOEXEC)
-            try:
-                now = os.fstat(fd)
-                if (now.st_dev, now.st_ino) != same:
-                    raise ValueError("The file has changed in the meantime")
-                os.chown(f"/proc/self/fd/{fd}", -1, gid)
-            finally:
-                os.close(fd)
+            with _opened(path, same) as (file, _):
+                os.chown(file, -1, grp.getgrnam(str(new["group"])).gr_gid)
         if "mode" in new:
             bits = int(new["mode"]) & 0o777  # special bits stay as they are, in _chmod
             _chmod(path, lambda old: old & 0o7000 | bits, same)

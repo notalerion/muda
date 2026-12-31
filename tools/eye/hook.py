@@ -101,8 +101,8 @@ def refusal(cmd, later, cwd=ROOT):
     if re.search(r"\btail\b[^;\n]*-f\s+/dev/null", re.sub(r"read\s+-t\s*[012]\s*<\s*<\([^)]*\)", "", bare)) and not re.search(r"\bdocker\s+run\s[^;\n]*-\w*d\b", bare):
         return ("`tail -f /dev/null` is a pause by another name. Send the whole walk with run_in_background: true, pauses, pictures and all, "
                 "and look at one sheet at its end; meanwhile the next point.")
-    if starts(r"\S*os/iso/vm\s+(save|installer)\b|\S*os/test/[\w-]+\.sh\b") or any(float(n) > 20 for p in programs for n in re.findall(r"^\S*until-ok\s+(\d+)", p)):
-        return ("Half a minute and more. Send it with run_in_background: true, together with all that comes after it (the picture, the log): "
+    if starts(r"\S*os/iso/vm\s+(save|installer)\b|\S*os/test/[\w-]+\.sh\b") or any(float(n) > 8 for p in programs for n in re.findall(r"^\S*until-ok\s+(\d+)", p)):
+        return ("Too long to stand and look at. Send it with run_in_background: true, together with all that comes after it (the picture, the log): "
                 "you are called when it ends, meanwhile the next point.")
     if any(re.fullmatch(r"ls(\s+-\S+)*", p) for p in programs):
         return "A bare `ls` waits here for input until the time is up: name the folder, `ls .`"

@@ -9,47 +9,19 @@ local function with_fresh_snap(fn)
     _G.MUDA_MINIMIZE_STATE = tmp_min
 
     local env = mock_hl.new()
-    -- Augment mock_hl with hl.timer and hl.dsp.event used by snap.lua
-    env.timers = {}
-    env.events = {}
-    env.hl.timer = function(cb, opts)
-        local timer = {
-            cb      = cb,
-            opts    = opts,
-            enabled = true,
-        }
-        function timer:set_enabled(on)
-            self.enabled = on and true or false
-        end
-        function timer:is_enabled()
-            return self.enabled
-        end
-        env.timers[#env.timers + 1] = timer
-        return timer
-    end
-    env.hl.dsp.event = function(payload)
-        return { op = "event", args = { payload = payload } }
-    end
-    local orig_dispatch = env.hl.dispatch
-    env.hl.dispatch = function(action)
-        if type(action) == "table" and action.op == "event" then
-            env.events[#env.events + 1] = action.args.payload
-        end
-        return orig_dispatch(action)
-    end
-
     _G.hl = env.hl
 
     package.loaded["utils.functions"]   = nil
     package.loaded["hyprland.minimize"] = nil
     package.loaded["hyprland.snap"]     = nil
+    package.loaded["hyprland.zones"]    = nil
+    package.loaded["utils.windows"]     = nil
 
     local snap = require("hyprland.snap")
-    snap._reset_for_test()
 
     local ok, err = pcall(fn, env, snap)
 
-    snap._reset_for_test()
+    snap.disable()
     os.remove(tmp_min)
     os.remove(tmp_min .. ".tmp")
     _G.MUDA_MINIMIZE_STATE = nil
@@ -95,7 +67,7 @@ local function run(t)
             t.eq(a2.w, 1072) -- 1080 - 8
             t.eq(a2.h, 1834) -- 1920 - 48 - 8 - 30
 
-            -- Without hyprbars loaded, titlebar_inset_for is always 0
+            -- Without our hyprbars, titlebar_inset_for is always 0
             local ssd = env:add_window({ class = "foot", floating = true })
             local csd = env:add_window({ class = "firefox", floating = true })
             t.eq(snap.titlebar_inset_for(ssd), 0)
@@ -104,6 +76,8 @@ local function run(t)
             -- With hyprbars loaded, SSD gets bar_height inset, CSD gets 0
             env.loaded_plugins[#env.loaded_plugins + 1] = { name = "hyprbars" }
             env.hl.config({ plugin = { hyprbars = { bar_height = 30 } } })
+            env.hl.plugin.hyprbars.has_bar = function(w) return w.class ~= "firefox" end
+            env.hl.plugin.hyprbars.set_drag_hook = function() end
             t.eq(snap.titlebar_inset_for(ssd), 30)
             t.eq(snap.titlebar_inset_for(csd), 0)
         end)
@@ -132,7 +106,7 @@ local function run(t)
             for _, mon in ipairs({ m1, m2 }) do
                 local area = snap.usable_area(mon, 4, 0)
                 for _, z in ipairs(zones) do
-                    local r = snap.zone_rect(z, area, 4)
+                    local r = require("hyprland.zones").rect(z, area, 4)
                     assert_inside(t, r, area, mon.name .. ":" .. z)
                 end
             end
@@ -148,8 +122,8 @@ local function run(t)
             local mons = { mr1, mr2 }
 
             -- Shared seam: right edge of DP-1 and left edge of DP-2 must NOT arm edge snap
-            t.eq(snap.snap_zone(mr1, { x = 1915, y = 500 }, mons), "")
-            t.eq(snap.snap_zone(mr2, { x = 1925, y = 500 }, mons), "")
+            t.eq(snap.snap_zone(mr1, { x = 1915, y = 500 }, mons), nil)
+            t.eq(snap.snap_zone(mr2, { x = 1925, y = 500 }, mons), nil)
 
             -- Outer edges & corners MUST arm properly
             t.eq(snap.snap_zone(mr1, { x = 0, y = 500 }, mons), "left")
@@ -159,11 +133,11 @@ local function run(t)
             t.eq(snap.snap_zone(mr2, { x = 3839, y = 10 }, mons), "top-right")
             t.eq(snap.snap_zone(mr1, { x = 0, y = 1024 }, mons), "bottom-left")
 
-            t.eq(snap.snap_zone(mr1, { x = 960, y = 10 }, mons), "")
-            t.eq(snap.snap_zone(mr1, { x = 10, y = 500 }, mons), "")
+            t.eq(snap.snap_zone(mr1, { x = 960, y = 10 }, mons), nil)
+            t.eq(snap.snap_zone(mr1, { x = 10, y = 500 }, mons), nil)
 
             -- Bottom center on landscape does NOT fight the taskbar
-            t.eq(snap.snap_zone(mr1, { x = 960, y = 1026 }, mons), "")
+            t.eq(snap.snap_zone(mr1, { x = 960, y = 1026 }, mons), nil)
         end)
     end)
 
@@ -274,7 +248,6 @@ local function run(t)
 
             -- Disable turns everything off cleanly
             snap.disable()
-            t.eq(snap.is_enabled(), false)
             env.cursor_pos = { x = 500, y = 210 }
             snap._on_button_press()
             t.eq(env.timers[1]:is_enabled(), false)

@@ -41,6 +41,57 @@ ShellRoot {
         readonly property color paper: Qt.alpha(dark ? "#272727" : "#fdfdfd", clear > 0 ? 0.35 : 1)
         readonly property color strip: Qt.alpha(dark ? "#2d2d2d" : "#f9f9f9", clear > 0 ? 0.35 : 1)
         readonly property alias options: options
+        readonly property bool picked: (area?.selectedText.length ?? 0) > 0
+
+        readonly property var fileActs: [
+            { text: tr("New tab"), key: "Ctrl+N", keys: ["Ctrl+N", "Ctrl+T"], act: () => newTab() },
+            { text: tr("New window"), key: "Ctrl+Shift+N", keys: ["Ctrl+Shift+N"], act: () => newWindow() },
+            { text: tr("Open"), key: "Ctrl+O", keys: ["Ctrl+O"], act: () => askOpen() },
+            { text: tr("Recent"), off: !options.recent.length, act: () => recentMenu.popup(6, 38) },
+            { text: tr("Save"), key: "Ctrl+S", keys: ["Ctrl+S"], act: () => tab.save() },
+            { text: tr("Save as"), key: "Ctrl+Shift+S", keys: ["Ctrl+Shift+S"], act: () => askPlace(tab) },
+            { text: tr("Save all"), key: "Ctrl+Alt+S", keys: ["Ctrl+Alt+S"], act: () => saveAll() },
+            null,
+            { text: tr("Print"), key: "Ctrl+P", keys: ["Ctrl+P"], off: printer.running, act: () => printText() },
+            null,
+            { text: tr("Close tab"), key: "Ctrl+W", keys: ["Ctrl+W"], act: () => closeTab(tab) },
+            { text: tr("Close window"), key: "Ctrl+Shift+W", keys: ["Ctrl+Shift+W"], act: () => closeAll() },
+            { text: tr("Exit"), act: () => closeAll() }
+        ]
+        readonly property var editActs: [
+            { text: tr("Undo"), key: "Ctrl+Z", off: !area?.canUndo, act: () => area.undo() },
+            null,
+            { text: tr("Cut"), key: "Ctrl+X", off: !picked, act: () => area.cut() },
+            { text: tr("Copy"), key: "Ctrl+C", off: !picked, act: () => area.copy() },
+            { text: tr("Paste"), key: "Ctrl+V", off: !area?.canPaste, act: () => area.paste() },
+            { text: tr("Delete"), key: "Del", off: !picked, act: () => area.remove(area.selectionStart, area.selectionEnd) },
+            null,
+            { text: tr("Find"), key: "Ctrl+F", keys: ["Ctrl+F"], act: () => finder.show(false) },
+            { text: tr("Find next"), key: "F3", off: !finder.what, act: () => finder.next(1) },
+            { text: tr("Find previous"), key: "Shift+F3", keys: ["Shift+F3"], off: !finder.what, act: () => finder.next(-1) },
+            { text: tr("Replace"), key: "Ctrl+H", keys: ["Ctrl+H"], act: () => finder.show(true) },
+            { text: tr("Go to"), key: "Ctrl+G", keys: ["Ctrl+G"], act: () => goTo() },
+            null,
+            { text: tr("Select all"), key: "Ctrl+A", act: () => area.selectAll() },
+            { text: tr("Time/Date"), key: "F5", keys: ["F5"], act: () => stamp() },
+            null,
+            { text: tr("Font"), act: () => showSettings() }
+        ]
+        readonly property var viewActs: [
+            { text: tr("Zoom in"), key: "Ctrl+Plus", keys: ["Ctrl++", "Ctrl+="], act: () => setZoom(zoom + 0.1) },
+            { text: tr("Zoom out"), key: "Ctrl+Minus", keys: ["Ctrl+-"], act: () => setZoom(zoom - 0.1) },
+            { text: tr("Restore default zoom"), key: "Ctrl+0", keys: ["Ctrl+0"], act: () => setZoom(1) },
+            null,
+            { text: tr("Status bar"), checked: options.statusBar, act: () => set("statusBar", !options.statusBar) },
+            { text: tr("Word wrap"), checked: options.wrap, act: () => set("wrap", !options.wrap) }
+        ]
+        readonly property var keyed: [...fileActs, ...editActs, ...viewActs, ...otherActs].filter(a => a?.keys)
+        readonly property var eols: ({ LF: "Unix (LF)", CRLF: "Windows (CRLF)", CR: "Macintosh (CR)" })
+        readonly property var otherActs: [
+            { keys: ["F3"], act: () => finder.what ? finder.next(1) : finder.show(false) },
+            { keys: ["Ctrl+Tab"], act: () => show((current + 1) % tabs.length) },
+            { keys: ["Ctrl+Shift+Tab"], act: () => show((current + tabs.length - 1) % tabs.length) }
+        ]
         readonly property alias finder: finderProxy
         readonly property alias question: questionProxy
 
@@ -65,6 +116,11 @@ ShellRoot {
                 questionLoader.active = true;
                 questionLoader.item.ask(what);
             }
+        }
+
+        function set(option: string, value: var): void {
+            options[option] = value;
+            optionsFile.writeAdapter();
         }
 
         function plainUrl(url: url): string {
@@ -98,8 +154,7 @@ ShellRoot {
         }
 
         function remember(path: string): void {
-            options.recent = [path].concat(options.recent.filter(p => p !== path)).slice(0, 10);
-            options.save();
+            window.set("recent", [path].concat(options.recent.filter(p => p !== path)).slice(0, 10));
         }
 
         function drop(t: var): void {
@@ -113,14 +168,7 @@ ShellRoot {
         }
 
         function closeTab(t: var): void {
-            if (!t.changed)
-                return window.drop(t);
-            window.show(window.tabs.indexOf(t));
-            question.ask({
-                title: window.tr("Notepad"),
-                body: window.tr("Do you want to save changes to %1?").arg(t.path || t.name),
-                answers: [[window.tr("Save"), () => t.save(() => window.drop(t))], [window.tr("Don't save"), () => window.drop(t)], [window.tr("Cancel"), null]]
-            });
+            window.askToKeep(t, () => window.drop(t));
         }
 
         // One question for each changed tab; Cancel keeps the window
@@ -128,11 +176,20 @@ ShellRoot {
             const t = window.tabs.find(x => x.changed);
             if (!t)
                 return Qt.quit();
+            window.askToKeep(t, () => {
+                window.drop(t);
+                window.closeAll();
+            });
+        }
+
+        function askToKeep(t: var, then: var): void {
+            if (!t.changed)
+                return then();
             window.show(window.tabs.indexOf(t));
             question.ask({
                 title: window.tr("Notepad"),
                 body: window.tr("Do you want to save changes to %1?").arg(t.path || t.name),
-                answers: [[window.tr("Save"), () => t.save(() => { window.drop(t); window.closeAll(); })], [window.tr("Don't save"), () => { window.drop(t); window.closeAll(); }], [window.tr("Cancel"), null]]
+                answers: [[window.tr("Save"), () => t.save(then)], [window.tr("Don't save"), then], [window.tr("Cancel"), null]]
             });
         }
 
@@ -207,10 +264,6 @@ ShellRoot {
                 property string font: ""
                 property int size: 11
                 property list<string> recent: []
-
-                function save(): void {
-                    optionsFile.writeAdapter();
-                }
             }
         }
 
@@ -397,103 +450,41 @@ ShellRoot {
                 x: 6
                 y: 4
 
-                IconButton {
-                    ui: window
-                    text: window.tr("File")
-                    checked: fileMenu.visible
-                    onClicked: fileMenu.popup(6, 38)
+                Repeater {
+                    model: [
+                        { text: window.tr("File"), width: 270, entries: () => window.fileActs },
+                        { text: window.tr("Edit"), width: 250, entries: () => window.editActs },
+                        { text: window.tr("View"), width: 260, entries: () => window.viewActs }
+                    ]
 
-                    Menu {
-                        id: fileMenu
+                    IconButton {
+                        id: head
 
-                        parent: menuRow
+                        required property var modelData
+
                         ui: window
-                        width: 270
-                        entries: [
-                            { text: window.tr("New tab"), key: "Ctrl+N", act: () => window.newTab() },
-                            { text: window.tr("New window"), key: "Ctrl+Shift+N", act: () => window.newWindow() },
-                            { text: window.tr("Open"), key: "Ctrl+O", act: () => window.askOpen() },
-                            { text: window.tr("Recent"), off: !options.recent.length, act: () => recentMenu.popup(6, 38) },
-                            { text: window.tr("Save"), key: "Ctrl+S", act: () => window.tab.save() },
-                            { text: window.tr("Save as"), key: "Ctrl+Shift+S", act: () => window.askPlace(window.tab) },
-                            { text: window.tr("Save all"), key: "Ctrl+Alt+S", act: () => window.saveAll() },
-                            null,
-                            { text: window.tr("Print"), key: "Ctrl+P", off: printer.running, act: () => window.printText() },
-                            null,
-                            { text: window.tr("Close tab"), key: "Ctrl+W", act: () => window.closeTab(window.tab) },
-                            { text: window.tr("Close window"), key: "Ctrl+Shift+W", act: () => window.closeAll() },
-                            { text: window.tr("Exit"), act: () => window.closeAll() }
-                        ]
-                    }
+                        text: modelData.text
+                        checked: menu.visible
+                        onClicked: menu.popup(x + 6, 38)
 
-                    Menu {
-                        id: recentMenu
+                        Menu {
+                            id: menu
 
-                        parent: menuRow
-                        ui: window
-                        width: 340
-                        entries: options.recent.map(p => ({ text: p.split("/").pop(), act: () => window.openFile(p) })).concat([null, { text: window.tr("Clear list"), act: () => { options.recent = []; options.save(); } }])
+                            parent: menuRow
+                            ui: window
+                            width: head.modelData.width
+                            entries: head.modelData.entries()
+                        }
                     }
                 }
+            }
 
-                IconButton {
-                    ui: window
-                    text: window.tr("Edit")
-                    checked: editMenu.visible
-                    onClicked: editMenu.popup(x + 6, 38)
+            Menu {
+                id: recentMenu
 
-                    Menu {
-                        id: editMenu
-
-                        readonly property bool some: (window.area?.selectedText.length ?? 0) > 0
-
-                        parent: menuRow
-                        ui: window
-                        width: 250
-                        entries: [
-                            { text: window.tr("Undo"), key: "Ctrl+Z", off: !window.area?.canUndo, act: () => window.area.undo() },
-                            null,
-                            { text: window.tr("Cut"), key: "Ctrl+X", off: !some, act: () => window.area.cut() },
-                            { text: window.tr("Copy"), key: "Ctrl+C", off: !some, act: () => window.area.copy() },
-                            { text: window.tr("Paste"), key: "Ctrl+V", off: !window.area?.canPaste, act: () => window.area.paste() },
-                            { text: window.tr("Delete"), key: "Del", off: !some, act: () => window.area.remove(window.area.selectionStart, window.area.selectionEnd) },
-                            null,
-                            { text: window.tr("Find"), key: "Ctrl+F", act: () => window.finder.show(false) },
-                            { text: window.tr("Find next"), key: "F3", off: !window.finder.what, act: () => window.finder.next(1) },
-                            { text: window.tr("Find previous"), key: "Shift+F3", off: !window.finder.what, act: () => window.finder.next(-1) },
-                            { text: window.tr("Replace"), key: "Ctrl+H", act: () => window.finder.show(true) },
-                            { text: window.tr("Go to"), key: "Ctrl+G", act: () => window.goTo() },
-                            null,
-                            { text: window.tr("Select all"), key: "Ctrl+A", act: () => window.area.selectAll() },
-                            { text: window.tr("Time/Date"), key: "F5", act: () => window.stamp() },
-                            null,
-                            { text: window.tr("Font"), act: () => window.showSettings() }
-                        ]
-                    }
-                }
-
-                IconButton {
-                    ui: window
-                    text: window.tr("View")
-                    checked: viewMenu.visible
-                    onClicked: viewMenu.popup(x + 6, 38)
-
-                    Menu {
-                        id: viewMenu
-
-                        parent: menuRow
-                        ui: window
-                        width: 260
-                        entries: [
-                            { text: window.tr("Zoom in"), key: "Ctrl+Plus", act: () => window.setZoom(window.zoom + 0.1) },
-                            { text: window.tr("Zoom out"), key: "Ctrl+Minus", act: () => window.setZoom(window.zoom - 0.1) },
-                            { text: window.tr("Restore default zoom"), key: "Ctrl+0", act: () => window.setZoom(1) },
-                            null,
-                            { text: window.tr("Status bar"), checked: options.statusBar, act: () => { options.statusBar = !options.statusBar; options.save(); } },
-                            { text: window.tr("Word wrap"), checked: options.wrap, act: () => { options.wrap = !options.wrap; options.save(); } }
-                        ]
-                    }
-                }
+                ui: window
+                width: 340
+                entries: options.recent.map(p => ({ text: p.split("/").pop(), act: () => window.openFile(p) })).concat([null, { text: window.tr("Clear list"), act: () => window.set("recent", []) }])
             }
 
             IconButton {
@@ -631,40 +622,37 @@ ShellRoot {
             Cell {
                 x: parent.width - 290
                 width: 150
-                text: ({ LF: "Unix (LF)", CRLF: "Windows (CRLF)", CR: "Macintosh (CR)" })[window.tab?.eol ?? "LF"]
-                onClicked: eolMenu.popup(x, 0)
+                text: window.eols[window.tab?.eol ?? "LF"]
+                onClicked: eolMenu.show(this)
             }
 
             Cell {
                 x: parent.width - 140
                 width: 140
                 text: window.tab?.encoding ?? "UTF-8"
-                onClicked: encodingMenu.popup(x, 0)
+                onClicked: encodingMenu.show(this)
             }
 
-            Menu {
+            component FormMenu: Menu {
+                ui: window
+                y: -implicitHeight - 4
+
+                function show(from: Item): void {
+                    x = Math.min(from.x, statusBar.width - width - 4);
+                    open();
+                }
+            }
+
+            FormMenu {
                 id: eolMenu
 
-                y: -implicitHeight - 4
-                ui: window
-                entries: [["LF", "Unix (LF)"], ["CRLF", "Windows (CRLF)"], ["CR", "Macintosh (CR)"]].map(e => ({ text: e[1], checked: window.tab?.eol === e[0], act: () => window.tab.setForm(window.tab.encoding, e[0]) }))
-                function popup(px: real, py: real): void {
-                    x = Math.min(px, parent.width - width - 4);
-                    y = -implicitHeight - 4;
-                    open();
-                }
+                entries: Object.entries(window.eols).map(([eol, text]) => ({ text, checked: window.tab?.eol === eol, act: () => window.tab.setForm(window.tab.encoding, eol) }))
             }
 
-            Menu {
+            FormMenu {
                 id: encodingMenu
 
-                ui: window
                 entries: ["ANSI", "UTF-16 LE", "UTF-16 BE", "UTF-8", "UTF-8 with BOM"].map(e => ({ text: e, checked: window.tab?.encoding === e, act: () => window.tab.setForm(e, window.tab.eol) }))
-                function popup(px: real, py: real): void {
-                    x = Math.min(px, parent.width - width - 4);
-                    y = -implicitHeight - 4;
-                    open();
-                }
             }
         }
 
@@ -692,29 +680,17 @@ ShellRoot {
             }
         }
 
-        component Keys2: Shortcut {
-            enabled: (questionLoader.item?.asked ?? null) === null
-        }
+        Instantiator {
+            model: window.keyed.length
 
-        Keys2 { sequences: ["Ctrl+N", "Ctrl+T"]; onActivated: window.newTab() }
-        Keys2 { sequence: "Ctrl+Shift+N"; onActivated: window.newWindow() }
-        Keys2 { sequence: "Ctrl+O"; onActivated: window.askOpen() }
-        Keys2 { sequence: "Ctrl+S"; onActivated: window.tab.save() }
-        Keys2 { sequence: "Ctrl+Shift+S"; onActivated: window.askPlace(window.tab) }
-        Keys2 { sequence: "Ctrl+Alt+S"; onActivated: window.saveAll() }
-        Keys2 { sequence: "Ctrl+W"; onActivated: window.closeTab(window.tab) }
-        Keys2 { sequence: "Ctrl+Shift+W"; onActivated: window.closeAll() }
-        Keys2 { sequence: "Ctrl+Tab"; onActivated: window.show((window.current + 1) % window.tabs.length) }
-        Keys2 { sequence: "Ctrl+Shift+Tab"; onActivated: window.show((window.current + window.tabs.length - 1) % window.tabs.length) }
-        Keys2 { sequence: "Ctrl+F"; onActivated: window.finder.show(false) }
-        Keys2 { sequence: "Ctrl+H"; onActivated: window.finder.show(true) }
-        Keys2 { sequence: "F3"; onActivated: window.finder.what ? window.finder.next(1) : window.finder.show(false) }
-        Keys2 { sequence: "Shift+F3"; onActivated: window.finder.next(-1) }
-        Keys2 { sequence: "Ctrl+G"; onActivated: window.goTo() }
-        Keys2 { sequence: "Ctrl+P"; onActivated: window.printText() }
-        Keys2 { sequence: "F5"; onActivated: window.stamp() }
-        Keys2 { sequences: ["Ctrl++", "Ctrl+="]; onActivated: window.setZoom(window.zoom + 0.1) }
-        Keys2 { sequence: "Ctrl+-"; onActivated: window.setZoom(window.zoom - 0.1) }
-        Keys2 { sequence: "Ctrl+0"; onActivated: window.setZoom(1) }
+            Shortcut {
+                required property int index
+                readonly property var entry: window.keyed[index]
+
+                sequences: entry.keys
+                enabled: window.question.asked === null
+                onActivated: entry.act()
+            }
+        }
     }
 }

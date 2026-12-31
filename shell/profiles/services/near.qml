@@ -9,25 +9,24 @@ import Quickshell
 import Quickshell.Io
 import Caelestia.I18n
 import qs.services
+import qs.utils
 
 Scope {
     id: root
 
-    // (title, filters, done): a file dialog, if the shell has one
     // Mode "strict" of the security keeps everything shut
     property var security: null
     readonly property bool shut: root.security?.mode === "strict"
 
-    readonly property string folder: `${String(Quickshell.env("MUDA_MODULES_ROOT") || "") || Quickshell.shellPath("../modules")}/near`
+    readonly property string folder: `${Paths.modules}/near`
 
-    // { version, phone, visible, trust, name, folder }
-    property var stored: ({})
-    property bool loaded: false
+    // { version, phone, visible, name, folder }; `trust` of older files stays in them and is not read
+    readonly property alias stored: kept.values
+    readonly property alias loaded: kept.settled
     property string error: ""
 
     function save(part: var): void {
-        root.stored = Object.assign({ version: 1 }, root.stored, part);
-        file.setText(JSON.stringify(root.stored, null, 2));
+        kept.change(part);
     }
 
     // A word of the two programs, or the text of the system
@@ -72,14 +71,14 @@ Scope {
     property bool menu: false
 
     onLoadedChanged: {
-        menuFile.command = [`${root.folder}/menu`, root.stored.menu === false ? "status" : "on"];
-        menuFile.running = true;
+        menuFile.exec([`${root.folder}/menu`, root.stored.menu === false ? "status" : "on"]);
+        if (root.stored.phone === true && !root.shut)
+            helper.call(["start"], null, null);
     }
 
     function setMenu(on: bool): void {
         root.save({ menu: on });
-        menuFile.command = [`${root.folder}/menu`, on ? "on" : "off"];
-        menuFile.running = true;
+        menuFile.exec([`${root.folder}/menu`, on ? "on" : "off"]);
     }
 
     Process {
@@ -195,39 +194,39 @@ Scope {
     function setPhone(on: bool): void {
         root.error = "";
         root.save({ phone: on });
-        root.ask([on ? "start" : "stop"], null);
+        root.ask([on ? "start" : "stop"]);
     }
 
-    function ask(args: var, done: var): void {
+    function ask(args: var, done = null, input = ""): void {
         root.error = "";
         helper.call(args, said => {
             root.error = said.ok ? "" : root.explain(said.error);
             done?.(said);
-        }, null);
+        }, null, input);
     }
 
     function pair(id: string): void {
-        root.ask(["pair", id], null);
+        root.ask(["pair", id]);
     }
 
     function answerPair(id: string, yes: bool): void {
-        root.ask([yes ? "accept" : "refuse", id], null);
+        root.ask([yes ? "accept" : "refuse", id]);
     }
 
     function unpair(id: string): void {
-        root.ask(["unpair", id], null);
+        root.ask(["unpair", id]);
     }
 
     function ring(id: string): void {
-        root.ask(["ring", id], null);
+        root.ask(["ring", id]);
     }
 
     function sendClipboard(id: string): void {
-        root.ask(["clipboard", id], null);
+        root.ask(["clipboard", id]);
     }
 
     function share(id: string, files: var): void {
-        root.ask(["share", id, ...files], null);
+        root.ask(["share", id, ...files]);
     }
 
     function pickShare(id: string): void {
@@ -235,19 +234,19 @@ Scope {
     }
 
     function dismiss(id: string, note: string): void {
-        root.ask(["dismiss", id, note], null);
+        root.ask(["dismiss", id, note]);
     }
 
     function media(id: string, what: string): void {
-        root.ask(["media", id, what], null);
+        root.ask(["media", id, what]);
     }
 
     function allow(id: string, key: string, on: bool): void {
-        root.ask(["allow", id, key, on ? "on" : "off"], null);
+        root.ask(["allow", id, key, on ? "on" : "off"]);
     }
 
     function search(): void {
-        root.ask(["search"], null);
+        root.ask(["search"]);
     }
 
     function loadQr(): void {
@@ -259,18 +258,14 @@ Scope {
     function openFiles(id: string): void {
         root.ask(["files", id], said => {
             if (said.ok && said.places.length > 0)
-                Quickshell.execDetached([`${Quickshell.env("MUDA_MODULES_ROOT") || Quickshell.shellPath("../modules")}/files/open`, said.places[0].path]);
+                Paths.openFolder(said.places[0].path);
         });
     }
 
     // An answer never stands on a command line
     function reply(id: string, note: string, words: string): void {
-        if (words.trim() === "" || writer.running)
-            return;
-        root.error = "";
-        writer.words = words;
-        writer.command = ["python3", `${root.folder}/phone.py`, "reply", id, note];
-        writer.running = true;
+        if (words.trim() !== "")
+            root.ask(["reply", id, note], null, words);
     }
 
     readonly property bool webcam: camera.running
@@ -285,7 +280,6 @@ Scope {
 
     // "nobody", "known" or "all"; all ends after ten minutes
     readonly property string visible: root.shut ? "nobody" : allFor.running ? "all" : root.stored.visible === "known" ? "known" : "nobody"
-    readonly property bool trust: root.stored.trust === true
     readonly property string name: root.stored.name || root.hostName
     readonly property string hostName: hostFile.text().trim() || "Linux"
     readonly property string saveFolder: root.stored.folder || `${Quickshell.env("HOME")}/Downloads`
@@ -320,17 +314,12 @@ Scope {
         }
     }
 
-    function setTrust(on: bool): void {
-        root.save({ trust: on });
-        server.tell({ do: "trust", on: on });
-    }
-
     // Name and folder count from a new start of the server
     function setName(name: string): void {
         root.save({ name: name.trim() });
         root.restart();
         if (root.phoneOn && name.trim() !== "")
-            root.ask(["name", name.trim()], null);
+            root.ask(["name", name.trim()]);
     }
 
     function setFolder(path: string): void {
@@ -358,19 +347,23 @@ Scope {
     }
 
     function sendBluetooth(device: var): void {
-        if (root.files.length === 0 || pusher.running)
+        if (root.files.length === 0 || pusher.busy)
             return;
-        pusher.job = { id: `bt-${Date.now()}`, name: device.name, way: "out", state: "waiting", done: 0, total: 1, files: root.files.length };
-        root.put(pusher.job);
-        pusher.command = ["python3", `${root.folder}/phone.py`, "bluetooth-send", device.id, ...root.files];
-        pusher.running = true;
+        const id = `bt-${Date.now()}`;
+        root.put({ id, name: device.name, way: "out", state: "waiting", done: 0, total: 1, files: root.files.length });
+        pusher.call(["bluetooth-send", device.id, ...root.files], said => root.put(said.ok ? { id, state: "done" } : { id, state: "error", word: root.explain(said.error) }), said => {
+            if (said.part !== undefined)
+                root.put({ id, state: "moving", done: said.part, total: 1 });
+        });
     }
 
     function cancel(id: string): void {
-        if (id.startsWith("bt-"))
-            pusher.running = false;
-        else
+        if (id.startsWith("bt-")) {
+            pusher.stop();
+            root.put({ id, state: "error", word: "" });
+        } else {
             server.tell({ do: "cancel", id: id });
+        }
     }
 
     function answer(yes: bool, known: bool): void {
@@ -406,12 +399,12 @@ Scope {
             break;
         case "ask":
             root.question = said;
-            bell.show(said);
+            root.tellQuestion(said);
             break;
         case "asked":
             if (root.question?.id === said.id)
                 root.question = null;
-            bell.hide();
+            notices.takeBack(said.id);
             break;
         case "progress":
             root.put(said);
@@ -419,10 +412,10 @@ Scope {
         case "done":
             root.put({ id: said.id, name: said.name, way: said.way, state: "done", files: said.files, path: said.path ?? "", folder: said.folder ?? "" });
             if (said.way === "in")
-                arrived.show(said);
+                root.tellFiles(said);
             break;
         case "text":
-            arrived.showText(said);
+            root.tellText(said);
             break;
         case "error":
             if (said.id === "")
@@ -433,8 +426,41 @@ Scope {
         }
     }
 
-    function safe(text: string): string {
-        return text.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+    // The question, also when no window is open
+    function tellQuestion(q: var): void {
+        notices.tell(root.questionTitle(q), root.questionText(q), "document-send", {
+            about: q.id,
+            options: ["-u", "critical", "-t", "120000"],
+            buttons: [["yes", Tr.tr("Accept")], ...(q.known ? [] : [["known", Tr.tr("Accept and remember")]]), ["no", Tr.tr("Decline")]],
+            pressed: what => {
+                if (root.question?.id === q.id)
+                    root.answer(what !== "no", what === "known");
+            }
+        });
+    }
+
+    function tellFiles(said: var): void {
+        const one = said.files === 1;
+        const file = said.path.split("/").pop();
+        // What starts a program is only shown in its folder
+        const opens = one && /\.(jpe?g|png|gif|webp|heic|avif|bmp|mp4|mkv|webm|mov|mp3|m4a|flac|ogg|opus|wav|pdf|txt|md|docx|xlsx|pptx|odt|ods|odp|epub)$/i.test(file);
+        notices.tell(one ? Tr.tr("%1 has arrived").arg(file) : Tr.tr("%1 files have arrived").arg(said.files), Tr.tr("From %1").arg(said.name), "folder-download", {
+            buttons: [...(opens ? [["open", Tr.tr("Open")]] : []), ["show", Tr.tr("Show in folder")]],
+            pressed: what => what === "open" ? Paths.openFolder(said.path) : Paths.showInFolder(one ? said.path : said.folder)
+        });
+    }
+
+    function tellText(said: var): void {
+        notices.tell(Tr.tr("Text from %1").arg(said.name), said.text.slice(0, 300), "edit-paste", {
+            buttons: [["copy", Tr.tr("Copy")]],
+            pressed: () => Quickshell.clipboardText = said.text
+        });
+    }
+
+    Notices {
+        id: notices
+
+        app: Tr.tr("Nearby")
     }
 
     Timer {
@@ -468,8 +494,8 @@ Scope {
         }
         onExited: { // qmllint disable signal-handler-parameters
             root.around = [];
+            notices.takeBack(root.question?.id ?? "");
             root.question = null;
-            bell.hide();
             for (const j of root.jobs)
                 if ((j.state === "moving" || j.state === "waiting") && !j.id.startsWith("bt-"))
                     root.put({ id: j.id, state: "error", word: root.explain("lost") });
@@ -500,7 +526,7 @@ Scope {
         interval: 50
         onTriggered: {
             if (server.wanted && !server.running) {
-                server.command = ["python3", `${root.folder}/nearby.py`, "--visible", root.visible, "--name", root.name, "--folder", root.saveFolder, ...(root.looking ? ["--look"] : []), ...(root.trust ? ["--trust"] : [])];
+                server.command = ["python3", `${root.folder}/nearby.py`, "--visible", root.visible, "--name", root.name, "--folder", root.saveFolder, ...(root.looking ? ["--look"] : [])];
                 server.running = true;
             } else if (!server.wanted && server.running && !root.moving) {
                 server.running = false;
@@ -519,7 +545,7 @@ Scope {
                 try {
                     const said = JSON.parse(line);
                     if (said.came) {
-                        arrived.show(said.came);
+                        root.tellFiles(said.came);
                         return;
                     }
                     root.phones = said;
@@ -538,26 +564,6 @@ Scope {
     }
 
     Process {
-        id: writer
-
-        property string words: ""
-
-        stdinEnabled: true
-        onStarted: {
-            write(words);
-            words = "";
-            stdinEnabled = false;
-        }
-        stdout: SplitParser {
-            onRead: line => {
-                const said = JSON.parse(line);
-                root.error = said.ok ? "" : root.explain(said.error);
-            }
-        }
-        onExited: stdinEnabled = true // qmllint disable signal-handler-parameters
-    }
-
-    Process {
         id: camera
 
         command: ["python3", `${root.folder}/phone.py`, "webcam"]
@@ -572,88 +578,10 @@ Scope {
         }
     }
 
-    Process {
+    HelperProcess {
         id: pusher
 
-        property var job: null
-        property string word: ""
-
-        stdout: SplitParser {
-            onRead: line => {
-                const said = JSON.parse(line);
-                pusher.word = said.ok ? "" : root.explain(said.error);
-                if (said.part !== undefined)
-                    root.put({ id: pusher.job.id, state: "moving", done: said.part, total: 1 });
-            }
-        }
-        onExited: code => root.put(code === 0 ? { id: pusher.job.id, state: "done" } : { id: pusher.job.id, state: "error", word: pusher.word }) // qmllint disable signal-handler-parameters
-    }
-
-    // The question, also when no window is open
-    Process {
-        id: bell
-
-        property string number: ""
-        property string about: ""
-
-        function show(q: var): void {
-            bell.running = false;
-            bell.number = "";
-            bell.about = q.id;
-            bell.command = ["notify-send", "-p", "-a", Tr.tr("Nearby"), "-u", "critical", "-t", "120000", "-i", "document-send", "-A", `yes=${Tr.tr("Accept")}`, ...(q.known ? [] : ["-A", `known=${Tr.tr("Accept and remember")}`]), "-A", `no=${Tr.tr("Decline")}`, "--", root.safe(root.questionTitle(q)), root.safe(root.questionText(q))];
-            bell.running = true;
-        }
-
-        function hide(): void {
-            if (bell.running && /^\d+$/.test(bell.number))
-                Quickshell.execDetached(["busctl", "--user", "call", "org.freedesktop.Notifications", "/org/freedesktop/Notifications", "org.freedesktop.Notifications", "CloseNotification", "u", bell.number]);
-            bell.about = "";
-        }
-
-        stdout: SplitParser {
-            onRead: line => {
-                if (/^\d+$/.test(line))
-                    bell.number = line;
-                else if (root.question && root.question.id === bell.about)
-                    root.answer(line !== "no", line === "known");
-            }
-        }
-    }
-
-    Process {
-        id: arrived
-
-        property string path: ""
-        property string words: ""
-
-        function show(said: var): void {
-            arrived.running = false;
-            arrived.words = "";
-            arrived.path = said.files === 1 ? said.path : said.folder;
-            const file = said.path.split("/").pop();
-            // What starts a program is only shown in its folder
-            const opens = said.files === 1 && /\.(jpe?g|png|gif|webp|heic|avif|bmp|mp4|mkv|webm|mov|mp3|m4a|flac|ogg|opus|wav|pdf|txt|md|docx|xlsx|pptx|odt|ods|odp|epub)$/i.test(file);
-            arrived.command = ["notify-send", "-a", Tr.tr("Nearby"), "-i", "folder-download", ...(opens ? ["-A", `open=${Tr.tr("Open")}`] : []), "-A", `show=${Tr.tr("Show in folder")}`, "--", root.safe(said.files === 1 ? Tr.tr("%1 has arrived").arg(file) : Tr.tr("%1 files have arrived").arg(said.files)), root.safe(Tr.tr("From %1").arg(said.name))];
-            arrived.running = true;
-        }
-
-        function showText(said: var): void {
-            arrived.running = false;
-            arrived.words = said.text;
-            arrived.command = ["notify-send", "-a", Tr.tr("Nearby"), "-i", "edit-paste", "-A", `copy=${Tr.tr("Copy")}`, "--", root.safe(Tr.tr("Text from %1").arg(said.name)), root.safe(said.text.slice(0, 300))];
-            arrived.running = true;
-        }
-
-        stdout: SplitParser {
-            onRead: line => {
-                if (line === "copy")
-                    Quickshell.clipboardText = arrived.words;
-                else if (line === "open")
-                    Quickshell.execDetached([`${Quickshell.env("MUDA_MODULES_ROOT") || Quickshell.shellPath("../modules")}/files/open`, arrived.path]);
-                else if (line === "show")
-                    Quickshell.execDetached([`${Quickshell.env("MUDA_MODULES_ROOT") || Quickshell.shellPath("../modules")}/files/open`, "--select", arrived.path]);
-            }
-        }
+        script: helper.script
     }
 
     HelperProcess {
@@ -670,23 +598,10 @@ Scope {
         printErrors: false
     }
 
-    FileView {
-        id: file
+    Kept {
+        id: kept
 
-        path: `${Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state"}/muda/near.json`
-        atomicWrites: true
-        printErrors: false
-        onLoaded: {
-            try {
-                const read = JSON.parse(text());
-                if (read && typeof read === "object")
-                    root.stored = read;
-            } catch (e) {}
-            root.loaded = true;
-            if (root.stored.phone === true && !root.shut)
-                helper.call(["start"], null, null);
-        }
-        onLoadFailed: root.loaded = true
+        name: "near"
     }
 
     // For the file manager and other programs: qs ipc call near send "files:[...]"

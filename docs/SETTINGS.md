@@ -38,9 +38,13 @@ Every control keeps its existing public properties, signals, and critical aliase
 |`SelectRow` (`common/SelectRow.qml`)|Core|`label`, `subtext`, `menuItems`, `active`, `fallbackText`, `fallbackIcon`, `menuOnTop`, `selected(item)`|Dropdown/combo row|
 |`StepperRow` (`common/StepperRow.qml`)|Core|`label`, `subtext`, `value`, `from`, `to`, `stepSize`, `moved(real)`|Numeric stepper|
 |`TextFieldRow` (`common/TextFieldRow.qml`)|Core|`label`, `subtext`, `value`, `placeholderText`, `errorText`, `maximumLength`, `validate`, `validator`, `smallField`, `valueEdited(string)`, `editingFinished(string)`|Keeps `alias field`|
+|`FoldRow` (`common/FoldRow.qml`)|Core|`icon`, `text`, `subtext`, `value`, `actions`, `open`, `clicked()`|A row that opens in its place; its child is what is inside|
+|`Headline` (`common/Headline.qml`)|Optional|`text`, `subtext`|What a page is about, large|
+|`TimesRow` (`common/TimesRow.qml`)|Optional|`events` `[{ key, title, seconds }]`, `picked(key, seconds)`|Several times on one line; without it a `ChoiceRow` for each|
+|`LevelRow`, `LevelBar`, `GraphRow` (`common/`)|Optional|`headline`, `detail`, `level`; `level`, `empty`; `label`, `source`, `which`|How full something is; a course over time|
 |`PopupRow` (`common/PopupRow.qml`)|Core|`icon`, `label`, `status`, `keepPopupAsChild`, `content`|Default uses `BlobPopup`; kit uses standard popup/flyout|
 |`DialogRowButton`, `ListEditor`, `WallItem`, `AnimatedLogo`|Optional|Existing properties/signals (`DialogRowButton` covers `DialogSelectButton`)|Keep Caelestia chrome until kit overrides them|
-|`StackPage`, `NavRow`, `BlobPopup`, `NetworkList`, `EthernetSection`, `DialogSelectButton`|Composed|n/a|Logic or thin wrappers over core controls|
+|`Group`, `ChoiceRow`, `ChipRow`, `PickRow`, `SearchRow`, `ConfirmRow`, `StackPage`, `NavRow`, `BlobPopup`, `NetworkList`, `EthernetSection`, `DialogSelectButton`|Composed|n/a|Logic or thin wrappers over core controls|
 
 ## 3. Icons, Translations & the Styles page
 

@@ -3,8 +3,11 @@ local vars = require("variables")
 local OUR_WINDOWS = "org.quickshell|muda-(task-manager|services|store|calculator|notepad|properties|filetools)"
 local IMAGE_VIEWERS = "feh|imv|swappy"
 
-local function sized(width, height)
-    return { float = true, center = true, size = ("(monitor_w*%s) (monitor_h*%s)"):format(width, height) }
+local PERCENT = { float_50_60 = { 50, 60 }, float_60_70 = { 60, 70 }, float_70_80 = { 70, 80 } }
+
+local function sized(tag)
+    local width, height = table.unpack(PERCENT[tag])
+    return { float = true, center = true, size = ("(monitor_w*%s) (monitor_h*%s)"):format(width / 100, height / 100) }
 end
 
 -- A tag, what it does, and whom it is for. floating.lua, execs.lua and utils/functions.lua read the tags
@@ -33,11 +36,11 @@ local TAGS = {
         { class = "com-atlauncher-App", title = "ATLauncher Console" }, -- Minecraft
         { class = "PandoraLauncher", title = "Minecraft Game Output" },
     } },
-    { tag = "float_50_60", effect = sized(0.5, 0.6), class = {
+    { tag = "float_50_60", effect = sized("float_50_60"), class = {
         "nwg-look",              -- Themes of GTK
         "system-config-printer", -- Printers
     } },
-    { tag = "float_60_70", effect = sized(0.6, 0.7), class = {
+    { tag = "float_60_70", effect = sized("float_60_70"), class = {
         "org.pulseaudio.pavucontrol|com.saivert.pwvucontrol", -- Sound
         "yad-icon-browser",
     }, title = {
@@ -48,7 +51,7 @@ local TAGS = {
         { class = "gimp", title = "(Save|Export) Image" },
         { class = "blender", title = "Blender File View" },
     } },
-    { tag = "float_70_80", effect = sized(0.7, 0.8), class = { "org.gnome.Settings" } },
+    { tag = "float_70_80", effect = sized("float_70_80"), class = { "org.gnome.Settings" } },
     { tag = "game", effect = { opaque = true, immediate = true, idle_inhibit = "always" }, class = {
         "steam_app_[0-9]+",
         "steam_app_default", -- Lutris
@@ -125,3 +128,5 @@ hl.layer_rule({ match = { namespace = "muda-curtain" }, no_anim = true })       
 hl.layer_rule({ match = { namespace = "muda-widget-glass" }, blur = true, ignore_alpha = 0.2 }) -- Widgets of glass
 hl.layer_rule({ match = { namespace = "muda-proto-desktop" }, order = 1 })                      -- Desktop icons, under the widgets: they fill the screen and would take every click
 hl.layer_rule({ match = { namespace = "launcher" }, blur = true })                              -- Fuzzel
+
+return { percent = PERCENT }

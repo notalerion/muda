@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Question in the middle of the window, over a dimmed background. ask({ title, body, prompt,
-// answers: [[text, action], ...] }): the first answer is the blue one, the last one is Escape.
+// answers: [[text, action], ...] }): the first answer is the blue one and Enter, unless `enter`
+// names another; the last one is Escape.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -50,8 +51,8 @@ Rectangle {
         color: root.ui.menu
         border.color: root.ui.stroke
         Keys.onEscapePressed: root.answer(root.asked.answers.length - 1)
-        Keys.onReturnPressed: root.answer(0)
-        Keys.onEnterPressed: root.answer(0)
+        Keys.onReturnPressed: root.answer(root.asked.enter ?? 0)
+        Keys.onEnterPressed: root.answer(root.asked.enter ?? 0)
 
         Column {
             id: words

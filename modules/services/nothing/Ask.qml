@@ -14,7 +14,7 @@ Rectangle {
     color: ui.dark ? "#b3000000" : "#66000000"
     onAskingChanged: {
         if (asking)
-            no.forceActiveFocus();
+            (tick.activeFocus ? tick : no).forceActiveFocus();
         else
             root.done();
     }
@@ -60,7 +60,66 @@ Rectangle {
                 size: 14
                 color: root.ui.dim
                 wrapMode: Text.Wrap
+                visible: text !== ""
                 text: root.asking?.body ?? ""
+            }
+
+            // Ticked: a full dot, as in My apps
+            Item {
+                id: tick
+
+                readonly property bool chosen: root.asking?.chosen === true
+
+                visible: option.text !== ""
+                width: parent.width
+                height: Math.max(36, option.implicitHeight + 12)
+                activeFocusOnTab: true
+                Accessible.role: Accessible.CheckBox
+                Accessible.name: option.text
+                Accessible.checked: chosen
+                Keys.onSpacePressed: root.ui.model.choose(!chosen)
+                KeyNavigation.tab: no
+
+                Rectangle {
+                    id: ring
+
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 20
+                    height: 20
+                    radius: 10
+                    color: "transparent"
+                    border.width: tick.activeFocus ? 2 : 1
+                    border.color: tick.chosen || tick.activeFocus || press.containsMouse ? root.ui.text : root.ui.dim
+
+                    Rectangle {
+                        visible: tick.chosen
+                        anchors.centerIn: parent
+                        width: 12
+                        height: 12
+                        radius: 6
+                        color: root.ui.text
+                    }
+                }
+
+                Parts.Words {
+                    id: option
+
+                    anchors.verticalCenter: parent.verticalCenter
+                    x: 32
+                    width: parent.width - x
+                    ui: root.ui
+                    size: 14
+                    wrapMode: Text.Wrap
+                    text: root.asking?.option ?? ""
+                }
+
+                MouseArea {
+                    id: press
+
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    onClicked: root.ui.model.choose(!tick.chosen)
+                }
             }
         }
 
@@ -84,10 +143,11 @@ Rectangle {
                 id: yes
 
                 ui: root.ui
-                alarm: true
+                current: true
+                alarm: (root.asking?.risky ?? true)
                 text: root.asking?.accept ?? ""
                 KeyNavigation.left: no
-                KeyNavigation.tab: no
+                KeyNavigation.tab: tick.visible ? tick : no
                 onClicked: root.ui.model.answer(true)
             }
         }

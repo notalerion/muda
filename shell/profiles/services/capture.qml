@@ -86,19 +86,11 @@ Scope {
     }
 
     // Text in a picture, read on this computer by tesseract
-    property bool canReadText: false
+    readonly property bool canReadText: Boolean(root.can.text)
     property bool textBusy: false
     property bool textFailed: false
     // [{ x, y, w, h, text }], places as parts 0-1 of the picture
     property var textLines: []
-
-    Process {
-        running: true
-        command: ["sh", "-c", "command -v tesseract >/dev/null && echo true"]
-        stdout: StdioCollector {
-            onStreamFinished: root.canReadText = text.trim() === "true"
-        }
-    }
 
     Process {
         id: reader
@@ -154,8 +146,20 @@ Scope {
 
     // ---- Recording: record.py for the built-in one, obs.qml for OBS ----
 
-    readonly property string _record: Qt.resolvedUrl("record.py").toString().replace(/^file:\/\//, "")
     property var can: ({})
+
+    HelperProcess {
+        id: recordHelper
+
+        script: "record.py"
+        Component.onCompleted: recordHelper.call(["can"], said => root.can = said, null)
+    }
+
+    function toRecorder(...args): void {
+        Quickshell.execDetached(["python3", root._record, ...args]);
+    }
+
+    readonly property string _record: Qt.resolvedUrl("record.py").toString().replace(/^file:\/\//, "")
     // The program that records; empty when there is none
     readonly property string recorder: root.useObs ? "obs" : root.can.recorder ?? ""
     readonly property bool canPause: root.useObs || Boolean(root.can.pause)
@@ -164,63 +168,34 @@ Scope {
     readonly property ObsService obs: obsService
 
     // The user's choices, kept in record.json
-    property bool wantsObs: false
-    property bool sound: true
-    property bool mic: false
-    property bool countdown: true
+    readonly property bool wantsObs: kept.values.wantsObs
+    readonly property bool sound: kept.values.sound
+    readonly property bool mic: kept.values.mic
+    readonly property bool countdown: kept.values.countdown
     // Notifications of ours are covered in recordings and shared screens
-    property bool hideNotifications: false
-    property bool obsThemed: false
+    readonly property bool hideNotifications: kept.values.hideNotifications
+    readonly property bool obsThemed: kept.values.obsThemed
     readonly property bool useObs: root.wantsObs && root.hasObs
-    property bool _loaded: false
 
     readonly property string folder: root.styled ? `${LibConfig.recordingsDir.replace(/\/[^\/]+\/?$/, "")}/Screen recordings` : LibConfig.recordingsDir
 
     function set(name: string, value: var): void {
-        if (!["wantsObs", "sound", "mic", "countdown", "hideNotifications", "obsThemed"].includes(name))
+        if (!(name in kept.standards))
             return;
-        root[name] = value;
-        choices.setText(JSON.stringify({
-            version: 1,
-            wantsObs: root.wantsObs,
-            sound: root.sound,
-            mic: root.mic,
-            countdown: root.countdown,
-            hideNotifications: root.hideNotifications,
-            obsThemed: root.obsThemed
-        }, null, 2));
+        kept.change({ [name]: value });
         // At once, in a recording that is running
         if ((name === "sound" || name === "mic") && Recorder.running)
-            Quickshell.execDetached(["python3", root._record, "audio", name, value ? "on" : "off"]);
+            root.toRecorder("audio", name, value ? "on" : "off");
     }
 
-    FileView {
-        id: choices
+    readonly property var heard: [...(root.sound ? ["--sound"] : []), ...(root.mic ? ["--mic"] : [])]
 
-        path: `${Paths.state}/record.json`
-        atomicWrites: true
-        printErrors: false
-        onLoaded: {
-            try {
-                const kept = JSON.parse(text() || "{}");
-                for (const name of ["wantsObs", "sound", "mic", "countdown", "hideNotifications", "obsThemed"]) {
-                    if (typeof kept[name] === "boolean")
-                        root[name] = kept[name];
-                }
-            } catch (e) {}
-        }
-    }
+    Kept {
+        id: kept
 
-    Process {
-        running: true
-        command: ["python3", root._record, "can"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                try {
-                    root.can = JSON.parse(text);
-                } catch (e) {}
-            }
-        }
+        name: "record"
+        folder: Paths.state
+        standards: ({ wantsObs: false, sound: true, mic: false, countdown: true, hideNotifications: false, obsThemed: false })
     }
 
     ObsService {
@@ -332,7 +307,7 @@ Scope {
         if (root.useObs)
             root.obs.order("record", "");
         else
-            AppRun.start(["python3", root._record, "start", root.folder, root._target, ...(root.sound ? ["--sound"] : []), ...(root.mic ? ["--mic"] : [])], "");
+            AppRun.start(["python3", root._record, "start", root.folder, root._target, ...root.heard], "");
     }
 
     Timer {
@@ -364,19 +339,19 @@ Scope {
         if (root.counting > 0)
             root.cancelCountdown();
         else if (root.ownRecording)
-            Quickshell.execDetached(["python3", root._record, "stop"]);
+            root.toRecorder("stop");
         else if (root.obs.recording)
             root.obs.order("stop", "");
     }
 
     function discardRecording(): void {
         if (root.ownRecording)
-            Quickshell.execDetached(["python3", root._record, "discard"]);
+            root.toRecorder("discard");
     }
 
     function togglePause() {
         if (root.ownRecording)
-            Quickshell.execDetached(["python3", root._record, "pause"]);
+            root.toRecorder("pause");
         else if (root.obs.recording)
             root.obs.order("pause", "");
     }
@@ -392,7 +367,7 @@ Scope {
         if (root.useObs)
             root.obs.order("replay", "");
         else if (replay.running)
-            Quickshell.execDetached(["python3", root._record, "replay-stop"]);
+            root.toRecorder("replay-stop");
         else if (root.canReplay)
             replay.running = true;
     }
@@ -403,13 +378,13 @@ Scope {
         if (root.useObs)
             root.obs.order("save", "");
         else
-            Quickshell.execDetached(["python3", root._record, "replay-save"]);
+            root.toRecorder("replay-save");
     }
 
     Process {
         id: replay
 
-        command: ["python3", root._record, "replay", root.folder, Hypr.focusedMonitor?.name ?? "", String(root.replaySeconds), ...(root.sound ? ["--sound"] : []), ...(root.mic ? ["--mic"] : [])]
+        command: ["python3", root._record, "replay", root.folder, Hypr.focusedMonitor?.name ?? "", String(root.replaySeconds), ...root.heard]
         stdout: SplitParser {
             onRead: text => {
                 try {
@@ -427,7 +402,7 @@ Scope {
     }
 
     function openFolder(): void {
-        Quickshell.execDetached(["sh", "-c", 'mkdir -p "$1" && exec "$2" "$1"', "sh", root.folder, `${Quickshell.env("MUDA_MODULES_ROOT") || Quickshell.shellPath("../modules")}/files/open`]);
+        Quickshell.execDetached(["sh", "-c", 'mkdir -p "$1" && exec "$2" "$1"', "sh", root.folder, `${Paths.modules}/files/open`]);
     }
 
     // Graphics card, while a panel shows it
@@ -464,7 +439,7 @@ Scope {
             if (seen.includes(name) || (/^obs/i.test(name) && (root.obs.recording || root.obs.streaming)))
                 continue;
             seen.push(name);
-            out.push({ name: name, time: "", stop: () => Quickshell.execDetached(["python3", root._record, "portal-stop", String(node.properties?.["application.process.id"] ?? 0)]) });
+            out.push({ name: name, time: "", stop: () => root.toRecorder("portal-stop", String(node.properties?.["application.process.id"] ?? 0)) });
         }
         return out;
     }

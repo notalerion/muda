@@ -148,25 +148,20 @@ FocusScope {
         Repeater {
             model: root.programmer && root.turn >= 0 ? root.calc.values() : []
 
-            Rectangle {
+            ListRow {
                 id: baseRow
 
                 required property var modelData
-                readonly property bool current: modelData.base === root.calc.base
 
                 x: 4
                 width: root.width - 8
                 height: 26 * root.part
-                radius: 4
-                color: baseMouse.containsMouse ? root.ui.hover : "transparent"
-
-                Rectangle {
-                    visible: baseRow.current
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: 3
-                    height: 16
-                    radius: 1.5
-                    color: root.ui.accentColor
+                ui: root.ui
+                current: modelData.base === root.calc.base
+                filled: false
+                onClicked: {
+                    root.calc.setBase(modelData.base);
+                    root.turn++;
                 }
 
                 Words {
@@ -184,17 +179,6 @@ FocusScope {
                     ui: root.ui
                     elide: Text.ElideLeft
                     text: baseRow.modelData.text
-                }
-
-                MouseArea {
-                    id: baseMouse
-
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    onClicked: {
-                        root.calc.setBase(baseRow.modelData.base);
-                        root.turn++;
-                    }
                 }
             }
         }

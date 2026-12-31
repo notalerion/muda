@@ -7,28 +7,11 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
-import Quickshell.Wayland
+import qs.pieces as Pieces
 import "../../../styles/windows"
 
-// qmllint disable uncreatable-type
-PanelWindow {
-    // qmllint enable uncreatable-type
+Pieces.WallpaperSurface {
     id: root
-
-    required property var tokens
-    required property var services
-    required property var bus
-    property bool committed: false
-
-    property bool open: false
-    property var choice: null
-
-    readonly property bool surfaceReady: true
-    readonly property bool mustMap: false
-    readonly property string surfaceNamespace: WlrLayershell.namespace
-    readonly property int reportedExclusiveZone: 0
-
-    readonly property string screenNameKey: root.screen ? root.screen.name : ""
 
     readonly property int winWidth: Math.max(340, Math.min(Number(root.tokens?.width ?? 760), Math.max(340, root.width - 32)))
     readonly property int winHeight: Math.max(360, Math.min(Number(root.tokens?.height ?? 560), Math.max(360, root.height - 84)))
@@ -38,60 +21,14 @@ PanelWindow {
         Looks.sync(root.tokens, root.services, root.bus);
     }
 
-    function tr(text: string): string {
-        return root.services?.i18n ? root.services.i18n.tr(text) : text;
-    }
-
     function still(path: string): string {
         return root.fileUrl(root.services?.wallpaper?.thumbOf?.(path) ?? path);
     }
 
-    function fileUrl(path: string): string {
-        if (path === "")
-            return "";
-        return (path.startsWith("file://") || path.startsWith("image://")) ? path : `file://${path}`;
-    }
+    style: "windows"
 
-    visible: root.committed && root.open
-    color: "transparent"
-
-    anchors {
-        top: true
-        bottom: true
-        left: true
-        right: true
-    }
-
-    WlrLayershell.namespace: "muda-proto-wallpaper-windows"
-    WlrLayershell.layer: WlrLayer.Overlay
-    WlrLayershell.exclusionMode: ExclusionMode.Ignore
-    WlrLayershell.keyboardFocus: root.visible ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
-
-    Component.onCompleted: {
-        root.syncTheme();
-        root.choice = root.services.wallpaper.choice.createObject(root);
-        if (root.bus && typeof root.bus.isOpen === "function")
-            root.open = Boolean(root.bus.isOpen("wallpaper", root.screenNameKey));
-    }
-
+    Component.onCompleted: root.syncTheme()
     onTokensChanged: root.syncTheme()
-
-    onVisibleChanged: {
-        if (!root.visible) {
-            root.choice?.end();
-            return;
-        }
-        root.syncTheme();
-        root.choice.begin(root.screenNameKey);
-    }
-
-    Connections {
-        target: root.choice
-
-        function onDone(): void {
-            root.bus.close("wallpaper", root.screenNameKey);
-        }
-    }
 
     Connections {
         target: root.services?.profile ?? null
@@ -101,30 +38,16 @@ PanelWindow {
         }
     }
 
-    Connections {
-        target: root.bus
+    content: FocusScope {
+        focus: root.alive
 
-        function onSlotOpenChanged(slot: string, screenName: string, isOpen: bool): void {
-            if (slot === "wallpaper" && (screenName === "" || screenName === root.screenNameKey))
-                root.open = isOpen;
-        }
-    }
+        Connections {
+            target: root.choice
 
-    Loader {
-        anchors.fill: parent
-        active: root.visible
-
-        sourceComponent: FocusScope {
-            anchors.fill: parent
-            focus: root.visible
-
-            Connections {
-                target: root.choice
-
-                function onStepped(): void {
-                    photoRowsList.positionViewAtIndex(Math.floor(root.choice.index / root.cols), ListView.Contain);
-                }
+            function onStepped(): void {
+                photoRowsList.positionViewAtIndex(Math.floor(root.choice.index / root.cols), ListView.Contain);
             }
+        }
 
         // Click-outside dismiss plane
         MouseArea {
@@ -133,7 +56,7 @@ PanelWindow {
         }
 
         WRectangularShadow {
-            visible: root.visible
+            visible: root.alive
             target: winFrame
         }
 
@@ -291,9 +214,9 @@ PanelWindow {
                                 fill: parent
                                 margins: 2
                             }
-                            source: (root.visible && root.choice.current)
+                            source: (root.alive && root.choice.current)
                                 ? root.still(root.choice.current.path)
-                                : (root.visible ? root.still(root.choice.live) : "")
+                                : (root.alive ? root.still(root.choice.live) : "")
                             sourceSize: Qt.size(132, 80)
                             fillMode: Image.PreserveAspectCrop
                             asynchronous: true
@@ -340,7 +263,7 @@ PanelWindow {
                             textFormat: Text.PlainText
                             elide: Text.ElideRight
                             text: root.choice.onlyHere
-                                ? `${root.tr("Target")}: ${root.screenNameKey}${root.choice.upright ? " · " + root.tr("Rotated portrait") : ""}`
+                                ? `${root.tr("Target")}: ${root.screenName}${root.choice.upright ? " · " + root.tr("Rotated portrait") : ""}`
                                 : root.tr("Target: All monitors")
                             font {
                                 family: Looks.font.family.ui
@@ -413,7 +336,7 @@ PanelWindow {
                                 pixelSize: 14
                             }
                             Component.onCompleted: {
-                                if (root.visible)
+                                if (root.alive)
                                     forceActiveFocus();
                             }
                             onTextChanged: root.choice.query = winSearchInput.text
@@ -464,8 +387,8 @@ PanelWindow {
                     }
 
                     WinFilterTab {
-                        labelText: root.screenNameKey !== ""
-                            ? `${root.tr("Only")} ${root.screenNameKey}`
+                        labelText: root.screenName !== ""
+                            ? `${root.tr("Only")} ${root.screenName}`
                             : root.tr("This monitor")
                         selected: root.choice.onlyHere
                         onClicked: root.choice.onlyHere = true
@@ -588,7 +511,7 @@ PanelWindow {
                                         bottom: winThumbFooter.top
                                         margins: 2
                                     }
-                                    source: root.visible ? root.still(String(winThumb.modelData.path)) : ""
+                                    source: root.alive ? root.still(String(winThumb.modelData.path)) : ""
                                     sourceSize: Qt.size(winGridRow.cellW, 84)
                                     fillMode: Image.PreserveAspectCrop
                                     asynchronous: true
@@ -721,7 +644,6 @@ PanelWindow {
                 }
             }
         }
-    }
     }
 
     // Strict WinUI3 4 px rounded button (14/20 body text, 16 px FluentIcon when set)

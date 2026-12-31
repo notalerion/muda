@@ -5,34 +5,21 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Quickshell.Hyprland
-import Quickshell.Wayland
 import Caelestia.Components
+import qs.pieces
+import "../../../styles/nothing"
 import "../../../styles/nothing/glyph"
 
-Scope {
+GlyphPanel {
     id: root
 
-    property ShellScreen screen: null
-    required property var tokens
-    required property var services
-    required property var bus
-    property bool committed: false
-
-    property bool open: false
     property bool byPointer: false
-    property bool alive: false
-
-    readonly property bool surfaceReady: true
-    readonly property bool mustMap: false
-    readonly property string surfaceNamespace: "muda-deck-nothing"
-    readonly property int reportedExclusiveZone: 0
-    readonly property string screenName: root.screen?.name ?? ""
 
     readonly property var known: ["clock", "weather", "perf", "net", "media"]
     readonly property var parts: (root.services?.taskbar?.get("deck") ?? root.known).filter(id => root.known.includes(id))
     readonly property bool fullscreen: Hyprland.monitorFor(root.screen)?.activeWorkspace?.hasFullscreen ?? false
     readonly property bool wantsPointer: root.committed && !root.open && !root.fullscreen && root.parts.length > 0
-        && root.services?.taskbar?.get("deckHover") === true && root.services?.session?.locked !== true
+        && root.services?.taskbar?.get("deckHover") === true
 
     readonly property int barWidth: {
         const options = root.services?.taskbar;
@@ -40,43 +27,24 @@ Scope {
         return ["left", "right"].includes(Theme.barAt) ? thickness + (options?.get("margin") ?? 14) : 0;
     }
 
-    function close(): void {
-        root.bus.close("deck", root.screenName);
-    }
+    readonly property DeckView deck: root.picture as DeckView
+    readonly property bool atLeft: root.deck?.beside === true && Theme.barAt === "left"
+    readonly property bool atRight: root.deck?.beside === true && Theme.barAt === "right"
+    readonly property real away: root.atLeft || root.atRight ? root.deck.away : 0
 
-    onCommittedChanged: {
-        if (!root.committed)
-            root.open = root.alive = false;
-    }
-
-    Skin {
-        tokens: root.tokens
-        services: root.services
-    }
-
-    Connections {
-        target: root.bus
-
-        function onSlotOpenChanged(slot: string, screenName: string, isOpen: bool): void {
-            if (slot !== "deck" || (screenName !== "" && screenName !== root.screenName))
-                return;
-            root.open = isOpen && root.parts.length > 0;
-            if (root.open) {
-                root.alive = true;
-                root.services.weather.reload();
-            } else {
-                root.byPointer = false;
-            }
-        }
-    }
-
-    Connections {
-        target: root.services?.session ?? null
-
-        function onLockedChanged(): void {
-            if (root.services.session.locked && root.open)
-                root.close();
-        }
+    slot: "deck"
+    fresh: true
+    passive: root.byPointer
+    edges: ["bottom", ...(root.atLeft ? ["left"] : []), ...(root.atRight ? ["right"] : [])]
+    hitArea: Qt.rect(root.atLeft ? root.away : 0, 0, Math.max(0, root.width - root.away), root.height)
+    view: DeckView {}
+    onOpenChanged: {
+        if (!root.open)
+            root.byPointer = false;
+        else if (root.parts.length === 0)
+            root.dismiss();
+        else
+            root.services.weather.reload();
     }
 
     LazyLoader {
@@ -101,95 +69,59 @@ Scope {
         }
     }
 
-    LazyLoader {
-        active: root.committed && root.alive
+    component DeckView: PanelView {
+        id: view
 
-        component: PanelWindow {
-            id: win
+        readonly property real across: root.screen?.width ?? 1920
+        readonly property real wide: Theme.scaleOf(root.screen)
+        readonly property bool beside: root.barWidth > 0 && (view.across - deck.width * view.wide) / 2 < root.barWidth * view.wide + 12
+        readonly property real taken: view.beside ? root.barWidth * view.wide : 0
+        readonly property real fit: Math.min(view.wide, (view.across - view.taken - 24) / deck.width)
+        readonly property int away: view.beside ? view.taken + Math.round((view.across - view.taken - deck.width * view.fit) / 2) : 0
 
-            property real shown: 0
-            readonly property real across: root.screen?.width ?? 1920
-            readonly property real wide: Theme.scaleOf(root.screen)
-            readonly property bool beside: root.barWidth > 0 && (win.across - deck.width * win.wide) / 2 < root.barWidth * win.wide + 12
-            readonly property real taken: win.beside ? root.barWidth * win.wide : 0
-            readonly property real fit: Math.min(win.wide, (win.across - win.taken - 24) / deck.width)
-            readonly property int gap: Math.round((win.across - win.taken - deck.width * win.fit) / 2)
+        motion: way
+        implicitWidth: Math.ceil(deck.width * view.fit) + view.away
+        implicitHeight: Math.ceil((deck.height + 14) * view.fit)
 
-            Component.onCompleted: win.shown = Qt.binding(() => root.open ? 1 : 0)
-            onShownChanged: {
-                if (win.shown === 0 && !root.open)
-                    root.alive = false;
+        Keys.onSpacePressed: root.services.media.playPause()
+        Keys.onLeftPressed: root.services.media.previous()
+        Keys.onRightPressed: root.services.media.next()
+
+        PanelMotion {
+            id: way
+
+            enterTime: Theme.t
+            exitTime: Theme.t
+            enterCurve: Theme.glide
+            exitCurve: Theme.glide
+        }
+
+        Timer {
+            id: leave
+
+            interval: 300
+            onTriggered: root.dismiss()
+        }
+
+        Item {
+            x: root.atLeft ? view.away : 0
+            width: deck.width
+            height: deck.height + 14
+            scale: view.fit
+            transformOrigin: Item.TopLeft
+
+            HoverHandler {
+                onHoveredChanged: hovered ? leave.stop() : leave.restart()
             }
 
-            Behavior on shown {
-                NumberAnimation {
-                    duration: Theme.t
-                    easing.type: Easing.BezierSpline
-                    easing.bezierCurve: Theme.glide
-                }
-            }
+            Deck {
+                id: deck
 
-            screen: root.screen
-            anchors {
-                bottom: true
-                left: win.beside && Theme.barAt === "left"
-                right: win.beside && Theme.barAt === "right"
-            }
-            margins {
-                left: win.beside ? win.taken + win.gap : 0
-                right: win.beside ? win.taken + win.gap : 0
-            }
-            implicitWidth: Math.ceil(deck.width * win.fit)
-            implicitHeight: Math.ceil((deck.height + 14) * win.fit)
-            exclusionMode: ExclusionMode.Ignore
-            color: "transparent"
-            WlrLayershell.layer: WlrLayer.Overlay
-            WlrLayershell.namespace: root.surfaceNamespace
-            WlrLayershell.keyboardFocus: root.open && !root.byPointer ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
-
-            HyprlandFocusGrab {
-                windows: [win]
-                active: root.open && !root.byPointer
-                onCleared: {
-                    if (root.open)
-                        root.close();
-                }
-            }
-
-            Timer {
-                id: leave
-
-                interval: 300
-                onTriggered: {
-                    if (root.open)
-                        root.close();
-                }
-            }
-
-            Item {
-                width: parent.width / win.fit
-                height: parent.height / win.fit
-                scale: win.fit
-                transformOrigin: Item.TopLeft
-                focus: true
-                Keys.onEscapePressed: root.close()
-                Keys.onSpacePressed: root.services.media.playPause()
-                Keys.onLeftPressed: root.services.media.previous()
-                Keys.onRightPressed: root.services.media.next()
-
-                HoverHandler {
-                    onHoveredChanged: hovered ? leave.stop() : leave.restart()
-                }
-
-                Deck {
-                    id: deck
-
-                    y: (1 - win.shown) * (height + 14)
-                    opacity: win.shown
-                    parts: root.parts
-                    services: root.services
-                    open: root.open
-                }
+                y: (1 - way.progress) * (height + 14)
+                opacity: way.progress
+                parts: root.parts
+                services: root.services
+                open: root.open
             }
         }
     }

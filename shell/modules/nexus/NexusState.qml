@@ -7,7 +7,7 @@ QtObject {
     property bool isWindow
     property bool animatingContainer
     property int currentPageIdx
-    property list<int> subPageIdxStack
+    property var subPageIdxStack: []
     property bool searchOpen
     property string searchText
 
@@ -28,17 +28,17 @@ QtObject {
     property string nearDevice
 
     signal close
-    signal subPageOpened(idx: int)
+    signal subPageOpened(page: var)
     signal subPageClosed
 
-    function openSubPage(idx: int): void {
-        subPageIdxStack.push(idx);
-        subPageOpened(idx);
+    function openSubPage(page: var): void {
+        subPageIdxStack = [...subPageIdxStack, page];
+        subPageOpened(page);
     }
 
     function closeSubPage(): void {
         subPageClosed();
-        subPageIdxStack.pop();
+        subPageIdxStack = subPageIdxStack.slice(0, -1);
     }
 
     // Where go() came from, for a style with a back arrow
@@ -52,7 +52,7 @@ QtObject {
                 subs: [...subPageIdxStack],
                 depth: arrivalDepth
             }];
-        show(idx, sub < 0 ? [] : [sub]);
+        show(idx, sub === -1 ? [] : [sub]);
         arrivalDepth = subPageIdxStack.length;
     }
 
@@ -68,7 +68,7 @@ QtObject {
     }
 
     // A new page reads the stack when it loads; the open page is told step by step
-    function show(idx: int, subs: list<int>): void {
+    function show(idx: int, subs: var): void {
         if (idx !== currentPageIdx) {
             currentPageIdx = idx;
             subPageIdxStack = [...subs];
@@ -80,5 +80,5 @@ QtObject {
             openSubPage(sub);
     }
 
-    onCurrentPageIdxChanged: subPageIdxStack.length = 0
+    onCurrentPageIdxChanged: subPageIdxStack = []
 }

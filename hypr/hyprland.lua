@@ -4,18 +4,13 @@ local hypr       = _G.MUDA_HYPR_DIR or home .. "/.config/hypr"
 local script_dir = debug.getinfo(1, "S").source:match("^@(.+)/[^/]+$") or hypr
 package.path     = script_dir .. "/?.lua;" .. package.path .. ";" .. hypr .. "/?.lua;" .. home .. "/.config/caelestia/?.lua"
 
-local function file_exists(path)
-    local f = io.open(path, "r")
-    if not f then return false end
-    f:close()
-    return true
-end
-
 -- Before anything that could fail: the shell again in safe mode, each press one step safer
 local safe_release = os.getenv("MUDA_RELEASE") or ""
 if safe_release ~= "" then
     hl.bind("SUPER + SHIFT + Escape", hl.dsp.exec_cmd("'" .. safe_release:gsub("'", "'\\''") .. "/bin/muda' shell safe"))
 end
+
+local files = require("utils.files")
 
 -- Create a file if it doesn't exist, optionally with initial content
 local function maybe_create(file, content)
@@ -55,7 +50,7 @@ end
 
 -- Maybe set current colours to defaults (fall back to scheme.default when read-only/sandboxed)
 maybe_copy(script_dir .. "/scheme/default.lua", hypr .. "/scheme/current.lua")
-if not file_exists(script_dir .. "/scheme/current.lua") and not file_exists(hypr .. "/scheme/current.lua") then
+if not files.exists(script_dir .. "/scheme/current.lua") and not files.exists(hypr .. "/scheme/current.lua") then
     package.preload["scheme.current"] = function()
         return require("scheme.default")
     end
@@ -111,9 +106,9 @@ end
 local outputs_of_user = {}
 local function load_machine_monitors()
     local path = hypr .. "/machine.local.lua"
-    if not file_exists(path) then
+    if not files.exists(path) then
         path = script_dir .. "/machine.local.lua"
-        if not file_exists(path) then
+        if not files.exists(path) then
             return false
         end
     end
@@ -205,7 +200,7 @@ local function load_optional_plugins()
         repo_root .. "/plugins/minimize-request/minimize-request",
     }
     for _, base in ipairs(min_bases) do
-        if file_exists(base .. ".so") then
+        if files.exists(base .. ".so") then
             load_stamped_plugin(base, "minimize-request", "make -C plugins/minimize-request")
             break
         end
@@ -214,7 +209,7 @@ local function load_optional_plugins()
     -- dynamic-cursors: load only through plugins/dynamic-cursors/load.lua so
     -- its commit/size stamp guard is never bypassed.
     local dc_loader = repo_root .. "/plugins/dynamic-cursors/load.lua"
-    if file_exists(dc_loader) then
+    if files.exists(dc_loader) then
         local ok, err = pcall(dofile, dc_loader)
         if not ok then
             notify("Failed to load dynamic-cursors plugin: " .. tostring(err), "warning")
@@ -240,16 +235,8 @@ end
 
 -- What the user kept in Settings > Display (shell/profiles/services/displays.qml)
 local function load_kept_displays()
-    local state = os.getenv("XDG_STATE_HOME") or (home .. "/.local/state")
-    local f = io.open(state .. "/caelestia/displays.json", "r")
-    if not f then
-        return
-    end
-    local text = f:read("a")
-    f:close()
-    local ok, json = pcall(dofile, script_dir .. "/utils/json.lua")
-    local read, data = pcall(ok and json.decode or error, text)
-    if not read or type(data) ~= "table" or type(data.screens) ~= "table" then
+    local data = files.read(files.state("caelestia/displays.json"))
+    if type(data.screens) ~= "table" then
         return
     end
     local with_sum = {}
@@ -287,6 +274,7 @@ require("hyprland.decoration")
 require("hyprland.group")
 require("hyprland.execs")
 require("hyprland.rules")
+require("hyprland.hidden").apply()
 require("hyprland.gestures")
 require("hyprland.minimize")
 require("hyprland.handover")

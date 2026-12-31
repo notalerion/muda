@@ -147,6 +147,12 @@
       "icon": "kdeconnect",
       "desktopIds": ["muda-phone"],
       "wmClasses": ["muda-phone"]
+    },
+    "shared-mouse": {
+      "name": "",
+      "icon": "input-mouse",
+      "desktopIds": ["de.feschber.LanMouse"],
+      "wmClasses": ["de.feschber.LanMouse"]
     }
   }
 }

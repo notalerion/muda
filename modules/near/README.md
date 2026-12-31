@@ -8,7 +8,7 @@
 | `profiles/services/near.qml` | Starts both only when needed; the styles draw |
 
 - `nearby.py` runs while this computer is visible or the window to send is open. Key, certificate and known devices: `~/.local/state/muda/near/`, readable by the user only.
-- A known device is recognised by its certificate, never by its name or address. Names of files cannot leave the folder.
+- A known device is recognised by its certificate, never by its name or address; each transfer is asked about, also from a known one. Names of files cannot leave the folder.
 - Ports: 53317 (LocalSend), 1714-1764 (KDE Connect). The firewall of `modules/security` opens them in home networks; mode Strict stops both.
 - `muda near FILES` opens the window with them.
 

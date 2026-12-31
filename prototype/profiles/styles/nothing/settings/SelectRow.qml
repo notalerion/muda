@@ -17,8 +17,15 @@ PillRow {
     readonly property int current: root.items.indexOf(root.control?.active ?? null)
     readonly property string displayText: root.current >= 0 ? root.textOf(root.current) : String(root.control?.fallbackText ?? "")
 
+    readonly property int searchedFrom: 9
+    readonly property bool searched: root.items.length >= root.searchedFrom
+    readonly property var shown: {
+        const wanted = root.expanded ? search.text.trim().toLowerCase() : "";
+        return root.items.map((item, index) => index).filter(index => wanted === "" || root.textOf(index).toLowerCase().includes(wanted));
+    }
+
     readonly property int mostSegments: 5
-    readonly property real segment: Math.max(104, ...root.items.map(i => root.span(String(i?.text ?? "")) + 30))
+    readonly property real segment: root.items.length > root.mostSegments ? 0 : Math.max(104, ...root.items.map(i => root.span(String(i?.text ?? "")) + 30))
     readonly property real headWidth: root.labelText === "" ? 2 : root.span(root.labelText) + 42
     readonly property real segmentsWidth: root.headWidth + root.items.length * root.segment + 8
     readonly property bool segmented: root.items.length > 1 && root.items.length <= root.mostSegments && root.segmentsWidth <= root.room
@@ -29,8 +36,8 @@ PillRow {
     }
 
     function choose(index: int): void {
-        root.expanded = false;
         const item = root.items[index];
+        root.expanded = false;
         if (item !== undefined && typeof root.control?.selected === "function")
             root.control.selected(item);
     }
@@ -46,11 +53,11 @@ PillRow {
         else if (!root.segmented && enter && !root.expanded)
             root.expanded = true;
         else if (root.expanded && enter)
-            root.choose(root.pointed);
+            root.choose(root.shown[root.pointed] ?? -1);
         else if (root.expanded && event.key === Qt.Key_Escape)
             root.expanded = false;
         else if (root.expanded && event.key === Qt.Key_Down)
-            root.pointed = Math.min(count - 1, root.pointed + 1);
+            root.pointed = Math.min(root.shown.length - 1, root.pointed + 1);
         else if (root.expanded && event.key === Qt.Key_Up)
             root.pointed = Math.max(0, root.pointed - 1);
         else
@@ -58,13 +65,14 @@ PillRow {
     }
 
     onExpandedChanged: {
+        search.text = "";
+        search.focus = false;
         if (!root.expanded)
             return;
         root.pointed = root.current;
         const below = flyout.parent.mapToItem(null, 0, root.pill.height + flyout.height).y;
         const above = flyout.parent.mapToItem(null, 0, -flyout.height).y;
         root.upward = Boolean(root.control?.menuOnTop) || (below > root.Window.height * 0.88 && above > 0);
-        keys.forceActiveFocus();
     }
 
     pillWidth: root.segmented ? root.segmentsWidth : root.headWidth + Math.min(420, Math.max(104, root.span(root.displayText) + 30)) + 60
@@ -74,9 +82,10 @@ PillRow {
     down: !root.segmented && area.pressed
     focused: keys.activeFocus
 
-    Item {
+    FocusScope {
         id: keys
 
+        z: root.expanded ? 50 : 0
         anchors.fill: parent
         activeFocusOnTab: root.usable
         Accessible.role: Accessible.ComboBox
@@ -85,6 +94,138 @@ PillRow {
         onActiveFocusChanged: {
             if (!activeFocus)
                 root.expanded = false;
+        }
+
+        Rectangle {
+            id: flyout
+
+            readonly property int rowHeight: 48
+            readonly property int head: root.searched ? 58 : 0
+
+            visible: root.expanded && root.items.length > 0
+            onVisibleChanged: {
+                if (visible)
+                    (root.searched ? search : keys).forceActiveFocus();
+            }
+            x: Math.min(0, root.room - width)
+            y: root.upward ? -height - 8 : parent.height + 8
+            width: Math.max(parent.width, 300)
+            height: (root.searched ? 7 : root.items.length) * flyout.rowHeight + 12 + flyout.head
+            radius: 30
+            color: root.s1
+            border.width: 1
+            border.color: root.s3
+
+            MouseArea {
+                anchors.fill: parent
+            }
+
+            Rectangle {
+                visible: root.searched
+                x: 6
+                y: 6
+                width: parent.width - 12
+                height: 52
+                radius: 26
+                color: root.kit?.bg ?? "#000000"
+
+                TextInput {
+                    id: search
+
+                    anchors.fill: parent
+                    anchors.leftMargin: 22
+                    anchors.rightMargin: 22
+                    verticalAlignment: TextInput.AlignVCenter
+                    clip: true
+                    selectByMouse: true
+                    color: root.fg
+                    selectionColor: root.accent
+                    selectedTextColor: "#ffffff"
+                    font.family: root.kit?.monoFont ?? "Space Mono"
+                    font.pixelSize: 14
+                    Accessible.name: hint.text
+                    onTextEdited: root.pointed = 0
+                    Keys.onPressed: event => {
+                        if ([Qt.Key_Return, Qt.Key_Enter, Qt.Key_Escape, Qt.Key_Up, Qt.Key_Down].includes(event.key))
+                            root.onKey(event);
+                    }
+
+                    Text {
+                        id: hint
+
+                        anchors.fill: parent
+                        verticalAlignment: Text.AlignVCenter
+                        visible: search.text === "" && search.preeditText === ""
+                        text: root.kit?.tr("Search") ?? "Search"
+                        textFormat: Text.PlainText
+                        color: root.grey
+                        font: search.font
+                    }
+                }
+            }
+
+            GlyphLabel {
+                visible: root.shown.length === 0
+                x: 28
+                y: flyout.head + 6
+                height: flyout.rowHeight
+                verticalAlignment: Text.AlignVCenter
+                text: root.kit?.tr("Nothing found") ?? "Nothing found"
+                color: root.grey
+            }
+
+            ListView {
+                anchors.fill: parent
+                anchors.margins: 6
+                anchors.topMargin: 6 + flyout.head
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                model: root.expanded ? root.shown : []
+                currentIndex: root.pointed
+                highlightMoveDuration: 0
+
+                delegate: Rectangle {
+                    id: option
+
+                    required property int index
+                    required property int modelData
+                    readonly property bool chosen: option.modelData === root.current
+
+                    width: ListView.view.width
+                    height: flyout.rowHeight
+                    radius: height / 2
+                    color: option.chosen ? root.fg : optionArea.pressed ? root.s3 : optionArea.containsMouse ? root.s2 : "transparent"
+                    border.width: option.index === root.pointed && !option.chosen ? 2 : 0
+                    border.color: root.fg
+
+                    GlyphLabel {
+                        x: 22
+                        width: parent.width - 60
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: root.textOf(option.modelData)
+                        elide: Text.ElideRight
+                        color: option.chosen ? root.ink : optionArea.containsMouse || option.index === root.pointed ? root.fg : root.grey
+                    }
+                    Rectangle {
+                        visible: option.chosen
+                        anchors.right: parent.right
+                        anchors.rightMargin: 18
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 10
+                        height: 10
+                        radius: 5
+                        color: option.index === root.pointed ? root.accent : root.ink
+                    }
+                    MouseArea {
+                        id: optionArea
+
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: root.choose(option.modelData)
+                    }
+                }
+            }
         }
     }
 
@@ -184,78 +325,6 @@ PillRow {
             name: "chevron_down"
             size: 16
             color: root.expanded ? root.ink : root.fg
-        }
-    }
-
-    Rectangle {
-        id: flyout
-
-        readonly property int rowHeight: 48
-
-        visible: root.expanded && root.items.length > 0
-        z: 50
-        x: Math.min(0, root.room - width)
-        y: root.upward ? -height - 8 : parent.height + 8
-        width: Math.max(parent.width, 300)
-        height: Math.min(7, Math.max(1, root.items.length)) * flyout.rowHeight + 12
-        radius: 30
-        color: root.s1
-        border.width: 1
-        border.color: root.s3
-
-        MouseArea {
-            anchors.fill: parent
-        }
-
-        ListView {
-            anchors.fill: parent
-            anchors.margins: 6
-            clip: true
-            boundsBehavior: Flickable.StopAtBounds
-            model: root.expanded ? root.items.length : 0
-            currentIndex: root.pointed
-            highlightMoveDuration: 0
-
-            delegate: Rectangle {
-                id: option
-
-                required property int index
-                readonly property bool chosen: option.index === root.current
-
-                width: ListView.view.width
-                height: flyout.rowHeight
-                radius: height / 2
-                color: option.chosen ? root.fg : optionArea.pressed ? root.s3 : optionArea.containsMouse ? root.s2 : "transparent"
-                border.width: option.index === root.pointed && !option.chosen ? 2 : 0
-                border.color: root.fg
-
-                GlyphLabel {
-                    x: 22
-                    width: parent.width - 60
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: root.textOf(option.index)
-                    elide: Text.ElideRight
-                    color: option.chosen ? root.ink : optionArea.containsMouse || option.index === root.pointed ? root.fg : root.grey
-                }
-                Rectangle {
-                    visible: option.chosen
-                    anchors.right: parent.right
-                    anchors.rightMargin: 18
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: 10
-                    height: 10
-                    radius: 5
-                    color: option.index === root.pointed ? root.accent : root.ink
-                }
-                MouseArea {
-                    id: optionArea
-
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: root.choose(option.index)
-                }
-            }
         }
     }
 }

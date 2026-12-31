@@ -21,7 +21,7 @@ Scope {
     // Without rgd only games with an entry in the menu are found
     property bool detector: true
     property var found: []
-    property var stored: ({})
+    readonly property alias stored: kept.stored
     // Own additions: [{ id, title, cover, command, source: "own" }]
     readonly property var own: root.stored.own ?? []
     readonly property var list: [...root.own, ...root.found].filter(g => !(root.stored.hidden ?? []).includes(g.id)).sort((a, b) => (root.played[b.id] ?? 0) - (root.played[a.id] ?? 0) || a.title.localeCompare(b.title))
@@ -36,7 +36,7 @@ Scope {
         const kind = String(o?.initialClass || o?.class || "");
         return o?.contentType === "game" || /^(steam_app_\w+|gamescope.*|Minecraft.*)$/.test(kind) || (kind !== "" && root.found.some(g => g.class === kind));
     })
-    property bool settled: false
+    readonly property bool settled: kept.settled
 
     function show(): void {
         root.open = true;
@@ -49,8 +49,7 @@ Scope {
     }
 
     function save(part: var): void {
-        root.stored = Object.assign({ version: 1 }, root.stored, part);
-        file.setText(JSON.stringify(root.stored, null, 2));
+        kept.change(part);
     }
 
     function play(game: var): void {
@@ -78,11 +77,11 @@ Scope {
         root.save({ during: Object.assign({}, root.during, { [what]: on }) });
     }
 
-    onPlayingChanged: change.restart()
+    onPlayingChanged: steady.restart()
 
     // Loading screens open and close windows: only what lasts counts
     Timer {
-        id: change
+        id: steady
 
         interval: 3000
         onTriggered: root.playing ? root.begin() : root.end()
@@ -125,7 +124,7 @@ Scope {
     Process {
         id: finder
 
-        command: ["python3", `${String(Quickshell.env("MUDA_MODULES_ROOT") || "") || Quickshell.shellPath("../modules")}/games/games.py`]
+        command: ["python3", `${Paths.modules}/games/games.py`]
         stdout: StdioCollector {
             onStreamFinished: {
                 root.loading = false;
@@ -138,24 +137,11 @@ Scope {
         }
     }
 
-    FileView {
-        id: file
+    Kept {
+        id: kept
 
-        path: `${Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state"}/muda/games.json`
-        atomicWrites: true
-        printErrors: false
-        onLoaded: {
-            if (root.settled)
-                return;
-            try {
-                const read = JSON.parse(text());
-                if (read && typeof read === "object")
-                    root.stored = read;
-            } catch (e) {}
-            root.settled = true;
-            change.restart();
-        }
-        onLoadFailed: root.settled = true
+        name: "games"
+        onRead: steady.restart()
     }
 
     Connections {

@@ -3,6 +3,7 @@
 #include <qfuture.h>
 #include <qimage.h>
 #include <qobject.h>
+#include <qpointer.h>
 #include <qqmlintegration.h>
 
 #include <caelestia/utils/cache.hpp>
@@ -33,8 +34,8 @@ public:
     bool operator==(const NotifAction& other) const = default;
 
 private:
-    NotifData* m_parent = nullptr;
-    QObject* m_backer = nullptr; // A NotificationAction from Quickshell
+    QPointer<QObject> m_parent;
+    QPointer<QObject> m_backer; // A NotificationAction from Quickshell
     QString m_identifier;
     QString m_text;
 };

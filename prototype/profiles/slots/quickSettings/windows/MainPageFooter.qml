@@ -8,10 +8,11 @@ FooterRectangle {
     id: root
 
     required property var services
-    required property var bus
-    property string screenName: ""
 
-    readonly property bool hasBattery: Boolean(root.services?.power?.hasBattery ?? false)
+    readonly property bool hasBattery: Boolean(root.services?.power?.hasBattery)
+
+    signal settingsRequested(page: string)
+
     function tr(text: string): string {
         return root.services?.i18n ? root.services.i18n.tr(text) : text;
     }
@@ -25,12 +26,7 @@ FooterRectangle {
             leftMargin: 19
         }
 
-        onClicked: {
-            if (root.bus)
-                root.bus.close("quickSettings", root.screenName);
-            if (typeof root.services?.session?.openSettings === "function")
-                root.services.session.openSettings("power");
-        }
+        onClicked: root.settingsRequested("power")
 
         contentItem: Row {
             spacing: 5
@@ -72,19 +68,13 @@ FooterRectangle {
     }
 
     WBorderlessButton {
-        visible: typeof root.services?.session?.openSettings === "function"
         anchors {
             verticalCenter: parent.verticalCenter
             right: parent.right
             rightMargin: 18
         }
 
-        onClicked: {
-            if (root.bus)
-                root.bus.close("quickSettings", root.screenName);
-            if (typeof root.services?.session?.openSettings === "function")
-                root.services.session.openSettings("");
-        }
+        onClicked: root.settingsRequested("")
 
         contentItem: FluentIcon {
             genuine: true

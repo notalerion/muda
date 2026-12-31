@@ -14,9 +14,7 @@ Undo (reset) removes all generated files and the current link cleanly.
 from __future__ import annotations
 
 import argparse
-import contextlib
 import copy
-import fcntl
 import json
 import os
 import re
@@ -25,11 +23,12 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any
 
-SAFE_NAME_RE = re.compile(r"^[a-zA-Z0-9_-]+$")
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import hooks  # noqa: E402
+
 SAFE_DESKTOP_ID_RE = re.compile(r"^[a-zA-Z0-9._-]+$")
-CTRL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f]")
 LOCALIZED_NAME_RE = re.compile(r"^\s*Name\[[^\]]+\]\s*=")
 SECTION_RE = re.compile(r"^\s*\[(.+)\]\s*$")
 
@@ -71,21 +70,12 @@ LOCK_FILENAME = "apps.lock"
 SETTING_KEY_RE = re.compile(r"^role[._]([a-z0-9_-]+)[._](name|icon|app)$")
 
 
-def is_safe_name(name: Any) -> bool:
-    return isinstance(name, str) and bool(SAFE_NAME_RE.match(name))
-
-
 def is_safe_desktop_id(desktop_id: Any) -> bool:
     if not isinstance(desktop_id, str) or not desktop_id:
         return False
     if ".." in desktop_id or "/" in desktop_id or "\\" in desktop_id:
         return False
     return bool(SAFE_DESKTOP_ID_RE.match(desktop_id))
-
-
-def sanitize_desktop_value(val: str) -> str:
-    """Strip control characters so user/external text can never inject .desktop keys."""
-    return CTRL_CHARS_RE.sub("", str(val or "")).strip()
 
 
 def normalize_key(app_id: Any) -> str:
@@ -95,44 +85,12 @@ def normalize_key(app_id: Any) -> str:
     return s
 
 
-def default_data_dir() -> Path:
-    xdg = os.environ.get("XDG_DATA_HOME", "").strip()
-    if xdg:
-        return Path(xdg)
-    return Path.home() / ".local" / "share"
+def muda_config_dir_in(xdg_config_dir: Path | None) -> Path:
+    return xdg_config_dir / "muda" if xdg_config_dir else hooks.config_dir()
 
 
-def default_config_dir() -> Path:
-    xdg = os.environ.get("XDG_CONFIG_HOME", "").strip()
-    if xdg:
-        return Path(xdg)
-    return Path.home() / ".config"
-
-
-def default_state_dir() -> Path:
-    xdg = os.environ.get("XDG_STATE_HOME", "").strip()
-    if xdg:
-        return Path(xdg)
-    return Path.home() / ".local" / "state"
-
-
-def default_muda_config_dir(xdg_config_dir: Path | None = None) -> Path:
-    if xdg_config_dir is not None:
-        return xdg_config_dir / "muda"
-    user_dir = os.environ.get("MUDA_USER_DIR", "").strip()
-    if user_dir:
-        return Path(user_dir)
-    return default_config_dir() / "muda"
-
-
-def default_muda_state_dir(xdg_state_dir: Path | None = None) -> Path:
-    if xdg_state_dir is not None:
-        return xdg_state_dir / "muda"
-    return default_state_dir() / "muda"
-
-
-def default_user_modules_dir(muda_config_dir: Path) -> Path:
-    return muda_config_dir / "modules"
+def muda_state_dir_in(xdg_state_dir: Path | None) -> Path:
+    return xdg_state_dir / "muda" if xdg_state_dir else hooks.state_dir()
 
 
 def system_data_dirs_list(raw: str | None, exclude_root: Path) -> list[Path]:
@@ -160,59 +118,6 @@ def system_data_dirs_list(raw: str | None, exclude_root: Path) -> list[Path]:
             seen.add(key)
             out.append(p)
     return out
-
-
-@contextlib.contextmanager
-def state_lock(muda_state_dir: Path) -> Iterator[None]:
-    muda_state_dir.mkdir(parents=True, exist_ok=True)
-    lock_path = muda_state_dir / LOCK_FILENAME
-    with open(lock_path, "a+", encoding="utf-8") as handle:
-        fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
-        try:
-            yield
-        finally:
-            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
-
-
-def read_json(path: Path) -> dict[str, Any] | None:
-    if not path.is_file():
-        return None
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-        return data if isinstance(data, dict) else None
-    except (OSError, json.JSONDecodeError):
-        return None
-
-
-def atomic_write_text(path: Path, text: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(prefix=".muda-apps-", suffix=".tmp", dir=str(path.parent))
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            handle.write(text)
-        os.replace(tmp, path)
-    except BaseException:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
-        raise
-
-
-def atomic_symlink(target: str, link_path: Path) -> None:
-    link_path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(prefix=".muda-link-", dir=str(link_path.parent))
-    os.close(fd)
-    os.unlink(tmp)
-    try:
-        os.symlink(target, tmp)
-        os.replace(tmp, link_path)
-    except BaseException:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
-        raise
 
 
 def merge_overlay(merged: dict[str, dict[str, Any]], data: dict[str, Any] | None) -> None:
@@ -298,32 +203,32 @@ def load_effective_roles(
     Returns (roles_dict, found_any_map).
     """
     styles: list[str] = []
-    if fallback and is_safe_name(fallback):
+    if fallback and hooks.is_safe_name(fallback):
         styles.append(fallback)
-    if is_safe_name(style) and style not in styles:
+    if hooks.is_safe_name(style) and style not in styles:
         styles.append(style)
 
     merged: dict[str, dict[str, Any]] = {}
     found_any = False
 
     for st in styles:
-        data = read_json(styles_dir / f"{st}.json")
+        data = hooks.read_json(styles_dir / f"{st}.json")
         if data is not None:
             found_any = True
             merge_overlay(merged, data)
 
-    mcfg_dir = muda_config_dir if muda_config_dir is not None else default_muda_config_dir(config_dir)
-    user_apps_dir = default_user_modules_dir(mcfg_dir) / "apps"
+    mcfg_dir = muda_config_dir or muda_config_dir_in(config_dir)
+    user_apps_dir = mcfg_dir / "modules" / "apps"
     for st in styles:
-        udata = read_json(user_apps_dir / "styles" / f"{st}.json")
+        udata = hooks.read_json(user_apps_dir / "styles" / f"{st}.json")
         if udata is not None:
             found_any = True
             merge_overlay(merged, udata)
 
-    put_chosen_first(merged, read_json(user_apps_dir / "choice.json"))
+    put_chosen_first(merged, hooks.read_json(user_apps_dir / "choice.json"))
 
     # Optional user settings.json for direct CLI runs outside ModuleManager
-    usettings = read_json(user_apps_dir / "settings.json")
+    usettings = hooks.read_json(user_apps_dir / "settings.json")
     if usettings:
         merge_flat_settings(merged, usettings)
     if extra_settings:
@@ -415,10 +320,10 @@ def rewrite_desktop_entry(
     non-English locales still display the active style's name. Preserves the
     original name inside Keywords= so launchers still match the original app name.
     """
-    safe_name = sanitize_desktop_value(override_name)
-    safe_icon = sanitize_desktop_value(override_icon)
-    safe_role = sanitize_desktop_value(role)
-    safe_style = sanitize_desktop_value(style)
+    safe_name = hooks.desktop_value(override_name)
+    safe_icon = hooks.desktop_value(override_icon)
+    safe_role = hooks.desktop_value(role)
+    safe_style = hooks.desktop_value(style)
 
     lines = source_text.splitlines()
     out: list[str] = []
@@ -437,7 +342,7 @@ def rewrite_desktop_entry(
             out.append(f"Icon={safe_icon}")
             seen_icon = True
         if safe_name and orig_name and orig_name.lower() != safe_name.lower() and not seen_keywords:
-            out.append(f"Keywords={sanitize_desktop_value(orig_name)};{safe_role};")
+            out.append(f"Keywords={hooks.desktop_value(orig_name)};{safe_role};")
             seen_keywords = True
         out.append("X-Muda-Managed=true")
         out.append(f"X-Muda-Role={safe_role}")
@@ -488,7 +393,7 @@ def rewrite_desktop_entry(
             existing = line[9:].strip()
             extra: list[str] = []
             if safe_name and orig_name and orig_name.lower() != safe_name.lower():
-                extra.append(sanitize_desktop_value(orig_name))
+                extra.append(hooks.desktop_value(orig_name))
             if safe_role:
                 extra.append(safe_role)
             if extra:
@@ -507,10 +412,10 @@ def rewrite_desktop_entry(
 
 
 def generate_settings_desktop_entry(style: str, name: str, icon: str, exec_cmd: str) -> str:
-    safe_name = sanitize_desktop_value(name) or "Settings"
-    safe_icon = sanitize_desktop_value(icon) or "preferences-system"
-    safe_style = sanitize_desktop_value(style)
-    safe_exec = sanitize_desktop_value(exec_cmd) or "qs ipc call nexus open"
+    safe_name = hooks.desktop_value(name) or "Settings"
+    safe_icon = hooks.desktop_value(icon) or "preferences-system"
+    safe_style = hooks.desktop_value(style)
+    safe_exec = hooks.desktop_value(exec_cmd) or "qs ipc call nexus open"
     return (
         "[Desktop Entry]\n"
         "Type=Application\n"
@@ -537,9 +442,9 @@ def generate_own_desktop_entry(app_id: str, role: str, style: str, name: str, ic
     return (
         "[Desktop Entry]\n"
         "Type=Application\n"
-        f"Name={sanitize_desktop_value(name) or app_id}\n"
+        f"Name={hooks.desktop_value(name) or app_id}\n"
         f"Comment={comment}\n"
-        f"Icon={sanitize_desktop_value(icon)}\n"
+        f"Icon={hooks.desktop_value(icon)}\n"
         f'Exec={" ".join([chr(34) + command + chr(34), *words])}{files}\n'
         "TryExec=qs\n"
         "Terminal=false\n"
@@ -547,7 +452,7 @@ def generate_own_desktop_entry(app_id: str, role: str, style: str, name: str, ic
         f"{more}"
         "X-Muda-Managed=true\n"
         f"X-Muda-Role={role}\n"
-        f"X-Muda-Style={sanitize_desktop_value(style)}\n"
+        f"X-Muda-Style={hooks.desktop_value(style)}\n"
     )
 
 
@@ -569,6 +474,38 @@ def default_programs(app_ids: list[str]) -> str:
 KITTY_THEMES = MODULE_ROOT.parent / "terminal" / "kitty" / "themes"
 
 
+def lay(path: Path, text: str) -> None:
+    """Into the stage only, which takes its place as a whole"""
+    path.write_text(text, encoding="utf-8")
+
+
+def picture_folders(theme: Path, name: str) -> set[str]:
+    """Where a theme keeps the picture of a program: each size it has, and always the one for every size."""
+    found = {str(p.parent.relative_to(theme)) for kind in ("apps", "preferences") for p in theme.glob(f"{kind}/*/{name}.svg")}
+    return found | {"apps/scalable"}
+
+
+def lay_pictures(styles_dir: Path, style: str, icons_out: Path, search_dirs: list[Path]) -> bool:
+    """The pictures of styles/STYLE.json, "pictures": they lie over the free sets it names, for every program that asks
+    for an icon by its name. A picture is a file of styles/pictures or a path inside the set."""
+    pictures = (hooks.read_json(styles_dir / f"{style}.json") or {}).get("pictures")
+    if not pictures:
+        return False
+    for set_name in pictures["sets"]:
+        theme = next((d / "icons" / set_name for d in search_dirs if (d / "icons" / set_name / "index.theme").is_file()), None)
+        if theme is None or (icons_out / set_name).is_symlink():  # a link leads into the private pictures of the user
+            continue
+        for name, picture in pictures["names"].items():
+            source = next((p for p in (styles_dir / "pictures" / picture, theme / picture) if p.is_file()), None)
+            if source is None:
+                continue
+            for folder in picture_folders(theme, name):
+                out = icons_out / set_name / folder / f"{name}.svg"
+                out.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(source, out)
+    return True
+
+
 def write_konsole(stage_dir: Path, style: str, mode: str) -> None:
     """Colours, a profile and its place as default, all in our folder: a profile the user made
     the default in ~/.config/konsolerc wins. The colours are those of the kitty theme."""
@@ -588,29 +525,17 @@ def write_konsole(stage_dir: Path, style: str, mode: str) -> None:
             parts[part] = {"Color": ",".join(str(int(found[colour][i:i + 2], 16)) for i in (0, 2, 4))}
     folder = stage_dir / "konsole"
     folder.mkdir()
-    atomic_write_text(folder / "Muda.colorscheme", "\n".join(
+    lay(folder / "Muda.colorscheme", "\n".join(
         f"[{part}]\n" + "".join(f"{k}={v}\n" for k, v in values.items()) for part, values in parts.items()))
     font = "Cascadia Mono" if windows else "JetBrainsMono Nerd Font"
-    atomic_write_text(folder / "Muda.profile", (
+    lay(folder / "Muda.profile", (
         f"[Appearance]\nColorScheme=Muda\nFont={font},12,-1,5,400,0,0,0,0,0\n\n"
         f"[Cursor Options]\nCursorShape=1\n\n[General]\nName=Muda\nParent=FALLBACK/\nTerminalMargin={8 if windows else 10}\n"))
     config = stage_dir / "xdg-config"
     config.mkdir(exist_ok=True)
-    atomic_write_text(config / "konsolerc", (
+    lay(config / "konsolerc", (
         "[Desktop Entry]\nDefaultProfile=Muda.profile\n\n[KonsoleWindow]\nShowMenuBarByDefault=false\n\n"
         "[MainWindow]\nToolBarsMovable=Disabled\n\n[TabBar]\nTabBarPosition=Top\n"))
-
-
-def ensure_safe_owned_root(apps_root: Path, data_dir: Path) -> None:
-    """Refuse to operate on symlinked or unsafe root paths."""
-    resolved_data = data_dir.resolve()
-    if resolved_data == Path("/") or resolved_data == Path("/usr"):
-        raise ValueError(f"refusing unsafe data directory: {data_dir}")
-    cur = data_dir
-    for part in ("muda", "apps"):
-        cur = cur / part
-        if cur.is_symlink():
-            raise ValueError(f"refusing to write through symlink: {cur}")
 
 
 def apply_style(
@@ -630,18 +555,18 @@ def apply_style(
 ) -> dict[str, Any]:
     if mode not in ("dark", "light"):
         mode = "dark"
-    if not is_safe_name(style):
+    if not hooks.is_safe_name(style):
         raise ValueError(f"invalid style name: {style!r}")
-    if fallback is not None and fallback != "" and not is_safe_name(fallback):
+    if fallback is not None and fallback != "" and not hooks.is_safe_name(fallback):
         raise ValueError(f"invalid fallback style name: {fallback!r}")
 
-    ddir = data_dir or default_data_dir()
-    mcfg = muda_config_dir if muda_config_dir is not None else default_muda_config_dir(config_dir)
-    mstate = muda_state_dir if muda_state_dir is not None else default_muda_state_dir(state_dir)
+    ddir = data_dir or hooks.xdg("DATA")
+    mcfg = muda_config_dir or muda_config_dir_in(config_dir)
+    mstate = muda_state_dir or muda_state_dir_in(state_dir)
     apps_root = ddir / "muda" / "apps"
-    ensure_safe_owned_root(apps_root, ddir)
+    hooks.owned(ddir, "muda", "apps")
 
-    with state_lock(mstate):
+    with hooks.locked(mstate / LOCK_FILENAME):
         roles, found_any = load_effective_roles(
             style,
             fallback,
@@ -687,7 +612,7 @@ def apply_style(
                     else:
                         exec_cmd = "qs ipc call nexus open"
                     settings_path = apps_out / "muda-settings.desktop"
-                    atomic_write_text(
+                    lay(
                         settings_path,
                         generate_settings_desktop_entry(style, override_name, override_icon, exec_cmd),
                     )
@@ -698,7 +623,7 @@ def apply_style(
                 own_id = normalize_key(next(iter(spec.get("desktopIds", [])), ""))
                 if own_app(own_id):
                     if own_id not in generated_ids:
-                        atomic_write_text(
+                        lay(
                             apps_out / f"{own_id}.desktop",
                             generate_own_desktop_entry(own_id, role_key, style, override_name, override_icon),
                         )
@@ -725,7 +650,7 @@ def apply_style(
                         # Kvantum paints its own frame over KCalc's key colours; Breeze fills the whole key.
                         # Without Breeze, Qt ignores the option and takes the normal style.
                         rewritten = re.sub(r"(?m)^Exec=kcalc\b", "Exec=kcalc -style breeze", rewritten)
-                    atomic_write_text(apps_out / f"{norm_id}.desktop", rewritten)
+                    lay(apps_out / f"{norm_id}.desktop", rewritten)
                     if norm_id not in generated_ids:
                         generated_ids.append(norm_id)
                     break
@@ -741,8 +666,13 @@ def apply_style(
             private_sounds_dir = ddir / "muda" / "private" / "windows-icons" / "sounds"
             has_private_assets = False
             if is_windows_family and private_icons_dir.is_dir():
-                os.symlink(str(private_icons_dir), stage_dir / "icons")
+                (stage_dir / "icons").mkdir()
+                for theme in sorted(private_icons_dir.iterdir()):
+                    os.symlink(theme, stage_dir / "icons" / theme.name)
                 has_private_assets = True
+            for name in (style, fallback or ""):
+                if hooks.is_safe_name(name) and lay_pictures(styles_dir, name, stage_dir / "icons", search_dirs):
+                    break
             if is_windows_family and private_sounds_dir.is_dir():
                 os.symlink(str(private_sounds_dir), stage_dir / "sounds")
                 has_private_assets = True
@@ -783,7 +713,7 @@ def apply_style(
 
             defaults = default_programs(generated_ids)
             if defaults:
-                atomic_write_text(apps_out / "mimeapps.list", defaults)
+                lay(apps_out / "mimeapps.list", defaults)
 
             # Update MIME/desktop cache inside our staging dir if available (optional)
             if shutil.which("update-desktop-database") and generated_ids:
@@ -804,7 +734,7 @@ def apply_style(
                 os.replace(target_dir, backup_old)
 
             os.replace(stage_dir, target_dir)
-            atomic_symlink(f"profiles/{style}", apps_root / "current")
+            hooks.link(f"profiles/{style}", apps_root / "current")
 
             # Touch directory mtime so QFileSystemWatcher / Quickshell DesktopEntries notices live
             os.utime(apps_root, None)
@@ -825,7 +755,7 @@ def apply_style(
             "mode": mode,
             "settings": extra_settings or {},
         }
-        atomic_write_text(
+        hooks.write(
             mstate / STATE_FILENAME,
             json.dumps(state_payload, indent=2, ensure_ascii=False) + "\n",
         )
@@ -840,7 +770,7 @@ def apply_style(
 
 def reset_unlocked(data_dir: Path, muda_state_dir: Path) -> dict[str, Any]:
     apps_root = data_dir / "muda" / "apps"
-    ensure_safe_owned_root(apps_root, data_dir)
+    hooks.owned(data_dir, "muda", "apps")
 
     removed = False
     if apps_root.exists():
@@ -871,7 +801,7 @@ def reset_unlocked(data_dir: Path, muda_state_dir: Path) -> dict[str, Any]:
 
 def refresh_style() -> dict[str, Any]:
     """Once more with what was applied last, after the user picked another program."""
-    state = read_json(default_muda_state_dir() / STATE_FILENAME) or {}
+    state = hooks.read_json(hooks.state_dir() / STATE_FILENAME) or {}
     if not state.get("active"):
         return {"active": "", "generated": 0}
     return apply_style(state["active"], fallback=state.get("fallback") or None, mode=str(state.get("mode") or "dark"),
@@ -883,9 +813,9 @@ def reset_style(
     state_dir: Path | None = None,
     muda_state_dir: Path | None = None,
 ) -> dict[str, Any]:
-    ddir = data_dir or default_data_dir()
-    mstate = muda_state_dir if muda_state_dir is not None else default_muda_state_dir(state_dir)
-    with state_lock(mstate):
+    ddir = data_dir or hooks.xdg("DATA")
+    mstate = muda_state_dir or muda_state_dir_in(state_dir)
+    with hooks.locked(mstate / LOCK_FILENAME):
         return reset_unlocked(ddir, mstate)
 
 
@@ -908,7 +838,7 @@ def resolve_identity(
         config_dir=config_dir,
         extra_settings=extra_settings,
     )
-    ddir = data_dir or default_data_dir()
+    ddir = data_dir or hooks.xdg("DATA")
     search_dirs = system_data_dirs_list(system_data_dirs_raw, ddir / "muda" / "apps")
 
     raw = str(app_id or "").strip()
@@ -978,7 +908,7 @@ def list_roles(
     system_data_dirs_raw: str | None = None,
 ) -> list[dict[str, Any]]:
     roles, _ = load_effective_roles(style, fallback, styles_dir=styles_dir, config_dir=config_dir)
-    ddir = data_dir or default_data_dir()
+    ddir = data_dir or hooks.xdg("DATA")
     search_dirs = system_data_dirs_list(system_data_dirs_raw, ddir / "muda" / "apps")
     rows: list[dict[str, Any]] = []
     for rk, spec in roles.items():
@@ -1011,34 +941,15 @@ def list_roles(
     return rows
 
 
-def format_env_xdg_data_dirs(data_dir: Path | None = None) -> str:
-    ddir = data_dir or default_data_dir()
-    current = str(ddir / "muda" / "apps" / "current")
-    existing = [p for p in os.environ.get("XDG_DATA_DIRS", "/usr/local/share:/usr/share").split(":") if p and p != current]
-    return ":".join([current] + existing)
-
-
 def handle_module_hook(action: str) -> int:
     """docs/MODULES.md hook protocol: reads one JSON document from stdin."""
-    raw = sys.stdin.read().strip()
-    payload: dict[str, Any] = {}
-    if raw:
-        try:
-            parsed = json.loads(raw)
-            if isinstance(parsed, dict):
-                payload = parsed
-        except json.JSONDecodeError as exc:
-            print(f"invalid hook JSON on stdin: {exc}", file=sys.stderr)
-            return 1
-
-    # docs/MODULES.md engine passes configDir=~/.config/muda and stateDir=~/.local/state/muda directly
-    mcfg = Path(payload["configDir"]) if payload.get("configDir") else default_muda_config_dir()
-    mstate = Path(payload["stateDir"]) if payload.get("stateDir") else default_muda_state_dir()
-    d_dir = default_data_dir()
+    payload = hooks.asked_on_stdin()
+    mstate = hooks.state_dir(payload)
+    d_dir = hooks.xdg("DATA")
 
     if action == "hook-check":
         for p in sorted(DEFAULT_STYLES_DIR.glob("*.json")):  # those that are there: a style can be taken away
-            data = read_json(p)
+            data = hooks.read_json(p)
             if not data or data.get("format") != 1 or not isinstance(data.get("roles"), dict):
                 print(f"invalid style map: {p}", file=sys.stderr)
                 return 1
@@ -1056,7 +967,7 @@ def handle_module_hook(action: str) -> int:
             profile,
             fallback=fallback,
             data_dir=d_dir,
-            muda_config_dir=mcfg,
+            muda_config_dir=hooks.config_dir(payload),
             muda_state_dir=mstate,
             extra_settings=settings,
             mode=str(payload.get("mode") or "dark"),
@@ -1186,13 +1097,12 @@ def main(argv: list[str] | None = None) -> int:
             return 0
 
         if args.cmd == "env":
-            print(format_env_xdg_data_dirs(args.data_dir))
+            print(hooks.data_dirs_with((args.data_dir or hooks.xdg("DATA")) / "muda" / "apps" / "current"))
             return 0
 
         if args.cmd == "status":
-            ddir = args.data_dir or default_data_dir()
-            sdir = args.state_dir or default_state_dir()
-            state = read_json(sdir / "muda" / STATE_FILENAME) or {"active": "", "generated": []}
+            ddir = args.data_dir or hooks.xdg("DATA")
+            state = hooks.read_json(muda_state_dir_in(args.state_dir) / STATE_FILENAME) or {"active": "", "generated": []}
             cur_link = ddir / "muda" / "apps" / "current"
             state["linkExists"] = cur_link.is_symlink()
             state["linkTarget"] = os.readlink(cur_link) if cur_link.is_symlink() else ""

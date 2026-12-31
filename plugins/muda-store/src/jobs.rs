@@ -3,7 +3,7 @@
 use crate::{
     aur,
     catalog::Entry,
-    local::{Remote, helper},
+    local::{Remote, helper_of_root},
     say,
     util::{self, Fault, command, fault, sentence},
     world,
@@ -317,9 +317,10 @@ impl aur::Hands for Hand {
         if !util::has("pkexec") {
             return fault("missing", "polkit");
         }
+        let Some(helper) = helper_of_root() else { return fault("rootcopy", "") };
         self.lock()?;
         self.step("password", 0, 0);
-        let mut c = command("pkexec", &[&helper().to_string_lossy()]);
+        let mut c = command("pkexec", &[&helper.to_string_lossy()]);
         c.args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).process_group(0);
         let mut child = c.spawn().map_err(|e| Fault { word: "missing".into(), detail: e.to_string() })?;
         let (to, out, mut err) = (child.stdin.take().unwrap(), child.stdout.take().unwrap(), child.stderr.take().unwrap());
@@ -442,7 +443,7 @@ fn update_all(h: &mut Hand) -> Result<(), Fault> {
         return Ok(());
     }
     let word = match bad["error"].as_str().unwrap_or("") {
-        w @ ("offline" | "locked" | "space" | "conflict" | "files" | "keys" | "battery" | "news" | "busy" | "refused") => w,
+        w @ ("offline" | "locked" | "space" | "conflict" | "files" | "keys" | "battery" | "news" | "busy" | "refused" | "rootcopy") => w,
         "cancelled" => "password",
         "depends" => "conflict",
         "polkit" | "contrib" => "missing",

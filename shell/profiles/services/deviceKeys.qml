@@ -20,7 +20,7 @@ Scope {
     property var apps: null
     property var shortcuts: null
 
-    readonly property string folder: `${String(Quickshell.env("MUDA_MODULES_ROOT") || "") || Quickshell.shellPath("../modules")}/device-keys`
+    readonly property string folder: `${Paths.modules}/device-keys`
     readonly property bool available: root.actions.length > 0
     property bool ready: false
     property string error: ""

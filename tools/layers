@@ -20,17 +20,17 @@ NAMES = ("windows", "nothing", "default")
 W, N, P = "windows/", "nothing/", "settings/pages/"
 DONE = [
     ("Alt+Tab: order of use, choice, rows, keys, pointer at rest", "`services.switcher`", "756 fewer, 278 in the engine",
-     [(SERVICES + "switcher.qml", "function ordered"), (SLOTS + "altTab/windows/AltTabContent.qml", "arrangedRows:"),
-      (SLOTS + "altTab/nothing/AltTabContent.qml", "arrangedRows:")]),
+     [(SERVICES + "switcher.qml", "function ordered"), (SLOTS + "altTab/windows/AltTabContent.qml", "SwitcherContent"),
+      (SLOTS + "altTab/nothing/AltTabContent.qml", "SwitcherContent")]),
     ("Task view: desktops and windows shown, rows, drop on a desktop or another screen", "`services.overview`", "250 fewer, 95 in the engine",
-     [(SERVICES + "overview.qml", "function windows("), (SLOTS + "taskView/windows/TaskViewContent.qml", "arrangedToplevels:"),
-      (SLOTS + "taskView/nothing/TaskViewContent.qml", "arrangedToplevels:")]),
+     [(SERVICES + "overview.qml", "function windows("), (SLOTS + "taskView/windows/TaskViewContent.qml", "OverviewContent"),
+      (SLOTS + "taskView/nothing/TaskViewContent.qml", "OverviewContent")]),
     ("Choice of a wallpaper: list, groups, search, preview and back", "`services.wallpaper.choice`", "436 fewer, 175 in the engine",
-     [(SERVICES + "WallpaperChoice.qml", "function begin"), (SLOTS + "wallpaper/default/Surface.qml", "root.choice.begin"),
-      (SLOTS + "wallpaper/windows/Surface.qml", "root.choice.begin"), (SLOTS + "wallpaper/nothing/Walls.qml", "root.service.find")]),
+     [(SERVICES + "WallpaperChoice.qml", "function begin"), (SLOTS + "wallpaper/default/Surface.qml", "WallpaperSurface"),
+      (SLOTS + "wallpaper/windows/Surface.qml", "WallpaperSurface"), (SLOTS + "wallpaper/nothing/Walls.qml", "root.service.find")]),
     ("Game controller page: letters of the maker, who holds it, list of keys", "`services.gamepads`", "83 fewer, 25 in the engine",
-     [(SERVICES + "gamepads.qml", "readonly property var letters"), (STYLES + N + P + "ControllerPage.qml", "root.held.hold"),
-      (STYLES + W + P + "ControllerPage.qml", "root.held.hold"), ("shell/modules/nexus/pages/hardware/ControllersPage.qml", "hold(true)")]),
+     [(SERVICES + "gamepads.qml", "readonly property var letters"), (STYLES + N + P + "ControllerPage.qml", "PadTest"),
+      (STYLES + W + P + "ControllerPage.qml", "PadTest"), ("shell/modules/nexus/pages/hardware/ControllersPage.qml", "hold(true)")]),
     ("Power page: times in words, lists of choices", "`services.power.choices`", "58 fewer, 54 in the engine",
      [(SERVICES + "PowerChoices.qml", "function span"), (STYLES + N + P + "PowerPage.qml", "property var words"),
       (STYLES + W + P + "PowerPage.qml", "property var words")]),
@@ -40,6 +40,9 @@ DONE = [
     ("Way of a panel in and out, and when it is built", "`shell/pieces`", "159 fewer",
      [("shell/pieces/PanelWay.qml", "function open"), ("shell/pieces/PanelKeeper.qml", "onShowingChanged"),
       (STYLES + N + "PanelMotion.qml", "PanelWay"), (STYLES + W + "PanelMotion.qml", "PanelWay")]),
+    ("Question for the password: on which screen, stays there, goes when locked, what is typed", "`shell/pieces`", "some 130 fewer",
+     [("shell/pieces/PasswordSurface.qml", "function sync"), ("shell/pieces/PasswordContent.qml", "function submit"),
+      (SLOTS + "polkit/nothing/Surface.qml", "PasswordSurface"), (SLOTS + "polkit/windows/Surface.qml", "PasswordSurface")]),
 ]
 TWICE = [
     ("Lights page: level, colour, zone of a lamp", "`services.hardware`", "a slider that sends too often to the keyboard",
@@ -47,10 +50,6 @@ TWICE = [
     ("Language page: names sorted, one language for each country, the desktop follows", "`services.timelang`",
      "the desktop follows only when the system took the language",
      [(STYLES + N + P + "LanguagePage.qml", "function countries"), (STYLES + W + P + "LanguagePage.qml", "function countries")]),
-    ("Question for the password: on which screen, stays there, goes when locked", "`services.polkit`",
-     "passwords: needs a second pair of eyes",
-     [(SLOTS + "polkit/nothing/Surface.qml", "function pickDialogScreen"),
-      (SLOTS + "polkit/windows/Surface.qml", "function pickDialogScreen")]),
     ("List of key combinations: search, groups, wait for a new one", "`services.shortcuts`",
      "the waiting row must keep the keyboard",
      [(SLOTS + "shortcuts/nothing/Surface.qml", "readonly property var found"),
@@ -64,15 +63,13 @@ WORKS = {
 }
 NEEDS = {}
 COMPARES = {
-    "shell/profiles/ProfileHost.qml": (2, "one right, `default` is the base; one to do: the grey of `nothing` belongs into its profile file"),
-    "shell/profiles/ProfileManager.qml": (3, BASE),
+    "shell/profiles/ProfileManager.qml": (1, BASE),
     "shell/modules/nexus/pages/styles/StylesBridge.qml": (2, "right: `default` stands first in the list of styles"),
     "shell/profiles/services/accent.qml": (1, BASE),
     "shell/profiles/services/setups.qml": (1, BASE),
     "modules/terminals/hook.py": (1, BASE),
     "modules/files/apply.py": (9, "to do: columns, colours and rows of Dolphin belong into the profile file"),
     "modules/apps/apply.py": (2, "to do: the look of GTK and Qt programs belongs into the profile file"),
-    "modules/icons/apply.py": (1, "to do: whether icons lose their colour belongs into the profile file"),
     "modules/terminal/hook.py": (1, "to do: the look of the terminal belongs into the profile file"),
     "plugins/explorer/explorer.cpp": (3, "to do: Dolphin's plugin knows three looks; a style of the user gets none"),
 }

@@ -8,6 +8,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Caelestia.Services
+import qs.utils
 
 Scope {
     id: root
@@ -21,7 +22,7 @@ Scope {
     property bool open: false
     property bool asked: false
     property var release: null
-    property int seen: -1
+    readonly property int seen: kept.settled ? Number(kept.values.seen) || 0 : -1
 
     readonly property var points: (root.release?.points ?? []).filter(p => p.title && root.ways[root.wayOf(p)]).slice(0, 3)
     readonly property bool available: root.points.length > 0
@@ -53,8 +54,7 @@ Scope {
     }
 
     function remember(): void {
-        root.seen = root.release.number;
-        seenFile.setText(JSON.stringify({ version: 1, seen: root.seen }));
+        kept.change({ seen: root.release.number });
     }
 
     function parsed(text: string): var {
@@ -88,14 +88,10 @@ Scope {
         onLoaded: root.release = root.parsed(text())
     }
 
-    FileView {
-        id: seenFile
+    Kept {
+        id: kept
 
-        path: `${Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state"}/muda/whats-new.json`
-        atomicWrites: true
-        printErrors: false
-        onLoaded: root.seen = Number(root.parsed(text())?.seen) || 0
-        onLoadFailed: root.seen = 0
+        name: "whats-new"
     }
 
     IpcHandler {

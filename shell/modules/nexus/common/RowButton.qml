@@ -20,8 +20,7 @@ ConnectedRect {
     readonly property alias label: label
     readonly property alias subLabel: subLabel
 
-    readonly property url kitUrl: SettingsKit.componentUrl("RowButton")
-    readonly property bool useKit: kitUrl.toString() !== "" && kitLoader.status !== Loader.Error
+    readonly property bool useKit: kitLoader.used
 
     signal clicked(event: MouseEvent)
 
@@ -29,32 +28,11 @@ ConnectedRect {
     Layout.fillWidth: true
     implicitHeight: root.useKit ? kitLoader.implicitHeight : (row.implicitHeight + Tokens.padding.medium * 2)
 
-    Loader {
+    KitLoader {
         id: kitLoader
 
-        anchors.fill: parent
-        active: root.kitUrl.toString() !== ""
-        visible: root.useKit
-        source: root.kitUrl
-        onLoaded: {
-            if (!kitLoader.item)
-                return;
-            kitLoader.item.control = root;
-        }
-
-        Binding {
-            target: kitLoader.item
-            property: "kit"
-            value: SettingsKit.kit
-            when: kitLoader.item !== null
-        }
-
-        Binding {
-            target: kitLoader.item
-            property: "tokens"
-            value: SettingsKit.tokens
-            when: kitLoader.item !== null
-        }
+        row: root
+        name: "RowButton"
     }
 
     StateLayer {

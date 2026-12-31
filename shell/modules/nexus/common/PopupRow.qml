@@ -16,16 +16,27 @@ ConnectedRect {
     property alias label: label.text
     property alias status: status.text
     property bool keepPopupAsChild
+    property string kitName
+    readonly property bool useKit: kitLoader.used
     readonly property alias popup: popup
     default required property Item content
 
     useKitChrome: SettingsKit.active
     Layout.fillWidth: true
-    implicitHeight: navLayout.implicitHeight + navLayout.anchors.margins * 2
+    implicitHeight: root.useKit ? kitLoader.implicitHeight : navLayout.implicitHeight + navLayout.anchors.margins * 2
+    z: kitLoader.item?.expanded ? 10 : 0
+
+    KitLoader {
+        id: kitLoader
+
+        row: root
+        name: root.kitName
+    }
 
     StateLayer {
         id: stateLayer
 
+        visible: !root.useKit
         manualHoverOverride: popup.hovered && !popup.open
         onClicked: popup.open = true
     }
@@ -33,6 +44,7 @@ ConnectedRect {
     RowLayout {
         id: navLayout
 
+        visible: !root.useKit
         anchors.fill: parent
         anchors.margins: Tokens.padding.medium
         anchors.leftMargin: Tokens.padding.largeIncreased
@@ -88,7 +100,7 @@ ConnectedRect {
                 id: area
 
                 parent: {
-                    if (root.keepPopupAsChild)
+                    if (root.keepPopupAsChild || root.useKit || !QsWindow.window)
                         return triggerArea;
 
                     const win = QsWindow.window;
@@ -96,6 +108,7 @@ ConnectedRect {
                     return contentWin ? contentWin.interactionWrapper : (win as QsWindow).contentItem;
                 }
                 anchors.fill: parent
+                visible: root.visible
                 enabled: popup.open
                 hoverEnabled: popup.open
                 cursorShape: popup.open ? Qt.ArrowCursor : undefined

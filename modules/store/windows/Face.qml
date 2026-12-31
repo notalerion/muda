@@ -626,6 +626,14 @@ FocusScope {
                 }
 
                 Parts.PushButton {
+                    visible: root.model?.needsRootCopy ?? false
+                    ui: root
+                    flat: true
+                    text: root.model?.tr("Set up") ?? ""
+                    onClicked: root.model.rootCopy()
+                }
+
+                Parts.PushButton {
                     visible: notice.wrong && !(root.model?.ready ?? true)
                     ui: root
                     flat: true

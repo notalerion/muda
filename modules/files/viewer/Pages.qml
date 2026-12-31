@@ -48,6 +48,13 @@ ListView {
             fillMode: Image.PreserveAspectFit
             cache: false
             asynchronous: true
+            onStatusChanged: used.running = status === Image.Ready || status === Image.Error
+        }
+
+        Process {
+            id: used
+
+            command: ["rm", "-f", `${page.picture}.jpg`]
         }
 
         Process {

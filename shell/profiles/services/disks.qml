@@ -6,6 +6,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Caelestia.Services
+import qs.utils
 
 Scope {
     id: root
@@ -60,7 +61,7 @@ Scope {
     HelperProcess {
         id: helper
 
-        script: `file://${String(Quickshell.env("MUDA_MODULES_ROOT") || "") || Quickshell.shellPath("../modules")}/disk-management/disks.py`
+        script: `file://${Paths.modules}/disk-management/disks.py`
     }
 
     BusWatch {

@@ -20,8 +20,6 @@ WButton {
     readonly property string appId: String(root.appEntry?.id ?? "")
     readonly property string appName: String(root.appEntry?.displayName ?? Looks.appName(root.appId, String(root.appEntry?.name ?? "")))
     readonly property string appIcon: String(root.appEntry?.iconSource ?? (root.services.apps.iconFor(root.appId) || root.appEntry?.icon || root.appId))
-    readonly property bool pinnedStart: root.pins.has(root.appId)
-    readonly property bool pinnedTaskbar: root.pins.isBarPinned(root.appId)
     readonly property bool menuOpen: Boolean((menuLoader.item as WMenu)?.visible)
 
     Keys.onMenuPressed: root.altAction()

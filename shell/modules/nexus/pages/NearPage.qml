@@ -104,9 +104,9 @@ PageBase {
 
         ToggleRow {
             text: Tr.tr("Do not ask for known devices")
-            subtext: Tr.tr("Their files arrive at once")
-            checked: Boolean(root.near?.trust)
-            onToggled: root.near.setTrust(checked)
+            subtext: Tr.tr("Not possible yet: Muda cannot be sure who is sending")
+            checked: false
+            disabled: true
         }
 
         TextFieldRow {

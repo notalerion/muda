@@ -40,7 +40,8 @@ MENDED = KEPT / "mended"  # its time is when that last was so: the desktop then 
 SEEN = KEPT / "needs.json"  # names of os/packages/muda.txt that this computer has had
 SYNC, LOCK, PACLOG = Path("/var/lib/pacman/sync"), Path("/var/lib/pacman/db.lck"), Path("/var/log/pacman.log")
 TITLE = "Muda: before the update"
-MUDA = Path("/usr/lib/muda/current")  # the copy for root, there on a computer that was installed with Muda
+MUDA = Path("/usr/lib/muda/current")  # the copy for root
+HELPERS_ONLY = MUDA.parent / "helpers-only"  # `muda root-copy` made it: the system itself is not Muda's
 OWN, HOOKS = Path("/usr/local/lib/muda"), Path("/etc/pacman.d/hooks")
 KERNEL_HOOK = HOOKS / "90-mkinitcpio-install.hook"
 COMMIT = re.compile(r"[0-9a-f]{40}")
@@ -448,7 +449,7 @@ def upgrade(*more, env=None):
 
 
 def installed_by_muda():
-    return MUDA.exists()
+    return MUDA.exists() and not HELPERS_ONLY.exists()
 
 
 def kernel_hook():
@@ -534,7 +535,7 @@ def renew(commit):
 def renew_first(verb, ident, rest):
     """The update itself is done by the renewed program. Without one that could be checked, this one goes on"""
     commit = next((a for a in rest if COMMIT.fullmatch(a)), "")
-    if not commit or not installed_by_muda():
+    if not commit or not MUDA.exists():
         return
     tell(step="parts")
     try:
@@ -608,7 +609,7 @@ def complete(env):
     """What this Muda needs and the one of the installation did not. After the update and apart from it: a package that
     cannot come never holds back the others. Each name is brought once: what somebody removes later stays away"""
     needs = MUDA / "os/packages/muda.txt"
-    if not needs.is_file():
+    if not installed_by_muda() or not needs.is_file():
         return
     seen = set(json.loads(SEEN.read_text())) if SEEN.exists() else set()
     fresh = {x.strip() for x in needs.read_text().splitlines() if x.strip() and not x.startswith("#")} - seen
@@ -790,7 +791,9 @@ def main(args):
         case ["protect"]:
             protect()
             return {}
-        case ["settle"] if installed_by_muda():
+        case ["settle"] if MUDA.exists():
+            if not installed_by_muda():
+                return {}
             settle(outdated)
             code, _, err = run("bash", str(MUDA / "login/install"), "--refresh")
             if code:

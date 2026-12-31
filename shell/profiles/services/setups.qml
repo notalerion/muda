@@ -8,10 +8,10 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
-import Quickshell.Io
 import Caelestia.Config
 import Caelestia.Scheme
 import Caelestia.I18n
+import qs.utils
 
 Scope {
     id: root
@@ -34,7 +34,7 @@ Scope {
 
     // False from the moment a style or setup is left until the next one is on: what is seen in between belongs to neither
     property bool settled: false
-    property bool readOnly: false // a file of a newer Muda, or a damaged one
+    readonly property alias readOnly: kept.readOnly
     readonly property var engine: root.services.widgets?.engine ?? null
     readonly property var access: root.services.access
     readonly property bool plain: root.style === "default"
@@ -122,30 +122,33 @@ Scope {
     readonly property bool ready: (root.engine === null || root.engine.ready) && (root.access.pointers.length > 0 || root.patience === 0)
     property int patience: 12 // without an answer about pointers it goes on without them
 
-    property bool dressed: false // the new style has its widgets, taskbar and colours
+    property string dressed: "" // the style that has its widgets, taskbar and colours on the screen
 
-    onStyleChanged: root.leave()
+    readonly property var sameInEachStyle: ["widgets", "taskbar"]
+    onStyleChanged: {
+        root.keepIn(root.worn[root.dressed] ?? "", root.sameInEachStyle);
+        root.leave();
+    }
 
     function leave(): void {
         root.settled = false;
-        soon.stop();
         calm.stop(); // that of a change just before would keep the things of the old style as those of the new one
         arrive.interval = 1200; // the style itself, its pointer and its wallpaper come first
         arrive.restart();
-        root.dressed = false;
+        root.dressed = "";
         Qt.callLater(root.dress); // when the change is through
     }
 
     // What waits for nobody. The wallpaper and the pointer follow with `arrive`
     function dress(): void {
-        if (root.dressed || !root.engine?.ready && arrive.running)
+        if (root.dressed !== "" || !root.engine?.ready && arrive.running)
             return;
         const setup = root.find(root.current);
         if (setup)
             root.bring(setup, ["widgets", "taskbar", "colours"]);
         if (root.layout !== "" || !setup)
             root.beginWidgets();
-        root.dressed = true;
+        root.dressed = root.style;
     }
 
     Timer {
@@ -260,22 +263,19 @@ Scope {
     readonly property string seen: root.settled ? JSON.stringify(root.parts.map(p => root.now(p) ?? null)) : ""
     onSeenChanged: {
         if (root.settled)
-            soon.restart();
-    }
-
-    Timer {
-        id: soon
-
-        interval: 500
-        onTriggered: root.keep()
+            Qt.callLater(root.keep);
     }
 
     function keep(): void {
-        const setup = root.find(root.current);
-        if (!root.settled || !setup)
+        root.keepIn(root.current, root.settled ? root.parts : root.dressed !== "" ? root.sameInEachStyle : []);
+    }
+
+    function keepIn(id: string, wanted: var): void {
+        const setup = root.find(id);
+        if (!setup)
             return;
         const kept = Object.assign({}, setup.kept);
-        for (const part of setup.parts) {
+        for (const part of setup.parts.filter(p => wanted.includes(p))) {
             const value = root.now(part);
             if (value !== undefined)
                 kept[part] = part === "colours" ? Object.assign({}, kept.colours, value) : value;
@@ -298,7 +298,6 @@ Scope {
             return;
         root.keep();
         root.settled = false;
-        soon.stop();
         root.link(id, root.style);
         root.bring(root.find(id), root.parts);
         calm.restart();
@@ -408,32 +407,21 @@ Scope {
     // --- File ---
 
     function write(): void {
-        if (!root.readOnly)
-            file.setText(JSON.stringify({ version: 1, setups: root.list, worn: root.worn, begun: root.begun }, null, 1));
+        kept.change({ version: 1, setups: root.list, worn: root.worn, begun: root.begun });
     }
 
-    FileView {
-        id: file
+    Kept {
+        id: kept
 
-        path: `${Quickshell.env("MUDA_USER_DIR") || (Quickshell.env("XDG_CONFIG_HOME") || Quickshell.env("HOME") + "/.config") + "/muda"}/setups.json`
-        blockLoading: true
-        atomicWrites: true
-        printErrors: false
-    }
-
-    Component.onCompleted: {
-        const text = file.text();
-        if (!text)
-            return;
-        try {
-            const kept = JSON.parse(text);
-            root.readOnly = Number(kept.version) > 1;
-            root.list = kept.setups.filter(s => s && s.id && s.name && s.kept && Array.isArray(s.parts));
-            root.worn = kept.worn ?? {};
-            root.begun = kept.begun ?? {};
-        } catch (e) {
-            root.readOnly = true;
-            console.warn("[setups] setups.json is damaged: nothing is changed in it. Mend it or take it away");
+        name: "setups"
+        folder: Paths.own
+        standards: ({ setups: [], worn: {}, begun: {} })
+        onRead: values => {
+            root.list = values.setups.filter(s => s && s.id && s.name && s.kept && Array.isArray(s.parts));
+            root.worn = values.worn;
+            root.begun = values.begun;
         }
     }
+
+    Component.onCompleted: kept.waitForJob()
 }

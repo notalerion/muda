@@ -9,6 +9,12 @@ ToggleRow 1.0 ToggleRow.qml
 RowButton 1.0 RowButton.qml
 OptionRow 1.0 OptionRow.qml
 InfoRow 1.0 InfoRow.qml
+Headline 1.0 Headline.qml
+FoldRow 1.0 FoldRow.qml
+LevelRow 1.0 LevelRow.qml
+TimesRow 1.0 TimesRow.qml
+LevelBar 1.0 LevelBar.qml
+GraphRow 1.0 GraphRow.qml
 SelectRow 1.0 SelectRow.qml
 StepperRow 1.0 StepperRow.qml
 TextFieldRow 1.0 TextFieldRow.qml

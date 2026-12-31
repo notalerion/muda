@@ -10,10 +10,6 @@ Singleton {
 
     property var services: null
 
-    function pathForName(iconName) {
-        return `${Looks.iconsPath}/${iconName}.svg`;
-    }
-
     function wifiIconForStrength(strength) {
         const s = Number(strength ?? 0);
         if (s > 75)
@@ -92,8 +88,6 @@ Singleton {
         return Number(bt?.connectedCount ?? 0) > 0 ? "bluetooth-connected" : "bluetooth";
     }
 
-    property string nightLightIcon: "weather-moon-off"
-
     property string notificationsIcon: {
         const dnd = Boolean(root.services?.notifications?.dnd ?? false);
         return dnd ? "alert-snooze" : "alert";
@@ -142,29 +136,6 @@ Singleton {
                 return icon;
         }
         return "bluetooth";
-    }
-
-    function fluentFromMaterial(icon) {
-        switch (icon) {
-        case "calculate":
-            return "calculator";
-        case "keyboard_return":
-            return "arrow-enter-left";
-        case "open_in_new":
-            return "open";
-        case "settings_suggest":
-            return "wand";
-        case "terminal":
-            return "app-generic";
-        case "travel_explore":
-            return "globe-search";
-        case "keep":
-            return "pin";
-        case "keep_off":
-            return "pin-off";
-        default:
-            return "apps";
-        }
     }
 
     function guessIconForName(name) {

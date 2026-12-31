@@ -2,8 +2,8 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import qs.pieces
 import ".."
-import "../.."
 
 Column {
     id: root
@@ -13,26 +13,15 @@ Column {
     property var sys: null
     property var services: null
 
-    readonly property var game: root.services?.gamepads ?? null
-    readonly property var pads: root.game?.pads ?? []
-    readonly property var pad: root.game?.pad ?? null
-    readonly property var now: root.game?.now ?? null
-    readonly property var down: root.game?.down ?? []
-    property var held: null
+    readonly property var game: test.game
+    readonly property var pads: test.pads
+    readonly property var pad: test.pad
 
     spacing: 18
 
     function tr(text: string): string {
         return root.kit ? root.kit.tr(text) : text;
     }
-
-    onGameChanged: {
-        if (root.game && !root.held) {
-            root.held = root.game;
-            root.held.hold(true);
-        }
-    }
-    Component.onDestruction: root.held?.hold(false)
 
     Group {
         kit: root.kit
@@ -73,62 +62,38 @@ Column {
             width: parent.width
             height: 342
 
-            Row {
+            PadTest {
+                id: test
+
                 y: 12
-                spacing: 24
+                lowerY: 184
+                services: root.services
+                tr: text => root.tr(text)
+                nameFont: Qt.font({ family: root.kit?.monoFont ?? "Space Mono", pixelSize: 12, letterSpacing: 1.68, capitalization: Font.AllUppercase })
+                keyFont: test.nameFont
+                fg: root.kit?.fg ?? "#f2f2f2"
+                soft: root.kit?.subfg ?? "#8c8c8c"
+                accent: root.kit?.accent ?? "#d71921"
+                lit: test.fg
+                litInk: root.kit?.ink ?? "#000000"
+                face: root.kit?.tile ?? "#1a1a1a"
+                gauge: Row {
+                    id: dots
 
-                Stick {
-                    visible: root.pad?.sticks[0] ?? false
-                    name: root.tr("Left stick")
-                    at: root.now?.left ?? []
-                    pressed: root.down.includes("l3")
-                }
-                Stick {
-                    visible: root.pad?.sticks[1] ?? false
-                    name: root.tr("Right stick")
-                    at: root.now?.right ?? []
-                    pressed: root.down.includes("r3")
-                }
-                Column {
-                    visible: root.pad?.triggers ?? false
-                    spacing: 8
+                    property real level: 0
 
-                    Trigger {
-                        name: root.tr("Left trigger")
-                        level: root.now?.triggers[0] ?? 0
-                    }
-                    Trigger {
-                        name: root.tr("Right trigger")
-                        level: root.now?.triggers[1] ?? 0
-                    }
-                }
-            }
-            Row {
-                y: 196
-                spacing: 24
-
-                Cross {
-                    visible: root.pad?.hat ?? false
-                    keys: ({ north: "up", east: "right", south: "down", west: "left" })
-                    words: ({ north: "↑", east: "→", south: "↓", west: "←" })
-                }
-                Cross {
-                    visible: root.pad?.buttons.includes("south") ?? false
-                    keys: ({ north: "north", east: "east", south: "south", west: "west" })
-                    words: root.game?.letters ?? ({})
-                }
-                Flow {
-                    width: 260
-                    spacing: 8
+                    spacing: 6
 
                     Repeater {
-                        model: root.game?.keys ?? []
+                        model: 16
 
-                        Key {
-                            required property var modelData
+                        Rectangle {
+                            required property int index
 
-                            name: modelData.name
-                            lit: root.down.includes(modelData.key)
+                            width: 8
+                            height: 8
+                            radius: 4
+                            color: (index < Math.round(dots.level * 16) ? root.kit?.fg : root.kit?.trackBg) ?? "#262626"
                         }
                     }
                 }
@@ -142,118 +107,5 @@ Column {
         bad: true
         title: root.tr("That did not work")
         sub: root.game?.error ?? ""
-    }
-
-    component Stick: Column {
-        id: stick
-
-        property string name
-        property var at: []
-        property bool pressed: false
-
-        spacing: 8
-
-        Rectangle {
-            width: 120
-            height: 120
-            radius: 60
-            color: root.kit?.tile ?? "#1a1a1a"
-
-            Rectangle {
-                x: 60 + 48 * (stick.at[0] ?? 0) - width / 2
-                y: 60 + 48 * (stick.at[1] ?? 0) - height / 2
-                width: 24
-                height: 24
-                radius: 12
-                color: stick.pressed ? (root.kit?.fg ?? "#ffffff") : (root.kit?.accent ?? "#d71921")
-            }
-        }
-        Label {
-            anchors.horizontalCenter: parent.horizontalCenter
-            soft: true
-            text: stick.name
-        }
-    }
-
-    component Trigger: Column {
-        id: trigger
-
-        property string name
-        property real level: 0
-
-        spacing: 8
-
-        Label {
-            soft: true
-            text: trigger.name
-        }
-        Row {
-            spacing: 6
-
-            Repeater {
-                model: 16
-
-                Rectangle {
-                    required property int index
-
-                    width: 8
-                    height: 8
-                    radius: 4
-                    color: (index < Math.round(trigger.level * 16) ? root.kit?.fg : root.kit?.trackBg) ?? "#262626"
-                }
-            }
-        }
-    }
-
-    component Cross: Item {
-        id: cross
-
-        property var keys: ({})
-        property var words: ({})
-
-        width: 120
-        height: 120
-
-        Repeater {
-            model: [["north", 40, 0], ["east", 80, 40], ["south", 40, 80], ["west", 0, 40]]
-
-            Key {
-                required property var modelData
-
-                x: modelData[1]
-                y: modelData[2]
-                width: 40
-                height: 40
-                radius: 20
-                name: cross.words[modelData[0]]
-                lit: root.down.includes(cross.keys[modelData[0]])
-            }
-        }
-    }
-
-    component Key: Rectangle {
-        id: key
-
-        property string name
-        property bool lit: false
-
-        width: Math.max(40, word.implicitWidth + 20)
-        height: 32
-        radius: Math.min(width, height) / 2
-        color: (key.lit ? root.kit?.fg : root.kit?.tile) ?? "#1a1a1a"
-
-        Label {
-            id: word
-
-            anchors.centerIn: parent
-            text: key.name
-            color: (key.lit ? root.kit?.ink : root.kit?.fg) ?? "#ffffff"
-        }
-    }
-
-    component Label: GlyphLabel {
-        property bool soft: false
-
-        color: (soft ? root.kit?.subfg : root.kit?.fg) ?? "#f2f2f2"
     }
 }

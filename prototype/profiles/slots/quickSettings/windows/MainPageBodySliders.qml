@@ -49,10 +49,7 @@ ColumnLayout {
             Layout.fillWidth: true
             value: root.brightnessLevel
             scrollable: true
-            onMoved: {
-                if (root.services?.brightness?.setLevel)
-                    root.services.brightness.setLevel(root.screenName, brightnessSlider.value);
-            }
+            onMoved: root.services.brightness.setLevel(root.screenName, brightnessSlider.value)
         }
 
         WPanelIconButton {
@@ -69,10 +66,7 @@ ColumnLayout {
             genuine: true
             iconName: WIcons.volumeIcon
             iconSize: 16
-            onClicked: {
-                if (root.services?.audio?.toggleMute)
-                    root.services.audio.toggleMute();
-            }
+            onClicked: root.services.audio.toggleMute()
         }
 
         WSlider {
@@ -81,10 +75,7 @@ ColumnLayout {
             Layout.fillWidth: true
             value: Number(root.services?.audio?.volume ?? 0)
             scrollable: true
-            onMoved: {
-                if (root.services?.audio?.setVolume)
-                    root.services.audio.setVolume(volumeSlider.value);
-            }
+            onMoved: root.services.audio.setVolume(volumeSlider.value)
         }
 
         WPanelIconButton {

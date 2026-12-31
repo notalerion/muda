@@ -9,12 +9,14 @@ FocusScope {
     property var look: null
     property var asked: null            // stays while it fades
     readonly property var now: model.asking
+    readonly property bool risky: asked?.risky ?? true
 
     onNowChanged: {
         if (!now)
             return;
+        if (now.title !== asked?.title || opacity === 0)
+            cancel.forceActiveFocus();
         asked = now;
-        cancel.forceActiveFocus();
     }
 
     visible: opacity > 0
@@ -72,8 +74,8 @@ FocusScope {
                 width: parent.width
                 size: 28
                 fill: 1
-                color: root.look.bad
-                text: "warning"
+                color: root.risky ? root.look.bad : root.look.accentColor
+                text: root.risky ? "warning" : "help"
             }
 
             Words {
@@ -91,7 +93,61 @@ FocusScope {
                 wrapMode: Text.Wrap
                 look: root.look
                 color: root.look.dim
+                visible: text !== ""
                 text: root.asked?.body ?? ""
+            }
+
+            Item {
+                id: tick
+
+                readonly property bool chosen: root.now?.chosen === true
+
+                visible: option.text !== ""
+                width: parent.width
+                height: Math.max(40, option.implicitHeight + 12)
+                activeFocusOnTab: true
+                Accessible.role: Accessible.CheckBox
+                Accessible.name: option.text
+                Accessible.checked: chosen
+                Keys.onSpacePressed: root.model.choose(!chosen)
+                KeyNavigation.tab: cancel
+
+                Rectangle {
+                    anchors.fill: parent
+                    radius: 12
+                    color: Qt.alpha(root.look.text, press.containsMouse ? 0.08 : 0)
+                    border.width: tick.activeFocus ? 2 : 0
+                    border.color: root.look.accentColor
+                }
+
+                Symbol {
+                    x: 8
+                    anchors.verticalCenter: parent.verticalCenter
+                    size: 22
+                    fill: tick.chosen ? 1 : 0
+                    color: tick.chosen ? root.look.accentColor : root.look.dim
+                    text: tick.chosen ? "check_box" : "check_box_outline_blank"
+                }
+
+                Words {
+                    id: option
+
+                    x: 40
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: parent.width - x - 8
+                    wrapMode: Text.Wrap
+                    look: root.look
+                    text: root.asked?.option ?? ""
+                }
+
+                MouseArea {
+                    id: press
+
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.model.choose(!tick.chosen)
+                }
             }
 
             Row {
@@ -113,10 +169,10 @@ FocusScope {
 
                     look: root.look
                     filled: true
-                    back: root.look.bad
-                    ink: root.look.tone("onError", "#690005", "#ffffff")
+                    back: root.risky ? root.look.bad : root.look.accentColor
+                    ink: root.risky ? root.look.tone("onError", "#690005", "#ffffff") : root.look.accentInk
                     text: root.asked?.accept ?? ""
-                    KeyNavigation.tab: cancel
+                    KeyNavigation.tab: tick.visible ? tick : cancel
                     onClicked: root.model.answer(true)
                 }
             }

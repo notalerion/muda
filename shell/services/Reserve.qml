@@ -41,26 +41,11 @@ Singleton {
     readonly property bool on: root.settled && root.stored.on === true
     // How everything was before; only ReserveMode writes it
     readonly property var before: root.stored.before ?? null
-    property var stored: ({})
-    property bool settled: false
-
-    function take(): void {
-        if (root.settled)
-            return;
-        try {
-            const read = JSON.parse(file.text() || "{}");
-            if (read && typeof read === "object")
-                root.stored = read;
-        } catch (e) {
-            console.warn(`reserve.json: ${e}`);
-        }
-        root.settled = true;
-        root.arrive();
-    }
+    readonly property alias stored: kept.stored
+    readonly property bool settled: kept.settled
 
     function save(part: var): void {
-        root.stored = Object.assign({ version: 1 }, root.stored, part);
-        file.setText(JSON.stringify(root.stored, null, 2));
+        kept.change(part);
     }
 
     function setEnabled(on: bool): void {
@@ -352,14 +337,14 @@ Singleton {
         }
     }
 
-    FileView {
-        id: file
+    Kept {
+        id: kept
 
-        path: `${Paths.state}/reserve.json`
-        blockLoading: true
-        atomicWrites: true
-        printErrors: false
-        onLoaded: Qt.callLater(root.take)
-        onLoadFailed: Qt.callLater(root.take)
+        name: "reserve"
+        folder: Paths.state
+        onRead: {
+            if (!kept.settled)
+                Qt.callLater(root.arrive);
+        }
     }
 }

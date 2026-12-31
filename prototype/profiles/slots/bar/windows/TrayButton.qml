@@ -8,7 +8,6 @@ BarIconButton {
     id: root
 
     required property var item
-    required property var services
     property bool isPinned: true
     // services.tray.items are plain copies; the real tray item is one level down
     readonly property var trayItem: root.item?.item ?? null
@@ -34,10 +33,13 @@ BarIconButton {
 
     iconSource: root.symbolicIcon || root.services.apps.iconForTray(root.item)
     iconMonochrome: root.symbolicIcon !== ""
-    tooltipText: root.itemTooltip
+    tip: root.itemTooltip
+    rows: root.item?.rows ?? []
+    menu.nested: !root.isPinned
+    menu.handle: root.menu.active ? root.trayItem?.menu ?? null : null
 
     // Some icons only have a menu
-    onClicked: {
+    press: () => {
         if (root.trayItem?.onlyMenu || root.item?.rows)
             root.altAction();
         else
@@ -46,7 +48,7 @@ BarIconButton {
     middleClickAction: () => root.trayItem?.secondaryActivate()
     altAction: () => {
         if (root.trayItem?.hasMenu || root.item?.rows)
-            menu.toggle();
+            root.menu.toggle();
     }
 
     signal carried(x: real, y: real)
@@ -80,15 +82,5 @@ BarIconButton {
             at: ghost.at
             picture: root.iconSource
         }
-    }
-
-    BarMenu {
-        id: menu
-
-        anchorItem: root
-        barAtBottom: root.barAtBottom
-        nested: !root.isPinned
-        model: root.item?.rows ?? []
-        handle: menu.active ? root.trayItem?.menu ?? null : null
     }
 }

@@ -3,17 +3,14 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
-import Quickshell.Io
 import Caelestia.Models
 import Caelestia.I18n
+import qs.utils
 
-// Live desktop files & layout service (backed by Caelestia FileSystemModel watcher + muda-core desktop-files, which reads, and tools/desktop-files, which changes).
-// Stays completely idle (watchChanges=false, zero timers, zero processes) until activated
-// by a desktop slot. Paste runs in a separate process so large copies never block
-// open, rename, or trash; watcher changes while busy are queued via _refreshPending.
+// The files on the desktop and where they lie: muda-core reads them, tools/desktop-files changes them, one after the other.
+// What can take long (paste, drop, compress, empty the bin) has a line of its own. Nothing runs before a desktop is shown.
 Scope {
     id: root
-
 
     property int _refCount: 0
     readonly property bool desktopActive: root._refCount > 0
@@ -87,19 +84,14 @@ Scope {
     // Files dropped on the desktop, or on a folder there. action: "move", "copy", "link", or "auto" (move
     // on the same disk, else copy). sources: paths or file:// addresses
     function dropFiles(action: string, sources: var, folder: string, at: var): void {
-        const helper = root.resolveHelperPath();
-        if (helper === "" || !sources?.length)
-            return;
-        root._pasteQueue = root._pasteQueue.concat([{ kind: "drop", argv: ["python3", helper, "drop", action, folder].concat(sources), meta: folder === "" ? at : null }]);
-        root._pumpPasteQueue();
+        if (sources?.length)
+            root._runLong("drop", [action, folder, ...sources], folder === "" ? at : null);
     }
 
     property var fallbackClipboardPaths: []
     property bool systemClipboardAvailable: false
     property bool systemClipboardHasFiles: false
-    readonly property bool hasClipboardFiles: root.systemClipboardAvailable
-        ? root.systemClipboardHasFiles
-        : (root.systemClipboardHasFiles || root.fallbackClipboardPaths.length > 0)
+    readonly property bool hasClipboardFiles: root.systemClipboardHasFiles || (!root.systemClipboardAvailable && root.fallbackClipboardPaths.length > 0)
 
     // Paths that are cut: shown pale until they are pasted
     property var cutPaths: []
@@ -110,24 +102,11 @@ Scope {
     property string undoAction: ""
     // Applications for one file: { path, mime, apps: [{ id, name, icon }], others: [...] }
     property var openWith: ({})
-    // What the long-running process does now: "paste", "compress", "empty-trash" or ""
-    readonly property string longTask: String(root._activePaste?.kind ?? "")
+    // What the long-running process does now: "paste", "drop", "compress", "empty-trash" or ""
+    readonly property string longTask: slow.running
+    readonly property bool pasting: slow.running !== "" || slow.queue.length > 0
 
     property string pendingRenameId: ""
-    property string lastError: ""
-    property string lastAction: ""
-    property bool busy: false
-    property bool pasting: false
-
-    property string _helperPath: ""
-    property var _queue: []
-    property var _activeTask: null
-    property string _stdoutBuf: ""
-    property bool _refreshPending: false
-
-    property var _pasteQueue: []
-    property var _activePaste: null
-    property string _pasteStdoutBuf: ""
 
     signal actionFinished(string action, bool ok, var data)
 
@@ -135,22 +114,7 @@ Scope {
     property var recent: []
 
     function loadRecent(): void {
-        recentProc.running = true;
-    }
-
-    Process {
-        id: recentProc
-
-        command: [`${Quickshell.env("MUDA_MODULES_ROOT") || Quickshell.shellPath("../modules")}/../build/plugins/muda-core`, "recent", "150"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                try {
-                    root.recent = JSON.parse(text);
-                } catch (e) {
-                    root.recent = [];
-                }
-            }
-        }
+        reader.call(["recent", "150"], said => root.recent = Array.isArray(said) ? said : [], null);
     }
 
     property string _trashInfo: ""
@@ -161,88 +125,22 @@ Scope {
         recursive: false
         watchChanges: root.desktopActive && root._trashInfo !== ""
         showHidden: true
-
-        onEntriesChanged: {
-            if (root.busy)
-                root._refreshPending = true;
-            else if (root.desktopActive)
-                root.refresh();
-        }
+        onEntriesChanged: root._changedOutside()
     }
 
-    // Event-driven directory watcher (QFileSystemWatcher inside Caelestia.Models.FileSystemModel).
-    // Active ONLY while a desktop slot is mounted and the Desktop folder exists. Zero polling.
     FileSystemModel {
-        id: desktopWatcher
+        readonly property bool wanted: root.desktopActive && root.desktopExists && !root.desktopDisabled
 
-        path: (root.desktopActive && root.desktopExists && !root.desktopDisabled) ? root.desktopPath : ""
+        path: wanted ? root.desktopPath : ""
         recursive: false
-        watchChanges: root.desktopActive && root.desktopExists && !root.desktopDisabled
+        watchChanges: wanted
         showHidden: false
-
-        onEntriesChanged: {
-            if (!root.desktopActive)
-                return;
-            if (root.busy)
-                root._refreshPending = true;
-            else
-                root.refresh();
-        }
+        onEntriesChanged: root._changedOutside()
     }
 
-    FileView {
-        id: probeView
-
-        property bool failed: false
-
-        preload: false
-        blockLoading: true
-        blockAllReads: true
-        printErrors: false
-        onLoadFailed: failed = true
-        onLoaded: failed = false
-    }
-
-    function _fileExists(path: string): bool {
-        if (!path || path === "")
-            return false;
-        probeView.failed = false;
-        probeView.path = path;
-        probeView.reload();
-        const raw = probeView.text();
-        return !probeView.failed && raw.length > 0;
-    }
-
-    function resolveHelperPath(): string {
-        if (root._helperPath !== "")
-            return root._helperPath;
-        const candidates = [];
-        const envHelper = String(Quickshell.env("MUDA_DESKTOP_HELPER") || "").trim();
-        if (envHelper !== "")
-            candidates.push(envHelper);
-        const rel = Qt.resolvedUrl("../../../tools/desktop-files").toString().replace(/^file:\/\//, "");
-        if (rel !== "")
-            candidates.push(rel);
-        const shellRel = Quickshell.shellPath("../tools/desktop-files");
-        if (shellRel && shellRel !== "")
-            candidates.push(shellRel);
-        const mudaRoot = String(Quickshell.env("MUDA_ROOT") || "").trim();
-        if (mudaRoot !== "")
-            candidates.push(`${mudaRoot.replace(/\/+$/, "")}/tools/desktop-files`);
-
-        for (let i = 0; i < candidates.length; i++) {
-            if (root._fileExists(candidates[i])) {
-                root._helperPath = candidates[i];
-                return root._helperPath;
-            }
-        }
-        return "";
-    }
-
-    function listDir(path: string): var {
-        if (!path || path === "" || path === root.desktopPath)
-            return root.entries;
-        return [];
+    function _changedOutside(): void {
+        if (root.desktopActive)
+            root.refresh();
     }
 
     function activate(): void {
@@ -255,221 +153,145 @@ Scope {
         root._refCount = Math.max(0, root._refCount - 1);
     }
 
-    function _enqueue(kind: string, args: var, meta: var): void {
-        const helper = root.resolveHelperPath();
-        if (helper === "") {
-            root.lastError = "Desktop file helper not found";
-            root.actionFinished(kind, false, { ok: false, error: root.lastError });
-            return;
-        }
-        if (kind === "list" || kind === "check-clipboard") {
-            for (let i = 0; i < root._queue.length; i++) {
-                if (root._queue[i].kind === kind)
-                    return;
-            }
-        }
-        const argv = kind === "list" ? [`${Quickshell.env("MUDA_MODULES_ROOT") || Quickshell.shellPath("../modules")}/../build/plugins/muda-core`, "desktop-files"] : ["python3", helper].concat(args || []);
-        root._queue = root._queue.concat([{ kind: kind, argv: argv, meta: meta || null }]);
-        root._pumpQueue();
-    }
-
-    function _pumpQueue(): void {
-        if (helperProc.running) {
-            root.busy = true;
-            return;
-        }
-        if (root._queue.length === 0) {
-            if (root._refreshPending && root.desktopActive) {
-                root._refreshPending = false;
-                root.refresh();
-                return;
-            }
-            root.busy = false;
-            return;
-        }
-        const next = root._queue[0];
-        root._queue = root._queue.slice(1);
-        root._activeTask = next;
-        root._stdoutBuf = "";
-        root.busy = true;
-        helperProc.began = false;
-        helperProc.command = next.argv;
-        helperProc.running = true;
-    }
-
-    function _pumpPasteQueue(): void {
-        if (pasteProc.running) {
-            root.pasting = true;
-            return;
-        }
-        if (root._pasteQueue.length === 0) {
-            root.pasting = false;
-            return;
-        }
-        const next = root._pasteQueue[0];
-        root._pasteQueue = root._pasteQueue.slice(1);
-        root._activePaste = next;
-        root._pasteStdoutBuf = "";
-        root.pasting = true;
-        pasteProc.command = next.argv;
-        pasteProc.running = true;
+    readonly property var _fits: {
+        const yesNo = v => typeof v === "boolean";
+        const table = v => Boolean(v) && typeof v === "object";
+        const oneOf = (...all) => v => all.includes(v);
+        return {
+            iconSize: oneOf("small", "medium", "large"),
+            sortBy: oneOf("name", "size", "type", "mtime"),
+            sortAsc: yesNo,
+            autoArrange: yesNo,
+            alignToGrid: yesNo,
+            showIcons: yesNo,
+            positions: table,
+            iconsOn: oneOf("own", "main", "same"),
+            perScreen: yesNo,
+            views: table,
+            showIconsIn: table
+        };
     }
 
     function _applyLayout(layout: var): void {
-        if (!layout || typeof layout !== "object")
-            return;
-        if (layout.iconSize === "small" || layout.iconSize === "medium" || layout.iconSize === "large")
-            root.iconSize = layout.iconSize;
-        if (layout.sortBy === "name" || layout.sortBy === "size" || layout.sortBy === "type" || layout.sortBy === "mtime")
-            root.sortBy = layout.sortBy;
-        if (typeof layout.sortAsc === "boolean")
-            root.sortAsc = layout.sortAsc;
-        if (typeof layout.autoArrange === "boolean")
-            root.autoArrange = layout.autoArrange;
-        if (typeof layout.alignToGrid === "boolean")
-            root.alignToGrid = layout.alignToGrid;
-        if (typeof layout.showIcons === "boolean")
-            root.showIcons = layout.showIcons;
-        if (layout.positions && typeof layout.positions === "object")
-            root.positions = layout.positions;
-        if (["own", "main", "same"].includes(layout.iconsOn))
-            root.iconsOn = layout.iconsOn;
-        if (typeof layout.perScreen === "boolean")
-            root.perScreen = layout.perScreen;
-        if (layout.views && typeof layout.views === "object")
-            root.views = layout.views;
-        if (layout.showIconsIn && typeof layout.showIconsIn === "object")
-            root.showIconsIn = layout.showIconsIn;
+        for (const [key, fits] of Object.entries(root._fits)) {
+            if (fits(layout?.[key]))
+                root[key] = layout[key];
+        }
     }
 
     function _persistLayout(): void {
-        const payload = JSON.stringify({
-            version: 1,
-            iconSize: root.iconSize,
-            sortBy: root.sortBy,
-            sortAsc: root.sortAsc,
-            autoArrange: root.autoArrange,
-            alignToGrid: root.alignToGrid,
-            showIcons: root.showIcons,
-            positions: root.positions || ({}),
-            iconsOn: root.iconsOn,
-            perScreen: root.perScreen,
-            views: root.views,
-            showIconsIn: root.showIconsIn
-        });
-        root._enqueue("save-layout", ["save-layout", payload], null);
+        const layout = { version: 1 };
+        for (const key of Object.keys(root._fits))
+            layout[key] = root[key];
+        root._run("save-layout", [JSON.stringify(layout)]);
     }
 
     // Known from the start, without the helper: whoever saves one choice saves all of them
-    property bool layoutRead: false
+    readonly property alias layoutRead: kept.settled
 
-    FileView {
-        path: `${Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state"}/muda/desktop-layout.json`
-        printErrors: false
-        onLoaded: {
-            try {
-                if (!root.layoutRead)
-                    root._applyLayout(JSON.parse(text()));
-            } catch (e) {}
-            root.layoutRead = true;
+    Kept {
+        id: kept
+
+        name: "desktop-layout"
+        onRead: layout => {
+            if (!kept.settled)
+                root._applyLayout(layout);
         }
-        onLoadFailed: root.layoutRead = true
+    }
+
+    // screen: key of the screen it was chosen on; counts only while each has its own view
+    function setViewOption(key: string, value: var, screen = ""): void {
+        if (!root.layoutRead || !["iconSize", "autoArrange", "alignToGrid", "showIcons", "iconsOn", "perScreen"].includes(key) || !root._fits[key](value))
+            return;
+        if (key === "showIcons" && root.ownShowIcons)
+            root.showIconsIn = Object.assign({}, root.showIconsIn, { [root.style]: value });
+        else if (key === "iconsOn" || key === "perScreen")
+            root[key] = value;
+        else
+            root._setView(screen, { [key]: value });
+        root._persistLayout();
+    }
+
+    // Icons stay on their screen and line up there again. isMain: that screen is the main display
+    function setSort(field: string, screen = "", isMain = true): void {
+        if (!root._fits.sortBy(field))
+            return;
+        const now = root.view(screen);
+        root._setView(screen, { sortBy: field, sortAsc: now.sortBy === field ? !now.sortAsc : true });
+        const next = ({});
+        for (const [id, p] of Object.entries(root.positions)) {
+            if (root.perScreen && screen !== "" && (p.screen ? p.screen !== screen : !isMain))
+                next[id] = p;
+            else if (p.screen)
+                next[id] = { screen: p.screen };
+        }
+        root.savePositions(next);
+    }
+
+    function savePositions(nextPositions: var): void {
+        root.positions = Object.assign({}, nextPositions);
+        root._persistLayout();
+    }
+
+    // moves: [[id before, id now]], "" now: it is gone
+    function _keepPlaces(moves: var): void {
+        const real = moves.filter(([before, now]) => root.positions[before] && before !== now);
+        if (real.length === 0)
+            return;
+        const next = Object.assign({}, root.positions);
+        for (const [before, now] of real) {
+            if (now)
+                next[now] = next[before];
+            delete next[before];
+        }
+        root.savePositions(next);
     }
 
     function refresh(): void {
-        root._enqueue("list", [], null);
+        root._ask("desktop-files", "list");
     }
 
     function checkClipboard(): void {
-        root._enqueue("check-clipboard", ["check-clipboard"], null);
+        root._ask("check-clipboard", "check-clipboard");
     }
 
     function openItem(path: string): void {
-        const p = String(path ?? "");
-        if (p === "")
-            return;
-        root._enqueue("open", ["open", p], { path: p });
+        root._runOn("open", path);
     }
 
     function openAsText(path: string): void {
-        const p = String(path ?? "");
-        if (p === "")
-            return;
-        root._enqueue("open-text", ["open-text", p], { path: p });
+        root._runOn("open-text", path);
     }
 
     function trustAndOpen(path: string, expectedExec: string, expectedSha256: string): void {
-        const p = String(path ?? "");
-        const ex = String(expectedExec ?? "");
-        const sha = String(expectedSha256 ?? "");
-        if (p === "" || ex === "" || sha === "")
-            return;
-        root._enqueue("trust-and-open", ["trust-and-open", p, ex, sha], { path: p });
+        if (expectedExec !== "" && expectedSha256 !== "")
+            root._runOn("trust-and-open", path, [expectedExec, expectedSha256]);
     }
 
     // This PC
     function openComputer(): void {
-        root._enqueue("open-computer", ["open-computer"], null);
+        root._run("open-computer", []);
     }
 
     function openTrash(): void {
-        root._enqueue("open-trash", ["open-trash"], null);
+        root._run("open-trash", []);
     }
 
     function openTerminal(dirPath: string): void {
-        const dir = String(dirPath ?? "");
-        if (dir !== "")
-            root._enqueue("open-terminal", ["open-terminal", dir], { dir: dir });
-        else
-            root._enqueue("open-terminal", ["open-terminal"], null);
-    }
-
-    function createFolder(col: int, row: int): void {
-        root._enqueue("new-folder", ["new-folder"], { col: col, row: row });
-    }
-
-    function createTextFile(col: int, row: int): void {
-        root._enqueue("new-text", ["new-text"], { col: col, row: row });
+        root._run("open-terminal", dirPath !== "" ? [dirPath] : []);
     }
 
     function renameItem(oldPath: string, newName: string): void {
-        const p = String(oldPath ?? "");
-        const n = String(newName ?? "").trim();
-        if (p === "" || n === "")
-            return;
-        root._enqueue("rename", ["rename", p, n], { oldPath: p, newName: n });
+        if (newName.trim() !== "")
+            root._runOn("rename", oldPath, [newName.trim()]);
     }
 
     function trashItems(paths: var): void {
-        if (!paths || !paths.length)
-            return;
-        const args = ["trash"];
-        for (let i = 0; i < paths.length; i++) {
-            const p = String(paths[i] ?? "");
-            if (p !== "" && p !== "trash:///")
-                args.push(p);
-        }
-        if (args.length <= 1)
-            return;
-        root._enqueue("trash", args, { paths: args.slice(1) });
+        root._runAll("trash", paths);
     }
 
     function copyItems(paths: var): void {
-        if (!paths || !paths.length)
-            return;
-        const clean = [];
-        for (let i = 0; i < paths.length; i++) {
-            const p = String(paths[i] ?? "");
-            if (p !== "" && p !== "trash:///")
-                clean.push(p);
-        }
-        if (clean.length === 0)
-            return;
-        root._enqueue("copy-clipboard", ["copy-clipboard"].concat(clean), { paths: clean });
-    }
-
-    function _run(kind: string, args: var, meta = null): void {
-        root._enqueue(kind, [kind].concat(args || []), meta);
+        root._runAll("copy-clipboard", paths);
     }
 
     function cutItems(paths: var): void {
@@ -495,11 +317,8 @@ Scope {
 
     // Deletes for good. Only after the user said yes to the question about this token
     function emptyTrash(token: string): void {
-        const helper = root.resolveHelperPath();
-        if (helper === "" || token === "")
-            return;
-        root._pasteQueue = root._pasteQueue.concat([{ kind: "empty-trash", argv: ["python3", helper, "empty-trash", token], meta: null }]);
-        root._pumpPasteQueue();
+        if (token !== "")
+            root._runLong("empty-trash", [token]);
     }
 
     function shareItems(paths: var): void {
@@ -516,8 +335,7 @@ Scope {
 
     // kind: "folder", "text", "zip", "shortcut" (text = its target) or "template" (text = its name)
     function createNew(kind: string, text: string, col: int, row: int, at = null): void {
-        const args = kind === "shortcut" || kind === "template" ? [String(text ?? "")] : [];
-        root._run("new-" + kind, args, Object.assign({ col: col, row: row }, at));
+        root._run("new-" + kind, kind === "shortcut" || kind === "template" ? [text] : [], Object.assign({ col, row }, at));
     }
 
     function loadOpenWith(path: string): void {
@@ -527,74 +345,101 @@ Scope {
     }
 
     function openWithApp(path: string, appId: string, always: bool): void {
-        root._run("open-with", [path, appId].concat(always ? ["always"] : []));
+        root._run("open-with", [path, appId, ...(always ? ["always"] : [])]);
     }
 
-    // format: "zip" or "tar". Beside paste, because it can take long
+    // format: "zip" or "tar"
     function compressItems(format: string, paths: var, at = null): void {
-        const helper = root.resolveHelperPath();
-        if (helper === "" || !paths || !paths.length)
-            return;
-        root._pasteQueue = root._pasteQueue.concat([{ kind: "compress", argv: ["python3", helper, "compress", format].concat(paths), meta: at }]);
-        root._pumpPasteQueue();
+        if (paths?.length)
+            root._runLong("compress", [format, ...paths], at);
     }
 
     function pasteItems(col: int, row: int, at = null): void {
-        const helper = root.resolveHelperPath();
-        if (helper === "") {
-            root.lastError = "Desktop file helper not found";
-            root.actionFinished("paste", false, { ok: false, error: root.lastError });
-            return;
-        }
-        const fallback = root.systemClipboardAvailable ? [] : (root.fallbackClipboardPaths || []);
-        const argv = ["python3", helper, "paste"].concat(fallback);
-        root._pasteQueue = root._pasteQueue.concat([{ kind: "paste", argv: argv, meta: Object.assign({ col: col, row: row }, at) }]);
-        root._pumpPasteQueue();
-    }
-
-    // screen: key of the screen it was chosen on; counts only while each has its own view
-    function setViewOption(key: string, value: var, screen = ""): void {
-        if (!root.layoutRead)
-            return;
-        if (key === "iconSize" && ["small", "medium", "large"].includes(value))
-            root._setView(screen, { iconSize: value });
-        else if (key === "showIcons" && root.ownShowIcons)
-            root.showIconsIn = Object.assign({}, root.showIconsIn, { [root.style]: Boolean(value) });
-        else if (["autoArrange", "alignToGrid", "showIcons"].includes(key))
-            root._setView(screen, { [key]: Boolean(value) });
-        else if (key === "iconsOn" && ["own", "main", "same"].includes(value))
-            root.iconsOn = value;
-        else if (key === "perScreen")
-            root.perScreen = Boolean(value);
-        else
-            return;
-        root._persistLayout();
-    }
-
-    // Icons stay on their screen and line up there again. isMain: that screen is the main display
-    function setSort(field: string, screen = "", isMain = true): void {
-        if (!["name", "size", "type", "mtime"].includes(field))
-            return;
-        const now = root.view(screen);
-        root._setView(screen, { sortBy: field, sortAsc: now.sortBy === field ? !now.sortAsc : true });
-        const next = ({});
-        for (const [id, p] of Object.entries(root.positions)) {
-            if (root.perScreen && screen !== "" && (p.screen ? p.screen !== screen : !isMain))
-                next[id] = p;
-            else if (p.screen)
-                next[id] = { screen: p.screen };
-        }
-        root.positions = next;
-        root._persistLayout();
-    }
-
-    function savePositions(nextPositions: var): void {
-        root.positions = Object.assign({}, nextPositions || ({}));
-        root._persistLayout();
+        root._runLong("paste", root.systemClipboardAvailable ? [] : root.fallbackClipboardPaths, Object.assign({ col, row }, at));
     }
 
     function clearPendingRename(): void {
         root.pendingRenameId = "";
+    }
+
+    function _run(kind: string, args: var, at = null): void {
+        quick.call([kind, ...(args ?? [])], said => root._heard(kind, said, at), null);
+    }
+
+    function _runLong(kind: string, args: var, at = null): void {
+        slow.call([kind, ...args], said => root._heard(kind, said, at), null);
+    }
+
+    function _runOn(kind: string, path: string, more = []): void {
+        if (path !== "")
+            root._run(kind, [path, ...more]);
+    }
+
+    function _runAll(kind: string, paths: var): void {
+        const real = (paths ?? []).map(String).filter(p => p !== "" && p !== "trash:///");
+        if (real.length > 0)
+            root._run(kind, real);
+    }
+
+    // One waiting answer is enough for all who ask
+    function _ask(word: string, kind: string): void {
+        if (!quick.waits([word]))
+            quick.call([word], said => root._heard(kind, said, null), null);
+    }
+
+    function _clipboardIs(available: bool, hasFiles: bool, cut: var): void {
+        root.systemClipboardAvailable = available;
+        root.systemClipboardHasFiles = hasFiles;
+        root.cutPaths = cut ?? [];
+        if (available)
+            root.fallbackClipboardPaths = [];
+    }
+
+    readonly property var _answers: ({
+            list: said => {
+                root.desktopPath = said.desktopDir ?? "";
+                root.desktopExists = Boolean(said.exists);
+                root.desktopDisabled = Boolean(said.disabled);
+                root.trashCount = said.trashCount ?? 0;
+                root.templates = said.templates ?? [];
+                root.canShare = Boolean(said.canShare);
+                root.undoAction = said.undo ?? "";
+                root._trashInfo = said.trashInfo ?? "";
+                if (!quick.queue.some(t => t.args[0] === "save-layout")) // else it is older than what is shown
+                    root._applyLayout(said.layout);
+                root.entries = said.entries ?? [];
+            },
+            "check-clipboard": said => root._clipboardIs(Boolean(said.available), Boolean(said.hasFiles), said.cut),
+            "cut-clipboard": said => root._clipboardIs(true, true, said.paths),
+            "copy-clipboard": said => {
+                root._clipboardIs(Boolean(said.systemClipboard), Boolean(said.systemClipboard) || root.systemClipboardHasFiles, []);
+                if (!said.systemClipboard)
+                    root.fallbackClipboardPaths = said.paths ?? [];
+            },
+            "open-with-list": said => root.openWith = said,
+            rename: said => root._keepPlaces([[said.oldId, said.id]]),
+            undo: said => root._keepPlaces((said.renamed ?? []).map(r => [r.oldId, r.id])),
+            trash: said => root._keepPlaces((said.trashed ?? []).map(id => [id, ""]))
+        })
+    readonly property var _changing: ["link", "paste-links", "undo", "rename", "trash", "trust-and-open", "paste", "drop", "compress", "empty-trash"]
+
+    function _heard(kind: string, said: var, at: var): void {
+        const ok = said.ok === true;
+        const makes = kind.startsWith("new-") || kind === "compress";
+        const answer = root._answers[kind];
+        if (ok && answer)
+            answer(said);
+        if (kind === "list" && !ok)
+            root._tellUnread(said.unstarted ? "muda-core did not start" : said.error ?? "");
+        if (kind === "paste")
+            root.cutPaths = [];
+        // What came before an error has its place too
+        root._place(makes ? [said.id ?? ""] : (said.created ?? []).map(c => c?.id ?? ""), at);
+        if (ok && makes)
+            root.pendingRenameId = said.id ?? "";
+        if (makes || root._changing.includes(kind))
+            root.refresh();
+        root.actionFinished(kind, ok, said);
     }
 
     property bool _unreadTold: false
@@ -604,198 +449,33 @@ Scope {
         if (root._unreadTold)
             return;
         root._unreadTold = true;
-        Quickshell.execDetached(["notify-send", "-a", "Muda", "-i", "dialog-warning", "--", Tr.tr("The desktop cannot be shown"), Tr.tr("Your files are safe, the file manager has them. What went wrong: %1").arg(why)]);
+        notices.tell(Tr.tr("The desktop cannot be shown"), Tr.tr("Your files are safe, the file manager has them. What went wrong: %1").arg(why), "dialog-warning");
     }
 
-    Process {
-        id: helperProc
+    Notices {
+        id: notices
 
-        property bool began: false
-
-        onStarted: helperProc.began = true
-        // A program that is not there never starts, and no end is told either
-        onRunningChanged: {
-            if (helperProc.running || helperProc.began || !root._activeTask)
-                return;
-            const task = root._activeTask;
-            root._activeTask = null;
-            root.lastAction = task.kind;
-            root.lastError = `${task.argv[0].split("/").pop()} did not start`;
-            if (task.kind === "list")
-                root._tellUnread(root.lastError);
-            root.actionFinished(task.kind, false, { ok: false, error: root.lastError });
-            Qt.callLater(root._pumpQueue);
-        }
-        stdout: SplitParser {
-            onRead: line => {
-                root._stdoutBuf += String(line) + "\n";
-            }
-        }
-
-        onExited: code => {
-            const task = root._activeTask;
-            root._activeTask = null;
-            const raw = root._stdoutBuf.trim();
-            root._stdoutBuf = "";
-
-            let parsed = { ok: false, error: `helper exited with code ${code}` };
-            if (raw !== "") {
-                try {
-                    parsed = JSON.parse(raw);
-                } catch (e) {
-                    parsed = { ok: false, error: `invalid helper JSON: ${e}` };
-                }
-            }
-
-            const kind = task ? task.kind : "";
-            const ok = Boolean(parsed && parsed.ok);
-            root.lastAction = kind;
-            root.lastError = ok ? "" : String(parsed?.error ?? "Operation failed");
-            if (kind === "list" && !ok)
-                root._tellUnread(root.lastError);
-
-            if (kind === "list" && ok) {
-                root.desktopPath = String(parsed.desktopDir ?? "");
-                root.desktopExists = Boolean(parsed.exists);
-                root.desktopDisabled = Boolean(parsed.disabled);
-                root.trashCount = Number(parsed.trashCount ?? 0);
-                root.templates = Array.isArray(parsed.templates) ? parsed.templates : [];
-                root.canShare = Boolean(parsed.canShare);
-                root.undoAction = String(parsed.undo ?? "");
-                root._trashInfo = String(parsed.trashInfo ?? "");
-                if (!root._queue.some(t => t.kind === "save-layout")) // else it is older than what is shown
-                    root._applyLayout(parsed.layout);
-                root.entries = Array.isArray(parsed.entries) ? parsed.entries : [];
-            } else if (kind === "check-clipboard" && ok) {
-                root.systemClipboardAvailable = Boolean(parsed.available);
-                root.systemClipboardHasFiles = Boolean(parsed.hasFiles);
-                root.cutPaths = Array.isArray(parsed.cut) ? parsed.cut : [];
-                if (root.systemClipboardAvailable)
-                    root.fallbackClipboardPaths = [];
-            } else if (kind === "cut-clipboard" && ok) {
-                root.systemClipboardAvailable = true;
-                root.systemClipboardHasFiles = true;
-                root.fallbackClipboardPaths = [];
-                root.cutPaths = parsed.paths;
-            } else if (kind === "open-with-list" && ok) {
-                root.openWith = parsed;
-            } else if (kind === "link" || kind === "paste-links") {
-                if (ok)
-                    root._place((parsed.created ?? []).map(c => c.id), task?.meta);
-                root.refresh();
-            } else if (kind === "copy-clipboard" && ok) {
-                root.cutPaths = [];
-                if (parsed.systemClipboard) {
-                    root.systemClipboardAvailable = true;
-                    root.systemClipboardHasFiles = true;
-                    root.fallbackClipboardPaths = [];
-                } else {
-                    root.systemClipboardAvailable = false;
-                    root.fallbackClipboardPaths = Array.isArray(parsed.paths) ? parsed.paths : [];
-                }
-            } else if (kind.startsWith("new-")) {
-                if (ok) {
-                    const newId = String(parsed.id ?? "");
-                    if (newId !== "") {
-                        root._place([newId], task?.meta);
-                        root.pendingRenameId = newId;
-                    }
-                }
-                root.refresh();
-            } else if (kind === "undo") {
-                const nextPos = Object.assign({}, root.positions || ({}));
-                for (const r of (ok ? parsed.renamed ?? [] : []).filter(r => r.oldId !== r.id)) {
-                    if (nextPos[r.oldId])
-                        nextPos[r.id] = nextPos[r.oldId];
-                    delete nextPos[r.oldId];
-                }
-                if (ok && parsed.renamed?.length > 0) {
-                    root.positions = nextPos;
-                    root._persistLayout();
-                }
-                root.refresh();
-            } else if (kind === "rename") {
-                if (ok) {
-                    const oldId = String(parsed.oldId ?? "");
-                    const newId = String(parsed.id ?? "");
-                    if (oldId !== "" && newId !== "" && oldId !== newId && root.positions && root.positions[oldId]) {
-                        const nextPos = Object.assign({}, root.positions);
-                        nextPos[newId] = nextPos[oldId];
-                        delete nextPos[oldId];
-                        root.positions = nextPos;
-                        root._persistLayout();
-                    }
-                }
-                root.refresh();
-            } else if (kind === "trash") {
-                if (ok) {
-                    const trashed = Array.isArray(parsed.trashed) ? parsed.trashed : [];
-                    if (trashed.length > 0 && root.positions) {
-                        const nextPos = Object.assign({}, root.positions);
-                        let changed = false;
-                        for (let i = 0; i < trashed.length; i++) {
-                            if (nextPos[trashed[i]]) {
-                                delete nextPos[trashed[i]];
-                                changed = true;
-                            }
-                        }
-                        if (changed) {
-                            root.positions = nextPos;
-                            root._persistLayout();
-                        }
-                    }
-                }
-                root.refresh();
-            } else if (kind === "trust-and-open") {
-                root.refresh();
-            }
-
-            root.actionFinished(kind, ok, parsed);
-            root._pumpQueue();
-        }
+        app: "Muda"
     }
 
-    // Dedicated process for paste so copying large folders never blocks open/rename/trash.
-    Process {
-        id: pasteProc
+    HelperProcess {
+        id: quick
 
-        stdout: SplitParser {
-            onRead: line => {
-                root._pasteStdoutBuf += String(line) + "\n";
-            }
-        }
+        script: `file://${Paths.modules}/../tools/desktop-files`
+        others: ({ "desktop-files": `file://${Paths.core}` })
+        repeats: true
+    }
 
-        onExited: code => {
-            const task = root._activePaste;
-            root._activePaste = null;
-            const raw = root._pasteStdoutBuf.trim();
-            root._pasteStdoutBuf = "";
+    HelperProcess {
+        id: slow
 
-            let parsed = { ok: false, error: `paste exited with code ${code}` };
-            if (raw !== "") {
-                try {
-                    parsed = JSON.parse(raw);
-                } catch (e) {
-                    parsed = { ok: false, error: `invalid paste JSON: ${e}` };
-                }
-            }
+        script: quick.script
+        repeats: true
+    }
 
-            const ok = Boolean(parsed && parsed.ok);
-            const kind = String(task?.kind ?? "paste");
-            root.lastAction = kind;
-            root.lastError = ok ? "" : String(parsed?.error ?? "Operation failed");
-            if (kind === "paste")
-                root.cutPaths = [];
-            else if (ok && kind === "compress")
-                root.pendingRenameId = String(parsed.id ?? "");
+    HelperProcess {
+        id: reader
 
-            if (ok && kind === "compress")
-                root._place([parsed.id ?? ""], task?.meta);
-            else if (Array.isArray(parsed.created)) // also what came before an error
-                root._place(parsed.created.map(c => c?.id ?? ""), task?.meta);
-            root.refresh();
-            root.actionFinished(kind, ok, parsed);
-            root._pumpPasteQueue();
-        }
+        script: `file://${Paths.core}`
     }
 }

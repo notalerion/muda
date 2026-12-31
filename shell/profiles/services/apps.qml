@@ -200,7 +200,7 @@ Scope {
         identityByWmClass = byWmClass;
         identityByRole = byRole;
         identityRevision += 1;
-        icons.use(styles[styles.length - 1] ?? "", merged);
+        icons.use(styles[0] ?? "", merged);
     }
 
     function shortStem(id) {
@@ -606,7 +606,7 @@ Scope {
     function uninstall(appId) {
         const entry = entryOf(appId);
         if (!root.isOwn(entry))
-            Quickshell.execDetached([`${Quickshell.env("MUDA_MODULES_ROOT") || Quickshell.shellPath("../modules")}/store/open`, `remove:${entry.id}`]);
+            Quickshell.execDetached([`${Paths.modules}/store/open`, `remove:${entry.id}`]);
     }
 
     // The menu of a program: { id: open | action | favourite | bar | properties | uninstall, text, icon, on, leaves, run }
@@ -641,9 +641,8 @@ Scope {
     // The Properties window of modules/twins
     function showProperties(appId) {
         const entry = entryOf(appId);
-        const modules = String(Quickshell.env("MUDA_MODULES_ROOT") || "") || Quickshell.shellPath("../modules");
         if (entry)
-            AppRun.start([`${modules}/twins/open`, "properties", `app:${entry.id}.desktop`], "");
+            AppRun.start([`${Paths.modules}/twins/open`, "properties", `app:${entry.id}.desktop`], "");
     }
 
     readonly property string genericIcon: icons.generic

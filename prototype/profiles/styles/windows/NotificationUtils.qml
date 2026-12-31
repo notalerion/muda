@@ -6,47 +6,6 @@ import QtQuick
 import Quickshell
 
 Singleton {
-    function findSuitableMaterialSymbol(summary) {
-        const s = String(summary ?? "");
-        const defaultType = "chat";
-        if (s.length === 0)
-            return defaultType;
-
-        const keywordsToTypes = {
-            "reboot": "restart_alt",
-            "record": "screen_record",
-            "battery": "power",
-            "power": "power",
-            "screenshot": "screenshot_monitor",
-            "welcome": "waving_hand",
-            "time": "schedule",
-            "installed": "download",
-            "configuration reloaded": "reset_wrench",
-            "unable": "question_mark",
-            "couldn't": "question_mark",
-            "config": "reset_wrench",
-            "update": "update",
-            "control": "settings",
-            "music": "queue_music",
-            "install": "deployed_code_update",
-            "input": "keyboard_alt",
-            "preedit": "keyboard_alt",
-            "startswith:file": "folder_copy"
-        };
-
-        const lowerSummary = s.toLowerCase();
-        for (const [keyword, type] of Object.entries(keywordsToTypes)) {
-            if (keyword.startsWith("startswith:")) {
-                const prefix = keyword.slice("startswith:".length);
-                if (lowerSummary.startsWith(prefix))
-                    return type;
-            } else if (lowerSummary.includes(keyword)) {
-                return type;
-            }
-        }
-        return defaultType;
-    }
-
     function getFriendlyNotifTimeString(timestamp) {
         if (!timestamp)
             return "";

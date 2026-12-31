@@ -42,7 +42,7 @@ index 59c7a93..5b2376e 100644
  clean:
  	rm ./$(TARGET)
 diff --git a/hyprbars/barDeco.cpp b/hyprbars/barDeco.cpp
-index 218b809..b0b8335 100644
+index 218b809..e10815c 100644
 --- a/hyprbars/barDeco.cpp
 +++ b/hyprbars/barDeco.cpp
 @@ -30,6 +30,7 @@
@@ -299,7 +299,7 @@ index 218b809..b0b8335 100644
      m_bButtonsDirty      = true;
      m_bTitleColorChanged = true;
      m_pTextTex           = nullptr;
-@@ -725,17 +814,36 @@ void CHyprBar::setTitle(std::optional<std::string> title) {
+@@ -725,17 +814,37 @@ void CHyprBar::setTitle(std::optional<std::string> title) {
      damageEntire();
  }
  
@@ -335,11 +335,12 @@ index 218b809..b0b8335 100644
 +        m_hidden = clientDrawsFrame();
 +    else
 +        m_hidden = false;
++    tellWhoDrawsFrame();
      if (PWINDOW->m_ruleApplicator->m_otherProps.props.contains(g_pGlobalState->barColorRuleIdx))
          m_bForcedBarColor = CHyprColor(Config::ParserUtils::parseColor(PWINDOW->m_ruleApplicator->m_otherProps.props.at(g_pGlobalState->barColorRuleIdx)->effect).value_or(0));
      if (PWINDOW->m_ruleApplicator->m_otherProps.props.contains(g_pGlobalState->titleColorRuleIdx))
 diff --git a/hyprbars/barDeco.hpp b/hyprbars/barDeco.hpp
-index 5b6a35e..a4745c7 100644
+index 5b6a35e..cde4112 100644
 --- a/hyprbars/barDeco.hpp
 +++ b/hyprbars/barDeco.hpp
 @@ -49,8 +49,15 @@ class CHyprBar : public IHyprWindowDecoration {
@@ -358,7 +359,7 @@ index 5b6a35e..a4745c7 100644
  
      WP<CHyprBar>                       m_self;
  
-@@ -86,7 +93,40 @@ class CHyprBar : public IHyprWindowDecoration {
+@@ -86,7 +93,42 @@ class CHyprBar : public IHyprWindowDecoration {
      void renderBarButtonsText(Render::CRenderContext& ctx, CBox* barBox, const float scale, const float a);
      void damageOnButtonHover();
  
@@ -366,6 +367,8 @@ index 5b6a35e..a4745c7 100644
 +    // fluent.cpp
 +    std::string forThisWindow(std::string cmd);
 +    bool        clientDrawsFrame();
++    void        tellWhoDrawsFrame();
++    int         m_toldOwnFrame = 0;
 +    size_t      fluentButtonCount();
 +    int         fluentButtonAt(const Vector2D& coords);
 +    void        fluentHover();
@@ -400,7 +403,7 @@ index 5b6a35e..a4745c7 100644
      void onMouseButton(Event::SCallbackInfo& info, IPointer::SButtonEvent e);
      void onTouchDown(Event::SCallbackInfo& info, ITouch::SDownEvent e);
      void onTouchUp(Event::SCallbackInfo& info, ITouch::SUpEvent e);
-@@ -107,6 +147,8 @@ class CHyprBar : public IHyprWindowDecoration {
+@@ -107,6 +149,8 @@ class CHyprBar : public IHyprWindowDecoration {
  
      CHyprSignalListener m_pTouchMoveCallback;
      CHyprSignalListener m_pMouseMoveCallback;
@@ -409,7 +412,7 @@ index 5b6a35e..a4745c7 100644
  
      std::string         m_szLastTitle;
      int                 m_iLastScaledTextSize = 0;
-@@ -126,4 +168,64 @@ class CHyprBar : public IHyprWindowDecoration {
+@@ -126,4 +170,64 @@ class CHyprBar : public IHyprWindowDecoration {
      size_t getVisibleButtonCount(Config::INTEGER barButtonPadding, Config::INTEGER barPadding, const Vector2D& bufferSize, const float scale);
  
      friend class CBarPassElement;
@@ -475,7 +478,7 @@ index 5b6a35e..a4745c7 100644
 +    PHLWINDOWREF m_window;
  };
 diff --git a/hyprbars/globals.hpp b/hyprbars/globals.hpp
-index 2911644..2888a0a 100644
+index 2911644..f394d74 100644
 --- a/hyprbars/globals.hpp
 +++ b/hyprbars/globals.hpp
 @@ -1,5 +1,6 @@
@@ -510,7 +513,7 @@ index 2911644..2888a0a 100644
      struct {
          SP<Config::Values::CColorValue>      barColor, textColor, inactiveButtonColor;
 +        SP<Config::Values::CColorValue>      barColorInactive, textColorInactive, buttonHoverColor, closeHoverColor, shadowColor, shadowColorInactive;
-+        SP<Config::Values::CBoolValue>       fluent, dots, edges;
++        SP<Config::Values::CBoolValue>       fluent, dots, edges, ownFrames;
          SP<Config::Values::CIntValue>        barHeight;
          SP<Config::Values::CIntValue>        barTextSize;
          SP<Config::Values::CFontWeightValue> barTextWeight;
@@ -523,7 +526,7 @@ index 2911644..2888a0a 100644
  };
  
 diff --git a/hyprbars/main.cpp b/hyprbars/main.cpp
-index 3d88b57..a5f59d7 100644
+index 3d88b57..eac6502 100644
 --- a/hyprbars/main.cpp
 +++ b/hyprbars/main.cpp
 @@ -8,6 +8,7 @@
@@ -656,13 +659,14 @@ index 3d88b57..a5f59d7 100644
  APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
      PHANDLE = handle;
  
-@@ -196,8 +266,29 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
+@@ -196,8 +266,31 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
      g_pGlobalState->config.buttonsOnHover      = makeShared<Config::Values::CBoolValue>(
          "plugin:hyprbars:buttons_on_hover", "Whether the buttons are only drawn while the cursor is over the bar", false);
      g_pGlobalState->config.onDoubleClick       = makeShared<Config::Values::CStringValue>("plugin:hyprbars:on_double_click", "Action to execute on double click of the bar", "");
 +    g_pGlobalState->config.onRightClick        = makeShared<Config::Values::CStringValue>("plugin:hyprbars:on_right_click", "Command to run on right click of the bar, with fluent", "");
 +    g_pGlobalState->config.fluent            = makeShared<Config::Values::CBoolValue>("plugin:hyprbars:fluent", "Draw caption buttons, icon and title like Windows 11", false);
 +    g_pGlobalState->config.edges             = makeShared<Config::Values::CBoolValue>("plugin:hyprbars:edges", "fluent: each edge of a loose window resizes in its own direction only, the bar counts to the frame", false);
++    g_pGlobalState->config.ownFrames         = makeShared<Config::Values::CBoolValue>("plugin:hyprbars:own_frames", "A client that asks to draw its own frame is told that it does", false);
 +    g_pGlobalState->config.moveCursor        = makeShared<Config::Values::CStringValue>("plugin:hyprbars:move_cursor", "Pointer while a window is moved. Empty: Hyprland's own", "");
 +    g_pGlobalState->config.dots              = makeShared<Config::Values::CBoolValue>("plugin:hyprbars:dots", "fluent: small buttons with dot-matrix glyphs, no icon", false);
 +    g_pGlobalState->config.barColorInactive  = makeShared<Config::Values::CColorValue>("plugin:hyprbars:bar_color_inactive", "fluent: bar colour without focus. 0x00000000 means the same", 0x00000000);
@@ -678,6 +682,7 @@ index 3d88b57..a5f59d7 100644
 +    HyprlandAPI::addConfigValueV2(PHANDLE, g_pGlobalState->config.fluent);
 +    HyprlandAPI::addConfigValueV2(PHANDLE, g_pGlobalState->config.dots);
 +    HyprlandAPI::addConfigValueV2(PHANDLE, g_pGlobalState->config.edges);
++    HyprlandAPI::addConfigValueV2(PHANDLE, g_pGlobalState->config.ownFrames);
 +    HyprlandAPI::addConfigValueV2(PHANDLE, g_pGlobalState->config.moveCursor);
 +    HyprlandAPI::addConfigValueV2(PHANDLE, g_pGlobalState->config.barColorInactive);
 +    HyprlandAPI::addConfigValueV2(PHANDLE, g_pGlobalState->config.textColorInactive);
@@ -686,7 +691,7 @@ index 3d88b57..a5f59d7 100644
      HyprlandAPI::addConfigValueV2(PHANDLE, g_pGlobalState->config.textColor);
      HyprlandAPI::addConfigValueV2(PHANDLE, g_pGlobalState->config.inactiveButtonColor);
      HyprlandAPI::addConfigValueV2(PHANDLE, g_pGlobalState->config.barHeight);
-@@ -216,11 +307,22 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
+@@ -216,11 +309,22 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
      HyprlandAPI::addConfigValueV2(PHANDLE, g_pGlobalState->config.iconOnHover);
      HyprlandAPI::addConfigValueV2(PHANDLE, g_pGlobalState->config.buttonsOnHover);
      HyprlandAPI::addConfigValueV2(PHANDLE, g_pGlobalState->config.onDoubleClick);
@@ -709,7 +714,7 @@ index 3d88b57..a5f59d7 100644
      static auto P5 = Event::bus()->m_events.config.reloaded.listen([&] { onConfigReloaded(); });
  
      // add deco to existing windows
-@@ -237,10 +339,14 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
+@@ -237,10 +341,14 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
  }
  
  APICALL EXPORT void PLUGIN_EXIT() {

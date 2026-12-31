@@ -19,6 +19,14 @@ PageBase {
     readonly property bool installed: Boolean(root.security?.installed)
     property string word: ""
 
+    function openVault(verb: string): void {
+        if (password.field.text === "")
+            return;
+        root.security.setVault(verb, password.field.text);
+        password.clear();
+        again.clear();
+    }
+
     title: Tr.tr("Security")
     Component.onCompleted: root.security?.refresh()
 
@@ -196,11 +204,19 @@ PageBase {
             label: root.security?.vault === "none" ? Tr.tr("New vault: a password for it") : Tr.tr("Open the vault")
             subtext: Tr.tr("An encrypted folder, Vault. It closes when you lock the screen or after 15 minutes. Without the password it cannot be opened by anybody")
             field.echoMode: TextInput.Password
-            onEditingFinished: value => {
-                if (value === "")
-                    return;
-                root.security.setVault(root.security.vault === "none" ? "create" : "open", value);
-                password.clear();
+            field.onAccepted: root.security.vault === "none" ? again.field.forceActiveFocus() : root.openVault("open")
+        }
+
+        TextFieldRow {
+            id: again
+
+            visible: password.visible && root.security.vault === "none"
+            label: Tr.tr("Once more")
+            subtext: again.field.text !== "" && again.field.text !== password.field.text ? Tr.tr("They are not the same") : ""
+            field.echoMode: TextInput.Password
+            field.onAccepted: {
+                if (again.field.text === password.field.text)
+                    root.openVault("create");
             }
         }
 

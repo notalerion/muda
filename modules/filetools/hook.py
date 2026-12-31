@@ -5,17 +5,17 @@
 Every file written is listed in filetools-files.json with its checksum; undo takes away only those, and only when nobody changed them.
 """
 import hashlib
-import json
-import os
 import shutil
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import hooks  # noqa: E402
+
 HERE = Path(__file__).resolve().parent
-DATA = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
-CONFIG = Path(os.environ.get("MUDA_USER_DIR") or Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "muda")
-STATE = Path(os.environ.get("MUDA_STATE_DIR") or Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "muda")
-LIST = STATE / "filetools-files.json"
+DATA = hooks.xdg("DATA")
+CONFIG = hooks.config_dir()
+LIST = hooks.state_dir() / "filetools-files.json"
 MENUS = "kio/servicemenus"
 ALL = "all/allfiles;inode/directory;"
 PICTURES = "image/jpeg;image/png;image/webp;image/avif;image/heif;image/heic;image/tiff;image/bmp;image/gif;image/jxl;"
@@ -46,10 +46,15 @@ def plugin(name):
     return any((Path(d) / "kf6/kfileitemaction" / name).exists() for d in ("/usr/lib/qt6/plugins", "/usr/lib64/qt6/plugins"))
 
 
-def wanted(name, profile):
-    """default keeps Ark and KDE's own entries where they are; ours only fill gaps"""
+def has_own_dolphin(style):
+    """modules/files gives this style a Dolphin of its own, where Ark's entries can be hidden"""
+    return bool(style) and (HERE.parent / "files/styles" / style).is_dir()
+
+
+def wanted(name, style):
+    """Without a Dolphin of our own, Ark and KDE's own entries stay where they are; ours only fill gaps"""
     if name in ("archive", "pack"):
-        return have("7z") and not (profile not in ("windows", "nothing") and have("ark"))
+        return have("7z") and (has_own_dolphin(style) or not have("ark"))
     return {"picture": have("vips") or have("magick"), "pdf": have("qpdf"), "media": have("ffmpeg"), "iso": have("udisksctl") and not plugin("mountisoaction.so"),
             "versions": (HERE.parent / "care").is_dir()}.get(name, True)
 
@@ -77,7 +82,7 @@ def files(ask):
             if not wanted(name, ask.get("profile", "")):
                 continue
             out[DATA / MENUS / f"muda-{name}.desktop"] = menu(name, opener)
-            if name == "pack" and ask.get("profile") in ("windows", "nothing"):
+            if name == "pack" and has_own_dolphin(ask.get("profile")):
                 # Read by the Dolphin of modules/files only: Ark's entries would say the same as ours
                 out[CONFIG / f"files/profiles/{ask['profile']}/config/kservicemenurc"] = "[Show]\ncompressfileitemaction=false\nextractfileitemaction=false\n"
     # Dolphin looks here before /usr/share. Its own script starts a converter for every document it meets
@@ -90,10 +95,7 @@ def checksum(data):
 
 
 def known():
-    try:
-        return json.loads(LIST.read_text())["files"]
-    except (OSError, ValueError, KeyError):
-        return {}
+    return (hooks.read_json(LIST) or {}).get("files", {})
 
 
 def take_back(keep=()):
@@ -118,23 +120,16 @@ def apply(ask):
         if path.is_symlink() or path.exists() and path.read_bytes() != data and checksum(path.read_bytes()) != before.get(str(path)):
             print(f"{path} is not ours and stays", file=sys.stderr)
             continue
-        path.parent.mkdir(parents=True, exist_ok=True)
-        fresh = path.with_name(path.name + ".new")
-        fresh.write_bytes(data)
-        fresh.chmod(0o755)  # KDE runs entries of a home folder only when they may be run
-        fresh.replace(path)
+        hooks.write(path, data, executable=True)  # KDE runs entries of a home folder only when they may be run
         now[str(path)] = checksum(data)
-    STATE.mkdir(parents=True, exist_ok=True)
-    LIST.write_text(json.dumps({"version": 1, "files": now}, indent=1))
+    hooks.write_json(LIST, {"version": 1, "files": now})
+
+
+def undo(_ask):
+    take_back()
+    LIST.unlink(missing_ok=True)
 
 
 if __name__ == "__main__":
-    try:
-        given = json.loads(sys.stdin.read() or "{}")
-    except ValueError:
-        given = {}
-    if sys.argv[1:] == ["undo"]:
-        take_back()
-        LIST.unlink(missing_ok=True)
-    else:
-        apply(given)
+    sys.argv[1:] = sys.argv[1:] or ["apply"]
+    hooks.run("filetools", apply=apply, undo=undo)

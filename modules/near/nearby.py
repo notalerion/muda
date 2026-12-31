@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Files and texts to and from near devices with the protocol of LocalSend 2.2 (github.com/localsend/protocol).
 
-  nearby.py [--visible nobody|known|all] [--look] [--name NAME] [--folder DIR] [--trust]
+  nearby.py [--visible nobody|known|all] [--look] [--name NAME] [--folder DIR]
 
 Runs until its stdin closes. Every line of stdin is a wish, every line of stdout an event, both JSON.
   {"do": "visible", "to": "nobody|known|all"}   who may send to this computer
@@ -13,8 +13,8 @@ Runs until its stdin closes. Every line of stdin is a wish, every line of stdout
   {"do": "forget", "id": ID}
 Events: ready, devices, ask, asked (the question is gone), progress, done, text, known, error.
 
-Who is who: the SHA-256 of the certificate. Python cannot ask a sender for its certificate, so a known sender is
-proven by calling it back at its address. --trust takes files of known devices without a question.
+Who is who: the SHA-256 of the certificate. Python cannot ask a sender for its certificate, so nothing is
+taken without a question, also from a known device; calling it back at its address only shows that it is there.
 Received names are never trusted: no way out of the folder, never over another file, nothing is opened.
 """
 
@@ -164,7 +164,7 @@ class Near:
     def __init__(self, args):
         self.me = Identity(args.name or socket.gethostname())
         self.folder = Path(args.folder).expanduser() if args.folder else Path.home() / "Downloads"
-        self.visible, self.trust = args.visible, args.trust
+        self.visible = args.visible
         self.looking = False
         self.lock = threading.RLock()
         self.devices = {}       # fingerprint: { id, name, model, type, host, port, seen }
@@ -522,8 +522,8 @@ class Near:
 
     # ---- Receiving: the questions ----
 
-    def proven(self, card, host):
-        """A known device, and really that one: its address answers with its certificate."""
+    def answers(self, card, host):
+        """The device it names is known and answers at that address. No proof that this wish came from it."""
         who = str(card.get("fingerprint", "")).upper()
         if who not in self.known:
             return False
@@ -702,7 +702,7 @@ class Answer(BaseHTTPRequestHandler):
                              "type": str(f.get("fileType") or ""), "preview": f.get("preview")}
         if not files:
             raise ValueError
-        known = near.proven(card, host)
+        known = near.answers(card, host)
         if near.visible == "known" and not known:
             return self.no(403, "Rejected")
         with near.lock:
@@ -729,15 +729,12 @@ class Answer(BaseHTTPRequestHandler):
             if not room:
                 say("error", id=question, way="in", name=name, word="space")
                 return self.no(500, "No space")
-            if known and near.trust:
-                ask.yes = True
-            else:
-                say("ask", id=question, name=name, type=str(card.get("deviceType") or "desktop"), known=known, host=host, files=len(files), size=total,
-                    names=["/".join(f["name"]) for f in list(files.values())[:5]], text=None if text is None else clean(text, 200))
-                until = time.monotonic() + WAIT_YES
-                while not ask.ready.wait(0.5) and time.monotonic() < until and not self.left():
-                    pass
-                say("asked", id=question)
+            say("ask", id=question, name=name, type=str(card.get("deviceType") or "desktop"), known=known, host=host, files=len(files), size=total,
+                names=["/".join(f["name"]) for f in list(files.values())[:5]], text=None if text is None else clean(text, 200))
+            until = time.monotonic() + WAIT_YES
+            while not ask.ready.wait(0.5) and time.monotonic() < until and not self.left():
+                pass
+            say("asked", id=question)
         finally:
             with near.lock:
                 near.asks.pop(question, None)
@@ -751,7 +748,7 @@ class Answer(BaseHTTPRequestHandler):
             with near.lock:
                 near.known[who] = name
                 # Only the device that has the certificate, never the one that names it
-                if near.proven(card, host):
+                if near.answers(card, host):
                     near.tell_known(save=True)
                 else:
                     del near.known[who]
@@ -890,15 +887,12 @@ def obey(near, wish):
     elif do == "forget":
         near.known.pop(wish.get("id"), None)
         near.tell_known(save=True)
-    elif do == "trust":
-        near.trust = wish.get("on") is True
 
 
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--visible", choices=("nobody", "known", "all"), default="nobody")
     p.add_argument("--look", action="store_true")
-    p.add_argument("--trust", action="store_true")
     p.add_argument("--name", default="")
     p.add_argument("--folder", default="")
     try:

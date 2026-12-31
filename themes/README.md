@@ -13,12 +13,11 @@ Caelestia's own template); without such colours it is a `reset`. The shell runs 
 at each change of them. In every style links, visited links and grey text are moved
 to a contrast of 4.5 on their grounds, in a copy of the Kvantum theme too. Each non-default profile defines `dark` and `light` modes with ordered
 preference lists; only themes actually installed on the machine are applied
-(otherwise the user's setting is left untouched with a warning):
+(otherwise the user's setting is left untouched with a warning). A new style is one more
+file there.
 
-| Profile | GTK (dark / light) | Qt / Kvantum | Icons | Cursors | UI / Mono Fonts |
-|---|---|---|---|---|---|
-| `windows` | `Fluent-round-Dark` / `Fluent-round-Light` (GPL-3.0) + `:minimize,maximize,close` | `kvantum` (`Fluent-round-solidDark` / `Fluent-round-solid`) → `Breeze` → `Fusion` | `Win11-dark` / `Win11` (GPL-3.0) → `Qogir` → `breeze` | `Qogir-Dark` / `Qogir-Light` → `breeze_cursors` | `Selawik` (SIL OFL) → `Inter` / `JetBrainsMono Nerd Font` |
-| `nothing` | `Adwaita-dark` / `Adwaita` + `:close` | `Breeze` → `kvantum` (`KvFlat`) → `Fusion` | `breeze-dark` / `breeze` | `breeze_cursors` / `Breeze_Light` | `Inter` → `IBM Plex Sans` / `Geist Mono` |
+`apply.py` chooses and says what goes into which file, `colours.py` reckons the colours,
+`ini.py` reads and changes INI files, `give_back.py` writes and gives back.
 
 ## Usage
 
@@ -54,14 +53,11 @@ python3 themes/apply.py reset --config-dir /tmp/cfg --state-dir /tmp/state --no-
   persists `$XDG_STATE_HOME/muda/theme-backup.json` **before** modifying any
   config file or `gsettings` key so a crash or `SIGKILL` mid-apply never loses
   the user's prior values.
-- **Key-level undo & user edit preservation**: Tracks only the individual keys
-  set in `gtk-3.0/settings.ini`, `gtk-4.0/settings.ini`, `kdeglobals`,
-  `Kvantum/kvantum.kvconfig`, `qtengine/config.json`, and
-  `caelestia/config.json` (preserving key order and UTF-8 in user JSON files).
-  Unrelated keys/sections appended meanwhile (e.g. KDE `[Recent]`) survive. If
-  a managed key or CSS file was edited out of band by the user, `reset` leaves
-  it untouched and a subsequent `apply` adopts the user's edit as the new
-  baseline.
+- **Key-level undo & user edit preservation**: Only single keys are ours, in INI and
+  JSON files and in `gsettings`; the rest of a file stays byte for byte (line ends, order,
+  comments, letters that are not UTF-8; a JSON file is laid out anew). A key that the user
+  changed meanwhile is theirs: `reset` leaves it, the next `apply` takes it as what was
+  there before. What cannot be given back now (a link, no session bus) stays in the backup.
 - **GTK 3 & GTK 4 CSS without symlinks**: Writes a small managed empty file to
   `gtk-3.0/gtk.css` (preventing stale Caelestia `@define-color` rules from
   tinting the profile's GTK 3 theme) and a real `@import url("file://...")`

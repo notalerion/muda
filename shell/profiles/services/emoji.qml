@@ -6,6 +6,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import qs.utils
 
 Scope {
     id: root
@@ -24,7 +25,7 @@ Scope {
         { name: "Whatever", items: root.faces(["¯\\_(ツ)_/¯", "┬─┬ ノ( ゜-゜ノ)", "( ͡° ͜ʖ ͡°)", "(￣_￣|||)", "( •_•)>⌐■-■", "(⌐■_■)", "ʕ•ᴥ•ʔ", "(=^･ω･^=)", ";-)", ":-P"]) }
     ]
     // The last 36, newest first
-    property var recent: []
+    readonly property var recent: Array.isArray(kept.values) ? kept.values.filter(r => Array.isArray(r) && typeof r[0] === "string") : []
 
     function faces(list: var): var {
         return list.map(f => [f, "", ""]);
@@ -103,8 +104,7 @@ Scope {
 
     // Into the window that has the keyboard once the panel has let it go
     function write(item: var): void {
-        root.recent = [item, ...root.recent.filter(r => r[0] !== item[0])].slice(0, 36);
-        kept.setText(JSON.stringify(root.recent));
+        kept.put([item, ...root.recent.filter(r => r[0] !== item[0])].slice(0, 36));
         writer.queue = [...writer.queue, item[0]];
         writer.next();
     }
@@ -140,18 +140,9 @@ Scope {
         }
     }
 
-    FileView {
+    Kept {
         id: kept
 
-        path: `${Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state"}/muda/emoji.json`
-        atomicWrites: true
-        printErrors: false
-        onLoaded: {
-            try {
-                const read = JSON.parse(text());
-                if (Array.isArray(read))
-                    root.recent = read.filter(r => Array.isArray(r) && typeof r[0] === "string");
-            } catch (e) {}
-        }
+        name: "emoji"
     }
 }

@@ -3,7 +3,6 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Quickshell.Bluetooth
-import Quickshell.Io
 import Caelestia.I18n
 import Caelestia.Services
 import qs.services
@@ -152,15 +151,13 @@ Scope {
 
     // Airplane mode: ours, because Linux has none. Turning on any radio ends it.
     // Then both radios return to what they were
-    property var before: null
+    readonly property var before: airplaneFile.stored?.wifi === undefined ? null : airplaneFile.stored
     readonly property bool airplane: root.active && root.before !== null && !Nmcli.wifiEnabled && !(Bluetooth.defaultAdapter?.enabled ?? false)
 
     // Ended by a radio: switching both off by hand later is not airplane mode
     onAirplaneChanged: {
-        if (root.active && !root.airplane && root.before !== null) {
-            root.before = null;
-            airplaneFile.setText("null");
-        }
+        if (root.active && !root.airplane && root.before !== null)
+            airplaneFile.put(null);
     }
 
     readonly property var ownVpns: root.active ? VPN.providers.map((p, i) => ({
@@ -345,18 +342,25 @@ Scope {
     // A mobile modem, by USB or in the computer
     readonly property bool hasModem: root.active && Object.values(Nmcli.deviceInfo).some(d => d.type === "gsm" || d.type === "cdma")
 
-    function setDialUp(uuid, on) {
-        Nmcli.executeCommand(["--wait", "45", "connection", on ? "up" : "down", "uuid", String(uuid)], () => Nmcli.loadSavedConnections(() => {}), "");
+    function readSaved(): void {
+        Nmcli.loadSavedConnections(() => {});
+    }
+
+    function setDialUp(uuid, on, done) {
+        Nmcli.executeCommand(["--wait", "45", "connection", on ? "up" : "down", "uuid", String(uuid)], said => {
+            done?.(said);
+            root.readSaved();
+        }, "");
     }
 
     function removeDialUp(uuid) {
-        Nmcli.executeCommand(["connection", "delete", "uuid", String(uuid)], () => Nmcli.loadSavedConnections(() => {}), "");
+        Nmcli.executeCommand(["connection", "delete", "uuid", String(uuid)], root.readSaved, "");
     }
 
     // security: "" (open), "wpa-psk" (WPA2) or "sae" (WPA3). done({ success, error })
     function addNetwork(ssid, pw, security, done) {
         Nmcli.addHiddenNetwork(String(ssid), String(pw ?? ""), String(security || "none"), true, r => {
-            Nmcli.loadSavedConnections(() => {});
+            root.readSaved();
             done?.({
                 success: r.success,
                 error: r.success ? "" : NetworkSignIn.describe(r.kind)
@@ -425,22 +429,21 @@ Scope {
             if (root.airplane || airplaneSoon.running)
                 return;
             airplaneSoon.restart();
-            root.before = {
+            airplaneFile.put({
                 wifi: Nmcli.wifiEnabled,
                 bluetooth: adapter?.enabled ?? false
-            };
+            });
             root.setWifi(false);
             if (adapter)
                 adapter.enabled = false;
         } else {
             const back = root.before ?? {};
             airplaneSoon.stop();
-            root.before = null;
+            airplaneFile.put(null);
             root.setWifi(back.wifi ?? true);
             if (adapter && back.bluetooth)
                 adapter.enabled = true;
         }
-        airplaneFile.setText(JSON.stringify(root.before));
     }
 
     function toggleVpn(index) {
@@ -448,11 +451,10 @@ Scope {
         if (saved) {
             root.vpnBusy = saved.uuid;
             root.vpnFailed = "";
-            Nmcli.executeCommand(["--wait", "45", "connection", saved.active ? "down" : "up", "uuid", saved.uuid], r => {
+            root.setDialUp(saved.uuid, !saved.active, said => {
                 root.vpnBusy = "";
-                root.vpnFailed = r.success ? "" : saved.uuid;
-                Nmcli.loadSavedConnections(() => {});
-            }, "");
+                root.vpnFailed = said.success ? "" : saved.uuid;
+            });
             return;
         }
         if (VPN.providers[index]?.id === VPN.selectedProvider)
@@ -490,18 +492,11 @@ Scope {
     }
 
     // Survives a restart of the shell and of the computer
-    FileView {
+    Kept {
         id: airplaneFile
 
-        path: root.active ? `${Paths.state}/airplane-mode.json` : ""
-        printErrors: false
-        onLoaded: {
-            try {
-                root.before = JSON.parse(text());
-            } catch (e) {
-                root.before = null;
-            }
-        }
+        name: "airplane-mode"
+        folder: Paths.state
     }
 
     BusWatch {

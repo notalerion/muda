@@ -6,6 +6,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import qs.utils
 
 Scope {
     id: root
@@ -18,14 +19,15 @@ Scope {
     property bool pointerChanged: false
     property string style: ""
     readonly property bool pointerBusy: pointer.running
-    readonly property string pointerFolder: `${String(Quickshell.env("MUDA_MODULES_ROOT") || "") || Quickshell.shellPath("../modules")}/pointer`
+    readonly property string pointerFolder: `${Paths.modules}/pointer`
     readonly property string pointerPicker: `file://${root.pointerFolder}/PointerPicker.qml`
     // The program that draws the on-screen keyboard, "" when there is none
     property string keyboard: ""
     property var stylePointers: []
     // Text of programs: { font, font_size, mono_font, mono_font_size }, and what of it the user chose
     property var fonts: ({ font: "", font_size: 10, mono_font: "", mono_font_size: 10 })
-    property var ownFonts: ({})
+    readonly property alias ownFonts: fontsFile.stored
+    property bool wantsShippedFonts: false
 
     // The host writes them into the theme of the programs (themes/apply.py)
     signal fontsEdited
@@ -67,26 +69,23 @@ Scope {
 
     // Null: as the style has them
     function setFonts(changes: var): void {
-        root.ownFonts = changes ? Object.assign({}, root.ownFonts, changes) : {};
+        fontsFile.put(changes ? Object.assign({}, root.ownFonts, changes) : {});
         root.fonts = Object.assign({}, root.fonts, root.ownFonts);
-        fontsFile.setText(JSON.stringify(root.ownFonts));
         root.fontsEdited();
-        if (!changes)
-            again.restart();
+        root.wantsShippedFonts = !changes;
+    }
+
+    function programsDressed(): void {
+        if (!root.wantsShippedFonts)
+            return;
+        root.wantsShippedFonts = false;
+        root.load();
     }
 
     // "Noto Sans Bold 10": the last word is the size
     function splitFont(text: string): var {
         const m = /^(.*?),?\s+(\d+(?:\.\d+)?)$/.exec(text.trim());
         return m ? [m[1], Math.round(Number(m[2]))] : [text.trim(), 10];
-    }
-
-    // The style's own come back a moment later
-    Timer {
-        id: again
-
-        interval: 3000
-        onTriggered: root.load()
     }
 
     function toggleKeyboard(): void {
@@ -149,16 +148,9 @@ Scope {
         }
     }
 
-    FileView {
+    Kept {
         id: fontsFile
 
-        path: `${Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state"}/muda/program-fonts.json`
-        atomicWrites: true
-        printErrors: false
-        onLoaded: {
-            try {
-                root.ownFonts = JSON.parse(text());
-            } catch (e) {}
-        }
+        name: "program-fonts"
     }
 }

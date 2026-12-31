@@ -5,6 +5,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Quickshell.Wayland
+import qs.pieces
 import "../../../styles/nothing/glyph"
 
 Stage {
@@ -122,18 +123,10 @@ Stage {
         }
     }
 
-    Item {
-        id: shade
-
-        readonly property color tone: Theme.fade(Theme.bg, root.sel.width ? 0.74 : 0.35)
-        readonly property rect r: root.sel.width ? root.sel : root.none
-
+    Cutout {
         anchors.fill: parent
-
-        Rectangle { width: parent.width; height: shade.r.y; color: shade.tone }
-        Rectangle { y: shade.r.y + shade.r.height; width: parent.width; height: parent.height - y; color: shade.tone }
-        Rectangle { y: shade.r.y; width: shade.r.x; height: shade.r.height; color: shade.tone }
-        Rectangle { x: shade.r.x + shade.r.width; y: shade.r.y; width: parent.width - x; height: shade.r.height; color: shade.tone }
+        tone: Theme.fade(Theme.bg, root.sel.width ? 0.74 : 0.35)
+        hole: root.sel.width ? root.sel : root.none
     }
 
     Dots { visible: area.containsMouse; y: Math.round(root.my) - 4; width: parent.width; height: 8; opacity: 0.5 }

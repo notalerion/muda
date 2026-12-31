@@ -17,6 +17,7 @@
 #include <hyprland/src/layout/target/Target.hpp>
 #include <hyprland/src/managers/fullscreen/FullscreenController.hpp>
 #include <hyprland/src/managers/input/InputManager.hpp>
+#include <hyprland/src/plugins/PluginSystem.hpp>
 #include <hyprland/src/pointer/cursor/CursorShapeOverrideController.hpp>
 #include <hyprland/src/render/OpenGL.hpp>
 #include <hyprland/src/render/Renderer.hpp>
@@ -198,10 +199,26 @@ std::string CHyprBar::forThisWindow(std::string cmd) {
     return cmd;
 }
 
+// The list of toplevels is only of living ones. That of decorations is of all clients, and while one of
+// them ends it can name toplevels that are gone: its keys may only be compared, never followed.
+static SP<CXDGToplevelResource> toplevelOf(const PHLWINDOW& window) {
+    if (!PROTO::xdgShell)
+        return nullptr;
+    const auto& all = PROTO::xdgShell->m_toplevels;
+    const auto  IT  = std::ranges::find_if(all, [&](const auto& t) { return t && t->m_window == window; });
+    return IT == all.end() ? nullptr : *IT;
+}
+
+static CXDGDecoration* decorationOf(const SP<CXDGToplevelResource>& toplevel) {
+    if (!PROTO::xdgDecoration || !toplevel || !toplevel->good())
+        return nullptr;
+    const auto& all = PROTO::xdgDecoration->m_decorations;
+    const auto  IT  = all.find(toplevel->m_resource->resource());
+    return IT == all.end() ? nullptr : IT->second.get();
+}
+
 // Hyprland answers "server side" to everybody, so what counts is what the client asked for.
 // A Wayland client that speaks neither protocol has to draw its own frame.
-// The list of decorations is of all clients, and while one of them ends it can name toplevels
-// that are gone: its pointers may only be compared, never followed.
 bool CHyprBar::clientDrawsFrame() {
     const auto  PWINDOW = m_pWindow.lock();
     const auto& backend = PWINDOW->backend();
@@ -209,13 +226,11 @@ bool CHyprBar::clientDrawsFrame() {
         return backend.traits().suggestsNoBorder;
 
     if (PROTO::xdgDecoration && PROTO::xdgShell) {
-        const auto& toplevels = PROTO::xdgShell->m_toplevels;
-        const auto  TOPLEVEL  = std::ranges::find_if(toplevels, [&](const auto& t) { return t && t->m_window == PWINDOW; });
-        if (TOPLEVEL == toplevels.end())
+        const auto TOPLEVEL = toplevelOf(PWINDOW);
+        if (!TOPLEVEL)
             return m_hidden; // going away
-        const auto& decos = PROTO::xdgDecoration->m_decorations;
-        if (const auto DECO = decos.find((*TOPLEVEL)->m_resource->resource()); DECO != decos.end())
-            return DECO->second->mostRecentlyRequested == ZXDG_TOPLEVEL_DECORATION_V1_MODE_CLIENT_SIDE;
+        if (const auto* DECO = decorationOf(TOPLEVEL))
+            return DECO->mostRecentlyRequested == ZXDG_TOPLEVEL_DECORATION_V1_MODE_CLIENT_SIDE;
     }
     if (PROTO::serverDecorationKDE) {
         for (const auto& deco : PROTO::serverDecorationKDE->m_decos) {
@@ -224,6 +239,51 @@ bool CHyprBar::clientDrawsFrame() {
         }
     }
     return true;
+}
+
+static constexpr int XDG_WITH_CAPABILITIES = 5;
+
+static bool canMinimize() {
+    return g_pPluginSystem && std::ranges::any_of(g_pPluginSystem->getAllPlugins(), [](const auto* p) { return p && p->m_name == "minimize-request"; });
+}
+
+// Hyprland leaves out minimize, and a client then shows no button for it:
+// https://github.com/hyprwm/Hyprland/blob/v0.57.2/src/protocols/XDGShell.cpp#L170
+static void tellButtons(const SP<CXDGToplevelResource>& toplevel, bool minimize) {
+    if (toplevel->m_resource->version() < XDG_WITH_CAPABILITIES)
+        return;
+    std::array<uint32_t, 3> able = {XDG_TOPLEVEL_WM_CAPABILITIES_FULLSCREEN, XDG_TOPLEVEL_WM_CAPABILITIES_MAXIMIZE, XDG_TOPLEVEL_WM_CAPABILITIES_MINIMIZE};
+    wl_array                list = {.size = (minimize ? 3 : 2) * sizeof(uint32_t), .alloc = 0, .data = able.data()};
+    toplevel->m_resource->sendWmCapabilities(&list);
+}
+
+// Hyprland never says "client side" itself, and a client that obeys (Zed) hides its buttons:
+// https://github.com/hyprwm/Hyprland/blob/v0.57.2/src/protocols/XDGDecoration.cpp
+static constexpr int MOST_ANSWERS = 4;
+
+void CHyprBar::tellWhoDrawsFrame() {
+    const auto PWINDOW = m_pWindow.lock();
+    if (!validMapped(PWINDOW) || PWINDOW->backend().isX11())
+        return;
+    const auto TOPLEVEL = toplevelOf(PWINDOW);
+    auto*      deco     = decorationOf(TOPLEVEL);
+    if (!deco || !deco->good() || deco->m_resource->client() != TOPLEVEL->m_resource->client())
+        return;
+
+    const bool ALLOWED = g_pGlobalState->config.ownFrames->value();
+    if (!ALLOWED)
+        m_toldOwnFrame = 0;
+    const bool OWN  = ALLOWED && m_hidden && deco->mostRecentlyRequested == ZXDG_TOPLEVEL_DECORATION_V1_MODE_CLIENT_SIDE;
+    const auto MODE = OWN ? ZXDG_TOPLEVEL_DECORATION_V1_MODE_CLIENT_SIDE : ZXDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE;
+    if (deco->mostRecentlySent == MODE || (OWN && ++m_toldOwnFrame > MOST_ANSWERS))
+        return;
+
+    deco->m_resource->sendConfigure(MODE);
+    deco->mostRecentlySent = MODE;
+    tellButtons(TOPLEVEL, OWN && canMinimize());
+    // The client takes it over with the next configure of its surface
+    if (const auto SURFACE = TOPLEVEL->m_owner.lock())
+        SURFACE->scheduleConfigure();
 }
 
 // Dialogs only get a close button

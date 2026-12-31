@@ -4,7 +4,7 @@
 -- and the shell is not asked at all; held longer, the list of the style opens and says which window it is.
 -- New: looked at Hyprland's focus({ last = true }), which knows one step only, and cycle_next, which goes by place.
 
-local json     = require("utils.json")
+local files    = require("utils.files")
 local minimize = require("hyprland.minimize")
 
 local LIST_MS   = 120
@@ -19,13 +19,7 @@ local function tell(topic)
 end
 
 local function only_this_desktop()
-    local base = os.getenv("XDG_STATE_HOME")
-    if not base or base == "" then base = (os.getenv("HOME") or "") .. "/.local/state" end
-    local file = io.open(base .. "/muda/multitasking.json", "r")
-    if not file then return false end
-    local ok, read = pcall(json.decode, file:read("a"))
-    file:close()
-    return ok and type(read) == "table" and read.altTabWindows == "current"
+    return files.read(files.lasting("multitasking.json")).altTabWindows == "current"
 end
 
 local function on_shown_desktop(win)

@@ -5,34 +5,15 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Quickshell.Wayland
+import qs.pieces
 import "../../../styles/windows"
 
-Scope {
+WPanel {
     id: root
 
-    required property var screen
-    required property var tokens
-    required property var services
-    required property var bus
-    property bool committed: false
-
-    readonly property bool surfaceReady: true
-    readonly property bool mustMap: false
-    readonly property string surfaceNamespace: "muda-proto-snap-windows"
-    readonly property int reportedExclusiveZone: 0
-    readonly property bool backingWindowVisible: Boolean((pickerWinLoader.item as PanelWindow)?.visible || (previewWinLoader.item as PanelWindow)?.visible)
-    readonly property string screenName: root.screen ? root.screen.name : ""
-    readonly property bool isFocusedScreen: {
-        const fm = String(root.services?.wm?.focusedMonitor ?? "");
-        return fm === "" || fm === root.screenName;
-    }
-
-    property bool pickerOpen: false
-    property bool warmed: false
     property string draggedWindow: ""
     property point dragAt
     readonly property bool dragging: root.draggedWindow !== ""
-    readonly property bool shown: root.pickerOpen || root.dragging
     readonly property int opensAt: 1
     readonly property int staysWithin: 48
     property bool previewActive: false
@@ -46,7 +27,7 @@ Scope {
     property var assist: null // { x, y, w, h, windows } while the free part offers the other windows
 
     readonly property string activeWindowTitle: {
-        if (!root.pickerOpen)
+        if (!root.open)
             return "";
         const list = root.services?.wm?.toplevels ?? [];
         for (let i = 0; i < list.length; i++) {
@@ -55,18 +36,6 @@ Scope {
                 return String(root.services.apps?.formatTitle?.(w.appId, w.title) || w.title || w.appId || "");
         }
         return "";
-    }
-
-    function syncTheme(): void {
-        Looks.sync(root.tokens, root.services, root.bus);
-    }
-
-    function closePicker(): void {
-        root.pickerOpen = false;
-        if (root.bus && root.bus.isOpen("snap", root.screenName))
-            root.bus.close("snap", root.screenName);
-        else if (root.bus && root.bus.isOpen("snap", ""))
-            root.bus.close("snap", "");
     }
 
     function dragOver(at: var): void {
@@ -95,7 +64,7 @@ Scope {
             root.services.wm.snapWindow("", zone);
         else if (root.bus)
             root.bus.emit("snap.apply", root.screenName, { zone: zone });
-        root.closePicker();
+        root.dismiss();
     }
 
     function previewBoxForZone(zone: string, w: real, h: real): var {
@@ -171,39 +140,34 @@ Scope {
         return null;
     }
 
-    Component.onCompleted: {
-        root.syncTheme();
-        if (root.bus && root.bus.isOpen("snap", root.screenName))
-            root.pickerOpen = true;
-    }
-    onTokensChanged: root.syncTheme()
+    slot: "snap"
+    view: PanelView {
+        id: view
 
+        firstFocus: choice
+        motion: way
+
+        AtOnce {
+            id: way
+        }
+
+        Choice {
+            id: choice
+
+            focus: true
+        }
+    }
+    onOpenChanged: {
+        const options = root.services?.multitasking;
+        if (root.open && options && !(options.get("snap") && options.get("snapLayouts")))
+            root.dismiss();
+    }
     onCommittedChanged: {
         if (!root.committed) {
-            root.pickerOpen = false;
             root.previewActive = false;
             root.assist = null;
             root.rest = null;
             root.draggedWindow = "";
-        }
-    }
-
-    PanelLife {
-        bus: root.bus
-        slot: "snap"
-        screenName: root.screen ? root.screen.name : ""
-        committed: root.committed
-        built: root.warmed
-        showing: root.pickerOpen
-        onBuild: root.warmed = true
-        onRelease: root.warmed = false
-    }
-
-    Connections {
-        target: root.services?.profile ?? null
-
-        function onModeChanged(): void {
-            root.syncTheme();
         }
     }
 
@@ -212,33 +176,15 @@ Scope {
 
         function onLockedChanged(): void {
             if (root.services?.session?.locked) {
-                root.pickerOpen = false;
                 root.previewActive = false;
                 root.assist = null;
                 root.rest = null;
-                root.closePicker();
             }
         }
     }
 
     Connections {
         target: root.bus
-
-        function onSlotOpenChanged(slot: string, screenName: string, isOpen: bool): void {
-            if (slot !== "snap")
-                return;
-            if (screenName !== "" && screenName !== root.screenName)
-                return;
-            if (screenName === "" && !root.isFocusedScreen)
-                return;
-            // Settings > Multitasking
-            const options = root.services?.multitasking;
-            if (isOpen && options && !(options.get("snap") && options.get("snapLayouts"))) {
-                root.closePicker();
-                return;
-            }
-            root.pickerOpen = isOpen;
-        }
 
         function onEvent(topic: string, screenName: string, payload: var): void {
             if (topic.startsWith("window.menu ")) {
@@ -365,20 +311,13 @@ Scope {
         }
     }
 
-    // Interactive Windows 11 Snap Layout Picker flyout (Super+Z / bus.toggle("snap")).
     Loader {
-        id: pickerWinLoader
-
-        asynchronous: !root.shown
-        active: root.committed && (root.warmed || root.shown)
+        active: root.committed && root.dragging
 
         // qmllint disable uncreatable-type
         sourceComponent: PanelWindow {
             // qmllint enable uncreatable-type
-            id: pickerWindow
-
             screen: root.screen
-            visible: root.committed && root.shown
             color: "transparent"
             exclusiveZone: 0
 
@@ -389,72 +328,70 @@ Scope {
                 right: true
             }
 
-            WlrLayershell.namespace: "muda-proto-snap-windows"
+            WlrLayershell.namespace: root.surfaceNamespace
             WlrLayershell.layer: WlrLayer.Overlay
             WlrLayershell.exclusionMode: ExclusionMode.Normal
-            WlrLayershell.keyboardFocus: pickerWindow.visible && !root.dragging ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+            WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
 
-            mask: root.dragging ? nowhere : null
+            mask: Region {}
 
-            Region {
-                id: nowhere
-            }
+            Choice {
+                id: dragChoice
 
-            Item {
-                id: overlayRoot
-
-                anchors.fill: parent
-                visible: root.shown
-
-                readonly property var hoverBox: pickerCard.hoveredZone !== ""
-                    ? root.previewBoxForZone(pickerCard.hoveredZone, overlayRoot.width, overlayRoot.height)
-                    : null
-
-                MouseArea {
-                    anchors.fill: parent
-                    onClicked: root.closePicker()
+                dragged: true
+                Component.onCompleted: {
+                    root.dragCard = dragChoice.card;
+                    dragChoice.follow();
                 }
-
-                SnapPreview {
-                    anchors.fill: parent
-                    active: overlayRoot.hoverBox !== null
-                    targetX: overlayRoot.hoverBox ? overlayRoot.hoverBox.x : 0
-                    targetY: overlayRoot.hoverBox ? overlayRoot.hoverBox.y : 0
-                    targetW: overlayRoot.hoverBox ? overlayRoot.hoverBox.w : 0
-                    targetH: overlayRoot.hoverBox ? overlayRoot.hoverBox.h : 0
-                }
+                Component.onDestruction: root.dragCard = null
 
                 Connections {
                     target: root
 
                     function onDragAtChanged(): void {
-                        if (root.dragging)
-                            pickerCard.dragTo(root.dragAt.x - pickerCard.x, root.dragAt.y - pickerCard.y);
+                        dragChoice.follow();
                     }
-
-                    function onDraggingChanged(): void {
-                        pickerCard.dragEnd();
-                    }
-                }
-
-                SnapLayoutPicker {
-                    id: pickerCard
-
-                    Component.onCompleted: root.dragCard = pickerCard
-
-                    anchors {
-                        top: parent.top
-                        topMargin: 20
-                        horizontalCenter: parent.horizontalCenter
-                    }
-                    services: root.services
-                    dragged: root.dragging
-                    portrait: overlayRoot.height > overlayRoot.width
-                    activeWindowTitle: root.activeWindowTitle
-                    onZoneSelected: zone => root.applyZone(zone)
-                    onCloseRequested: root.closePicker()
                 }
             }
+        }
+    }
+
+    component Choice: FocusScope {
+        id: choice
+
+        property bool dragged: false
+        readonly property alias card: pickerCard
+        readonly property var hoverBox: pickerCard.hoveredZone !== "" ? root.previewBoxForZone(pickerCard.hoveredZone, choice.width, choice.height) : null
+
+        function follow(): void {
+            pickerCard.dragTo(root.dragAt.x - pickerCard.x, root.dragAt.y - pickerCard.y);
+        }
+
+        anchors.fill: parent
+
+        SnapPreview {
+            anchors.fill: parent
+            active: choice.hoverBox !== null
+            targetX: choice.hoverBox?.x ?? 0
+            targetY: choice.hoverBox?.y ?? 0
+            targetW: choice.hoverBox?.w ?? 0
+            targetH: choice.hoverBox?.h ?? 0
+        }
+
+        SnapLayoutPicker {
+            id: pickerCard
+
+            anchors {
+                top: parent.top
+                topMargin: 20
+                horizontalCenter: parent.horizontalCenter
+            }
+            services: root.services
+            dragged: choice.dragged
+            portrait: choice.height > choice.width
+            activeWindowTitle: root.activeWindowTitle
+            onZoneSelected: zone => root.applyZone(zone)
+            onCloseRequested: root.dismiss()
         }
     }
 }

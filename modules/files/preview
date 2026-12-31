@@ -24,6 +24,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 MODULES = HERE.parent
 PROFILES = MODULES.parent / "prototype/profiles"
+LIBRARIES = MODULES.parent / "build/prefix/lib/qt6/qml"
 RUNTIME = Path(os.environ["XDG_RUNTIME_DIR"])
 HOME = Path.home()
 STATE = Path(os.environ.get("XDG_STATE_HOME") or HOME / ".local/state")
@@ -101,7 +102,7 @@ def sandbox(shared, card):
         command += ["--dev-bind-try", path, path]
     if os.path.exists("/usr/bin/gs"):  # KDE's EPS reader would run PostScript with it
         command += ["--ro-bind", "/dev/null", "/usr/bin/gs"]
-    for path in (HERE, MODULES / "twins/kit", PROFILES / "profiles", PROFILES / "styles/nothing/fonts"):
+    for path in (HERE, MODULES / "twins/kit", LIBRARIES, PROFILES / "profiles", PROFILES / "styles/nothing/fonts"):
         command += ["--ro-bind-try", str(path), str(path)]
     command += ["--ro-bind-try", str(RUNTIME / "pipewire-0"), "/run/muda/pipewire-0", "--ro-bind", str(wayland), "/run/muda/wayland-0",
                 "--ro-bind-try", str(USER / "profiles"), "/tmp/home/.config/muda/profiles",
@@ -114,7 +115,7 @@ def sandbox(shared, card):
     for number, place in enumerate(themes):
         command += ["--ro-bind-try", f"{place}/icons", f"/themes/{number}/icons"]
     env = {"XDG_DATA_DIRS": ":".join([*(f"/themes/{n}" for n in range(len(themes))), "/usr/local/share", "/usr/share"]), "PATH": "/usr/bin", "HOME": "/tmp/home", "XDG_RUNTIME_DIR": "/run/muda", "WAYLAND_DISPLAY": "wayland-0", "QT_QPA_PLATFORM": "wayland",
-           "QT_QUICK_CONTROLS_STYLE": "Basic", "MUDA_ICON_FONT": "/tmp/icons.ttf" if os.path.exists(icons) else ""}
+           "QT_QUICK_CONTROLS_STYLE": "Basic", "QML_IMPORT_PATH": str(LIBRARIES), "MUDA_ICON_FONT": "/tmp/icons.ttf" if os.path.exists(icons) else ""}
     env |= {k: v for k, v in os.environ.items() if k in ("LANG", "LANGUAGE", "LC_ALL", "LC_MESSAGES", "LC_TIME", "LC_NUMERIC", "TZ", "QS_ICON_THEME",
                                                          "LIBGL_ALWAYS_SOFTWARE", "QT_SCALE_FACTOR")}
     if not card:  # an empty window with the graphics card takes longer to start than a photo without it

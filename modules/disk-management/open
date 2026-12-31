@@ -9,4 +9,5 @@ if [[ ! ${MUDA_ICON_FONT:-} ]]; then
     export MUDA_ICON_FONT
 fi
 export QT_QUICK_CONTROLS_STYLE=Basic
+export QML_IMPORT_PATH=$here/../../build/prefix/lib/qt6/qml${QML_IMPORT_PATH:+:$QML_IMPORT_PATH}
 exec setsid -f qs -p "$here/disks.qml" >/dev/null 2>&1

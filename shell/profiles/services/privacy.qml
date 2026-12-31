@@ -10,6 +10,7 @@ import Quickshell.Io
 import Quickshell.Services.Pam
 import Quickshell.Services.Pipewire
 import Caelestia.I18n
+import qs.utils
 
 Scope {
     id: root
@@ -25,7 +26,7 @@ Scope {
     property string opened: "camera"
     // [{ kind, app, binary }] now, and { kind: { app: { binary, last } } } before
     property var using: []
-    property var history: ({})
+    readonly property alias history: kept.stored
 
     // null: not read. [{ id, label, user, where, changed }]
     property var secrets: null
@@ -101,17 +102,15 @@ Scope {
             root.using = said.now;
             if (said.now.length === 0)
                 return;
-            const all = Object.assign({}, root.history);
+            const all = {};
             for (const u of said.now)
-                all[u.kind] = Object.assign({}, all[u.kind], { [u.app]: { binary: u.binary, last: Date.now() } });
-            root.history = all;
-            log.setText(JSON.stringify(all));
+                all[u.kind] = Object.assign({}, all[u.kind] ?? root.history[u.kind], { [u.app]: { binary: u.binary, last: Date.now() } });
+            kept.change(all);
         }, null);
     }
 
     function clearHistory(): void {
-        root.history = {};
-        log.setText("{}");
+        kept.put({});
     }
 
     readonly property int recordings: Pipewire.nodes.values.filter(n => n.isStream && n.type !== PwNodeType.AudioOutStream).length
@@ -233,16 +232,9 @@ Scope {
         script: "privacy.py"
     }
 
-    FileView {
-        id: log
+    Kept {
+        id: kept
 
-        path: `${Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state"}/muda/recordings.json`
-        atomicWrites: true
-        printErrors: false
-        onLoaded: {
-            try {
-                root.history = JSON.parse(text());
-            } catch (e) {}
-        }
+        name: "recordings"
     }
 }

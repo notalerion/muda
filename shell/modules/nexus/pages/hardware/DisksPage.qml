@@ -29,8 +29,14 @@ PageBase {
 
     title: Tr.tr("Disks")
     isSubPage: true
-    Component.onCompleted: root.service?.hold(true)
-    Component.onDestruction: root.service?.hold(false)
+    Component.onCompleted: {
+        root.service?.hold(true);
+        SettingsData.holdDisks(true);
+    }
+    Component.onDestruction: {
+        root.service?.hold(false);
+        SettingsData.holdDisks(false);
+    }
 
     ColumnLayout {
         anchors.horizontalCenter: parent.horizontalCenter
@@ -40,6 +46,20 @@ PageBase {
 
         NoteText {
             text: !root.service?.ready ? Tr.tr("One moment...") : root.service.missing ? Tr.tr("Disks need the package udisks2 and the module disk-management; one of them is not there or does not run.") : ""
+        }
+
+        Repeater {
+            model: root.service?.missing ? SettingsData.disks : []
+
+            InfoRow {
+                required property var modelData
+                required property int index
+
+                first: index === 0
+                last: index === SettingsData.disks.length - 1
+                label: modelData.mount
+                value: modelData.text
+            }
         }
 
         Repeater {
@@ -73,28 +93,18 @@ PageBase {
                         Repeater {
                             model: disk.modelData.parts
 
-                            StyledRect {
+                            LevelBar {
                                 id: piece
 
                                 required property var modelData
-                                readonly property real used: piece.modelData.avail >= 0 ? 1 - piece.modelData.avail / piece.modelData.size : 0
 
                                 Layout.fillWidth: true
                                 Layout.fillHeight: true
                                 // A small one is still seen
                                 Layout.preferredWidth: Math.max(0.02, piece.modelData.size / disk.modelData.size) * 1000
                                 Layout.minimumWidth: Tokens.padding.small
-                                radius: Tokens.rounding.extraSmall
-                                color: piece.modelData.free ? Colours.layer(Colours.palette.surfaceContainerHighest, 2) : Colours.palette.secondaryContainer
-
-                                StyledRect {
-                                    anchors.left: parent.left
-                                    anchors.top: parent.top
-                                    anchors.bottom: parent.bottom
-                                    width: parent.width * piece.used
-                                    radius: parent.radius
-                                    color: Colours.palette.primary
-                                }
+                                empty: piece.modelData.free
+                                level: piece.modelData.avail >= 0 ? 1 - piece.modelData.avail / piece.modelData.size : 0
                             }
                         }
                     }
@@ -117,7 +127,7 @@ PageBase {
                         disabled: part.modelData.free
                         onClicked: {
                             root.nState.selectedVolume = part.modelData.device;
-                            root.nState.openSubPage(7);
+                            root.nState.openSubPage("hardware/VolumePage.qml");
                         }
                     }
                 }

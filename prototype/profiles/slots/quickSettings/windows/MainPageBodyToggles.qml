@@ -6,69 +6,70 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import Quickshell
+import qs.pieces
 import "../../../styles/windows"
 
 Item {
     id: root
 
     required property var services
-    required property var bus
-    property string screenName: ""
 
     // The tiles of Windows that have something behind them here, in its order. Without: Live captions,
     // Cast
     readonly property var defaultToggles: ["network", "bluetooth", "airplane", "accessibility", "energySaver", "nightLight", "project", "hotspot", "near", "security"]
     property var toggles: root.defaultToggles
     // As Windows does: no tile for what this computer does not have
-    readonly property var shownToggles: (root.toggles ?? []).filter(name => {
-        switch (name) {
-        case "network":
-            return wifi.available;
-        case "bluetooth":
-            return bluetooth.available;
-        case "airplane":
-            return wifi.available || bluetooth.available;
-        case "accessibility":
-            return root.services?.system?.magnifier !== undefined;
-        case "energySaver":
-            return energySaver.available;
-        case "nightLight":
-            return nightLight.available;
-        case "hotspot":
-            return hotspot.available;
-        case "near":
-            return near.available;
-        case "security":
-            return Boolean(root.services?.security?.mode);
-        case "project":
-            return (root.services?.system?.displays?.length ?? 0) > 1;
-        default:
-            return true;
-        }
-    })
+    readonly property var shownToggles: root.toggles.filter(id => root.faces[id] && switches.all[id].there)
 
-    readonly property NetworkToggle wifi: NetworkToggle {
-        services: root.services
-        // Off or in airplane mode it stays, it only goes without an adapter
-        available: !["adapter", "service"].includes(root.services?.network?.wifiProblem ?? "")
+    readonly property var faces: ({
+            // Off, Windows shows the same picture, only not lit
+            network: { name: root.networkName, icon: WIcons.wifiIcon === "wifi-off" ? "wifi-1" : WIcons.wifiIcon, page: wifiPage },
+            bluetooth: { name: root.bluetoothName, icon: WIcons.bluetoothIcon, page: bluetoothPage },
+            airplane: { name: root.tr("Airplane mode"), icon: "airplane" },
+            accessibility: { name: root.tr("Accessibility"), icon: "accessibility", page: accessibilityPage },
+            energySaver: { name: root.tr("Energy saver"), icon: "battery-saver" },
+            nightLight: { name: root.tr("Night light"), icon: "weather-moon" },
+            project: { name: root.tr("Project"), icon: "project", page: projectPage },
+            hotspot: { name: root.tr("Mobile hotspot"), icon: "hotspot", settings: "hotspot" },
+            near: { name: root.until(root.tr("All until %1"), root.services?.near?.allUntil) || root.tr("Nearby sharing"), icon: "share" },
+            security: { name: root.services?.security?.current?.title ?? root.tr("Security"), icon: "shield", page: securityPage },
+            powerProfile: { name: root.profileName, icon: WIcons.powerProfileIcon },
+            darkMode: { name: root.tr("Dark Mode"), icon: "dark-theme" },
+            notifications: { name: root.tr("Do not disturb"), icon: WIcons.notificationsIcon },
+            mic: { name: root.tr("Mute mic"), icon: WIcons.micIcon, on: Boolean(root.services?.audio?.micMuted), page: inputPage },
+            gameMode: { name: root.tr("Game mode"), icon: "games" },
+            idleInhibitor: { name: root.awakeName, icon: "drink-coffee", page: awakePage },
+            screenSnip: { name: root.tr("Screen snip"), icon: "cut" },
+            colorPicker: { name: root.tr("Color picker"), icon: "eyedropper" },
+            audio: { name: root.tr("Audio output"), icon: WIcons.volumeIcon, page: outputPageComp }
+        })
+
+    // Named after the network, "Available" while there is only a choice, as Windows does
+    readonly property string networkName: {
+        const net = root.services?.network;
+        return net?.wifiEnabled ? String(net.connectingSsid || net.ssid || root.tr("Available")) : root.tr("Wi-Fi");
     }
-    readonly property BluetoothToggle bluetooth: BluetoothToggle {
-        services: root.services
+    // Off: its name. On: the device, or how many
+    readonly property string bluetoothName: {
+        const bt = root.services?.bluetooth;
+        if (!bt?.enabled)
+            return root.tr("Bluetooth");
+        if (bt.connectedCount === 0)
+            return root.tr("Not connected");
+        const first = bt.devices.find(d => d.connected);
+        return bt.connectedCount === 1 && first?.name ? String(first.name) : `${bt.connectedCount} ${root.tr("connected")}`;
     }
-    readonly property EnergySaverToggle energySaver: EnergySaverToggle {
-        services: root.services
+    readonly property string profileName: {
+        const names = { "power-saver": root.tr("Power Saver"), performance: root.tr("Performance") };
+        return names[root.services?.power?.profile] ?? root.tr("Balanced");
     }
-    readonly property HotspotToggle hotspot: HotspotToggle {
-        services: root.services
-        bus: root.bus
-        screenName: root.screenName
+    readonly property string awakeName: {
+        const power = root.services?.power;
+        const until = root.until(root.tr("Awake until %1"), root.services?.system?.idleInhibit ? power.awakeUntil : 0);
+        return until ? `${until} (${power.awakeLeft})` : root.tr("Keep awake");
     }
-    readonly property NearToggle near: NearToggle {
-        services: root.services
-    }
-    readonly property NightLightToggle nightLight: NightLightToggle {
-        services: root.services
-    }
+
+    readonly property alias outputPage: outputPageComp
 
     property int columns: 3
     property int rows: 2
@@ -84,9 +85,32 @@ Item {
     property real bottomPadding: 14
 
     signal openMenuRequested(pageComp: Component)
+    signal settingsRequested(page: string)
+    signal leaving()
 
     function tr(text: string): string {
         return root.services?.i18n ? root.services.i18n.tr(text) : text;
+    }
+
+    function until(words: string, time: var): string {
+        return time > 0 ? words.arg(new Date(time).toLocaleTimeString(Qt.locale(), Locale.ShortFormat)) : "";
+    }
+
+    function press(id: string): void {
+        if (switches.press(id))
+            return;
+        const face = root.faces[id];
+        if (face.page)
+            root.openMenuRequested(face.page);
+        else
+            root.settingsRequested(face.settings);
+    }
+
+    QuickSwitches {
+        id: switches
+
+        services: root.services
+        onLeaving: root.leaving()
     }
 
     implicitHeight: root.gridHeight + root.topPadding + root.bottomPadding
@@ -106,51 +130,6 @@ Item {
     function increasePage(): void {
         if (root.currentPage < root.pages - 1)
             root.currentPage += 1;
-    }
-
-    function toggleComponentFor(name: string): Component {
-        switch (name) {
-        case "network":
-            return networkToggleComp;
-        case "bluetooth":
-            return bluetoothToggleComp;
-        case "airplane":
-            return airplaneToggleComp;
-        case "accessibility":
-            return accessibilityToggleComp;
-        case "energySaver":
-            return energySaverToggleComp;
-        case "nightLight":
-            return nightLightToggleComp;
-        case "project":
-            return projectToggleComp;
-        case "hotspot":
-            return hotspotToggleComp;
-        case "near":
-            return nearToggleComp;
-        case "security":
-            return securityToggleComp;
-        case "powerProfile":
-            return powerProfileToggleComp;
-        case "darkMode":
-            return darkModeToggleComp;
-        case "notifications":
-            return notificationsToggleComp;
-        case "mic":
-            return micToggleComp;
-        case "gameMode":
-            return gameModeToggleComp;
-        case "idleInhibitor":
-            return idleInhibitorToggleComp;
-        case "screenSnip":
-            return screenSnipToggleComp;
-        case "colorPicker":
-            return colorPickerToggleComp;
-        case "audio":
-            return audioToggleComp;
-        default:
-            return null;
-        }
     }
 
     SwipeView {
@@ -188,13 +167,21 @@ Item {
                         values: root.togglesInPage(grid.index)
                     }
 
-                    delegate: Loader {
-                        id: toggleLoader
+                    delegate: ActionCenterToggleButton {
+                        id: tile
 
                         required property string modelData
+                        readonly property var face: root.faces[tile.modelData]
+                        readonly property var way: switches.all[tile.modelData]
 
                         Layout.alignment: Qt.AlignLeft | Qt.AlignTop
-                        sourceComponent: root.toggleComponentFor(toggleLoader.modelData)
+                        name: tile.face.name
+                        icon: tile.face.icon
+                        toggled: tile.face.on ?? tile.way.on
+                        hasMenu: Boolean(tile.face.page)
+                        menuOnly: tile.hasMenu && !tile.way.press
+                        onPressed: root.press(tile.modelData)
+                        onMenuRequested: root.openMenuRequested(tile.face.page)
                     }
                 }
 
@@ -235,319 +222,52 @@ Item {
     }
 
     Component {
-        id: wifiControlComp
+        id: wifiPage
 
-        WifiControl {
-            services: root.services
-            bus: root.bus
-            screenName: root.screenName
-        }
+        WifiControl {}
     }
 
     Component {
-        id: bluetoothControlComp
+        id: bluetoothPage
 
-        BluetoothControl {
-            services: root.services
-            bus: root.bus
-            screenName: root.screenName
-        }
+        BluetoothControl {}
     }
 
     Component {
-        id: keepAwakeComp
+        id: accessibilityPage
 
-        KeepAwakeControl {
-            services: root.services
-            bus: root.bus
-            screenName: root.screenName
-        }
+        AccessibilityControl {}
     }
 
     Component {
-        id: inputVolumeComp
+        id: projectPage
+
+        ProjectControl {}
+    }
+
+    Component {
+        id: securityPage
+
+        SecurityControl {}
+    }
+
+    Component {
+        id: awakePage
+
+        KeepAwakeControl {}
+    }
+
+    Component {
+        id: outputPageComp
+
+        VolumeControl {}
+    }
+
+    Component {
+        id: inputPage
 
         VolumeControl {
-            services: root.services
-            bus: root.bus
-            screenName: root.screenName
             output: false
-        }
-    }
-
-    Component {
-        id: outputVolumeComp
-
-        VolumeControl {
-            services: root.services
-            bus: root.bus
-            screenName: root.screenName
-            output: true
-        }
-    }
-
-    Component {
-        id: networkToggleComp
-
-        ActionCenterToggleButton {
-            toggleModel: root.wifi
-            name: toggleModel.statusText || toggleModel.name
-            // Off, Windows shows the same picture, only not lit
-            icon: WIcons.wifiIcon === "wifi-off" ? "wifi-1" : WIcons.wifiIcon
-            menu: wifiControlComp
-            onOpenMenuRequested: pageComp => root.openMenuRequested(pageComp)
-        }
-    }
-
-    Component {
-        id: bluetoothToggleComp
-
-        ActionCenterToggleButton {
-            toggleModel: root.bluetooth
-            name: toggleModel.statusText || toggleModel.name
-            icon: WIcons.bluetoothIcon
-            menu: bluetoothControlComp
-            onOpenMenuRequested: pageComp => root.openMenuRequested(pageComp)
-        }
-    }
-
-    Component {
-        id: airplaneToggleComp
-
-        ActionCenterToggleButton {
-            toggleModel: AirplaneToggle {
-                services: root.services
-            }
-            icon: "airplane"
-        }
-    }
-
-    Component {
-        id: accessibilityControlComp
-
-        AccessibilityControl {
-            services: root.services
-            bus: root.bus
-            screenName: root.screenName
-        }
-    }
-
-    Component {
-        id: securityControlComp
-
-        SecurityControl {
-            services: root.services
-            bus: root.bus
-            screenName: root.screenName
-        }
-    }
-
-    Component {
-        id: securityToggleComp
-
-        ActionCenterToggleButton {
-            toggleModel: QuickToggleModel {
-                name: root.services?.security?.current?.title ?? root.tr("Security")
-                toggled: !["none", "open"].includes(root.services?.security?.level ?? "none")
-                hasMenu: true
-                mainAction: null
-            }
-            icon: "shield"
-            menuOnly: true
-            menu: securityControlComp
-            onOpenMenuRequested: pageComp => root.openMenuRequested(pageComp)
-        }
-    }
-
-    Component {
-        id: projectControlComp
-
-        ProjectControl {
-            services: root.services
-            bus: root.bus
-            screenName: root.screenName
-        }
-    }
-
-    Component {
-        id: accessibilityToggleComp
-
-        ActionCenterToggleButton {
-            toggleModel: QuickToggleModel {
-                name: root.tr("Accessibility")
-                toggled: Boolean(root.services?.system?.magnifier || root.services?.system?.colorFilter)
-                hasMenu: true
-                mainAction: null
-            }
-            icon: "accessibility"
-            menuOnly: true
-            menu: accessibilityControlComp
-            onOpenMenuRequested: pageComp => root.openMenuRequested(pageComp)
-        }
-    }
-
-    Component {
-        id: energySaverToggleComp
-
-        ActionCenterToggleButton {
-            toggleModel: root.energySaver
-            icon: toggleModel.icon
-        }
-    }
-
-    Component {
-        id: nightLightToggleComp
-
-        ActionCenterToggleButton {
-            toggleModel: root.nightLight
-            icon: toggleModel.icon
-        }
-    }
-
-    Component {
-        id: projectToggleComp
-
-        ActionCenterToggleButton {
-            toggleModel: QuickToggleModel {
-                name: root.tr("Project")
-                toggled: (root.services?.system?.displayMode ?? "extend") !== "extend"
-                hasMenu: true
-                mainAction: null
-            }
-            icon: "project"
-            menuOnly: true
-            menu: projectControlComp
-            onOpenMenuRequested: pageComp => root.openMenuRequested(pageComp)
-        }
-    }
-
-    Component {
-        id: hotspotToggleComp
-
-        ActionCenterToggleButton {
-            toggleModel: root.hotspot
-            icon: toggleModel.icon
-        }
-    }
-
-    Component {
-        id: nearToggleComp
-
-        ActionCenterToggleButton {
-            toggleModel: root.near
-            name: toggleModel.statusText || toggleModel.name
-            icon: toggleModel.icon
-        }
-    }
-
-    Component {
-        id: powerProfileToggleComp
-
-        ActionCenterToggleButton {
-            toggleModel: PowerProfilesToggle {
-                services: root.services
-            }
-            name: toggleModel.statusText || toggleModel.name
-            icon: toggleModel.icon
-        }
-    }
-
-    Component {
-        id: darkModeToggleComp
-
-        ActionCenterToggleButton {
-            toggleModel: DarkModeToggle {
-                services: root.services
-            }
-            icon: "dark-theme"
-        }
-    }
-
-    Component {
-        id: notificationsToggleComp
-
-        ActionCenterToggleButton {
-            toggleModel: NotificationToggle {
-                services: root.services
-            }
-            icon: WIcons.notificationsIcon
-        }
-    }
-
-    Component {
-        id: micToggleComp
-
-        ActionCenterToggleButton {
-            toggleModel: MicToggle {
-                services: root.services
-            }
-            icon: WIcons.micIcon
-            menu: inputVolumeComp
-            onOpenMenuRequested: pageComp => root.openMenuRequested(pageComp)
-        }
-    }
-
-    Component {
-        id: gameModeToggleComp
-
-        ActionCenterToggleButton {
-            toggleModel: GameModeToggle {
-                services: root.services
-            }
-            icon: "games"
-        }
-    }
-
-    Component {
-        id: idleInhibitorToggleComp
-
-        ActionCenterToggleButton {
-            toggleModel: IdleInhibitorToggle {
-                services: root.services
-            }
-            name: toggleModel.statusText || toggleModel.name
-            icon: "drink-coffee"
-            menu: typeof root.services?.power?.keepAwake === "function" ? keepAwakeComp : null
-            onOpenMenuRequested: pageComp => root.openMenuRequested(pageComp)
-        }
-    }
-
-    Component {
-        id: screenSnipToggleComp
-
-        ActionCenterToggleButton {
-            toggleModel: ScreenSnipToggle {
-                services: root.services
-                bus: root.bus
-                screenName: root.screenName
-            }
-            icon: "cut"
-        }
-    }
-
-    Component {
-        id: colorPickerToggleComp
-
-        ActionCenterToggleButton {
-            toggleModel: ColorPickerToggle {
-                services: root.services
-                bus: root.bus
-                screenName: root.screenName
-            }
-            icon: "eyedropper"
-        }
-    }
-
-    Component {
-        id: audioToggleComp
-
-        ActionCenterToggleButton {
-            toggleModel: AudioToggle {
-                services: root.services
-            }
-            icon: WIcons.volumeIcon
-            menu: outputVolumeComp
-            onOpenMenuRequested: pageComp => root.openMenuRequested(pageComp)
         }
     }
 }

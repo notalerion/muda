@@ -133,7 +133,7 @@ Singleton {
     readonly property bool awakeLid: stored.lid === true
     readonly property int awakeFloor: Math.max(10, Math.min(50, Math.round(Number(stored.floor)) || 15))
     readonly property var awakePrograms: Array.isArray(stored.programs) ? programNames(stored.programs.join(",")) : []
-    property var stored: ({})
+    readonly property alias stored: awakeFile.stored
 
     readonly property bool tooLow: onBattery && percent <= awakeFloor
 
@@ -145,29 +145,16 @@ Singleton {
 
     // screen, lid, floor or programs
     function setAwake(key: string, value: var): void {
-        stored = Object.assign({
-            version: 1
-        }, stored, {
+        awakeFile.change({
             [key]: key === "programs" ? [...programNames(String(value))] : value
         });
-        awakeFile.setText(JSON.stringify(stored, null, 2));
     }
 
-    FileView {
+    Kept {
         id: awakeFile
 
-        path: `${Paths.state}/keep-awake.json`
-        atomicWrites: true
-        printErrors: false
-        onLoaded: {
-            try {
-                const read = JSON.parse(text());
-                if (read && typeof read === "object")
-                    root.stored = read;
-            } catch (e) {
-                console.warn(`keep-awake.json: ${e}`);
-            }
-        }
+        name: "keep-awake"
+        folder: Paths.state
     }
 
     // Minutes; 0: until switched off, -1: off

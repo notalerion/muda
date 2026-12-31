@@ -72,12 +72,9 @@ function M.apply(text)
 end
 
 function M.load()
-    local state = os.getenv("XDG_STATE_HOME") or ((os.getenv("HOME") or "") .. "/.local/state")
-    local f = io.open(state .. "/muda/input.json", "r")
-    if not f then return end
-    local text = f:read("a")
-    f:close()
-    M.apply(text)
+    local files = require("utils.files")
+    local text = files.text(files.lasting("input.json"))
+    if text then M.apply(text) end
 end
 
 return M

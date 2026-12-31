@@ -4,30 +4,21 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
-import Quickshell.Wayland
+import qs.pieces
 import "../../../styles/nothing"
 import "../../../styles/nothing/glyph"
 
-// qmllint disable uncreatable-type
-PanelWindow {
-    // qmllint enable uncreatable-type
+PanelView {
     id: root
 
-    required property var tokens
+    required property ShellScreen screen
     required property var services
-    required property var bus
-    property bool committed: false
     property bool open: false
 
     property int shift: 0
     property int minutes: 25
 
-    readonly property bool surfaceReady: true
-    readonly property bool mustMap: false
-    readonly property string surfaceNamespace: WlrLayershell.namespace
-    readonly property int reportedExclusiveZone: 0
-    readonly property string screenNameKey: root.screen?.name ?? ""
-    readonly property real t: motion.progress
+    readonly property real t: way.progress
     readonly property var service: root.services.notifications ?? null
     readonly property var notes: root.visible ? Array.from(root.service?.list ?? []) : []
     readonly property bool focusing: (root.service?.focusUntil ?? 0) > 0
@@ -44,7 +35,7 @@ PanelWindow {
     }
 
     function close(): void {
-        root.bus.close("notifications", root.screenNameKey);
+        root.closeRequested();
     }
 
     function toggleFocus(): void {
@@ -59,42 +50,13 @@ PanelWindow {
         return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
     }
 
-    function move(): void {
-        Motion.services = root.services;
-        if (root.open && root.committed)
-            motion.open();
-        else
-            motion.close();
-    }
-
-    visible: root.committed && (root.open || motion.running)
-    onOpenChanged: {
-        if (root.open)
-            root.shift = 0;
-        root.move();
-    }
-    onCommittedChanged: root.move()
-    onVisibleChanged: {
-        body.contentY = 0;
-        if (root.visible)
-            stage.forceActiveFocus();
-    }
-    Component.onCompleted: root.move()
-
-    color: "transparent"
-    anchors { top: true; bottom: true; left: true; right: true }
-    WlrLayershell.namespace: "muda-proto-notifications-nothing"
-    WlrLayershell.layer: WlrLayer.Overlay
-    WlrLayershell.exclusionMode: ExclusionMode.Ignore
-    WlrLayershell.keyboardFocus: root.open && root.visible ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
-
-    Skin {
-        tokens: root.tokens
-        services: root.services
-    }
+    motion: way
+    firstFocus: stage
+    onOpening: root.shift = 0
+    onVisibleChanged: body.contentY = 0
 
     PanelMotion {
-        id: motion
+        id: way
 
         enterTime: Math.round(350 * Motion.factor)
     }
@@ -106,24 +68,10 @@ PanelWindow {
         precision: SystemClock.Seconds
     }
 
-    Connections {
-        target: root.services.session ?? null
-
-        function onLockedChanged(): void {
-            if (root.services.session.locked && root.open)
-                root.close();
-        }
-    }
-
     Rectangle {
         anchors.fill: parent
         color: Theme.bg
-        opacity: 0.35 * motion.fade
-
-        MouseArea {
-            anchors.fill: parent
-            onClicked: root.close()
-        }
+        opacity: 0.35 * way.fade
     }
 
     FocusScope {
@@ -131,7 +79,7 @@ PanelWindow {
 
         readonly property real s: Math.max(1, Theme.scaleOf(root.screen))
         readonly property bool low: stage.height < 840
-        readonly property Item seen: root.activeFocusItem ?? null
+        readonly property Item seen: stage.Window.activeFocusItem
 
         width: parent.width / stage.s
         height: parent.height / stage.s
@@ -178,7 +126,7 @@ PanelWindow {
             y: panel.onTop ? panel.off : (stage.height - height) / 2
             width: Math.min(440, stage.width - 28)
             height: Math.min(col.height + 52, stage.height - (panel.onTop ? 106 : 28))
-            opacity: motion.fade
+            opacity: way.fade
             radius: Theme.corner(36)
             color: Theme.surf("panels")
             border { width: 1; color: Theme.rim("panels") }

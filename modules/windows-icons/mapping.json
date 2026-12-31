@@ -481,20 +481,6 @@
         }
       ]
     },
-    "pdf": {
-      "category": "apps",
-      "xdgNames": [
-        "accessories-document-viewer",
-        "okular",
-        "org.kde.okular"
-      ],
-      "pe": [
-        {
-          "path": "Windows/SystemResources/imageres.dll.mun",
-          "groupId": 2
-        }
-      ]
-    },
     "archives": {
       "category": "apps",
       "xdgNames": [

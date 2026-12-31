@@ -5,7 +5,6 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
-import Quickshell.Io
 
 FloatingWindow {
     id: root
@@ -19,32 +18,24 @@ FloatingWindow {
     property var askClose: () => Qt.quit()
     property alias titleItems: titleItems.data
     property color titleColor: "transparent"
-    property bool dark: true
-    property string accent: ""
-    property string ramp: ""
-    property real clear: 0                  // of the window's own colour, when the style blurs behind windows
+    readonly property bool dark: look.dark
+    readonly property real clear: look.clear // of the window's own colour, when the style blurs behind windows
     default property alias body: body.data
     readonly property alias overlay: overlay
 
-    // Windows shows a lighter shade of the accent on dark and a darker one on light
-    readonly property color accentColor: {
-        if (root.accent === "" || Qt.colorEqual(root.accent, "#0078d4") || Qt.colorEqual(root.accent, "#4cc2ff"))
-            return root.dark ? "#4cc2ff" : "#0067c0";
-        const c = Qt.color(root.accent);
-        return Qt.hsla(c.hslHue, c.hslSaturation, root.dark ? Math.max(c.hslLightness, 0.65) : Math.min(c.hslLightness, 0.38), 1);
-    }
-    readonly property color accentInk: root.dark ? "#000000" : "#ffffff"
-    property color base: root.dark ? "#202020" : "#f3f3f3"
-    readonly property color content: Qt.alpha(root.dark ? "#272727" : "#f9f9f9", root.clear > 0 ? 0.35 : 1)
-    readonly property color line: root.dark ? "#1d1d1d" : "#e5e5e5"
-    readonly property color text: root.dark ? "#ffffff" : "#1a1a1a"
-    readonly property color dim: root.dark ? "#c5c5c5" : "#5f5f5f"
-    readonly property color off: root.dark ? "#787878" : "#a0a0a0"
-    readonly property color hover: root.dark ? "#0fffffff" : "#0a000000"
-    readonly property color pressed: root.dark ? "#0affffff" : "#06000000"
-    readonly property color menu: root.dark ? "#2c2c2c" : "#f9f9f9"
-    readonly property color stroke: root.dark ? "#454545" : "#d0d0d0"
-    readonly property color control: root.dark ? "#2d2d2d" : "#fdfdfd"
+    readonly property color accentColor: look.accentColor
+    readonly property color accentInk: look.accentInk
+    property color base: look.base
+    readonly property color content: Qt.alpha(look.content, root.clear > 0 ? 0.35 : 1)
+    readonly property color line: look.line
+    readonly property color text: look.text
+    readonly property color dim: look.dim
+    readonly property color off: look.off
+    readonly property color hover: look.hover
+    readonly property color pressed: look.pressed
+    readonly property color menu: look.menu
+    readonly property color stroke: look.stroke
+    readonly property color control: look.control
     readonly property string font: Glyphs.uiFont
     // Hyprland calls every window maximized; the size tells the truth
     readonly property bool filled: root.screen ? root.width >= root.screen.width - 24 : false
@@ -63,28 +54,14 @@ FloatingWindow {
     surfaceFormat.opaque: false // it may turn see-through while open
     onClosed: Qt.quit()
 
-    // hypr/hyprland/profiles.lua keeps the style in use here
-    FileView {
-        id: stateFile
+    Look {
+        id: look
 
-        function read(): void {
-            let look = {};
-            try {
-                look = JSON.parse(stateFile.text()).look ?? {};
-            } catch (e) {}
-            root.dark = look.mode !== "light";
-            root.accent = look.accent || "";
-            root.ramp = look.ramp || "";
-            root.clear = look.blur === true ? Math.max(0, Math.min(90, Number(look.clear) || 0)) / 100 : 0;
-        }
+        name: "windows"
+    }
 
-        path: Quickshell.env("MUDA_HYPR_PROFILE_STATE") || `${Quickshell.env("XDG_RUNTIME_DIR")}/hypr/${Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE")}/muda-profile.json`
-        blockLoading: true
-        watchChanges: true
-        printErrors: false
-        onFileChanged: reload()
-        onLoaded: read()
-        onLoadFailed: read()
+    Loader {
+        source: "Fingers.qml"
     }
 
     Item {

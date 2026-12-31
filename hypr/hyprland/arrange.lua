@@ -1,18 +1,15 @@
 -- SPDX-License-Identifier: GPL-3.0-or-later
 -- Right click on the taskbar: cascade the windows, or show them side by side or stacked, and undo it.
 -- The windows of the desktop shown on one screen; minimized, pinned and other desktops stay as they are.
+local windows = require("utils.windows")
 local snap = require("hyprland.snap")
 local M = {}
 
 local STEP = 32 -- how far each window of a cascade is from the one before
-local before = {} -- { address, floating, x, y, w, h } from before the last call
+local before = {} -- { address, floating, rect } from before the last call
 
 local function by_address(address)
-    for _, win in ipairs(hl.get_windows() or {}) do
-        if win.address == address then
-            return win
-        end
-    end
+    return hl.get_window("address:" .. address)
 end
 
 local function windows_on(mon)
@@ -28,11 +25,6 @@ local function windows_on(mon)
     return out
 end
 
-local function put(win, x, y, w, h)
-    hl.dispatch(hl.dsp.window.resize({ x = math.floor(w), y = math.floor(h), relative = false, window = win }))
-    hl.dispatch(hl.dsp.window.move({ x = math.floor(x), y = math.floor(y), relative = false, window = win }))
-end
-
 local function start(name)
     local mon = hl.get_monitor(name)
     local wins = mon and windows_on(mon) or {}
@@ -41,16 +33,15 @@ local function start(name)
     end
     before = {}
     for _, win in ipairs(wins) do
-        if (tonumber(win.fullscreen) or 0) ~= 0 then
+        if windows.fullscreen(win) ~= 0 then
             snap.restore(win)
         end
         local now = by_address(win.address) or win
         before[#before + 1] = {
-            address = now.address, floating = now.floating,
-            x = now.at.x, y = now.at.y, w = now.size.x, h = now.size.y,
+            address = now.address, floating = now.floating, rect = windows.rect_of(now),
         }
         if not now.floating then
-            hl.dispatch(hl.dsp.window.float({ action = "on", window = now }))
+            windows.float(now, true)
         end
     end
     return wins, mon
@@ -67,9 +58,9 @@ function M.cascade(name)
     local fit = math.max(1, math.floor(math.min(area.w - w, area.h - h) / STEP) + 1)
     for i = #wins, 1, -1 do
         local n = (#wins - i) % fit
-        put(wins[i], area.x + n * STEP, area.y + n * STEP, w, h)
+        windows.put(wins[i], windows.rect(area.x + n * STEP, area.y + n * STEP, w, h))
         hl.dispatch(hl.dsp.focus({ window = wins[i] }))
-        hl.dispatch(hl.dsp.window.alter_zorder({ mode = "top", window = wins[i] }))
+        windows.lay(wins[i], "top")
     end
 end
 
@@ -92,7 +83,7 @@ local function grid(name, across)
                 cols, rows, col, row = lines, count, line, n
             end
             local cw, ch = area.w / cols, area.h / rows
-            put(win, area.x + col * cw + 4, area.y + row * ch + 4 + bar, cw - 8, ch - 8 - bar)
+            windows.put(win, windows.rect(area.x + col * cw + 4, area.y + row * ch + 4 + bar, cw - 8, ch - 8 - bar))
         end
     end
 end
@@ -105,9 +96,9 @@ function M.undo()
     for _, old in ipairs(before) do
         local win = by_address(old.address)
         if win and old.floating then
-            put(win, old.x, old.y, old.w, old.h)
+            windows.put(win, old.rect)
         elseif win then
-            hl.dispatch(hl.dsp.window.float({ action = "off", window = win }))
+            windows.float(win, false)
         end
     end
     before = {}

@@ -250,8 +250,8 @@ def tell(tree, found, style, panels, changed):
 
 
 def wear(style, ask):
-    done = "idle" if style == "default" else "ready"
-    return inside(f"q profile switchTo {style}; until-ok 8 sh -c 'qs ipc --pid \"$(pgrep -xo qs)\" call profile status | grep -q {done}'; "
+    done = r'\"profile\":\"\".*\"state\":\"idle\"' if style == "default" else rf'\"profile\":\"{style}\".*\"state\":\"ready\"'
+    return inside(f"q profile switchTo {style}; until-ok 8 sh -c 'qs ipc --pid \"$(pgrep -xo qs)\" call profile status | grep -q \"{done}\"'; "
                   f"drawn 4; {ask}")[1]
 
 
@@ -318,7 +318,7 @@ def look(tree, looks, windows, changed, stop=lambda: False):
             if stop():
                 return False
             shot = f"{pic}{style}-{w.split('/')[1]}.png"
-            _, text = inside(f"{eyes}qs -p {tree}/{w} & w=$!; until-ok 8 sh -c \"hyprctl -j clients | grep -q '\\\"pid\\\": $w,'\"; drawn 3; "
+            _, text = inside(f"{eyes}QML_IMPORT_PATH={tree}/build/prefix/lib/qt6/qml qs -p {tree}/{w} & w=$!; until-ok 8 sh -c \"hyprctl -j clients | grep -q '\\\"pid\\\": $w,'\"; drawn 3; "
                              f"grim -s 0.5 -l 1 -o WAYLAND-1 {shot}; {ask.replace('--json', '--json $w')}kill $w", limit=30)
             found += trial(list(look_faults(seen_in(text)[0], tree, every, changed, style=style, panel=w)))
             found += faults(re.sub(r"\x1b\[[0-9;]*m", "", text).splitlines(), tree, every, style=style, panel=w)

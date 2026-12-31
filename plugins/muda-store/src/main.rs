@@ -414,6 +414,7 @@ fn main() {
     }
     std::thread::spawn(jobs::work);
     std::thread::spawn(app::tidy);
+    std::thread::spawn(aur::clear_leftovers);
     let own = ["LC_ALL", "LC_MESSAGES", "LANG"].iter().filter_map(|n| std::env::var(n).ok()).find(|v| !v.is_empty()).unwrap_or_default();
     for line in std::io::stdin().lock().lines().map_while(Result::ok) {
         let Ok(r) = serde_json::from_str::<Value>(&line) else { continue };

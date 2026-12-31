@@ -5,7 +5,7 @@
 -- person (Settings: up and down in STATE/muda/touch.json, sideways in input.json, see input_kept.lua).
 -- What holds in the end goes back to the shell, so that Settings shows it.
 -- New: hl.gesture tells a Lua function how far the fingers are; end4 and hyprland-plugins use none for a panel.
-local json = require("utils.json")
+local files = require("utils.files")
 local vars = require("variables")
 local M = {}
 
@@ -26,14 +26,6 @@ local PRESS = 100      -- the desktop is shown
 local FIRST, NEXT = 80, 150 -- one program further
 
 local root = debug.getinfo(1, "S").source:match("^@(.+)/hypr/hyprland/[^/]+$")
-
-local function read(path)
-    local file = io.open(path)
-    if not file then return {} end
-    local ok, data = pcall(json.decode, file:read("a"))
-    file:close()
-    return ok and type(data) == "table" and data or {}
-end
 
 local function shell(text) hl.dispatch(hl.dsp.event("muda-shell>>" .. text)) end
 
@@ -58,7 +50,7 @@ local own = {
 --- id: one of those above, or of modules/device-keys/actions.json
 function M.run(id)
     if own[id] then return own[id]() end
-    for _, action in ipairs(read((root or "") .. "/modules/device-keys/actions.json").actions or {}) do
+    for _, action in ipairs(files.read((root or "") .. "/modules/device-keys/actions.json").actions or {}) do
         if action.id == id then
             if action.event then return shell(action.event) end
             local keys = action.key or vars[action.variable]
@@ -169,10 +161,9 @@ end
 local set, style, sides = {}, {}, {}
 
 local function wanted()
-    local dir = os.getenv("XDG_STATE_HOME") or ((os.getenv("HOME") or "") .. "/.local/state")
     local out = {}
     for name in pairs(set) do out[name] = "none" end -- of the style before
-    for _, from in ipairs({ SHIPPED, style, read(dir .. "/muda/touch.json").swipes or {}, sides }) do
+    for _, from in ipairs({ SHIPPED, style, files.read(files.lasting("touch.json")).swipes or {}, sides }) do
         for name, id in pairs(from) do
             if tostring(name):match("^[3-5]%a+$") and type(id) == "string" then
                 out[name] = id == "nothing" and "none" or id

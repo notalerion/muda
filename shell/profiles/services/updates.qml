@@ -8,6 +8,7 @@ import Quickshell
 import Quickshell.Io
 import Caelestia.I18n
 import Caelestia.Services
+import qs.utils
 
 Scope {
     id: root
@@ -227,7 +228,7 @@ Scope {
         })[run.step] ?? Tr.tr("Starting")
 
     // What did not work in a run that went on: [text]
-    readonly property var leftovers: run.kind === "rest" ? (run.missing ?? []).length > 0 ? [Tr.tr("Not available any more: %1.").arg(run.missing.join(", "))] : [] : run.state !== "done" ? [] : [...(run.old ? [Tr.tr("Muda's part for the system stayed as it was: %1").arg(run.old)] : []), ...(run.steps ?? []).filter(s => s.state === "failed").map(s => `${({ muda: "Muda", system: "Muda", aur: Tr.tr("AUR"), flatpak: Tr.tr("Flatpak"), fit: "Muda", check: "Muda" })[s.name] ?? s.name}: ${root.explain(s.error, s.detail)}`)]
+    readonly property var leftovers: run.kind === "rest" ? (run.missing ?? []).length > 0 ? [Tr.tr("Not available any more: %1.").arg(run.missing.join(", "))] : [] : run.state !== "done" ? [] : [...(run.old ? [Tr.tr("Muda's part for the system stayed as it was: %1").arg(run.old)] : []), ...(run.steps ?? []).filter(s => s.state === "failed").map(s => root.run.kind === "muda" && s.name === "system" ? Tr.tr("The desktop is updated. Muda's part for the system stayed as it was: %1").arg(s.error === "parts" ? s.detail : root.explain(s.error, s.detail)) : `${({ muda: "Muda", system: "Muda", aur: Tr.tr("AUR"), flatpak: Tr.tr("Flatpak"), fit: "Muda", check: "Muda" })[s.name] ?? s.name}: ${root.explain(s.error, s.detail)}`)]
 
     // --- Restore points ---
     readonly property var points: ways.known ?? []
@@ -304,6 +305,7 @@ Scope {
                 contrib: Tr.tr("Needs the packages pacman-contrib and fakeroot."),
                 drivers: Tr.tr("The driver could not be installed. %1").arg(detail),
                 polkit: Tr.tr("Needs the package polkit."),
+                rootcopy: Tr.tr("The part for the administrator is not on this computer yet. Once, in a terminal: muda root-copy"),
                 interrupted: Tr.tr("It was cut off."),
                 nopoint: Tr.tr("This restore point is gone."),
                 home: Tr.tr("Here your own files are part of the system's restore points and would go back too. Undo the last update instead."),
@@ -673,9 +675,9 @@ Scope {
             root.broken = root.run.broken;
     }
 
-    readonly property string folder: `${String(Quickshell.env("MUDA_MODULES_ROOT") || "") || Quickshell.shellPath("../modules")}/updates`
+    readonly property string folder: `${Paths.modules}/updates`
     readonly property string program: `${root.folder}/updates.py`
-    readonly property string stateFolder: `${Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state"}/muda/updates`
+    readonly property string stateFolder: `${Paths.kept}/updates`
 
     HelperProcess {
         id: helper

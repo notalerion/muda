@@ -2,7 +2,6 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
-import Quickshell.Hyprland
 import Quickshell.Io
 import Caelestia.Config
 import Caelestia.Scheme
@@ -20,28 +19,25 @@ Scope {
     readonly property var activeSlotNames: manager.stableProfile !== "" ? manager.activeSlotNames : []
     readonly property alias wantsUptime: shellServices.wantsUptime
 
-    property var nextTheme: null
-    property bool caelestiaTakesOver: false
-
     // For the settings app: list() again whenever listRevision changes
-    readonly property alias listRevision: manager.listRevision
-    readonly property string choiceFile: `${manager.userRoot}/profile`
+    readonly property int listRevision: styleFiles.listRevision
+    readonly property string choiceFile: `${styleFiles.userRoot}/profile`
+    readonly property var styles: [manager.currentProfile, manager.currentSpec?.parentName].filter(Boolean)
     property var pendingChoice: null // null: nobody has chosen, a style that fails is not a choice
 
     function list(): var {
-        return manager.list();
+        return styleFiles.list().map(style => Object.assign(style, { current: style.name === manager.currentProfile }));
     }
 
     // What the user chooses is kept for the next login, once it works
     function choose(name: string): string {
-        const wanted = manager.isPlain(name) ? "" : name;
-        pendingChoice = wanted;
-        const result = manager.switchProfile(name);
-        if (JSON.parse(result).ok)
+        pendingChoice = manager.isPlain(name) ? "" : name;
+        const answer = manager.switchProfile(name);
+        if (answer.ok)
             saveChoice();
         else
             pendingChoice = null;
-        return result;
+        return JSON.stringify(answer);
     }
 
     function saveChoice(): void {
@@ -52,31 +48,15 @@ Scope {
             choiceStore.setText(`${pendingChoice}\n`);
     }
 
-    readonly property string lookOfLock: manager.active ? (manager.currentSpec?.slots?.lock?.impl ?? "") : "default"
-
-    onLookOfLockChanged: lookForSignIn.leave()
-
-    Process {
-        id: lookForSignIn
-
-        property string look: ""
-
-        function leave(): void {
-            if (running || look === root.lookOfLock || root.lookOfLock === "")
-                return;
-            look = root.lookOfLock;
-            running = true;
-        }
-
-        Component.onCompleted: leave()
-        command: ["sh", "-c", 'cd /run/muda-login 2>/dev/null || exit 0; at=$(id -u).$1; mkdir "$at" 2>/dev/null; touch -ch "$at" 2>/dev/null', "sh", look]
-        onExited: Qt.callLater(leave)
+    SignInLook {
+        services: shellServices
+        look: manager.active ? (manager.currentSpec?.slots?.lock?.impl ?? "") : "default"
     }
 
     FileView {
         id: modeStore
 
-        path: `${manager.userRoot}/mode`
+        path: `${styleFiles.userRoot}/mode`
         blockLoading: true
         printErrors: false
     }
@@ -110,56 +90,30 @@ Scope {
         return Object.assign({}, manager.currentSpec?.tokens, { mode: shellServices.profile.mode });
     }
 
-    function dressSettings(styles: var): void {
-        const roots = [manager.userRoot, manager.resolveProfilesRoot()];
-        const folders = [].concat(...styles.map(style => roots.map(top => ({ style, path: `${top}/styles/${style}/settings` }))));
-        const kit = folders.find(f => manager.readFileSync(`${f.path}/Kit.qml`).ok);
+    function dressSettings(): void {
+        const roots = [styleFiles.userRoot, styleFiles.shippedRoot];
+        const folders = [].concat(...root.styles.map(style => roots.map(top => ({ style, path: `${top}/styles/${style}/settings` }))));
+        const kit = folders.find(f => styleFiles.read(`${f.path}/Kit.qml`).ok);
         if (kit)
             SettingsKit.apply(kit.style, `file://${kit.path}`, root.kitTokens());
         else
             SettingsKit.reset();
     }
 
-    function themeScript(): string {
-        return String(Quickshell.env("MUDA_THEMES_SCRIPT") || "").trim() || [Quickshell.shellPath("../themes/apply.py"), Quickshell.shellPath("themes/apply.py")].find(p => manager.readFileSync(p).ok) || "";
+    ProfileFiles {
+        id: styleFiles
+
+        services: shellServices
+        hostedSlots: Object.keys(manager.engineHosts)
     }
 
-    function programsWearStyle(): bool {
-        const state = Quickshell.env("XDG_STATE_HOME") || `${Quickshell.env("HOME")}/.local/state`;
-        try {
-            const worn = JSON.parse(manager.readFileSync(`${state}/muda/theme-state.json`).text).active;
-            return typeof worn === "string" && !["", "default"].includes(worn);
-        } catch (e) {
-            return false;
-        }
-    }
+    ProgramTheme {
+        id: programs
 
-    function themePrograms(args: var, caelestiaTakesOver: bool): void {
-        root.nextTheme = { args, caelestiaTakesOver };
-        if (!themeProc.running)
-            root.startTheme();
-    }
-
-    function startTheme(): void {
-        const theme = root.nextTheme;
-        const script = root.themeScript();
-        root.nextTheme = null;
-        if (!theme || script === "")
-            return;
-        root.caelestiaTakesOver = theme.caelestiaTakesOver;
-        themeProc.command = ["python3", script, "apply", ...theme.args];
-        themeProc.running = true;
-    }
-
-    Process {
-        id: themeProc
-
-        onExited: code => {
-            if (code !== 0)
-                console.warn(`[profiles] themes/apply.py exited with code ${code}`);
-            else if (root.caelestiaTakesOver)
-                Colours.setScheme(Colours.scheme, Colours.flavour, true);
-            root.startTheme();
+        files: styleFiles
+        onDressed: {
+            if (!outside.running)
+                shellServices.access.programsDressed();
         }
     }
 
@@ -167,7 +121,7 @@ Scope {
         id: shellServices
 
         active: manager.active
-        hasPolkitSlot: manager.active && manager.activeSlotNames.includes("polkit")
+        hasPolkitSlot: manager.providesSlot("polkit")
         lockHost: lockHostLoader.item
         modules: moduleManager
         tokens: manager.currentSpec?.tokens ?? ({})
@@ -177,6 +131,12 @@ Scope {
         target: shellServices.accent
         property: "shipped"
         value: manager.currentSpec?.shippedAccent ?? ""
+    }
+
+    Binding {
+        target: Colours
+        property: "grey"
+        value: manager.currentSpec?.tokens?.greyShell === true
     }
 
     Binding {
@@ -212,12 +172,12 @@ Scope {
         const look = `{ mode = ${Hypr.luaString(mode)}, accent = ${Hypr.luaString(accent.value)}, accent_frame = ${accent.onFrames}, tint = ${accent.tint}, ramp = ${Hypr.luaString(accent.ramp)}${root.luaGlass(accent.glass)} }`;
         Hypr.extras.message(`eval require("hyprland.profiles").apply(${Hypr.luaString(name)}, ${fallback ? Hypr.luaString(fallback) : "nil"}, ${look})`);
         const option = (key, value, wanted) => wanted ? [key, value] : [];
-        root.themePrograms([name, "--mode", mode,
+        programs.wear([name, "--mode", mode,
             ...option("--fallback", fallback, fallback),
             ...option("--accent", accent.value, accent.changed && accent.value),
             ...option("--pointer", [name, ...root.stylePointers()].join(","), root.stylePointers().length > 0),
             ...option("--tint", String(accent.tint), accent.programs && accent.tint > 0),
-            ...option("--hue", accent.value, accent.programs && accent.tint > 0)], false);
+            ...option("--hue", accent.value, accent.programs && accent.tint > 0)]);
     }
 
     function stylePointers(): list<string> {
@@ -266,8 +226,8 @@ Scope {
         onTriggered: {
             if (manager.active)
                 root.applyOutside();
-            else if (!root.nextTheme)
-                root.themePrograms(["default"], false);
+            else if (!programs.next)
+                programs.wear(["default"]);
         }
     }
 
@@ -288,56 +248,10 @@ Scope {
         }
     }
 
-    // Bridge Hyprland custom socket2 events (snap previews, shell slot toggles/events)
-    // into SlotBus while a profile is active.
-    Connections {
-        target: Hyprland
+    HyprEvents {
         enabled: manager.active
-
-        function onRawEvent(event: HyprlandEvent): void {
-            if (event.name !== "custom")
-                return;
-            const data = String(event.data ?? "");
-            if (data === "muda-snap>>preview>>clear") {
-                shellBus.emit("snap.preview", "", { clear: true });
-            } else if (data.startsWith("muda-snap>>preview>>")) {
-                const parts = data.slice("muda-snap>>preview>>".length).split(",");
-                if (parts.length >= 6) {
-                    const x = Number(parts[2]);
-                    const y = Number(parts[3]);
-                    const w = Number(parts[4]);
-                    const h = Number(parts[5]);
-                    if (isFinite(x) && isFinite(y) && isFinite(w) && isFinite(h)) {
-                        shellBus.emit("snap.preview", parts[0], {
-                            zone: parts[1],
-                            x: x,
-                            y: y,
-                            w: w,
-                            h: h
-                        });
-                    }
-                }
-            } else if (data.startsWith("muda-snap>>assist>>")) {
-                const [screen, x, y, w, h, ...windows] = data.slice("muda-snap>>assist>>".length).split(",");
-                shellBus.emit("snap.assist", windows.length ? screen : "", { x: Number(x), y: Number(y), w: Number(w), h: Number(h), windows: windows });
-            } else if (data.startsWith("muda-snap>>layouts>>")) {
-                const [screen, x, y, address] = data.slice("muda-snap>>layouts>>".length).split(",");
-                shellBus.emit("snap.layouts", address ? screen : "", address ? { x: Number(x), y: Number(y), address: address } : { drop: screen === "drop" });
-            } else if (data.startsWith("muda-snap>>rest>>")) {
-                const [screen, x, y, address] = data.slice("muda-snap>>rest>>".length).split(",");
-                shellBus.emit("snap.rest", address ? screen : "", address ? { x: Number(x), y: Number(y), address: address } : { now: screen === "clear" });
-            } else if (data.startsWith("muda-shell>>toggle>>")) {
-                const slot = data.slice("muda-shell>>toggle>>".length).trim();
-                if (slot !== "" && manager.providesSlot(slot))
-                    shellBus.toggle(slot, Hypr.focusedMonitor?.name ?? "");
-            } else if (data.startsWith("muda-shell>>event>>")) {
-                const topic = data.slice("muda-shell>>event>>".length).trim();
-                if (topic !== "") {
-                    const payload = (topic === "altTab.next" || topic === "altTab.prev") ? { holdAlt: true } : null;
-                    shellBus.emit(topic, "", payload);
-                }
-            }
-        }
+        bus: shellBus
+        provides: slot => manager.providesSlot(slot)
     }
 
     SlotBus {
@@ -353,9 +267,9 @@ Scope {
     CaptureHost {
         services: shellServices
         bus: shellBus
-        hasPanel: manager.active && manager.providesSlot("screenshot")
-        hasRecorder: manager.active && manager.providesSlot("recorder")
-        tokens: manager.active ? manager.currentSpec?.tokens ?? null : null
+        hasPanel: manager.providesSlot("screenshot")
+        hasRecorder: manager.providesSlot("recorder")
+        tokens: manager.currentSpec?.tokens ?? null
     }
 
     DesktopHost {
@@ -367,13 +281,13 @@ Scope {
     SmallTools {
         services: shellServices
         bus: shellBus
-        provides: slot => manager.active && manager.providesSlot(slot)
+        provides: slot => manager.providesSlot(slot)
     }
 
     Follow {
         services: shellServices
         bus: shellBus
-        provides: slot => manager.active && manager.providesSlot(slot)
+        provides: slot => manager.providesSlot(slot)
     }
 
     LazyLoader {
@@ -391,7 +305,7 @@ Scope {
     LazyLoader {
         id: fallbackNotifsLoader
 
-        active: manager.active && manager.activeSlotNames.includes("bar") && !manager.activeSlotNames.includes("notifications")
+        active: manager.providesSlot("bar") && !manager.providesSlot("notifications")
         component: FallbackNotifPopups {
             services: shellServices
         }
@@ -408,36 +322,34 @@ Scope {
             readonly property var screenState: ShellState.forScreen(modelData)
             readonly property string screenName: modelData.name
 
-            function forwardSlot(stateProp, slotName) {
-                if (!screenState || !screenState[stateProp])
+            function forward(asked: string, slot: string): void {
+                if (!stateBridge.screenState?.[asked] || !manager.providesSlot(slot))
                     return;
-                if (!manager.providesSlot(slotName))
-                    return;
-                screenState[stateProp] = false;
-                shellBus.toggle(slotName, screenName);
+                stateBridge.screenState[asked] = false;
+                shellBus.toggle(slot, stateBridge.screenName);
             }
 
             Connections {
                 target: stateBridge.screenState
 
                 function onLauncherChanged(): void {
-                    stateBridge.forwardSlot("launcher", "launcher");
+                    stateBridge.forward("launcher", "launcher");
                 }
 
                 function onSessionChanged(): void {
-                    stateBridge.forwardSlot("session", "power");
+                    stateBridge.forward("session", "power");
                 }
 
                 function onDashboardChanged(): void {
-                    stateBridge.forwardSlot("dashboard", "quickSettings");
+                    stateBridge.forward("dashboard", "quickSettings");
                 }
 
                 function onSidebarChanged(): void {
-                    stateBridge.forwardSlot("sidebar", "notifications");
+                    stateBridge.forward("sidebar", "notifications");
                 }
 
                 function onUtilitiesChanged(): void {
-                    stateBridge.forwardSlot("utilities", "quickSettings");
+                    stateBridge.forward("utilities", "quickSettings");
                 }
             }
         }
@@ -458,27 +370,26 @@ Scope {
     ProfileManager {
         id: manager
 
+        files: styleFiles
         services: shellServices
         bus: shellBus
         engineHosts: ({
             lock: lockHostLoader.item
         })
 
-        onProfileCommitted: (name, fallback) => {
-            SysInfo.style = [name, fallback].filter(Boolean);
-            Colours.grey = SysInfo.style.includes("nothing");
-            root.dressSettings([name, fallback].filter(Boolean));
+        onProfileCommitted: {
+            SysInfo.style = root.styles;
+            root.dressSettings();
         }
 
         onRoomChanged: Hypr.roomChanged()
         onProfileUnloaded: {
             root.saveChoice();
             SysInfo.style = ["default"];
-            Colours.grey = false;
             SettingsKit.reset();
             moduleManager.reapplyAll("default", shellServices.programMode, ({}));
             Hypr.extras.message('eval require("hyprland.profiles").reset()');
-            root.themePrograms(["default"], true);
+            programs.giveBack();
         }
     }
 
@@ -494,11 +405,11 @@ Scope {
         }
 
         function listSlots(): string {
-            return JSON.stringify(manager.listSlots());
+            return JSON.stringify(styleFiles.listSlots());
         }
 
         function saveUserProfile(name: string, text: string): string {
-            return JSON.stringify(manager.saveUserProfile(name, text));
+            return JSON.stringify(styleFiles.save(name, text));
         }
 
         function current(): string {
@@ -506,7 +417,7 @@ Scope {
         }
 
         function status(): string {
-            return manager.statusJson();
+            return JSON.stringify(manager.status());
         }
 
         // "#rrggbb", "auto" (from the wallpaper) or "" for the one the style ships with
@@ -590,6 +501,7 @@ Scope {
     }
 
     Component.onCompleted: {
+        shellServices.accent.store.waitForJob();
         // The variable wins ("none" for no profile), then the last choice
         const forced = String(Quickshell.env("MUDA_PROFILE") || "").trim();
         let initial = forced || String(choiceStore.text()).trim();
@@ -598,17 +510,17 @@ Scope {
             shellServices.profile.chosen = mode;
         // Safe loading (bin/muda): a style of the user's own waits, the one it is made from does not
         if (Quickshell.env("MUDA_SAFE") === "1") {
-            const own = manager.list().find(p => p.name === initial && p.source === "user");
+            const own = styleFiles.list().find(p => p.name === initial && p.source === "user");
             if (own)
                 initial = own.extends || "none";
         }
-        if (initial === "" || initial === "none" || !JSON.parse(manager.switchProfile(initial)).ok) {
+        if (initial === "" || initial === "none" || !manager.switchProfile(initial).ok) {
             moduleManager.startup("", shellServices.programMode, ({}));
             // Reset Hyprland visual profile if a previous run switched live and restarted plain.
             Hypr.extras.message('eval local ok, p = pcall(require, "hyprland.profiles"); if ok and p.current() ~= "default" then p.reset() end');
             // Reset GTK/Qt/icon/cursor theme only if theme-state.json names a non-default active profile.
-            if (root.programsWearStyle())
-                root.themePrograms(["default"], true);
+            if (programs.wearsStyle())
+                programs.giveBack();
             outside.restart();
             root.wearPointer();
         }

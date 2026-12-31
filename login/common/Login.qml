@@ -15,6 +15,9 @@ Rectangle {
     readonly property alias users: userProxy
     readonly property alias sessions: sessionProxy
     property string uiFont: "Inter"
+    // The wallpaper of the session that just ended, given by login/muda/Main.qml
+    property string sessionPicture: ""
+    readonly property string picture: root.cfgStr("background", "") || root.sessionPicture
 
     // The password was wrong: empty the field and take the keys again
     signal loginRefused
@@ -54,6 +57,12 @@ Rectangle {
     // The greeter runs before any account: the few words are here, in the languages of the installer
     readonly property var words: ({
         es: {
+            "Accessibility": "Accesibilidad",
+            "High contrast": "Contraste alto",
+            "Magnifier": "Lupa",
+            "OK": "Aceptar",
+            "Power": "Inicio/Apagado",
+            "Show password": "Mostrar contraseña",
             "Caps Lock is on": "Bloq Mayús está activado",
             "Click or press any key to sign in": "Haz clic o pulsa una tecla para entrar",
             "Password": "Contraseña",
@@ -70,6 +79,12 @@ Rectangle {
             "Someone else": "Otra persona"
         },
         pt: {
+            "Accessibility": "Acessibilidade",
+            "High contrast": "Alto contraste",
+            "Magnifier": "Lupa",
+            "OK": "OK",
+            "Power": "Energia",
+            "Show password": "Mostrar palavra-passe",
             "Caps Lock is on": "Caps Lock está ligado",
             "Click or press any key to sign in": "Clique ou prima uma tecla para entrar",
             "Password": "Palavra-passe",
@@ -86,6 +101,12 @@ Rectangle {
             "Someone else": "Outra pessoa"
         },
         de: {
+            "Accessibility": "Barrierefreiheit",
+            "High contrast": "Hoher Kontrast",
+            "Magnifier": "Lupe",
+            "OK": "OK",
+            "Power": "Ein/Aus",
+            "Show password": "Passwort anzeigen",
             "Caps Lock is on": "Die Feststelltaste ist an",
             "Click or press any key to sign in": "Zum Anmelden klicken oder eine Taste drücken",
             "Password": "Passwort",
@@ -181,12 +202,11 @@ Rectangle {
         return root.selectedUserEntry ? root.selectedUserEntry.userIcon : "";
     }
 
-    readonly property string currentSessionName: {
-        if (sessionProxy.count <= 0)
-            return root.tr("Session");
-        const clamped = Math.max(0, Math.min(root.sessionIdx, sessionProxy.count - 1));
-        const item = sessionProxy.itemAt(clamped) as SessionEntry;
-        return item ? item.sessionName : root.tr("Session");
+    readonly property string currentSessionName: sessionProxy.count > 0
+        ? root.sessionNameAt(Math.max(0, Math.min(root.sessionIdx, sessionProxy.count - 1))) : root.tr("Session")
+
+    function sessionNameAt(index: int): string {
+        return (sessionProxy.itemAt(index) as SessionEntry)?.sessionName || root.tr("Session");
     }
 
     readonly property string kbShortName: {
@@ -196,6 +216,12 @@ Rectangle {
         const item = root.keyboardRef.layouts[idx];
         return item && item.shortName ? String(item.shortName).toUpperCase() : "";
     }
+
+    readonly property var accounts: Array.from({ length: userProxy.count }, (_, i) => {
+        const entry = userProxy.itemAt(i) as UserEntry;
+        return { id: entry?.userName ?? "", name: entry?.displayName || entry?.userName || "", picture: String(entry?.userIcon ?? "") };
+    })
+    readonly property bool hidesAccounts: root.accounts.length > 0 && root.userModelRef?.containsAllUsers === false
 
     // The short name of an account of the list
     function userNameAt(index: int): string {

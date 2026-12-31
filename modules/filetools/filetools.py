@@ -26,10 +26,12 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-HOME = Path.home()
-STATE = Path(os.environ.get("XDG_STATE_HOME") or HOME / ".local/state") / "muda"
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import hooks  # noqa: E402
+
+UNDO = hooks.state_dir() / "rename-undo.json"
 CORES = os.cpu_count() or 2
-PICTURES = {"jpg": "JPEG", "png": "PNG", "webp": "WebP", "avif": "AVIF", "heic": "HEIC"}
+PICTURES = ("jpg", "png", "webp", "avif", "heic")
 TARS = (".tar", ".tar.gz", ".tgz", ".tar.bz2", ".tbz2", ".tar.xz", ".txz", ".tar.zst", ".tzst", ".tar.lz4", ".tar.lzma")
 
 
@@ -98,7 +100,21 @@ class Bench:
         return path
 
 
+def remade(file, name, make):
+    """make(bench, source, out) writes `out`, which gets `name` beside the file"""
+    folder = Path(file).parent
+    with Bench(folder) as bench:
+        out = bench.path / f"out{ending(name)}"
+        make(bench, bench.link(file), out)
+        return place(out, folder, name)
+
+
 # --- Notifications ---
+
+def notifications(method, *values):
+    return subprocess.run(["gdbus", "call", "--session", "--dest", "org.freedesktop.Notifications", "--object-path", "/org/freedesktop/Notifications",
+                           "--method", f"org.freedesktop.Notifications.{method}", *values], capture_output=True, text=True).stdout
+
 
 class Notice:
     """One notification from the start to the end, with buttons"""
@@ -113,11 +129,9 @@ class Notice:
         quote = lambda s: json.dumps(str(s), ensure_ascii=False)
         safe = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
         words = [w for a in actions for w in a]
-        done = subprocess.run(
-            ["gdbus", "call", "--session", "--dest", "org.freedesktop.Notifications", "--object-path", "/org/freedesktop/Notifications",
-             "--method", "org.freedesktop.Notifications.Notify", quote("Files"), str(self.id), quote(self.icon), quote(title), quote(safe),
-             "[" + ", ".join(map(quote, words)) + "]" if words else "@as []", "@a{sv} {}", str(timeout)], capture_output=True, text=True)
-        found = re.search(r"uint32 (\d+)", done.stdout)
+        said = notifications("Notify", quote("Files"), str(self.id), quote(self.icon), quote(title), quote(safe),
+                             "[" + ", ".join(map(quote, words)) + "]" if words else "@as []", "@a{sv} {}", str(timeout))
+        found = re.search(r"uint32 (\d+)", said)
         if found:
             self.id = int(found[1])
 
@@ -216,8 +230,7 @@ class Job:
         # The popup of a long job is gone by now, and writing on it would not bring it back: the last word is a new one
         if self.notice.monitor:
             self.notice.monitor.kill()
-        subprocess.run(["gdbus", "call", "--session", "--dest", "org.freedesktop.Notifications", "--object-path", "/org/freedesktop/Notifications",
-                        "--method", "org.freedesktop.Notifications.CloseNotification", str(self.notice.id)], capture_output=True)
+        notifications("CloseNotification", str(self.notice.id))
         self.notice.id = 0
         if self.stopped:
             self.notice.send("Stopped", "The original files are as they were.", timeout=5000)
@@ -237,6 +250,11 @@ class Job:
         time.sleep(0.2)  # until the monitor listens
         self.notice.send(title, "\n".join(text), [("open", "Open"), ("show", "Show in folder")] if self.made else [])
         answer.wait(120)
+
+
+def percent(share):
+    """For the `lines` of a program that writes 42 %"""
+    return lambda text: [share(int(p) / 100) for p in re.findall(r"(\d+)%", text)[-1:]]
 
 
 def problem(said):
@@ -286,7 +304,7 @@ def background(ask, title, icon, done, work):
 # --- Rename ---
 
 def new_name(name, folder, n, count, rule, when):
-    """What a file is called after the rule. rule: { way: "replace" | "pattern", find, put, regex, exact, first, start, caps, part }"""
+    """What a file is called after the rule. rule: { way: "replace" | "pattern", find, put, regex, exact, start, caps, part }"""
     end = "" if folder else ending(name)
     stem = name[:len(name) - len(end)] if end else name
     part = rule.get("part", "name")
@@ -305,7 +323,7 @@ def new_name(name, folder, n, count, rule, when):
         put = rule.get("put", "")
         put = re.sub(r"\$(\d)", r"\\g<\1>", put.replace("\\", "\\\\")) if rule.get("regex") else put.replace("\\", "\\\\")
         try:
-            text = re.sub(find, put, text, count=1 if rule.get("first") else 0, flags=0 if rule.get("exact") else re.I)
+            text = re.sub(find, put, text, flags=0 if rule.get("exact") else re.I)
         except (re.error, IndexError) as e:
             raise Wrong(f"This pattern cannot be read: {e}") from None
     caps = {"lower": str.lower, "upper": str.upper, "title": lambda t: re.sub(r"[^\W_]+", lambda m: m[0][:1].upper() + m[0][1:].lower(), t),
@@ -372,8 +390,16 @@ def carry_out(pairs):
         raise Wrong(f"{Path(e.filename or old).name}: {e.strerror}. " + ("Nothing was renamed." if not left else f"{left} files keep a new name.")) from None
 
 
-def undo_file():
-    return STATE / "rename-undo.json"
+def renamed():
+    """What can be undone, the last at the end"""
+    try:
+        return json.loads(hooks.read(UNDO))["done"]
+    except (OSError, ValueError, KeyError):
+        return []
+
+
+def remember(done):
+    hooks.write_json(UNDO, {"version": 1, "done": done[-10:]})
 
 
 def rename(ask):
@@ -384,80 +410,69 @@ def rename(ask):
     pairs = [(i["from"], str(Path(i["from"]).parent / i["to"])) for i in seen["items"] if i["to"] != i["name"]]
     pairs.sort(key=lambda p: -p[0].count("/"))
     carry_out(pairs)
-    STATE.mkdir(parents=True, exist_ok=True)
-    try:
-        kept = json.loads(undo_file().read_text())["done"]
-    except (OSError, ValueError, KeyError):
-        kept = []
-    new = undo_file().with_suffix(".new")
-    new.write_text(json.dumps({"version": 1, "done": [*kept[-9:], {"time": int(time.time()), "pairs": pairs}]}))
-    new.replace(undo_file())
+    remember([*renamed(), {"time": int(time.time()), "pairs": pairs}])
     where = {old: new for old, new in pairs}
     return {"ok": True, "count": len(pairs), "files": [where.get(f, f) for f in ask["files"]]}
 
 
 def undo(_ask):
-    try:
-        kept = json.loads(undo_file().read_text())["done"]
-        last = kept.pop()
-    except (OSError, ValueError, KeyError, IndexError):
-        raise Wrong("There is nothing to undo") from None
+    done = renamed()
+    if not done:
+        raise Wrong("There is nothing to undo")
+    last = done.pop()
     pairs = [(new, old) for old, new in reversed(last["pairs"])]
     levels = {}
     for pair in pairs:  # folders first, then what is in them
         levels.setdefault(pair[1].count("/"), []).append(pair)
-    done = []
+    back = []
     try:
         for level in sorted(levels):
             carry_out(levels[level])
-            done.append(levels[level])
+            back.append(levels[level])
     except Wrong:
-        for level in reversed(done):  # all or nothing, over the folders too
+        for level in reversed(back):  # all or nothing, over the folders too
             carry_out([(old, new) for new, old in reversed(level)])
         raise
-    undo_file().write_text(json.dumps({"version": 1, "done": kept}))
+    remember(done)
     return {"ok": True, "count": len(pairs), "files": [old for old, _ in last["pairs"]]}
 
 
 # --- Pictures ---
 
+def by_vips(job, source, out, o, share):
+    kind, quality, turn, size = out.suffix[1:], o["quality"], o["turn"], o["size"]
+    modern = f"Q={max(10, quality - 20)}"
+    how = {"jpg": f"Q={quality},optimize_coding,interlace", "webp": f"Q={quality},effort=4", "png": "compression=9",
+           "avif": f"{modern},compression=av1,effort=4", "heic": f"{modern},compression=hevc"}[kind]
+    target = f"{out}[{how}{',keep=icc' if o['clean'] else ''}]"
+    side = size.get("side", 0)
+    if "percent" in size:
+        sides = [int(re.findall(r"\d+", job.run(["vipsheader", "-f", field, str(source)]))[-1]) for field in ("width", "height")]
+        side = max(1, round(max(sides) * size["percent"] / 100))
+    first = str(out.with_name("turned.v")) if turn else target
+    job.run(["vips", "thumbnail", str(source), first, str(side), "--height", str(side), "--size", "down"] if side else ["vips", "autorot", str(source), first])
+    share(0.6)
+    if turn:
+        job.run(["vips", "rot", first, target, f"d{turn}"])
+
+
+def by_magick(job, source, out, o, _share):
+    size = o["size"]
+    resize = f"{size['side']}x{size['side']}>" if "side" in size else f"{size['percent']}%" if "percent" in size else ""
+    job.run(["magick", str(source), "-auto-orient", *(["-rotate", str(o["turn"])] if o["turn"] else []), *(["-resize", resize] if resize else []),
+             *(["-strip"] if o["clean"] else []), "-quality", str(o["quality"]), str(out)])
+
+
 def picture(job, file, share, o):
-    kind = o.get("format") or ending(file).lower().lstrip(".").replace("jpeg", "jpg").replace("heif", "heic")
-    if kind not in PICTURES:
-        kind = "png"
-    quality = int(o.get("quality", 80))
-    turn = int(o.get("turn", 0)) % 360
-    size = o.get("size") or {}  # { side } the longer side, or { percent }
-    with Bench(Path(file).parent) as bench:
-        source, out = bench.link(file), bench.path / f"out.{kind}"
-        if shutil.which("vips"):
-            keep = ",keep=icc" if o.get("clean") else ""
-            how = {"jpg": f"Q={quality},optimize_coding,interlace", "webp": f"Q={quality},effort=4", "png": "compression=9",
-                   "avif": f"Q={max(10, quality - 20)},compression=av1,effort=4", "heic": f"Q={max(10, quality - 20)},compression=hevc"}[kind]
-            target = f"{out}[{how}{keep}]"
-            side = int(size.get("side") or 0)
-            if size.get("percent"):
-                sides = [int(re.findall(r"\d+", job.run(["vipsheader", "-f", field, str(source)]))[-1]) for field in ("width", "height")]
-                side = max(1, round(max(sides) * int(size["percent"]) / 100))
-            first = str(bench.path / "turned.v") if turn else target
-            if side:
-                job.run(["vips", "thumbnail", str(source), first, str(side), "--height", str(side), "--size", "down"])
-            else:
-                job.run(["vips", "autorot", str(source), first])
-            share(0.6)
-            if turn:
-                job.run(["vips", "rot", first, target, f"d{turn}"])
-        elif shutil.which("magick"):
-            command = ["magick", str(source), "-auto-orient"]
-            command += ["-rotate", str(turn)] if turn else []
-            command += ["-resize", f"{size['side']}x{size['side']}>"] if size.get("side") else ["-resize", f"{int(size['percent'])}%"] if size.get("percent") else []
-            job.run([*command, *(["-strip"] if o.get("clean") else []), "-quality", str(quality), str(out)])
-        else:
-            raise Wrong("libvips or ImageMagick is missing")
-        return place(out, Path(file).parent, Path(file).stem + f".{kind}")
+    kind = o["format"] or ending(file).lower().lstrip(".").replace("jpeg", "jpg").replace("heif", "heic")
+    by = by_vips if shutil.which("vips") else by_magick if shutil.which("magick") else None
+    if not by:
+        raise Wrong("libvips or ImageMagick is missing")
+    return remade(file, f"{Path(file).stem}.{kind if kind in PICTURES else 'png'}", lambda _bench, source, out: by(job, source, out, o, share))
 
 
 def pictures(job, ask):
+    ask = {"format": "", "turn": 0, "quality": 80, "size": {}, "clean": False, **ask}
     os.environ["VIPS_CONCURRENCY"] = "1" if len(ask["files"]) > 1 else str(min(CORES, 8))
     # One for each core, but a big picture needs memory
     job.each(ask["files"], lambda f, share: picture(job, f, share, ask), min(CORES, 8))
@@ -468,40 +483,41 @@ def pictures(job, ask):
 def pdf(job, ask):
     if not shutil.which("qpdf"):
         raise Wrong("qpdf is missing")
-    files, way = ask["files"], ask["way"]
-    fine = (0, 3)  # 3: done, with a remark about the file
-    if way == "join":
-        with Bench(Path(files[0]).parent) as bench:
-            job.notice.progress(None, f"{len(files)} files")
-            links = [str(bench.link(f, f"in{n}")) for n, f in enumerate(files)]
-            job.run(["qpdf", "--empty", "--pages", *links, "--", str(bench.path / "out.pdf")], fine=fine)
-            job.made.append(place(bench.path / "out.pdf", Path(files[0]).parent, (ask.get("name") or f"{Path(files[0]).stem} joined") + ".pdf"))
-        return
+    files = ask["files"]
+
+    def qpdf(*words):
+        job.run(["qpdf", *map(str, words)], fine=(0, 3))  # 3: done, with a remark about the file
+
+    def join(bench, first, out):
+        others = [bench.link(f, f"in{n}") for n, f in enumerate(files[1:], 1)]
+        qpdf("--empty", "--pages", first, *others, "--", out)
 
     def split(file, share):
-        with Bench(Path(file).parent) as bench:
-            source, made = str(bench.link(file)), bench.path / f"{Path(file).stem} pages"
-            made.mkdir()
-            ranges = [r.strip() for r in str(ask.get("ranges", "")).split(",") if r.strip()]
-            if any(not re.fullmatch(r"\d+(\s*-\s*\d+)?", r) for r in ranges):
-                raise Wrong("Pages are written like 1-3, 5, 8-10")
-            if not ranges:
-                job.run(["qpdf", source, f"--split-pages={max(1, int(ask.get('every', 1)))}", str(made / "page.pdf")], fine=fine)
-            for n, pages in enumerate(ranges):
-                pages = pages.replace(" ", "")
-                job.run(["qpdf", source, "--pages", ".", pages, "--", str(made / f"pages {pages}.pdf")], fine=fine)
-                share((n + 1) / len(ranges))
-            return place(made, Path(file).parent, made.name)
+        ranges = [r.replace(" ", "") for r in ask["ranges"].split(",") if r.strip()]
+        if any(not re.fullmatch(r"\d+(-\d+)?", r) for r in ranges):
+            raise Wrong("Pages are written like 1-3, 5, 8-10")
 
-    def smaller(file, share):
-        with Bench(Path(file).parent) as bench:
-            out = bench.path / "out.pdf"
-            job.run(["qpdf", str(bench.link(file)), "--object-streams=generate", "--recompress-flate", "--compression-level=9", "--optimize-images",
-                     f"--jpeg-quality={int(ask.get('quality', 60))}", str(out)], fine=fine)
+        def make(_bench, source, out):
+            out.mkdir()
+            if not ranges:
+                qpdf(source, "--split-pages=1", out / "page.pdf")
+            for n, pages in enumerate(ranges, 1):
+                qpdf(source, "--pages", ".", pages, "--", out / f"pages {pages}.pdf")
+                share(n / len(ranges))
+        return remade(file, f"{Path(file).stem} pages", make)
+
+    def smaller(file, _share):
+        def make(_bench, source, out):
+            qpdf(source, "--object-streams=generate", "--recompress-flate", "--compression-level=9", "--optimize-images", f"--jpeg-quality={ask.get('quality', 60)}", out)
             if out.stat().st_size > os.stat(file).st_size * 0.97:
                 raise Wrong("It cannot get smaller")
-            return place(out, Path(file).parent, f"{Path(file).stem} small.pdf")
-    job.each(files, split if way == "split" else smaller, min(CORES, 4))
+        return remade(file, f"{Path(file).stem} small.pdf", make)
+
+    if ask["way"] == "join":
+        job.notice.progress(None, f"{len(files)} files")
+        job.made.append(remade(files[0], f"{Path(files[0]).stem} joined.pdf", join))
+    else:
+        job.each(files, split if ask["way"] == "split" else smaller, min(CORES, 4))
 
 
 # --- Films and sound ---
@@ -529,38 +545,35 @@ def probe(file):
 def media(job, ask):
     if not shutil.which("ffmpeg"):
         raise Wrong("ffmpeg is missing")
-    kind, start, stop = ask.get("format", ""), float(ask.get("start") or 0), float(ask.get("stop") or 0)
+    start, stop = ask["start"], ask["stop"]
+
+    def coded(to, facts):
+        if to in SOUNDS:
+            if not facts.get("sound"):
+                raise Wrong("There is no sound in it")
+            return ["-vn", *SOUNDS[to]]
+        height = ask["height"]
+        return [*FILMS[to], "-crf", str(CRF[to][ask["small"]]), *(["-vf", f"scale=-2:{height}"] if 0 < height < facts.get("height", 0) else [])]
 
     def work(file, share):
         facts = probe(file)
-        to = kind or ending(file).lstrip(".").lower()
-        with Bench(Path(file).parent) as bench:
-            out = bench.path / f"out.{to}"
-            command = ["ffmpeg", "-hide_banner", "-nostdin", "-y", "-protocol_whitelist", "file,pipe"]
-            command += ["-ss", str(start)] if start else []
-            command += ["-to", str(stop)] if stop else []
-            command += ["-i", str(bench.link(file))]
-            if not kind and not ask.get("exact"):
-                command += ["-map", "0", "-c", "copy", "-avoid_negative_ts", "make_zero"]
-            elif to in SOUNDS:
-                if not facts.get("sound"):
-                    raise Wrong("There is no sound in it")
-                command += ["-vn", *SOUNDS[to]]
-            else:
-                to = to if to in FILMS else "mp4"
-                out = bench.path / f"out.{to}"
-                command += [*FILMS[to], "-crf", str(CRF[to][int(ask.get("small", 0))])]
-                height = int(ask.get("height") or 0)
-                command += ["-vf", f"scale=-2:{height}"] if height and height < facts.get("height", 0) else []
-            whole = max(0.1, (stop or facts.get("seconds", 0)) - start)
+        same = not ask["format"] and not ask["exact"]
+        to = ask["format"] or ending(file).lstrip(".").lower()
+        if not same and to not in FILMS | SOUNDS:
+            to = "mp4"
+        how = ["-map", "0", "-c", "copy", "-avoid_negative_ts", "make_zero"] if same else coded(to, facts)
+        whole = max(0.1, (stop or facts.get("seconds", 0)) - start)
 
-            def lines(text):
-                for at in re.findall(r"out_time_us=(\d+)", text)[-1:]:
-                    share(int(at) / 1e6 / whole)
-            job.run([*command, "-progress", "pipe:1", "-nostats", str(out)], lines=lines)
+        def lines(text):
+            for at in re.findall(r"out_time_us=(\d+)", text)[-1:]:
+                share(int(at) / 1e6 / whole)
+
+        def make(_bench, source, out):
+            job.run(["ffmpeg", "-hide_banner", "-nostdin", "-y", "-protocol_whitelist", "file,pipe", *(["-ss", str(start)] if start else []), *(["-to", str(stop)] if stop else []),
+                     "-i", str(source), *how, "-progress", "pipe:1", "-nostats", str(out)], lines=lines)
             if not out.exists() or not out.stat().st_size:
                 raise Wrong("Nothing came out")
-            return place(out, Path(file).parent, f"{Path(file).stem}{' cut' if start or stop else ''}.{to}")
+        return remade(file, f"{Path(file).stem}{' cut' if start or stop else ''}.{to}", make)
     job.each(ask["files"], work, 1)  # ffmpeg uses all cores by itself
 
 
@@ -614,7 +627,7 @@ def look(ask):
         if "password" in str(e):
             return {"ok": False, "locked": True, "error": str(e) if ask.get("password") else ""}
         raise
-    return {"ok": True, "locked": locked, "items": items[:20000], "count": len(items), "size": sum(i["size"] for i in items)}
+    return {"ok": True, "locked": locked, "items": items[:20000]}
 
 
 def safe(items, folder):
@@ -656,7 +669,7 @@ def unpack_into(job, file, made, secret, share, only=None):
             job.run(["bsdtar", "-x", "--no-same-owner", "-f", str(link), "-C", str(made), *chosen])
         else:
             command = ["7z", "x", "-spd", "-bsp1", "-y", f"-o{made}", "--", str(link), *([only] if only else [])]
-            job.run(command, secret=secret, lines=lambda text: [share(int(p) / 100) for p in re.findall(r"(\d+)%", text)[-1:]])
+            job.run(command, secret=secret, lines=percent(share))
     if tame(made):
         job.problems.append("Links that lead out of the folder were left out")
 
@@ -667,7 +680,7 @@ def unpack(job, ask):
     def work(file, share):
         name = Path(file).name
         stem = name[:len(name) - len(ending(name))] or name
-        target = Path(ask.get("to") or Path(file).parent)
+        target = Path(file).parent
         with Bench(target) as bench:
             made = bench.path / "out"
             made.mkdir()
@@ -702,10 +715,10 @@ def one(job, ask):
 
 
 def pack(job, ask):
-    files, kind, secret = [Path(f) for f in ask["files"]], ask.get("format", "zip"), ask.get("password", "")
+    files, kind, secret = [Path(f) for f in ask["files"]], ask["format"], ask["password"]
     if len({f.name for f in files}) < len(files):
         raise Wrong("Two of them have the same name")
-    name = (ask.get("name") or (files[0].stem if len(files) == 1 else files[0].parent.name) or "Archive").replace("/", "-")
+    name = ask["name"].replace("/", "-")
     with Bench(files[0].parent) as bench:
         out = bench.path / f"out.{kind}"
         job.notice.progress(0, name)
@@ -715,12 +728,11 @@ def pack(job, ask):
             places = [w for f in files for w in ("-C", str(f.parent.absolute()), f"./{f.name}")]
             job.run(["bsdtar", "-c", "--zstd", "--options", f"zstd:threads={CORES}", "-f", str(out), *places])
         else:
-            level = {"fast": "1", "best": "9"}.get(ask.get("level", ""), "5")
-            command = ["7z", "a", f"-t{kind}", "-spd", "-bsp1", "-y", f"-mx={level}", "-mmt=on"]
+            command = ["7z", "a", f"-t{kind}", "-spd", "-bsp1", "-y", "-mx=5", "-mmt=on"]
             if secret:
                 command += ["-p", "-mem=AES256" if kind == "zip" else "-mhe=on"]
             job.run([*command, "--", str(out), *(str(f.absolute()) for f in files)], secret=secret,
-                    lines=lambda text: [job.notice.progress(int(p) / 100, name) for p in re.findall(r"(\d+)%", text)[-1:]])
+                    lines=percent(lambda share: job.notice.progress(share, name)))
         job.made.append(place(out, files[0].parent, f"{name}.{kind}"))
 
 
@@ -802,20 +814,18 @@ def close(ask):
 
 # --- What the windows need to know first ---
 
+def pages(file):
+    done = subprocess.run(["qpdf", "--show-npages", os.path.abspath(file)], capture_output=True, text=True, timeout=20)
+    return {"pages": int(done.stdout) if done.stdout.strip().isdigit() else 0}
+
+
 def facts(ask):
-    out = []
-    for file in ask["files"][:500]:
-        path = Path(file)
-        item = {"path": file, "name": path.name, "folder": path.is_dir(), "size": path.stat().st_size if path.is_file() else 0}
-        if ask.get("deep") and len(ask["files"]) <= 30:
-            if path.suffix.lower() == ".pdf" and shutil.which("qpdf"):
-                done = subprocess.run(["qpdf", "--show-npages", str(path.absolute())], capture_output=True, text=True, timeout=20)
-                item["pages"] = int(done.stdout) if done.stdout.strip().isdigit() else 0
-            elif ask["deep"] == "media" and shutil.which("ffprobe"):
-                item |= probe(file)
-        out.append(item)
-    tools = {t: bool(shutil.which(t)) for t in ("vips", "magick", "qpdf", "ffmpeg", "7z", "bsdtar")}
-    return {"ok": True, "items": out, "tools": tools}
+    """Pages of a PDF, length and kind of a film or sound; of the first 30, each one starts a program"""
+    def of(file):
+        by, tell = (pages, "qpdf") if ending(file).lower() == ".pdf" else (probe, "ffprobe")
+        return {"path": file, **(by(file) if shutil.which(tell) else {})}
+    with ThreadPoolExecutor(min(CORES, 8)) as pool:
+        return {"ok": True, "items": list(pool.map(of, ask["files"][:30]))}
 
 
 ANSWERS = {"facts": facts, "preview": preview, "rename": rename, "undo": undo, "look": look, "using": using, "close": close}

@@ -12,7 +12,7 @@ Item {
     property var tokens: ({})
 
     readonly property bool isSubPage: Boolean(root.control?.isSubPage ?? false)
-    readonly property string pageTitle: String(root.kit?.table?.pageTitle(root.control?.nState?.currentPageIdx ?? -1) || root.control?.title || "")
+    readonly property string pageTitle: String((root.isSubPage ? "" : root.kit?.table?.pageTitle(root.control?.nState?.currentPageIdx ?? -1)) || root.control?.title || "")
 
     implicitWidth: line.implicitWidth
     implicitHeight: root.isSubPage ? 44 : line.implicitHeight

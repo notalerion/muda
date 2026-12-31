@@ -4,7 +4,6 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls.Basic
-import Quickshell
 import "../kit"
 
 Rectangle {
@@ -109,30 +108,21 @@ Rectangle {
                     text: row.head
                 }
 
-                Rectangle {
+                ListRow {
                     anchors.bottom: parent.bottom
                     width: parent.width
                     height: 42
-                    radius: 4
-                    color: root.chosen === row.index || rowMouse.containsMouse ? root.ui.hover : "transparent"
+                    ui: root.ui
+                    current: root.chosen === row.index
+                    onClicked: root.chosen = row.index
+                    onDoubleClicked: root.take()
 
-                    Rectangle {
-                        visible: root.chosen === row.index
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: 3
-                        height: 16
-                        radius: 1.5
-                        color: root.ui.accentColor
-                    }
-
-                    Image {
+                    Picture {
                         x: 12
                         anchors.verticalCenter: parent.verticalCenter
-                        width: 24
-                        height: 24
-                        sourceSize: Qt.size(48, 48)
+                        size: 24
                         asynchronous: String(source).startsWith("file:") // image://icon/ only in the main thread: QIcon
-                        source: root.ui.picture([row.modelData.icon, "application-x-executable"])
+                        names: [row.modelData.icon, "application-x-executable"]
                     }
 
                     Words {
@@ -142,15 +132,6 @@ Rectangle {
                         ui: root.ui
                         size: 14
                         text: row.modelData.name
-                    }
-
-                    MouseArea {
-                        id: rowMouse
-
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        onClicked: root.chosen = row.index
-                        onDoubleClicked: root.take()
                     }
                 }
             }

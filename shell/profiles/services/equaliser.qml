@@ -7,6 +7,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import qs.utils
 import "equaliser.js" as Sums
 import Caelestia.I18n
 import qs.services
@@ -15,11 +16,10 @@ Scope {
     id: root
 
     // Given by the shell: PipeWire's name of the output in use, the filters [{ name, id }], a dialog
-    // to choose a file as in fonts.qml, and the folder for the settings ("" keeps them in memory)
+    // to choose a file as in fonts.qml
     property string sink: ""
     property string sinks: ""
     property var filters: []
-    property string folder: ""
 
     readonly property var bands: Sums.bands
     readonly property var labels: Sums.labels
@@ -59,8 +59,6 @@ Scope {
     property string message: ""
 
     property int holders: 0
-    property var own: []
-    property var stored: ({})
 
     function hold(on: bool): void {
         root.holders = Math.max(0, root.holders + (on ? 1 : -1));
@@ -99,11 +97,10 @@ Scope {
         if (key === "")
             return;
         root.error = root.message = "";
-        root.stored = Object.assign({}, root.stored, {
-            [key]: Object.assign({ on: false, preset: "flat", gains: Sums.flat() }, root.stored[key], part)
-        });
+        kept.change({ outputs: Object.assign({}, root.stored, {
+                [key]: Object.assign({ on: false, preset: "flat", gains: Sums.flat() }, root.stored[key], part)
+            }) });
         sender.restart();
-        saver.restart();
     }
 
     function setOn(key: string, on: bool): void {
@@ -138,8 +135,7 @@ Scope {
         const clean = Sums.cleanName(name), values = Sums.clean(gains);
         if (clean === "" || !values)
             return false;
-        root.own = [...root.own.filter(p => p.name !== clean), { name: clean, gains: values }].slice(-50);
-        saver.restart();
+        kept.change({ own: [...root.own.filter(p => p.name !== clean), { name: clean, gains: values }].slice(-50) });
         return true;
     }
 
@@ -151,10 +147,9 @@ Scope {
     }
 
     function remove(id: string): void {
-        root.own = root.own.filter(p => `own:${p.name}` !== id);
         // Where it is in use it stays as it sounds
-        root.stored = root.each(root.stored, e => e.preset === id ? Object.assign({}, e, { preset: "" }) : e);
-        saver.restart();
+        const outputs = root.each(root.stored, e => e.preset === id ? Object.assign({}, e, { preset: "" }) : e);
+        kept.change({ outputs, own: root.own.filter(p => `own:${p.name}` !== id) });
     }
 
     // A file for somebody else, in Documents. Never over another file
@@ -215,32 +210,16 @@ Scope {
 
     // Kept settings
 
-    FileView {
-        id: file
+    Kept {
+        id: kept
 
-        path: root.folder === "" ? "" : `${root.folder}/equaliser.json`
-        atomicWrites: true
-        printErrors: false
-        onLoaded: {
-            try {
-                const read = JSON.parse(text());
-                root.own = (Array.isArray(read.own) ? read.own : []).map(p => ({ name: Sums.cleanName(p?.name), gains: Sums.clean(p?.gains) })).filter(p => p.name !== "" && p.gains);
-                root.stored = root.each(read.outputs ?? {}, e => ({ on: e?.on === true, preset: String(e?.preset ?? ""), gains: Sums.clean(e?.gains) ?? Sums.flat() }));
-            } catch (e) {
-                console.warn(`equaliser.json: ${e}`);
-            }
-        }
+        name: "equaliser"
+        folder: Paths.state
+        standards: ({ outputs: {}, own: [] })
     }
 
-    Timer {
-        id: saver
-
-        interval: 500
-        onTriggered: {
-            if (root.folder !== "")
-                file.setText(JSON.stringify({ version: 1, outputs: root.stored, own: root.own }, null, 2));
-        }
-    }
+    readonly property var own: kept.values.own.map(p => ({ name: Sums.cleanName(p?.name), gains: Sums.clean(p?.gains) })).filter(p => p.name !== "" && p.gains)
+    readonly property var stored: root.each(kept.values.outputs, e => ({ on: e?.on === true, preset: String(e?.preset ?? ""), gains: Sums.clean(e?.gains) ?? Sums.flat() }))
 
     // Which outputs there are, and which socket each one uses. Looked at while it matters only
 

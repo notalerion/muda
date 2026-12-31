@@ -16,16 +16,7 @@ PopupWindow {
     required property var services
     property var allTaskEntries: []
     property string activeAppId: ""
-    readonly property var appEntry: {
-        if (root.activeAppId !== "") {
-            const list = root.allTaskEntries ?? [];
-            for (let i = 0; i < list.length; i++) {
-                if (list[i] && String(list[i].appId ?? "") === root.activeAppId)
-                    return list[i];
-            }
-        }
-        return null;
-    }
+    readonly property var appEntry: root.allTaskEntries.find(e => e.appId === root.activeAppId) ?? null
     readonly property var windows: root.appEntry?.toplevels ?? []
     property Item anchorItem: null
     property bool barAtBottom: Looks.tokens?.bottom !== false

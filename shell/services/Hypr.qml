@@ -44,6 +44,8 @@ Singleton {
     property HyprlandWorkspace lastSpecialWorkspace
 
     signal configReloaded
+    signal screensChanged
+    signal screensPlaced
 
     function dispatch(request: string): void {
         Hyprland.dispatch(request);
@@ -468,6 +470,9 @@ Singleton {
 
             if (n === "custom" && event.data === "muda-desktops") {
                 desktopFile.reload();
+            } else if (n === "custom" && event.data === "muda-screens") {
+                root._queueRefresh(false, false, true);
+                root.screensChanged();
             } else if (n === "configreloaded") {
                 root.configReloaded();
                 root.reloadDynamicConfs();

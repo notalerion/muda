@@ -16,35 +16,19 @@ import shutil
 import signal
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import hooks  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 MARK = "muda terminals module (managed line; undo removes it)"
-XDG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
-
-
-def read(path):
-    try:
-        return path.read_text(encoding="utf-8")
-    except FileNotFoundError:
-        return ""
+XDG = hooks.xdg("CONFIG")
+read = hooks.read
 
 
 def write(path, text):
-    """Whole or not at all; a link stays a link"""
-    path = path.resolve()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    handle, name = tempfile.mkstemp(dir=path.parent, prefix=".muda-")
-    try:
-        with os.fdopen(handle, "w", encoding="utf-8") as out:
-            out.write(text)
-        os.chmod(name, path.stat().st_mode & 0o777 if path.exists() else 0o644)
-        os.replace(name, path)
-    except BaseException:
-        with contextlib.suppress(OSError):
-            os.unlink(name)
-        raise
+    hooks.write(path.resolve(), text)
 
 
 def output(*command):
@@ -270,23 +254,15 @@ def undo(folder, state):
             folder.rmdir()
 
 
-def main(action):
-    payload = json.loads(sys.stdin.read() or "{}")
-    folder = Path(payload.get("configDir") or os.environ.get("MUDA_USER_DIR") or XDG / "muda") / "terminals"
-    state = json.loads(read(folder / "state.json") or "{}")
-    if action == "apply":
-        apply(payload, folder, state)
-    elif action == "undo":
-        undo(folder, state)
-    elif action == "check":
-        if not palette("default", "dark"):
-            raise ValueError("no colours: modules/terminal is missing")
-    else:
-        raise ValueError("apply, undo or check")
+def ours(payload):
+    folder = hooks.config_dir(payload) / "terminals"
+    return folder, json.loads(read(folder / "state.json") or "{}")
+
+
+def check(_payload):
+    if not palette("default", "dark"):
+        raise ValueError("no colours: modules/terminal is missing")
 
 
 if __name__ == "__main__":
-    try:
-        main(sys.argv[1] if len(sys.argv) > 1 else "")
-    except (ValueError, OSError, KeyError) as error:
-        raise SystemExit(f"terminals: {error}")
+    hooks.run("terminals", apply=lambda asked: apply(asked, *ours(asked)), undo=lambda asked: undo(*ours(asked)), check=check)

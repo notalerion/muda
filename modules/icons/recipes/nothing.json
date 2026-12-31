@@ -1,0 +1,26 @@
+{
+  "format": 1,
+  "shades": {
+    "dark": {
+      "theme": "Muda-Nothing",
+      "comment": "Nothing-inspired monochrome and dot-matrix icon theme (dark)",
+      "inherits": "breeze-dark,Adwaita,hicolor",
+      "ink": "#f2f2f2", "muted": "#8c8c8c", "urgent": "#d71921", "tile": "#1e1e1e", "lift": 0
+    },
+    "light": {
+      "theme": "Muda-Nothing-Light",
+      "comment": "Nothing-inspired monochrome and dot-matrix icon theme (light)",
+      "inherits": "breeze,Adwaita,hicolor",
+      "ink": "#0b0b0b", "muted": "#6e6e6e", "urgent": "#d71921", "tile": "#e5e5e5", "lift": 0.08
+    }
+  },
+  "kinds": {
+    "line": { "look": "line", "canvas": 48, "plate": 22, "fraction": 0.56, "stroke": 2.0, "trace": 96 },
+    "dots-24": { "look": "dots", "canvas": 48, "plate": 22, "fraction": 0.56, "grid": 24, "radius": 0.4, "least": 70 },
+    "dots-32": { "look": "dots", "canvas": 48, "plate": 22, "fraction": 0.56, "grid": 32, "radius": 0.4, "least": 70 },
+    "small-line": { "look": "line", "canvas": 16, "fraction": 0.82, "stroke": 1.5, "trace": 64 },
+    "grid-24": { "look": "grid", "canvas": 24, "radius": 0.85, "least": 75 },
+    "grid-32": { "look": "grid", "canvas": 32, "radius": 1.0, "least": 75 },
+    "greyscale": { "look": "greyscale", "canvas": 64, "fraction": 0.84, "trace": 96 }
+  }
+}

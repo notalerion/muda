@@ -19,8 +19,7 @@ ConnectedRect {
     property real to: 99
     property real stepSize: 1
 
-    readonly property url kitUrl: SettingsKit.componentUrl("StepperRow")
-    readonly property bool useKit: kitUrl.toString() !== "" && kitLoader.status !== Loader.Error
+    readonly property bool useKit: kitLoader.used
 
     signal moved(value: real)
 
@@ -28,32 +27,11 @@ ConnectedRect {
     Layout.fillWidth: true
     implicitHeight: root.useKit ? kitLoader.implicitHeight : (rowLayout.implicitHeight + rowLayout.anchors.margins * 2)
 
-    Loader {
+    KitLoader {
         id: kitLoader
 
-        anchors.fill: parent
-        active: root.kitUrl.toString() !== ""
-        visible: root.useKit
-        source: root.kitUrl
-        onLoaded: {
-            if (!kitLoader.item)
-                return;
-            kitLoader.item.control = root;
-        }
-
-        Binding {
-            target: kitLoader.item
-            property: "kit"
-            value: SettingsKit.kit
-            when: kitLoader.item !== null
-        }
-
-        Binding {
-            target: kitLoader.item
-            property: "tokens"
-            value: SettingsKit.tokens
-            when: kitLoader.item !== null
-        }
+        row: root
+        name: "StepperRow"
     }
 
     RowLayout {

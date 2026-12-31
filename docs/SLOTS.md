@@ -53,6 +53,8 @@ Tokens that the engine itself reads, beside those the parts read:
 |`swipes`|swipes of the touchpad (below)|
 |`holdWindows`|`false`: a dragged window does not stick at the edge between two screens until the user wants it; `displays.hold_unless_chosen` in the Hyprland profile says the same|
 |`taskbar`|options of the taskbar the style begins with, keys as in `shell/profiles/services/taskbar.qml`|
+|`greyShell`|`true`: what Caelestia draws itself (menus, Settings without a kit) has its colours without hue|
+|`lights`|colours of keyboard lights "in the colours of the style": a list of colours, or `"accent"`: the accent, lighter and darker. Without it Caelestia's palette|
 |`desktop`|`{ "showIcons": false }`: no icons on the desktop until the user wants them|
 |`desktopWidgets`, `firstWidgets`|the set of desktop widgets the style begins with; `firstWidgets` only for somebody new to Muda|
 
@@ -71,8 +73,13 @@ Tokens that the engine itself reads, beside those the parts read:
 ## Shared pieces
 `shell/pieces` holds what is the same in every style and has no look. A part, also one of your own in `~/.config/muda`, takes it with `import qs.pieces`.
 - `PanelWay`: the way of a panel in and out. The style gives `enterTime`, `exitTime`, `fadeTime`, `enterCurve`, `exitCurve`, `fadeOnly`; read `progress`, `fade`, `running`; call `open()`, `close()`, `follow(at)`, `settle()`, `reset()`; it answers `closed()`. In `windows` and `nothing` it is `PanelMotion` with their times.
-- `PanelKeeper`: when a panel is built and let go (`build()`, `release()`). In the styles `PanelLife`.
+- `PanelSurface`: a panel without a look. It opens and closes with the bus, holds the keyboard, closes at Escape and at a click beside it, gives the keyboard to a window that opens, and lets its picture go. The style gives `slot`, `style` and `view`, a `PanelView` with its `motion`; the rest has a usual value: `edges`, `overBar`, `covers`, `passive`, `keyboard`, `keep`, `fresh`, `hitArea`. In `windows` it is `WPanel`, in `nothing` `GlyphPanel`; for a panel behind a key `WKeyPanel` and `KeyPanel`. Shortest example: `slots/run/windows/Surface.qml`.
+- `AtOnce`: the `motion` of a panel that stands and goes without a way.
+- `PanelKeeper`: when a panel is built and let go. `PanelSurface` has it inside.
 - `Tint`: `tinted(grey, accent, amount)`, `glass(grey, behind)`, `textOn(colour)`.
+- `OverviewContent`: the whole `taskView` without a look; the style gives sizes and `motion`, draws `arrangedToplevels` and `desktops`. `WindowPicture`: what a window shows. `WindowOnDesktop`: the same, small, at its place in `stage`. `CarryHandler`: drag, answers `dropped(at)`.
+- `SwitcherSurface`, `SwitcherWindow`, `SwitcherContent`, `SwitcherCard`: the whole `altTab` without a look. Shortest example: `slots/altTab/nothing`.
+- `PasswordSurface`, `PasswordContent`: the whole `polkit` without a look; the style gives `field`, a `TextInput`.
 - `import qs.pieces.desktop`: `DesktopIcons` is the whole part `desktop`: places, selection, renaming, drag, menu, questions. A style only fills its `skin: DesktopSkin { font; fg; accent; pane; border; ... }`; what it leaves out follows from those. Shortest example: `slots/desktop/default/Surface.qml`.
 `services.notifications.openLink(link)` opens a web or mail address and says whether it did; `services.wm.minimizeWindow("")` and `toggleMaximizeWindow("")` take the window in use.
 

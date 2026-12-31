@@ -295,7 +295,6 @@ Scope {
         id: powerService
 
         fans: hardwareService
-        active: root.active
     }
 
     // For every style, also without a profile
@@ -497,7 +496,7 @@ Scope {
         onBattery: Live.Power.onBattery
         lidClosed: Live.Power.lidAlone
         low: Live.Reserve.on
-        stylePalette: ({ windows: [accent, Qt.lighter(accent, 1.6).toString(), Qt.darker(accent, 2.2).toString()], nothing: ["#d71921", "#ffffff", "#303030"] })[style] ?? [Colours.palette.primary, Colours.palette.tertiary, Colours.palette.secondary].map(c => c.toString())
+        stylePalette: root.tokens?.lights === "accent" ? [accent, Qt.lighter(accent, 1.6).toString(), Qt.darker(accent, 2.2).toString()] : root.tokens?.lights ?? [Colours.palette.primary, Colours.palette.tertiary, Colours.palette.secondary].map(c => c.toString())
         volume: Live.Audio.muted ? 0 : Math.min(1, Live.Audio.volume)
         screenLevel: Live.Brightness.monitors[0]?.brightness ?? -1
     }
@@ -574,7 +573,6 @@ Scope {
     EqualiserService {
         id: equaliserService
 
-        folder: Paths.state
         sink: Live.Audio.sink?.name ?? ""
         sinks: Live.Audio.sinks.map(n => n.name).join(" ")
         filters: Live.Audio.filters

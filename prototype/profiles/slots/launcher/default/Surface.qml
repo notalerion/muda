@@ -1,25 +1,11 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import Quickshell
-import Quickshell.Wayland
+import qs.pieces
 import "../../../styles/default"
 
-// qmllint disable uncreatable-type
-PanelWindow {
-    // qmllint enable uncreatable-type
+PanelSurface {
     id: root
-
-    required property var tokens
-    required property var services
-    required property var bus
-    property bool committed: false
-
-    property bool open: false
-    readonly property bool surfaceReady: true
-    readonly property bool mustMap: false
-    readonly property string surfaceNamespace: WlrLayershell.namespace
-    readonly property int reportedExclusiveZone: 0
 
     readonly property color bgColor: root.tokens?.bg ?? "#181926"
     readonly property color surfaceColor: root.tokens?.surface ?? "#24273a"
@@ -32,39 +18,16 @@ PanelWindow {
     readonly property int cornerRadius: Number(root.tokens?.radius ?? 14)
     readonly property int edgeOffset: Number(root.tokens?.offset ?? 56)
 
-    visible: root.committed && root.open
-    color: "transparent"
+    slot: "launcher"
+    style: "default"
+    overBar: true
+    fresh: true
 
-    anchors {
-        top: true
-        bottom: true
-        left: true
-        right: true
-    }
+    view: PanelView {
+        motion: way
 
-    WlrLayershell.namespace: "muda-proto-launcher-default"
-    WlrLayershell.layer: WlrLayer.Overlay
-    WlrLayershell.exclusionMode: ExclusionMode.Ignore
-    WlrLayershell.keyboardFocus: root.visible ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
-
-    Connections {
-        target: root.bus
-
-        function onSlotOpenChanged(slot: string, screenName: string, isOpen: bool): void {
-            const myScreen = root.screen ? root.screen.name : "";
-            if (slot === "launcher" && (screenName === "" || screenName === myScreen))
-                root.open = isOpen;
-        }
-    }
-
-    Item {
-        anchors.fill: parent
-        focus: root.visible
-        Keys.onEscapePressed: root.bus.close("launcher", root.screen ? root.screen.name : "")
-
-        MouseArea {
-            anchors.fill: parent
-            onClicked: root.bus.close("launcher", root.screen ? root.screen.name : "")
+        AtOnce {
+            id: way
         }
 
         CardFrame {
@@ -148,7 +111,7 @@ PanelWindow {
                             cursorShape: Qt.PointingHandCursor
                             onClicked: {
                                 root.services.apps.launch(appRow.modelData.id);
-                                root.bus.close("launcher", root.screen ? root.screen.name : "");
+                                root.dismiss();
                             }
                         }
                     }

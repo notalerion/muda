@@ -4,27 +4,14 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
-import Quickshell.Wayland
+import qs.pieces
 import "../../../styles/nothing"
 import "../../../styles/nothing/glyph"
 
-Item {
+SwitcherCard {
     id: card
 
-    required property var services
     required property GlyphTheme theme
-    required property var toplevel
-    property bool panelVisible: true
-    property bool selected: false
-    property bool pointerEnabled: true
-    property int cardWidth: 240
-    property int cardHeight: 180
-    property int headerHeight: 40
-
-    readonly property bool hovered: card.pointerEnabled && hoverHandler.hovered
-    readonly property string address: String(card.toplevel?.address ?? "")
-    readonly property string title: String(card.toplevel?.title ?? "")
-    readonly property string appId: String(card.toplevel?.appId ?? "")
     readonly property string displayTitle: {
         const fn = card.services?.apps?.identity;
         if (fn && card.appId !== "") {
@@ -34,22 +21,8 @@ Item {
         }
         return card.title || card.appId || (card.services?.i18n ? card.services.i18n.tr("Window") : "Window");
     }
-    readonly property bool isMinimized: Boolean(card.toplevel?.isMinimized)
-    readonly property var waylandToplevel: card.toplevel?.wayland ?? null
-    readonly property real winWidth: Number(card.toplevel?.width) > 0 ? Number(card.toplevel.width) : 240
-    readonly property real winHeight: Number(card.toplevel?.height) > 0 ? Number(card.toplevel.height) : 150
 
-    signal activateRequested()
-    signal closeWindowRequested()
-
-    implicitWidth: card.cardWidth
-    implicitHeight: card.cardHeight
-    width: card.cardWidth
-    height: card.cardHeight
-
-    HoverHandler {
-        id: hoverHandler
-    }
+    cursorShape: Qt.PointingHandCursor
 
     Rectangle {
         id: cardFrame
@@ -58,21 +31,6 @@ Item {
         radius: Theme.corner(28)
         color: card.selected ? Theme.fg : card.hovered ? Theme.s3 : Theme.tile("panels")
         clip: true
-
-        MouseArea {
-            z: 0
-            anchors.fill: parent
-            acceptedButtons: Qt.LeftButton | Qt.MiddleButton
-            cursorShape: Qt.PointingHandCursor
-            onClicked: event => {
-                if (event.button === Qt.LeftButton) {
-                    card.activateRequested();
-                } else if (event.button === Qt.MiddleButton) {
-                    card.closeWindowRequested();
-                    event.accepted = true;
-                }
-            }
-        }
 
         ColumnLayout {
             z: 1
@@ -168,7 +126,7 @@ Item {
                         cursorShape: Qt.PointingHandCursor
                         onClicked: event => {
                             event.accepted = true;
-                            card.closeWindowRequested();
+                            card.closeWindow();
                         }
                     }
                 }
@@ -181,12 +139,7 @@ Item {
                 Layout.fillHeight: true
                 clip: true
 
-                readonly property real fitScale: Math.min(
-                    Math.max(1, previewViewport.width - 8) / Math.max(1, card.winWidth),
-                    Math.max(1, previewViewport.height - 8) / Math.max(1, card.winHeight)
-                )
-                readonly property int fittedWidth: Math.max(1, Math.round(card.winWidth * previewViewport.fitScale))
-                readonly property int fittedHeight: Math.max(1, Math.round(card.winHeight * previewViewport.fitScale))
+                readonly property size fitted: card.fitted(Qt.size(previewViewport.width - 8, previewViewport.height - 8))
 
                 Rectangle {
                     anchors.fill: parent
@@ -195,24 +148,20 @@ Item {
                     opacity: card.isMinimized ? 0.72 : 1.0
                 }
 
-                Loader {
+                WindowPicture {
                     id: livePreview
 
                     anchors.centerIn: parent
-                    width: previewViewport.fittedWidth
-                    height: previewViewport.fittedHeight
-                    active: card.panelVisible && card.visible && card.waylandToplevel !== null
-
-                    sourceComponent: ScreencopyView {
-                        captureSource: card.waylandToplevel
-                        live: Boolean(card.services?.wm?.liveWindows) && card.panelVisible && card.visible
-                        constraintSize: Qt.size(previewViewport.fittedWidth, previewViewport.fittedHeight)
-                    }
+                    width: previewViewport.fitted.width
+                    height: previewViewport.fitted.height
+                    window: card.toplevel
+                    shown: card.panelVisible
+                    live: Boolean(card.services?.wm?.liveWindows)
                 }
 
                 Item {
                     anchors.fill: parent
-                    visible: !Boolean((livePreview.item as ScreencopyView)?.hasContent)
+                    visible: !livePreview.hasContent
 
                     Column {
                         anchors.centerIn: parent

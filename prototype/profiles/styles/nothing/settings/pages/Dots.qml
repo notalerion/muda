@@ -9,6 +9,7 @@ Row {
 
     property var kit: null
     property real level: 0
+    property bool bad: root.level > 0.9
     readonly property int count: Math.max(1, Math.floor(root.width / 10))
     readonly property int lit: root.level > 0 ? Math.max(1, Math.round(Math.min(1, root.level) * root.count)) : 0
 
@@ -25,7 +26,7 @@ Row {
             height: 6
             radius: 3
             // Red when nearly full
-            color: (index >= root.lit ? root.kit?.trackBg : root.level > 0.9 ? root.kit?.danger : root.kit?.trackFill) ?? "#262626"
+            color: (index >= root.lit ? root.kit?.trackBg : root.bad ? root.kit?.danger : root.kit?.trackFill) ?? "#262626"
         }
     }
 }

@@ -15,7 +15,6 @@ MouseArea {
     property string screenName: ""
 
     readonly property var notifications: root.notificationGroup?.notifications ?? []
-    readonly property var firstNotification: root.notifications.length > 0 ? root.notifications[0] : null
     readonly property string rawAppName: String(root.notificationGroup?.appName ?? "")
     readonly property string rawAppIcon: String(root.notificationGroup?.appIcon ?? "")
     readonly property var appIdentity: {

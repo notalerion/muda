@@ -4,6 +4,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Caelestia.I18n
 import qs.modules.look
+import qs.utils
 
 // How far it is, the parts of it, and at the end what to do next
 Column {
@@ -117,6 +118,8 @@ Column {
     }
 
     LookText {
+        id: words
+
         width: parent.width
         soft: true
         maximumLineCount: 4
@@ -209,6 +212,12 @@ Column {
             primary: true
             text: Tr.tr("Go back")
             onClicked: root.updates.goBack(root.point)
+        }
+        LookButton {
+            visible: AppRun.needsRootCopy(words.text)
+            primary: true
+            text: Tr.tr("Set up")
+            onClicked: AppRun.rootCopy()
         }
         LookButton {
             visible: root.failed && root.updates.run.kind === "rest"

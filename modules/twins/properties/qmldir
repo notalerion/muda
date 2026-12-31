@@ -2,3 +2,17 @@ PushButton 1.0 PushButton.qml
 Tick 1.0 Tick.qml
 Fact 1.0 Fact.qml
 AppList 1.0 AppList.qml
+Tabs 1.0 Tabs.qml
+Answers 1.0 Answers.qml
+ComputerName 1.0 ComputerName.qml
+Details 1.0 Details.qml
+DriveSpace 1.0 DriveSpace.qml
+Etched 1.0 Etched.qml
+General 1.0 General.qml
+Groups 1.0 Groups.qml
+Picture 1.0 Picture.qml
+Security 1.0 Security.qml
+Sheet 1.0 Sheet.qml
+Starter 1.0 Starter.qml
+Texts 1.0 Texts.qml
+Versions 1.0 Versions.qml

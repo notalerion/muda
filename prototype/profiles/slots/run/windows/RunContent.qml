@@ -2,9 +2,10 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import qs.pieces
 import "../../../styles/windows"
 
-FocusScope {
+PanelView {
     id: root
 
     required property var services
@@ -26,20 +27,13 @@ FocusScope {
         })
     property string missing: ""
 
-    signal dismissed
-    signal closed
-
     function tr(text: string): string {
         return root.services.i18n.tr(text);
     }
 
-    function close(): void {
-        leave.start();
-    }
-
     function finish(typed: string): void {
         root.run.remember(typed);
-        root.dismissed();
+        root.closeRequested();
     }
 
     function submit(): void {
@@ -68,17 +62,19 @@ FocusScope {
         return true;
     }
 
-    Component.onCompleted: {
-        root.run.refresh();
-        input.forceActiveFocus();
-        arrive.start();
+    motion: way
+    firstFocus: input
+    onOpening: root.run.refresh()
+
+    Keys.onEscapePressed: event => {
+        event.accepted = root.missing !== "";
+        root.missing = "";
     }
 
-    Keys.onEscapePressed: {
-        if (root.missing !== "")
-            root.missing = "";
-        else
-            root.dismissed();
+    PanelMotion {
+        id: way
+
+        fadeOnly: true
     }
 
     Connections {
@@ -86,7 +82,7 @@ FocusScope {
 
         function onOpened(ok: bool, text: string): void {
             if (ok)
-                root.dismissed();
+                root.closeRequested();
             // A name as Start shows it, such as "Calculator"
             else if (!root.launch(text, e => String(e.name).toLowerCase() === text.toLowerCase()))
                 root.missing = text;
@@ -105,41 +101,18 @@ FocusScope {
         }
     }
 
-    NumberAnimation {
-        id: arrive
-
-        target: box
-        property: "opacity"
-        from: 0
-        to: 1
-        duration: Motion.fade
-    }
-
-    SequentialAnimation {
-        id: leave
-
-        NumberAnimation {
-            target: box
-            property: "opacity"
-            to: 0
-            duration: Motion.fade
-        }
-        ScriptAction {
-            script: root.closed()
-        }
-    }
-
     DialogFrame {
         id: box
 
         x: 12
+        opacity: way.fade
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 12
         width: 413
         fieldHeight: 118
         title: root.tr("Run")
         icon: root.services.apps.iconNamed("system-run")
-        onClosed: root.dismissed()
+        onClosed: root.closeRequested()
 
         field: [
             Image {
@@ -233,7 +206,7 @@ FocusScope {
 
                 text: root.tr("Cancel")
                 KeyNavigation.tab: browse.visible ? browse : input
-                onClicked: root.dismissed()
+                onClicked: root.closeRequested()
             },
             DialogButton {
                 id: browse

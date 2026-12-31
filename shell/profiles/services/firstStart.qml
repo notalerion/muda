@@ -7,17 +7,18 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Caelestia.I18n
+import qs.utils
 
 Scope {
     id: root
 
     property bool open: false
-    property bool read: false
+    readonly property bool read: kept.settled
     // { version, wanted, done, step, answered }. wanted: by `muda install` on a new computer, or by the image.
     // answered: the pages the installer has asked already, by id; they are left out this one time
-    property var stored: ({})
+    readonly property alias stored: kept.stored
 
-    readonly property string folder: `${String(Quickshell.env("MUDA_MODULES_ROOT") || "") || Quickshell.shellPath("../modules")}/first-start`
+    readonly property string folder: `${Paths.modules}/first-start`
 
     // [{ id, name, icon, programs: [{ package, name, about, installed, coming }] }]
     property var groups: []
@@ -33,8 +34,7 @@ Scope {
     }
 
     function save(part: var): void {
-        root.stored = Object.assign({ version: 1 }, root.stored, part);
-        file.setText(JSON.stringify(root.stored, null, 2));
+        kept.change(part);
     }
 
     // Closed on the way: it does not come back by itself
@@ -101,23 +101,14 @@ Scope {
         }
     }
 
-    FileView {
-        id: file
+    Kept {
+        id: kept
 
-        path: `${Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state"}/muda/first-start.json`
-        atomicWrites: true
-        printErrors: false
-        onLoaded: {
-            try {
-                const read = JSON.parse(text());
-                if (read && typeof read === "object")
-                    root.stored = read;
-            } catch (e) {}
-            if (root.stored.wanted === true)
+        name: "first-start"
+        onRead: values => {
+            if (!kept.settled && values.wanted === true)
                 root.open = true;
-            root.read = true;
         }
-        onLoadFailed: root.read = true
     }
 
     IpcHandler {

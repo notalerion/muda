@@ -97,6 +97,7 @@ Scope {
                 shortcuts: root.services.shortcuts,
                 magnifier: root.services.magnifier,
                 displays: root.services.displays,
+                wm: root.services.wm,
                 i18n: root.services.i18n,
                 session: root.services.session,
                 profile: { mode: mode }

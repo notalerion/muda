@@ -5,12 +5,11 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import qs.pieces
 import "../../../styles/windows"
 
-Item {
+PanelView {
     id: root
-
-    signal closed
 
     required property var services
     required property var bus
@@ -18,8 +17,7 @@ Item {
     property var customToggles: null
     property bool barAtBottom: true
     property real visualMargin: 12
-    property bool startOpen: false
-    property alias openProgress: motion.progress
+    readonly property real openProgress: way.progress
 
     readonly property bool hasActiveMedia: Boolean(root.services?.media?.playing) || String(root.services?.media?.title ?? "") !== ""
 
@@ -28,25 +26,12 @@ Item {
         mainToggles.currentPage = 0;
     }
 
-    function open(): void {
-        root.resetState();
-        motion.open();
-        root.forceActiveFocus();
-    }
-
-    function close(): void {
-        motion.close();
-    }
-
-    Component.onCompleted: {
-        if (root.startOpen)
-            root.open();
-    }
+    motion: way
+    onOpening: root.resetState()
 
     implicitWidth: bodyCol.implicitWidth + root.visualMargin * 2
     implicitHeight: bodyCol.implicitHeight + root.visualMargin * 2
 
-    focus: true
     Keys.onPressed: event => {
         if (event.key === Qt.Key_Escape && stackView.depth > 1) {
             root.popSubPage();
@@ -55,21 +40,25 @@ Item {
     }
 
     PanelMotion {
-        id: motion
+        id: way
 
         solid: true
-        onClosed: {
-            root.resetState();
-            root.closed();
-        }
+        onClosed: root.resetState()
     }
 
     function pushSubPage(pageComp: Component): void {
-        if (!pageComp)
-            return;
-        const item = stackView.push(pageComp);
-        if (item && item.backRequested)
-            item.backRequested.connect(root.popSubPage);
+        const item = stackView.push(pageComp) as ControlPage;
+        item?.backRequested.connect(root.popSubPage);
+        item?.settingsRequested.connect(root.openSettings);
+    }
+
+    function leave(): void {
+        root.bus.close("quickSettings", root.screenName);
+    }
+
+    function openSettings(page: string): void {
+        root.leave();
+        root.services.session.openSettings(page);
     }
 
     function popSubPage(): void {
@@ -89,7 +78,7 @@ Item {
         }
         implicitWidth: bodyCol.implicitWidth
         implicitHeight: bodyCol.implicitHeight
-        opacity: motion.fade
+        opacity: way.fade
         transform: Translate {
             y: (1 - root.openProgress) * (root.barAtBottom ? (panelContent.implicitHeight + root.visualMargin) : -(panelContent.implicitHeight + root.visualMargin))
         }
@@ -147,10 +136,10 @@ Item {
 
                                     Layout.fillWidth: true
                                     services: root.services
-                                    bus: root.bus
-                                    screenName: root.screenName
                                     toggles: root.customToggles && root.customToggles.length > 0 ? root.customToggles : mainToggles.defaultToggles
                                     onOpenMenuRequested: pageComp => root.pushSubPage(pageComp)
+                                    onSettingsRequested: page => root.openSettings(page)
+                                    onLeaving: root.leave()
                                 }
 
                                 Rectangle {
@@ -166,7 +155,7 @@ Item {
                                     Layout.bottomMargin: 15
                                     services: root.services
                                     screenName: root.screenName
-                                    onOpenVolumeControl: root.pushSubPage(outputVolumePageComp)
+                                    onOpenVolumeControl: root.pushSubPage(mainToggles.outputPage)
                                 }
                             }
                         }
@@ -176,8 +165,7 @@ Item {
                         MainPageFooter {
                             Layout.fillWidth: true
                             services: root.services
-                            bus: root.bus
-                            screenName: root.screenName
+                            onSettingsRequested: page => root.openSettings(page)
                         }
                     }
 
@@ -188,17 +176,6 @@ Item {
                     }
                 }
             }
-        }
-    }
-
-    Component {
-        id: outputVolumePageComp
-
-        VolumeControl {
-            services: root.services
-            bus: root.bus
-            screenName: root.screenName
-            output: true
         }
     }
 }

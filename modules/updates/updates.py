@@ -139,9 +139,12 @@ def settings():
 def for_root():
     """The program of the copy that only root can change. The first images have one that cannot renew itself yet"""
     try:
-        return OF_ROOT if "def renew(" in OF_ROOT.read_text() else SYSTEM
+        able = "def renew(" in OF_ROOT.read_text()
     except OSError:
-        return SYSTEM
+        able = False
+    if not able:
+        raise Problem("rootcopy")
+    return OF_ROOT
 
 
 def root(*args):
@@ -607,13 +610,13 @@ def check():
     if facts.get("safe"):
         broken.append({"kind": "safe", "name": str(facts["safe"]), "text": facts.get("reason", "")})
     engine = TREE / "shell/profiles/modules_engine.py"
-    code, out, _ = run("python3", str(engine), "list", wait=30)
+    code, out, _ = run("python3", str(engine), "list", "--json", wait=30)
     try:
         said = json.loads(out)
-        for m in said if isinstance(said, list) else said.get("modules", []):
-            if m.get("enabled") and m.get("state") != "on":
+        for m in said["modules"]:
+            if m["appliedSource"] and m["state"] != "on":
                 broken.append({"kind": "module", "name": m["name"], "text": str(m.get("reason", ""))})
-    except (ValueError, AttributeError):
+    except (ValueError, KeyError):
         pass
     files = parts()
     if shutil.which("qs") and files and os.environ.get("WAYLAND_DISPLAY"):

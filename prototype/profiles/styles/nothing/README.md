@@ -27,7 +27,6 @@ Once in each Surface: `Skin { tokens: root.tokens; services: root.services }`. I
 - `GlyphLabel.qml` (`Text`)
   - Uppercase tracked monospace metadata label (`GlyphFonts.mono`, `Text.PlainText`).
   - Properties: `px` (`real`, default `12`), plus standard `Text` properties (`text`, `color`).
-- `GlyphRing.qml` (`Item`)
   - Circular ring of `count` LED dots lit clockwise from 12 o'clock by fraction `value` (`0..1`).
   - Properties: `count` (`int`, default `44`), `value` (`real`, default `1.0`), `dotSize` (`real`, default `6`), `onColor`, `offColor`, `animated` (`bool`, gated on `visible`).
 - `GlyphSegments.qml` (`Grid`)

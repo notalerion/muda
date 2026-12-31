@@ -20,6 +20,10 @@ for their files, below anything the user chose. Another style does not list them
   never over another. Read-only is the right to write, Hidden is a dot in front of the name. Pictures, music and
   films tell more with `ffprobe` (optional). Used by the desktop, Start, taskbar and Dolphin (`plugins/explorer`).
 
+- `properties/Sheet.qml`: the classic dialog of Properties and System. A new tab is a file in `properties/` with `ui` and a line in `tabs`;
+  it is loaded when it is first opened.
+- `notepad.qml`: a new command is a line in `fileActs`, `editActs` or `viewActs`: its menu entry and its keys.
+
 Settings: `~/.config/muda/notepad.json`.
 
 ## Study notes

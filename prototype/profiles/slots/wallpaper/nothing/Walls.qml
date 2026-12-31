@@ -152,8 +152,6 @@ Stage {
             search.input.forceActiveFocus();
         else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
             root.apply();
-        else if (event.key === Qt.Key_Escape)
-            root.closed();
         else
             return;
         event.accepted = true;

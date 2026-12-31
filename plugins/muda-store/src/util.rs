@@ -38,6 +38,7 @@ pub fn sentence(word: &str) -> &'static str {
         "needed" => "Other programs need it, so it stays.",
         "gone" => "This program is no longer offered.",
         "missing" => "A part that is needed for this is not installed.",
+        "rootcopy" => "The part for the administrator is not on this computer yet. Once, in a terminal: muda root-copy",
         "exists" => "There already is a file with this name.",
         "file" => "This file cannot be read.",
         "busy" => "This is already being done.",

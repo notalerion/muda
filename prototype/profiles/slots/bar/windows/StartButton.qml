@@ -10,12 +10,6 @@ AppButton {
 
     plate: Boolean(root.options?.get("plateSystem"))
 
-    required property var services
-    required property var bus
-    required property string screenName
-    property bool barAtBottom: true
-    property string openSlot: ""
-
     readonly property string picture: root.options?.get("startPicture") ?? "windows"
     readonly property string file: root.picture === "file" ? root.options.get("startFile") : ""
     // An own file that cannot be read gives the usual picture
@@ -66,14 +60,8 @@ AppButton {
         }
     }
     springBack: true
-    checked: root.openSlot === "launcher"
-
-    onHoveredChanged: root.bus.emit("slot.soon", root.screenName, { slot: "launcher", soon: root.hovered })
-    onClicked: root.bus.toggle("launcher", root.screenName)
-
-    altAction: () => {
-        contextMenu.toggle();
-    }
+    slot: "launcher"
+    tip: root.services.i18n.tr("Start")
 
     function page(text: string, name: string): var {
         return { text: root.services.i18n.tr(text), action: () => root.services.session.openSettings(name) };
@@ -89,52 +77,40 @@ AppButton {
         }
     }
 
-    BarToolTip {
-        barAtBottom: root.barAtBottom
-        text: root.services.i18n.tr("Start")
-        extraVisibleCondition: root.shouldShowTooltip && !root.checked && !contextMenu.active
-    }
-
-    BarMenu {
-        id: contextMenu
-
-        anchorItem: root
-        barAtBottom: root.barAtBottom
-        // As Windows 11 has it; no line without something behind it
-        model: [
-            root.page("Installed apps", "installed-apps"),
-            root.page("Power Options", "power"),
-            root.page("System", "about"),
-            root.page("Device Manager", "device-manager"),
-            root.page("Network Connections", "network"),
-            { text: root.services.i18n.tr("Disk Management"), action: () => root.services.session.execApp("diskManagement") },
-            root.page("Computer Management", "computer-management"),
-            { text: root.services.i18n.tr("Terminal"), action: () => root.services.session.execApp("terminal") },
-            { text: root.services.i18n.tr("Terminal (Admin)"), action: () => root.services.session.execApp("adminTerminal") },
-            { type: "separator" },
-            { text: root.services.i18n.tr("Task Manager"), action: () => root.services.session.execApp("taskManager") },
-            { text: root.services.i18n.tr("Settings"), action: () => root.services.session.execApp("settings") },
-            { text: root.services.i18n.tr("File Explorer"), action: () => root.services.session.execApp("explorer") },
-            {
-                text: root.services.i18n.tr("Search"),
-                action: () => {
-                    root.bus.open("launcher", root.screenName);
-                    root.bus.emit("launcher.focusSearch", root.screenName, null);
-                }
-            },
-            { text: root.services.i18n.tr("Run"), action: () => root.bus.open("run", root.screenName) },
-            { type: "separator" },
-            {
-                text: root.services.i18n.tr("Shut down or sign out"),
-                children: [
-                    { text: root.services.i18n.tr("Sign out"), action: () => root.services.session.logout() },
-                    ...(root.services.session.canSuspend ? [{ text: root.services.i18n.tr("Sleep"), action: () => root.services.session.suspend() }] : []),
-                    ...(root.services.session.canHibernate ? [{ text: root.services.i18n.tr("Hibernate"), action: () => root.services.session.hibernate() }] : []),
-                    { text: root.services.i18n.tr("Shut down"), action: () => root.services.session.poweroff() },
-                    { text: root.services.i18n.tr("Restart"), action: () => root.services.session.reboot() }
-                ]
-            },
-            { text: root.services.i18n.tr("Desktop"), action: () => root.services.wm.showDesktop() }
-        ]
-    }
+    // As Windows 11 has it; no line without something behind it
+    rows: [
+        root.page("Installed apps", "installed-apps"),
+        root.page("Power Options", "power"),
+        root.page("System", "about"),
+        root.page("Device Manager", "device-manager"),
+        root.page("Network Connections", "network"),
+        { text: root.services.i18n.tr("Disk Management"), action: () => root.services.session.execApp("diskManagement") },
+        root.page("Computer Management", "computer-management"),
+        { text: root.services.i18n.tr("Terminal"), action: () => root.services.session.execApp("terminal") },
+        { text: root.services.i18n.tr("Terminal (Admin)"), action: () => root.services.session.execApp("adminTerminal") },
+        { type: "separator" },
+        { text: root.services.i18n.tr("Task Manager"), action: () => root.services.session.execApp("taskManager") },
+        { text: root.services.i18n.tr("Settings"), action: () => root.services.session.execApp("settings") },
+        { text: root.services.i18n.tr("File Explorer"), action: () => root.services.session.execApp("explorer") },
+        {
+            text: root.services.i18n.tr("Search"),
+            action: () => {
+                root.bus.open("launcher", root.screenName);
+                root.bus.emit("launcher.focusSearch", root.screenName, null);
+            }
+        },
+        { text: root.services.i18n.tr("Run"), action: () => root.bus.open("run", root.screenName) },
+        { type: "separator" },
+        {
+            text: root.services.i18n.tr("Shut down or sign out"),
+            children: [
+                { text: root.services.i18n.tr("Sign out"), action: () => root.services.session.logout() },
+                ...(root.services.session.canSuspend ? [{ text: root.services.i18n.tr("Sleep"), action: () => root.services.session.suspend() }] : []),
+                ...(root.services.session.canHibernate ? [{ text: root.services.i18n.tr("Hibernate"), action: () => root.services.session.hibernate() }] : []),
+                { text: root.services.i18n.tr("Shut down"), action: () => root.services.session.poweroff() },
+                { text: root.services.i18n.tr("Restart"), action: () => root.services.session.reboot() }
+            ]
+        },
+        { text: root.services.i18n.tr("Desktop"), action: () => root.services.wm.showDesktop() }
+    ]
 }

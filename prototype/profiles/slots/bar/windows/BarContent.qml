@@ -21,6 +21,8 @@ Item {
     property var look: null
     readonly property string shape: root.options.get("shape")
     readonly property int gap: root.options.get("spacing")
+    readonly property int iconSize: Math.min(root.height - 12, root.options.get("iconSize"))
+    readonly property int cell: Math.max(40, root.height - 4, root.iconSize + 16)
     readonly property color ground: {
         const usual = Looks.colors.bg0;
         const c = Qt.color(root.look?.color ?? "#000000");
@@ -128,14 +130,14 @@ Item {
 
     function takeKeys(row: var): void {
         if (root.keyRow === row)
-            row.moveKey(1);
-        else if (row.startKeys())
+            row.move(1);
+        else if (row.start())
             root.keyRow = row;
         root.forceActiveFocus();
     }
 
     function leaveKeys(): void {
-        root.keyRow?.endKeys();
+        root.keyRow?.end();
         root.keyRow = null;
     }
 
@@ -154,10 +156,10 @@ Item {
         if (event.key === Qt.Key_Escape)
             root.leaveKeys();
         else if (event.key === Qt.Key_Left || event.key === Qt.Key_Right)
-            root.keyRow.moveKey(event.key === Qt.Key_Right ? 1 : -1);
+            root.keyRow.move(event.key === Qt.Key_Right ? 1 : -1);
         else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) {
             const row = root.keyRow;
-            const at = row.keyAt;
+            const at = row.at;
             root.leaveKeys();
             Qt.callLater(() => row.press(at));
         }
@@ -170,11 +172,11 @@ Item {
             if (!root.mainBar)
                 return;
             if (topic.startsWith("taskbar.open "))
-                tasks.press(Number(topic.slice(13)) - 1);
+                tasks.keys.press(Number(topic.slice(13)) - 1);
             else if (topic === "taskbar.focus")
-                root.takeKeys(tasks);
+                root.takeKeys(tasks.keys);
             else if (topic === "taskbar.tray")
-                root.takeKeys(tray);
+                root.takeKeys(tray.keys);
         }
     }
 
@@ -217,7 +219,7 @@ Item {
     // From the buttons themselves: the rows change with the alignment, which would ask itself
     readonly property real sideWidth: Math.max(root.showWidgets ? widgetsButton.implicitWidth : 0,
         (root.mainBar ? tray.implicitWidth + (systemButton.visible ? systemButton.implicitWidth : 0) : 0) + timeButton.implicitWidth + 12)
-    readonly property real staticAppsWidth: (tasks.cell + root.gap) * ((root.showStart ? 1 : 0) + (root.showSearch ? 1 : 0) + (root.showTaskView ? 1 : 0))
+    readonly property real staticAppsWidth: (root.cell + root.gap) * ((root.showStart ? 1 : 0) + (root.showSearch ? 1 : 0) + (root.showTaskView ? 1 : 0))
     // Fall back to left alignment on narrow/portrait monitors so center apps never collide with system tray.
     readonly property bool effectiveLeftAlign: root.preferLeftAlign || (root.width > 0 && root.width < (root.sideWidth * 2 + root.staticAppsWidth + 96))
     readonly property real availableTasksWidth: Math.max(
@@ -256,12 +258,8 @@ Item {
         WidgetsButton {
             id: widgetsButton
 
-            services: root.services
-            bus: root.bus
-            screenName: root.screenName
-            barAtBottom: root.barAtBottom
+            bar: root
             leftAlignApps: false
-            openSlot: root.openSlot
         }
     }
 
@@ -284,11 +282,7 @@ Item {
             Layout.row: 0
             Layout.column: root.place("leftOrder", "start") * 2
             visible: root.showStart
-            services: root.services
-            bus: root.bus
-            screenName: root.screenName
-            barAtBottom: root.barAtBottom
-            openSlot: root.openSlot
+            bar: root
         }
 
         SearchButton {
@@ -298,11 +292,7 @@ Item {
             Layout.column: root.place("leftOrder", "search") * 2
             altAction: () => root.openBarMenu(searchButton.mapToItem(root, searchButton.width / 2, 0).x)
             visible: root.showSearch
-            services: root.services
-            bus: root.bus
-            screenName: root.screenName
-            barAtBottom: root.barAtBottom
-            openSlot: root.openSlot
+            bar: root
         }
 
         TaskViewButton {
@@ -312,11 +302,7 @@ Item {
             Layout.column: root.place("leftOrder", "taskView") * 2
             altAction: () => root.openBarMenu(taskViewButton.mapToItem(root, taskViewButton.width / 2, 0).x)
             visible: root.showTaskView
-            services: root.services
-            bus: root.bus
-            screenName: root.screenName
-            barAtBottom: root.barAtBottom
-            openSlot: root.openSlot
+            bar: root
         }
 
         Tasks {
@@ -324,10 +310,8 @@ Item {
 
             Layout.row: 0
             Layout.column: root.place("leftOrder", "apps") * 2
-            screenName: root.screenName
             mainBar: root.mainBar
-            services: root.services
-            barAtBottom: root.barAtBottom
+            bar: root
             maxAvailableWidth: root.availableTasksWidth
             onAppClicked: root.bus.closeAll("")
         }
@@ -350,12 +334,8 @@ Item {
             Layout.row: 0
             Layout.column: root.place("rightOrder", "widgets") * 2
             visible: root.showWidgets && root.effectiveLeftAlign && root.width >= 540
-            services: root.services
-            bus: root.bus
-            screenName: root.screenName
-            barAtBottom: root.barAtBottom
+            bar: root
             leftAlignApps: true
-            openSlot: root.openSlot
         }
 
         // The other taskbars only have the clock, as in Windows
@@ -365,8 +345,7 @@ Item {
             Layout.row: 0
             Layout.column: root.place("rightOrder", "tray") * 2
             visible: root.mainBar
-            services: root.services
-            barAtBottom: root.barAtBottom
+            bar: root
         }
 
         // While a program records the screen, ours or another: a click ends it
@@ -378,43 +357,31 @@ Item {
             iconMonochrome: true
             iconGenuine: true
             iconColor: Looks.colors.danger
-            barAtBottom: root.barAtBottom
-            tooltipText: `${root.services.i18n.tr("Stop recording")}: ${root.services.capture?.marksText ?? ""}`
-            onClicked: root.services.capture.stopMark()
+            bar: root
+            tip: `${root.services.i18n.tr("Stop recording")}: ${root.services.capture?.marksText ?? ""}`
+            press: () => root.services.capture.stopMark()
         }
 
         ClipboardButton {
             Layout.row: 0
             Layout.column: root.place("rightOrder", "clipboard") * 2
             visible: root.mainBar && root.options.get("clipboard") && root.services.clipboard.available
-            services: root.services
-            bus: root.bus
-            screenName: root.screenName
-            barAtBottom: root.barAtBottom
-            openSlot: root.openSlot
+            bar: root
         }
 
         AwakeButton {
             visible: root.mainBar && Boolean(root.services.power?.awake)
-            services: root.services
-            barAtBottom: root.barAtBottom
+            bar: root
         }
 
         FocusButton {
             visible: root.mainBar && Boolean(root.services.notifications.focusText)
-            services: root.services
-            bus: root.bus
-            screenName: root.screenName
-            barAtBottom: root.barAtBottom
+            bar: root
         }
 
         LayoutButton {
             visible: root.mainBar && root.services.layouts.list.length > 1
-            services: root.services
-            bus: root.bus
-            screenName: root.screenName
-            barAtBottom: root.barAtBottom
-            openSlot: root.openSlot
+            bar: root
         }
 
         SystemButton {
@@ -423,11 +390,7 @@ Item {
             Layout.row: 0
             Layout.column: root.place("rightOrder", "system") * 2
             visible: root.mainBar && root.options.get("system")
-            services: root.services
-            bus: root.bus
-            screenName: root.screenName
-            barAtBottom: root.barAtBottom
-            openSlot: root.openSlot
+            bar: root
         }
 
         TimeButton {
@@ -435,11 +398,7 @@ Item {
 
             Layout.row: 0
             Layout.column: root.place("rightOrder", "clock") * 2
-            services: root.services
-            bus: root.bus
-            screenName: root.screenName
-            barAtBottom: root.barAtBottom
-            openSlot: root.openSlot
+            bar: root
         }
 
         ShowDesktopButton {
@@ -447,8 +406,7 @@ Item {
             Layout.column: 19
             Layout.fillHeight: true
             enabled: root.options.get("corner")
-            services: root.services
-            barAtBottom: root.barAtBottom
+            bar: root
         }
     }
 }

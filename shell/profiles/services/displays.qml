@@ -4,7 +4,6 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Quickshell.Hyprland
-import Quickshell.Io
 import Caelestia.I18n
 import Caelestia.Services
 import qs.services
@@ -98,7 +97,7 @@ Scope {
     readonly property bool asking: root.left > 0
     // { screens: { key: {...} }, main: key, sets: { keys of the screens together: { main, screens } },
     //   options: {...}, panelOff: name while the lid is closed, before: [...] while asking }
-    property var stored: ({})
+    readonly property alias stored: store.stored
 
     // The screens that are here now, as one name: what was kept for these goes first
     readonly property string setKey: root.list.map(s => s.key).sort().join(" + ")
@@ -176,19 +175,17 @@ Scope {
         const panel = root.list.find(s => root.isPanel(s.name));
         if (root.lidClosed && root.free && !root.asking && panel && root.list.length > 1) {
             root.write(Object.assign({}, root.stored, { panelOff: panel.name }));
-            Hypr.extras.message(`eval hl.monitor({ output = ${Hypr.luaString(panel.name)}, disabled = true })`);
+            root.send(`hl.monitor({ output = ${Hypr.luaString(panel.name)}, disabled = true })`);
         } else if (root.stored.panelOff && (!root.lidClosed || root.list.length === 0)) {
             const name = root.stored.panelOff;
             const next = Object.assign({}, root.stored);
             delete next.panelOff;
             root.write(next);
-            Hypr.extras.message(`eval hl.monitor({ output = ${Hypr.luaString(name)}, disabled = false, mode = "preferred", position = "auto", scale = "auto" })`);
+            root.send(`hl.monitor({ output = ${Hypr.luaString(name)}, disabled = false, mode = "preferred", position = "auto", scale = "auto" })`);
         }
-        again.count = 0;
-        again.restart();
     }
 
-    onLidClosedChanged: lid.restart()
+    onLidClosedChanged: atRest.restart()
 
     function modesOf(o: var): var {
         const out = [];
@@ -331,13 +328,18 @@ Scope {
         return placed.map(s => Object.assign(s, { x: s.x - left, y: s.y - top }));
     }
 
+    property bool sent: false
+
+    function send(lua: string): void {
+        root.sent = true;
+        Hypr.extras.message(`eval ${lua}`);
+    }
+
     function apply(screens: var): void {
         const lines = screens.map(s => `hl.monitor({ output = ${Hypr.luaString(s.name)}, mode = ${Hypr.luaString(`${s.width}x${s.height}@${Number(s.rate).toFixed(3)}`)}, position = ${Hypr.luaString(`${s.x}x${s.y}`)}, scale = ${s.scale}, transform = ${s.transform} })`);
         if (lines.length === 0)
             return;
-        Hypr.extras.message(`eval ${lines.join(" ")}`);
-        again.count = 0;
-        again.restart();
+        root.send(lines.join(" "));
     }
 
     // Try a change. parts: { name: { width, height, rate, scale, transform, x, y } }, any of them
@@ -346,13 +348,24 @@ Scope {
             return;
         root.write(Object.assign({}, root.stored, { before: root.list }));
         root.left = 15;
-        root.apply(root.settle(root.list.map(s => {
-            const next = Object.assign({}, s, parts[s.name]);
-            // Another resolution may not take the scale
-            if ((next.width !== s.width || next.height !== s.height) && !root.scalesFor(next).some(v => Math.abs(v - next.scale) < 0.001))
-                next.scale = 1;
-            return next;
-        }), first));
+        root.apply(root.settle(root.list.map(s => root.changed(s, parts[s.name])), first));
+    }
+
+    // Another resolution may not take the scale
+    function changed(s: var, part: var): var {
+        const next = Object.assign({}, s, part);
+        if ((next.width !== s.width || next.height !== s.height) && !root.scalesFor(next).some(v => Math.abs(v - next.scale) < 0.001))
+            next.scale = 1;
+        return next;
+    }
+
+    // A change that nobody is asked about
+    function adopt(parts: var, first: string): void {
+        if (!root.free || root.asking || root.list.length === 0)
+            return;
+        const next = root.settle(root.list.map(s => root.changed(Object.assign({}, s, root.keptHere(s)), parts[s.name])), first);
+        root.apply(next);
+        root.remember(next);
     }
 
     function ownRate(s: var): real {
@@ -364,9 +377,13 @@ Scope {
         if (!root.asking)
             return;
         root.left = 0;
+        root.remember(root.list);
+    }
+
+    function remember(list: var): void {
         const screens = Object.assign({}, root.stored.screens);
         const here = {};
-        for (const s of root.list)
+        for (const s of list)
             here[s.key] = { width: s.width, height: s.height, rate: root.ownRate(s), x: s.x, y: s.y, scale: s.scale, transform: s.transform };
         const sets = Object.assign({}, root.stored.sets);
         sets[root.setKey] = Object.assign({}, sets[root.setKey], { screens: here });
@@ -384,15 +401,17 @@ Scope {
         root.apply(before.filter(s => root.list.some(n => n.name === s.name)));
     }
 
+    function keptHere(s: var): var {
+        return root.keptFor(root.stored.sets?.[root.setKey]?.screens, s) ?? root.keptFor(root.stored.screens, s);
+    }
+
     // What was kept, for the screens that are here now
     function restore(): void {
         if (root.asking || !root.free)
             return;
-        const together = root.stored.sets?.[root.setKey]?.screens;
-        const kept = s => root.keptFor(together, s) ?? root.keptFor(root.stored.screens, s);
-        if (!root.list.some(s => kept(s)))
+        if (!root.list.some(s => root.keptHere(s)))
             return;
-        const next = root.settle(root.list.map(s => Object.assign({}, s, kept(s))), root.main);
+        const next = root.settle(root.list.map(s => Object.assign({}, s, root.keptHere(s))), root.main);
         const same = (a, b) => ["width", "height", "x", "y", "transform"].every(k => a[k] === b[k]) && Math.abs(a.scale - b.scale) < 0.01 && Math.abs(a.rate - b.rate) < 0.1;
         if (next.some(s => !same(s, root.list.find(n => n.name === s.name))))
             root.apply(next);
@@ -429,8 +448,6 @@ Scope {
         if (mode === "extend")
             root.arrangement = [];
         root.noteMode();
-        again.count = 0;
-        again.restart();
         return true;
     }
 
@@ -461,7 +478,7 @@ Scope {
         if (kept.back)
             root.project(kept.back);
         else
-            pulled.restart();
+            root.lookPulled();
     }
 
     function tryMode(mode: string): void {
@@ -557,20 +574,16 @@ Scope {
     }
 
     // Switched off by us or pulled out? The compositor still lists the first kind
-    Timer {
-        id: pulled
-
-        interval: 500
-        onTriggered: Hypr.extras.batchRequest(["j/monitors all"], all => {
+    function lookPulled(): void {
+        Hypr.extras.batchRequest(["j/monitors all"], all => {
             const here = [...(all ?? [])].map(o => o.name);
             if (!root.free && here.length > 0 && root.arrangement.some(m => !here.includes(m.output)))
                 root.allOn();
-        })
+        });
     }
 
     function write(data: var): void {
-        root.stored = data;
-        store.setText(JSON.stringify(data, null, 2));
+        store.put(data);
     }
 
     Timer {
@@ -585,26 +598,13 @@ Scope {
         }
     }
 
-    // Hyprland says nothing when a mode or scale changes: look again
+    // The screens of a dock come one after the other, and nobody says which is the last
     Timer {
-        id: again
-
-        property int count: 0
-
-        interval: 300
-        repeat: true
-        onTriggered: {
-            Hyprland.refreshMonitors();
-            if (++count >= 4)
-                stop();
-        }
-    }
-
-    Timer {
-        id: settled
+        id: atRest
 
         interval: 800
         onTriggered: {
+            root.sent = false;
             // The shell ended before the answer: that is a no
             if (root.stored.before && !root.asking)
                 root.revert();
@@ -613,14 +613,19 @@ Scope {
             if (root.formerMain !== "" && !root.stored.main)
                 root.setMain(root.formerMain);
             root.followLid();
+            if (root.sent)
+                answer.restart();
+            else
+                Hypr.screensPlaced();
         }
     }
 
+    // Hyprland is silent when it takes a wanted mode as the one it has: Hyprland, MonitorRuleManager.cpp, COMPARISON_FULL_MATCH
     Timer {
-        id: lid
+        id: answer
 
-        interval: 700
-        onTriggered: root.followLid()
+        interval: 1000
+        onTriggered: Hypr.screensPlaced()
     }
 
     Timer {
@@ -641,6 +646,13 @@ Scope {
     Connections {
         target: Hypr
 
+        function onScreensChanged(): void {
+            if (answer.running) {
+                answer.stop();
+                Hypr.screensPlaced();
+            }
+        }
+
         function onConfigReloaded(): void {
             root.modeLeft = 0;
             root.mode = "extend";
@@ -648,7 +660,7 @@ Scope {
             root.noteMode();
             root.panelDone();
             Hyprland.refreshMonitors();
-            settled.restart();
+            atRest.restart();
         }
     }
 
@@ -659,41 +671,26 @@ Scope {
             if (event.name === "monitorremoved" && !root.free) {
                 const name = event.data.trim();
                 if (root.mode === "second" ? name === root.first : name !== root.first)
-                    pulled.restart();
+                    root.lookPulled();
                 else
                     root.allOn();
             }
-            if (event.name === "monitoradded" || event.name === "monitorremoved") {
-                again.count = 0;
-                again.restart();
-                settled.restart();
-            }
+            if (event.name === "monitoradded" || event.name === "monitorremoved")
+                atRest.restart();
         }
     }
 
-    FileView {
+    Kept {
         id: store
 
-        path: `${Paths.state}/displays.json`
-        blockLoading: true
-        atomicWrites: true
-        printErrors: false
+        name: "displays"
+        folder: Paths.state
         onSaved: Hypr.extras.message('eval local ok, d = pcall(require, "hyprland.displays"); if ok then d.read() end')
-        onLoaded: {
+        onRead: {
             if (root.asking)
                 return;
-            try {
-                const data = JSON.parse(text());
-                if (data && typeof data === "object")
-                    root.stored = data;
-            } catch (e) {}
             root.takeMode();
-            settled.restart();
-        }
-        // The first time there is no file yet
-        onLoadFailed: {
-            root.taken = true;
-            settled.restart();
+            atRest.restart();
         }
     }
 }

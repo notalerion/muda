@@ -410,7 +410,6 @@ Singleton {
         bodyMarkupSupported: true
         imageSupported: true
         persistenceSupported: true
-        extraHints: ["x-caelestia-actions"]
 
         onNotification: notif => root.receive(notif)
     }

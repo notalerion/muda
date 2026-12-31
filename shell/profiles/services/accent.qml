@@ -1,7 +1,6 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import Quickshell.Io
 import Caelestia.Scheme
 import qs.utils
 
@@ -72,19 +71,8 @@ QtObject {
     }
 
     // { style: { accent, automatic, recent, bars, frames, surfaces, tint, programs, scheme, ramps, before } }
-    // Read when first asked for: the style takes its colours before this service is completed
-    property var stored: root.read()
-
-    function read(): var {
-        try {
-            const parsed = JSON.parse(root.store.text() || "{}");
-            if (parsed && typeof parsed === "object" && !Array.isArray(parsed))
-                return parsed;
-        } catch (e) {
-            console.warn("[profiles] accents.json cannot be read:", e);
-        }
-        return {};
-    }
+    // With what a slider shows before it is let go
+    property var stored: ({})
 
     signal edited
     // Shown at once, not written: a slider that is still being moved
@@ -169,7 +157,7 @@ QtObject {
         root.stored = Object.assign({}, root.stored, {
             [root.style]: Object.assign({}, root.entry, part)
         });
-        root.store.setText(JSON.stringify(root.stored, null, 2));
+        root.store.change({ [root.style]: root.stored[root.style] });
         root.seed(before);
         root.edited();
     }
@@ -207,12 +195,22 @@ QtObject {
             root.change({ accent: root.fromWallpaper });
     }
 
-    readonly property FileView store: FileView {
-        path: `${Paths.state}/accents.json`
-        blockLoading: true
-        atomicWrites: true
-        printErrors: false
+    readonly property Kept store: Kept {
+        id: store
+
+        name: "accents"
+        folder: Paths.state
+        onRead: values => {
+            const first = !store.settled;
+            root.stored = values;
+            if (!first)
+                root.edited();
+        }
     }
 
-    Component.onCompleted: root.seed(null)
+    Component.onCompleted: {
+        if (!store.settled)
+            store.waitForJob();
+        root.seed(null);
+    }
 }

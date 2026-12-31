@@ -63,6 +63,8 @@ function M.new()
         env_vars           = {},
         notifications      = {},
         reject_window_move = false,
+        timers             = {},
+        events             = {},
     }
 
     local function find_monitor(sel)
@@ -221,6 +223,9 @@ function M.new()
                 pin        = make_dsp("window.pin"),
                 drag       = make_dsp("window.drag"),
                 cycle_next = make_dsp("window.cycle_next"),
+                tag        = make_dsp("window.tag"),
+                alter_zorder     = make_dsp("window.alter_zorder"),
+                fullscreen_state = make_dsp("window.fullscreen_state"),
             },
             workspace = {
                 move           = make_dsp("workspace.move"),
@@ -359,6 +364,14 @@ function M.new()
         end
     end
 
+    function hl.timer(cb, opts)
+        local timer = { cb = cb, opts = opts, enabled = true }
+        function timer:set_enabled(on) self.enabled = on and true or false end
+        function timer:is_enabled() return self.enabled end
+        env.timers[#env.timers + 1] = timer
+        return timer
+    end
+
     function hl.get_cursor_pos()
         return env.cursor_pos and { x = env.cursor_pos.x, y = env.cursor_pos.y } or nil
     end
@@ -474,6 +487,21 @@ function M.new()
             else
                 win.floating = not win.floating
             end
+        elseif op == "window.tag" then
+            local win = find_window(args.window)
+            local sign, name = args.tag:match("^([+-])(.+)$")
+            local kept = {}
+            for _, tag in ipairs(win.tags or {}) do
+                if tag ~= name then
+                    kept[#kept + 1] = tag
+                end
+            end
+            if sign == "+" then
+                kept[#kept + 1] = name
+            end
+            win.tags = kept
+        elseif op == "event" then
+            env.events[#env.events + 1] = args
         elseif op == "workspace.move" then
             local ws  = find_workspace(args.workspace)
             local mon = find_monitor(args.monitor)
@@ -620,6 +648,16 @@ function M.new()
 
     function env:emit(event, ...)
         emit(event, ...)
+    end
+
+    function env:run_timers()
+        local due = self.timers
+        self.timers = {}
+        for _, timer in ipairs(due) do
+            if timer.enabled then
+                timer.cb()
+            end
+        end
     end
 
     function env:clear_dispatches()

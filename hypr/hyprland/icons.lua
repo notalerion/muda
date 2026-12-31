@@ -4,6 +4,8 @@
 -- and writes app-icons.json, so the same app has the same picture everywhere. This only reads it.
 -- No file yet, or an app that is not in it: no icon.
 
+local files = require("utils.files")
+
 local M = {}
 
 local cache = {}
@@ -40,12 +42,10 @@ function M.find(class, name)
     name = type(name) == "string" and name:match("^[%w%._%-]+$") or nil
     local key = class .. "\n" .. (name or "")
     if cache[key] == nil then
-        local file = io.open(list_path())
-        if not file then
+        local text = files.text(list_path())
+        if not text then
             return nil
         end
-        local text = file:read("a")
-        file:close()
         cache[key] = value(text, "classes", class) or value(text, "icons", name)
             or value(text, "apps", class) or value(text, "icons", class) or false
     end

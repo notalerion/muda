@@ -17,6 +17,7 @@ Scope {
     required property var bus
     property rect panel
     property bool wholeScreen: false
+    property bool overBar: false
     property string ending: ""
 
     readonly property PanelWindow ownCatcher: catchers.instances.find(c => c.screen === root.screen) ?? null
@@ -76,7 +77,7 @@ Scope {
 
             WlrLayershell.namespace: `muda-proto-${root.slot}-backdrop${root.ending}`
             WlrLayershell.layer: WlrLayer.Overlay
-            WlrLayershell.exclusionMode: ExclusionMode.Normal
+            WlrLayershell.exclusionMode: root.overBar ? ExclusionMode.Ignore : ExclusionMode.Normal
             WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
 
             anchors {

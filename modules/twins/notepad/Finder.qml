@@ -21,8 +21,7 @@ Rectangle {
             find.text = picked;
         root.replacing = replace;
         root.visible = true;
-        find.input.forceActiveFocus();
-        find.input.selectAll();
+        find.take();
     }
 
     function same(text: string): string {
@@ -82,57 +81,11 @@ Rectangle {
         root.ui.area.forceActiveFocus();
     }
 
-    component Box: Rectangle {
-        id: box
-
-        property alias text: input.text
-        property alias input: input
-        property string hint: ""
-        signal accepted
-
-        width: 260
-        height: 32
-        radius: 4
-        color: root.ui.control
-        border.color: root.ui.stroke
-
-        Rectangle {
-            anchors.bottom: parent.bottom
-            x: 2
-            width: parent.width - 4
-            height: input.activeFocus ? 2 : 1
-            color: input.activeFocus ? root.ui.accentColor : root.ui.dim
-        }
-
-        TextInput {
-            id: input
-
-            anchors.fill: parent
-            anchors.margins: 8
-            verticalAlignment: TextInput.AlignVCenter
-            clip: true
-            color: root.ui.text
-            selectionColor: root.ui.accentColor
-            selectedTextColor: root.ui.accentInk
-            font.family: root.ui.font
-            font.pixelSize: 14
-            onAccepted: box.accepted()
-            Keys.onEscapePressed: root.hide()
-
-            Words {
-                anchors.fill: parent
-                verticalAlignment: Text.AlignVCenter
-                visible: input.text === ""
-                ui: root.ui
-                size: 14
-                color: root.ui.dim
-                text: box.hint
-            }
-
-            HoverHandler {
-                cursorShape: Qt.IBeamCursor
-            }
-        }
+    component Box: InputBox {
+        implicitWidth: 260
+        ui: root.ui
+        restLine: root.ui.dim
+        Keys.onEscapePressed: root.hide()
     }
 
     visible: false
@@ -164,7 +117,7 @@ Rectangle {
             id: find
 
             hint: root.ui.tr("Find")
-            border.color: root.lost ? "#c42b1c" : root.ui.stroke
+            wrong: root.lost
             onTextChanged: root.lost = false
             onAccepted: root.next(1)
         }

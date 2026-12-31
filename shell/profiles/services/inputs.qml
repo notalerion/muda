@@ -6,6 +6,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import qs.utils
 
 Scope {
     id: root
@@ -18,7 +19,7 @@ Scope {
             penLeft: false, penRelative: false, penScreen: ""
         })
     // What the user changed, and the names of the touchpads for the login: they may not be there yet then
-    property var kept: ({})
+    readonly property alias kept: file.stored
     readonly property var values: Object.assign({}, root.usual, root.sideways, root.kept)
     // The swipes that hold, from touch.qml
     property var swipes: ({})
@@ -39,8 +40,7 @@ Scope {
     function set(key: string, value: var): void {
         if (!(key in root.usual) || typeof value !== typeof root.usual[key])
             return;
-        root.kept = Object.assign({}, root.kept, { [key]: value }, root.touchpads.length > 0 ? { touchpads: root.touchpads } : {});
-        settings.setText(JSON.stringify(root.kept));
+        file.change(Object.assign({ [key]: value }, root.touchpads.length > 0 ? { touchpads: root.touchpads } : {}));
         soon.changed = [...soon.changed, key];
         soon.restart();
     }
@@ -63,7 +63,7 @@ Scope {
             if (changed.every(k => k === "doubleClick"))
                 return;
             // Not Qt.resolvedUrl: outside the folder of the shell that leads nowhere (qrc:/qs-blackhole)
-            const file = `${String(Quickshell.env("MUDA_MODULES_ROOT") || "") || Quickshell.shellPath("../modules")}/../hypr/hyprland/input_kept.lua`;
+            const file = `${Paths.modules}/../hypr/hyprland/input_kept.lua`;
             Quickshell.execDetached(["hyprctl", "eval", `dofile(${JSON.stringify(file)}).apply(${JSON.stringify(JSON.stringify(root.kept))})`]);
         }
     }
@@ -85,18 +85,9 @@ Scope {
         }
     }
 
-    FileView {
-        id: settings
+    Kept {
+        id: file
 
-        path: `${Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state"}/muda/input.json`
-        atomicWrites: true
-        printErrors: false
-        onLoaded: {
-            try {
-                const kept = JSON.parse(text());
-                if (kept && typeof kept === "object")
-                    root.kept = kept;
-            } catch (e) {}
-        }
+        name: "input"
     }
 }

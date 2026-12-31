@@ -9,19 +9,13 @@ import "../menu.js" as Menu
 BarButton {
     id: root
 
-    required property var services
-    required property var bus
-    required property string screenName
-    property bool barAtBottom: true
-    property string openSlot: ""
-
     readonly property var board: root.services.layouts
 
     leftPadding: 6
     rightPadding: 6
-    checked: root.openSlot === "layouts"
-    onClicked: root.bus.toggle("layouts", root.screenName)
-    altAction: () => menu.toggle()
+    slot: "layouts"
+    rows: Menu.items("language", root.services, "", null)
+    tip: `${root.board.active?.name ?? ""}\n\n${root.services.i18n.tr("To switch input methods, press Win + Space.")}`
 
     contentItem: Item {
         implicitWidth: mark.implicitWidth
@@ -34,19 +28,5 @@ BarButton {
             text: root.board.active?.mark ?? ""
             color: root.fg
         }
-    }
-
-    BarMenu {
-        id: menu
-
-        anchorItem: root
-        barAtBottom: root.barAtBottom
-        model: Menu.items("language", root.services, "", null)
-    }
-
-    BarToolTip {
-        barAtBottom: root.barAtBottom
-        extraVisibleCondition: root.shouldShowTooltip && !root.checked && !menu.active
-        text: `${root.board.active?.name ?? ""}\n\n${root.services.i18n.tr("To switch input methods, press Win + Space.")}`
     }
 }

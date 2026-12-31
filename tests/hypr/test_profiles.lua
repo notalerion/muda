@@ -569,7 +569,7 @@ return {
         end)
     end)
 
-    t.case("titlebar: minimize_at_cursor targets unfocused tiled window under cursor, not focused window", function()
+    t.case("titlebar: the unfocused tiled window under the cursor is found, not focused window", function()
         with_fresh_minimize(function(env)
             local dp1 = env:add_monitor({ name = "DP-1", x = 0, y = 0, width = 1920, height = 1080 })
             local ws1 = env:add_workspace({ id = 1, name = "1", monitor = dp1 })
@@ -601,7 +601,7 @@ return {
 
             -- Click on B's title bar (y=15 is inside [0, 30) above B.at.y=30)
             env.cursor_pos = { x = 1880, y = 15 }
-            t.eq(mod.minimize_at_cursor(30), true)
+            t.eq(mod.minimize(mod.window_at_cursor(30)), true)
             t.eq(mod.is_minimized(winB), true)
             t.eq(mod.is_minimized(winA), false)
 
@@ -611,13 +611,13 @@ return {
             winA.focus_history_id = 1
             env.active_window = winB
             env.cursor_pos = { x = 959, y = 15 }
-            t.eq(mod.minimize_at_cursor(30), true)
+            t.eq(mod.minimize(mod.window_at_cursor(30)), true)
             t.eq(mod.is_minimized(winA), true)
             t.eq(mod.is_minimized(winB), false)
         end)
     end)
 
-    t.case("titlebar: stacked tiled, overlapping floating, second monitor, empty space, maximize and close", function()
+    t.case("titlebar: stacked tiled, overlapping floating, second monitor, empty space", function()
         with_fresh_minimize(function(env)
             local dp1  = env:add_monitor({ name = "DP-1", x = 0, y = 0, width = 1920, height = 1080 })
             local hdmi = env:add_monitor({ name = "HDMI-A-1", x = 1920, y = 0, width = 1920, height = 1080 })
@@ -674,33 +674,20 @@ return {
             -- Cursor on floating window's title bar (overlapping top_t body) picks flt
             env.cursor_pos = { x = 950, y = 215 }
             t.eq(mod.window_at_cursor(30), flt)
-            t.eq(mod.minimize_at_cursor(30), true)
+            t.eq(mod.minimize(mod.window_at_cursor(30)), true)
             t.eq(mod.is_minimized(flt), true)
             t.eq(mod.is_minimized(top_t), false)
 
             -- Cursor on bottom tiled window's title bar (540..570) picks bot_t
             env.cursor_pos = { x = 1800, y = 550 }
             t.eq(mod.window_at_cursor(30), bot_t)
-            env:clear_dispatches()
-            t.eq(mod.maximize_at_cursor(30), true)
-            t.eq(env.dispatches[1].op, "window.fullscreen")
-            t.eq(env.dispatches[1].args.mode, "maximized")
-            t.eq(env.dispatches[1].args.window, bot_t)
 
             -- Cursor on second monitor's window title bar picks mon2_w even while DP-1 is focused
             env.cursor_pos = { x = 2550, y = 185 }
             t.eq(mod.window_at_cursor(30), mon2_w)
-            env:clear_dispatches()
-            t.eq(mod.close_at_cursor(30), true)
-            t.eq(env.dispatches[1].op, "window.close")
-            t.eq(env.dispatches[1].args.window, mon2_w)
 
-            -- Cursor over empty space on HDMI-A-1 returns false and does not touch focused top_t
             env.cursor_pos = { x = 3500, y = 900 }
-            env:clear_dispatches()
-            t.eq(mod.minimize_at_cursor(30), false)
-            t.eq(mod.close_at_cursor(30), false)
-            t.eq(#env.dispatches, 0)
+            t.eq(mod.window_at_cursor(30), nil)
             t.eq(mod.is_minimized(top_t), false)
         end)
     end)

@@ -89,7 +89,7 @@ Scope {
 
     Process {
         running: root.active && root.loadHolders > 0
-        command: [`${Quickshell.env("MUDA_MODULES_ROOT") || Quickshell.shellPath("../modules")}/../build/plugins/muda-core`, "task-monitor"]
+        command: [Paths.core, "task-monitor"]
         stdinEnabled: true
         onStarted: write(JSON.stringify({ do: "view", page: "load", interval: 2 }) + "\n")
         stdout: SplitParser {
@@ -147,7 +147,7 @@ Scope {
 
     function setNightLight(on) {
         root.nightLight = Boolean(on) && root.hasNightLight;
-        nightLightFile.setText(JSON.stringify(root.nightLight));
+        nightLightFile.put(root.nightLight);
     }
 
     Process {
@@ -155,7 +155,7 @@ Scope {
         command: ["sh", "-c", "command -v hyprsunset"]
         onExited: code => {
             root.hasNightLight = code === 0;
-            nightLightFile.path = `${Paths.state}/night-light.json`;
+            root.nightLight = root.hasNightLight && nightLightFile.stored === true;
         }
     }
 
@@ -171,14 +171,15 @@ Scope {
         })
     }
 
-    FileView {
+    Kept {
         id: nightLightFile
 
-        printErrors: false
-        onLoaded: root.nightLight = root.hasNightLight && text().trim() === "true"
+        name: "night-light"
+        folder: Paths.state
+        onRead: root.nightLight = root.hasNightLight && nightLightFile.stored === true
     }
 
-    // Accessibility: both belong to the compositor and end when it reads its configuration again
+    // Accessibility: both belong to the compositor, which forgets them when it reads its configuration again
     property bool magnifier: false
     property bool colorFilter: false
 
@@ -208,7 +209,8 @@ Scope {
 
         function onConfigReloaded(): void {
             root.magnifier = false;
-            root.colorFilter = false;
+            if (root.colorFilter)
+                root.setColorFilter(true);
         }
     }
 

@@ -1,0 +1,1 @@
+../../prototype/profiles/slots/lock/nothing/Gauge.qml

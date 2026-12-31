@@ -3,40 +3,22 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import qs.pieces
 import "../../../styles/windows"
 
-Item {
+PanelView {
     id: root
 
-    signal closed()
-
     required property var services
-    required property var bus
     property string screenName: ""
-    property bool barAtBottom: true
-    property real visualMargin: 12
-    property bool startOpen: false
-    property bool isOpen: false
-    property alias openProgress: motion.progress
+    readonly property real visualMargin: 12
+    readonly property real shadowRoom: 8
     property real availableWidth: 1920
-    property real availableHeight: 1032
     readonly property int padding: 24
     readonly property var board: loader.item
 
-    function open(): void {
-        root.isOpen = true;
-        motion.open();
-        root.forceActiveFocus();
-    }
-
-    function close(): void {
-        root.isOpen = false;
-        motion.close();
-    }
-
-    implicitWidth: pane.implicitWidth + root.visualMargin * 2
-    implicitHeight: pane.implicitHeight + root.visualMargin * 2
-    focus: true
+    motion: way
+    implicitWidth: pane.implicitWidth + root.visualMargin * 2 + root.shadowRoom
 
     Keys.onEscapePressed: event => {
         event.accepted = Boolean(root.board?.adding);
@@ -44,16 +26,10 @@ Item {
             root.board.adding = false;
     }
 
-    Component.onCompleted: {
-        if (root.startOpen)
-            root.open();
-    }
-
     PanelMotion {
-        id: motion
+        id: way
 
         solid: true
-        onClosed: root.closed()
     }
 
     WPane {
@@ -65,9 +41,9 @@ Item {
             bottom: parent.bottom
             margins: root.visualMargin
         }
-        opacity: motion.fade
+        opacity: way.fade
         transform: Translate {
-            x: -(1 - root.openProgress) * (pane.implicitWidth + root.visualMargin)
+            x: -(1 - way.progress) * (pane.implicitWidth + root.visualMargin)
         }
         radius: Looks.radius.xLarge
         color: Looks.colors.bgPanelFooterBackground
@@ -75,7 +51,7 @@ Item {
 
         contentItem: Item {
             implicitWidth: (root.board?.implicitWidth ?? 300) + root.padding * 2
-            implicitHeight: Math.round(root.availableHeight - root.visualMargin * 2 - 2)
+            implicitHeight: Math.max(0, Math.round(root.height - root.visualMargin * 2 - 2))
 
             Loader {
                 id: loader
@@ -94,7 +70,7 @@ Item {
                 onBoardChanged: put()
                 Component.onCompleted: put()
                 onLoaded: {
-                    item.live = Qt.binding(() => root.isOpen);
+                    item.live = Qt.binding(() => way.shown);
                     item.screen = Qt.binding(() => root.screenName);
                     item.room = Qt.binding(() => height);
                     // Two columns of 300, one on a narrow screen

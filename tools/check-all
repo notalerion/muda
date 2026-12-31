@@ -65,6 +65,7 @@ if [[ $mode != --release ]]; then
     check 60 shared-input python3 -m unittest discover -s modules/shared-input/tests
     check 60 parts bash prototype/profiles/check.sh
     check 60 lts bash tests/lts/run
+    check 60 owners python3 tools/owners
     for t in tests/offscreen/*; do [[ ! -f $t ]] || check 60 "offscreen-${t##*/}" bash "$t"; done # no sandbox needed
 fi
 if [[ $mode != --fast ]]; then

@@ -68,6 +68,10 @@ All of it off unless the profile asks; only `windows` does.
   corner, so the left edge also changed the height, and it shows no arrow above or beside the bar).
   Set `general:hover_icon_on_border = false` with it: then Hyprland does not draw a second one.
 - `move_cursor = "left_ptr"`: the pointer while a window is moved, for every way of moving it.
+- `own_frames = true`: a client that asks to draw its own frame is told that it does. Hyprland tells
+  everybody "server side", and one that believes it (Zed) hides its buttons where we draw no bar.
+  It also hears that minimize exists, when the plugin `minimize-request` is loaded.
+  Off again, those clients hear "server side" as before.
 - `hl.plugin.hyprbars.set_own_buttons(window, height)`: for a client that draws the three buttons
   itself and is not told of the pointer (kitty): the plugin lights them and keeps the arrow.
 

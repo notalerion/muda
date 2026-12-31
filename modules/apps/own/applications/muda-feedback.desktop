@@ -2,7 +2,7 @@
 Type=Application
 Name=Report a problem
 Comment=Something does not work, looks wrong or is slow, or an idea
-Icon=tools-report-bug
+Icon=preferences-desktop-feedback
 Exec=muda feedback
 TryExec=muda
 Terminal=false

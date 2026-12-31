@@ -4,29 +4,20 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
-import Quickshell.Wayland
+import qs.pieces
 import "../../../styles/nothing"
 import "../../../styles/nothing/glyph"
 
-// qmllint disable uncreatable-type
-PanelWindow {
-    // qmllint enable uncreatable-type
+PanelView {
     id: root
 
-    required property var tokens
+    required property ShellScreen screen
     required property var services
-    required property var bus
-    property bool committed: false
     property bool open: false
 
     property int sel: 0
     property bool counted: false
 
-    readonly property bool surfaceReady: true
-    readonly property bool mustMap: false
-    readonly property string surfaceNamespace: WlrLayershell.namespace
-    readonly property int reportedExclusiveZone: 0
-    readonly property string screenNameKey: root.screen?.name ?? ""
     readonly property var session: root.services.session
     readonly property var uptime: root.parseUptime(String(root.services.system?.uptime ?? ""))
     readonly property int windows: root.services.wm?.toplevels?.length ?? 0
@@ -46,9 +37,7 @@ PanelWindow {
     }
 
     function close(): void {
-        if (root.bus.isOpen("power", ""))
-            root.bus.close("power", "");
-        root.bus.close("power", root.screenNameKey);
+        root.closeRequested();
     }
 
     function accept(): void {
@@ -68,14 +57,6 @@ PanelWindow {
             return;
         root.counted = on;
         root.services.system?.setUptimeActive(on);
-    }
-
-    function move(): void {
-        Motion.services = root.services;
-        if (root.open && root.committed)
-            motion.open();
-        else
-            motion.close();
     }
 
     function parseUptime(raw: string): var {
@@ -109,48 +90,22 @@ PanelWindow {
         };
     }
 
-    visible: root.committed && (root.open || motion.running)
-    onOpenChanged: root.move()
-    onCommittedChanged: root.move()
+    motion: way
+    firstFocus: stage
+    onOpening: root.sel = 0
     onItemsChanged: root.sel = Math.min(root.sel, root.items.length - 1)
-    onVisibleChanged: {
-        root.count(root.visible);
-        if (root.visible) {
-            root.sel = 0;
-            stage.forceActiveFocus();
-        }
-    }
-    Component.onCompleted: {
-        root.move();
-        root.count(root.visible);
-    }
+    onVisibleChanged: root.count(root.visible)
+    Component.onCompleted: root.count(root.visible)
     Component.onDestruction: root.count(false)
 
-    color: "transparent"
-    anchors { top: true; bottom: true; left: true; right: true }
-    WlrLayershell.namespace: "muda-proto-power-nothing"
-    WlrLayershell.layer: WlrLayer.Overlay
-    WlrLayershell.exclusionMode: ExclusionMode.Ignore
-    WlrLayershell.keyboardFocus: root.open && root.visible ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
-
-    Skin {
-        tokens: root.tokens
-        services: root.services
-    }
-
     PanelMotion {
-        id: motion
+        id: way
     }
 
     Rectangle {
         anchors.fill: parent
         color: Theme.fade(Theme.bg, 0.96)
-        opacity: motion.fade
-
-        MouseArea {
-            anchors.fill: parent
-            onClicked: root.close()
-        }
+        opacity: way.fade
     }
 
     Stage {
@@ -160,7 +115,7 @@ PanelWindow {
         readonly property real start: stage.upright ? 90 : 240
 
         screen: root.screen
-        opacity: motion.fade
+        opacity: way.fade
         enabled: root.open
         focus: true
         Keys.onPressed: event => {

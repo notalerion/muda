@@ -42,9 +42,6 @@ KeyPanel {
             if (root.source.waiting !== "") {
                 root.source.pressed(event);
                 event.accepted = true;
-            } else if (event.key === Qt.Key_Escape) {
-                root.dismiss();
-                event.accepted = true;
             }
         }
 

@@ -4,7 +4,6 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
-import Quickshell.Hyprland
 import Quickshell.Services.UPower
 import Caelestia.State
 import qs.services
@@ -16,6 +15,16 @@ Scope {
     id: root
 
     property bool ready: false
+    property bool placed: false
+    readonly property bool canStart: root.placed && Saver.settled && Reserve.settled
+
+    onCanStartChanged: {
+        if (!root.canStart || root.ready)
+            return;
+        root.takeOver();
+        root.ready = true;
+        root.follow();
+    }
 
     function follow(): void {
         if (!root.ready)
@@ -120,37 +129,8 @@ Scope {
     Connections {
         target: Hypr
 
-        function onConfigReloaded(): void {
-            again.restart();
-        }
-    }
-
-    Connections {
-        target: Saver.on ? Hyprland : null
-
-        function onRawEvent(event: HyprlandEvent): void {
-            if (event.name === "monitoradded")
-                again.restart();
-        }
-    }
-
-    // The screens say what they are a moment after the start
-    Timer {
-        interval: 2500
-        running: Saver.settled && Reserve.settled && !root.ready
-        onTriggered: {
-            root.takeOver();
-            root.ready = true;
-            root.follow();
-        }
-    }
-
-    // After displays.qml has put the screens as the user wants them
-    Timer {
-        id: again
-
-        interval: 2500
-        onTriggered: {
+        function onScreensPlaced(): void {
+            root.placed = true;
             if (Saver.on && root.ready)
                 root.calm();
         }

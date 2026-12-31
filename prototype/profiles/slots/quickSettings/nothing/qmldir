@@ -1,4 +1,13 @@
+AwakeBox 1.0 AwakeBox.qml
+Box 1.0 Box.qml
 Choice 1.0 Choice.qml
+Line 1.0 Line.qml
+Modes 1.0 Modes.qml
 Picker 1.0 Picker.qml
 QuickPanel 1.0 QuickPanel.qml
+RecordBox 1.0 RecordBox.qml
+Slider 1.0 Slider.qml
+SoundBox 1.0 SoundBox.qml
 Surface 1.0 Surface.qml
+VpnBox 1.0 VpnBox.qml
+Wide 1.0 Wide.qml

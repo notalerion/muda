@@ -7,8 +7,8 @@ import qs.modules.nexus
 StyledRect {
     id: root
 
-    property bool first
-    property bool last
+    property bool first: (root.parent as GroupRows)?.firstRow === root
+    property bool last: (root.parent as GroupRows)?.lastRow === root
     // Opt-in flag set only by rows whose body is styled by the active kit.
     // Rows without a kit override keep Caelestia's card chrome so text/card
     // contrast stays valid even when kit polarity differs from Caelestia's scheme.

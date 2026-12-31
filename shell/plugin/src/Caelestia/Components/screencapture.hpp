@@ -39,9 +39,15 @@ signals:
     void copyFailed();
 
 private:
+    struct Shot {
+        QRect geometry;
+        qreal scale;
+        QImage image;
+    };
+
     [[nodiscard]] QImage compose(const QRect& region) const;
 
-    QHash<const QScreen*, QImage> m_images;
+    QHash<QString, Shot> m_shotByScreenName;
     AnnotationDocument* m_document;
     ImageExporter* m_exporter;
     bool m_unsupportedEmitted = false;

@@ -1,26 +1,11 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import Quickshell
-import Quickshell.Wayland
+import qs.pieces
 import "../../../styles/default"
 
-// Third slot ("power") added as new files only, without touching ProfileManager.
-// qmllint disable uncreatable-type
-PanelWindow {
-    // qmllint enable uncreatable-type
+PanelSurface {
     id: root
-
-    required property var tokens
-    required property var services
-    required property var bus
-    property bool committed: false
-
-    property bool open: false
-    readonly property bool surfaceReady: true
-    readonly property bool mustMap: false
-    readonly property string surfaceNamespace: WlrLayershell.namespace
-    readonly property int reportedExclusiveZone: 0
 
     readonly property color bgColor: root.tokens?.bg ?? "#181926"
     readonly property color surfaceColor: root.tokens?.surface ?? "#24273a"
@@ -28,48 +13,22 @@ PanelWindow {
     readonly property color accentColor: root.tokens?.accent ?? "#8aadf4"
     readonly property color borderColor: root.tokens?.border ?? "#363a4f"
 
-    function tr(text: string): string {
-        return root.services?.i18n ? root.services.i18n.tr(text) : text;
-    }
+    slot: "power"
+    style: "default"
+    overBar: true
 
-    visible: root.committed && root.open
-    color: "transparent"
+    view: PanelView {
+        id: picture
 
-    anchors {
-        top: true
-        bottom: true
-        left: true
-        right: true
-    }
+        motion: way
 
-    WlrLayershell.namespace: "muda-proto-power-default"
-    WlrLayershell.layer: WlrLayer.Overlay
-    WlrLayershell.exclusionMode: ExclusionMode.Ignore
-    WlrLayershell.keyboardFocus: root.visible ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
-
-    Connections {
-        target: root.bus
-
-        function onSlotOpenChanged(slot: string, screenName: string, isOpen: bool): void {
-            const myScreen = root.screen ? root.screen.name : "";
-            if (slot === "power" && (screenName === "" || screenName === myScreen))
-                root.open = isOpen;
-        }
-    }
-
-    Item {
-        anchors.fill: parent
-        focus: root.visible
-        Keys.onEscapePressed: root.bus.close("power", root.screen ? root.screen.name : "")
-
-        MouseArea {
-            anchors.fill: parent
-            onClicked: root.bus.close("power", root.screen ? root.screen.name : "")
+        AtOnce {
+            id: way
         }
 
         CardFrame {
             anchors.centerIn: parent
-            width: Math.min(300, root.width - 32)
+            width: Math.min(300, picture.width - 32)
             height: 150
             bgColor: root.bgColor
             borderColor: root.borderColor
@@ -137,7 +96,7 @@ PanelWindow {
                                     const fn = root.services.session[actionBtn.modelData.action];
                                     if (fn)
                                         fn();
-                                    root.bus.close("power", root.screen ? root.screen.name : "");
+                                    root.dismiss();
                                 }
                             }
                         }

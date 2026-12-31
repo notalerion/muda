@@ -4,18 +4,13 @@
 -- made here under the key it is shipped with; keys.json says which other key it has now:
 -- { "SUPER + V": "SUPER + B" }, "" for none. A change is taken over at once, without a reload.
 
-local json = require("utils.json")
+local files = require("utils.files")
 
 local M = {}
 local own   = {}
 local binds = {}
 -- Keys that have another job (modules/device-keys): true on all keyboards, or { names of keyboards }
 local taken = {}
-
-local function path()
-    local state = os.getenv("XDG_STATE_HOME")
-    return (state and state ~= "" and state or (os.getenv("HOME") or "") .. "/.local/state") .. "/muda/keys.json"
-end
 
 --- "SHIFT + ALT + Tab" and "ALT+SHIFT+TAB" are the same key
 function M.id(key)
@@ -29,24 +24,16 @@ end
 
 local function load()
     own = {}
-    local file = io.open(path())
-    if not file then
-        return
-    end
-    local text = file:read("a")
-    file:close()
-    local ok, data = pcall(json.decode, text)
-    if ok and type(data) == "table" then
-        for from, to in pairs(data) do
-            if type(from) == "string" and type(to) == "string" then
-                own[M.id(from)] = to
-            end
+    local data = files.read(files.lasting("keys.json"))
+    for from, to in pairs(data) do
+        if type(from) == "string" and type(to) == "string" then
+            own[M.id(from)] = to
         end
-        if not data.format and own["p+super"] then
-            own[M.id("CTRL + SUPER + T")], own["p+super"] = own["p+super"], nil
-        end
-        own.format = nil
     end
+    if not data.format and own["p+super"] then
+        own[M.id("CTRL + SUPER + T")], own["p+super"] = own["p+super"], nil
+    end
+    own.format = nil
 end
 
 local function make(bind)

@@ -2,10 +2,11 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import qs.pieces
 import "../../../styles/windows"
 
 // The clipboard page of the Windows panel, see README.md
-WBarAttachedPanelContent {
+PanelView {
     id: root
 
     required property var services
@@ -14,28 +15,43 @@ WBarAttachedPanelContent {
     readonly property bool usable: root.past.available && root.past.enabled
     // Which card shows its Delete button
     property string opened: ""
-
-    signal dismissed
+    // Beside the button that opened it, else in the middle
+    property var place: null
+    readonly property int away: 12
 
     function tr(text: string): string {
         return root.services.i18n.tr(text);
     }
 
     function paste(key: string): void {
-        root.dismissed();
+        root.closeRequested();
         root.past.paste(key);
     }
 
-    // The dismissal comes from the surface, which closes the slot too
-    Keys.onEscapePressed: root.dismissed()
+    Component.onCompleted: root.past.hold(true)
+    Component.onDestruction: root.past?.hold(false)
 
-    Component.onCompleted: {
+    motion: way
+    firstFocus: list
+    onOpening: {
+        root.place = root.past.takePlace();
         root.past.refresh();
-        list.forceActiveFocus();
     }
 
-    contentItem: WPane {
-        anchors.bottom: parent?.bottom
+    PanelMotion {
+        id: way
+
+        enterTime: Motion.menuIn
+        exitTime: Motion.menuOut
+        solid: true
+    }
+
+    WPane {
+        id: pane
+
+        x: Math.max(root.away, Math.min(root.width - width - root.away, (root.place?.x ?? root.width / 2) - width / 2))
+        y: root.height - root.away - height + (1 - way.progress) * (height + root.away * 2)
+        opacity: way.fade
 
         contentItem: Item {
             implicitWidth: 358
@@ -85,7 +101,7 @@ WBarAttachedPanelContent {
                 iconName: "dismiss"
                 iconSize: 12
                 genuine: true
-                onClicked: root.dismissed()
+                onClicked: root.closeRequested()
             }
 
             WListView {

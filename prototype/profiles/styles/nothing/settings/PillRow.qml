@@ -31,7 +31,7 @@ Item {
     readonly property color danger: root.kit?.danger ?? "#d71921"
     readonly property string sans: root.kit?.fontFamily ?? "Space Grotesk"
 
-    readonly property real room: root.parent?.width ?? root.pillWidth
+    readonly property real room: root.control?.parent?.width ?? root.parent?.width ?? root.pillWidth
     readonly property real gap: 12
     readonly property real ownWidth: root.note === "" ? Math.min(root.room, root.pillWidth + root.gap) : root.room
     readonly property real noteRoom: root.width - pill.width - 24

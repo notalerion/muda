@@ -4,7 +4,6 @@ pragma Singleton
 
 import QtQuick
 import Quickshell
-import Quickshell.Io
 import Quickshell.Services.UPower
 import Caelestia.Config
 import qs.services
@@ -26,29 +25,15 @@ Singleton {
     readonly property string source: !Power.onBattery ? "charger" : Power.saverBelow > 0 && Power.percent <= Power.saverBelow ? "low" : "battery"
     readonly property string lastSource: root.stored.source ?? "charger"
 
-    property var stored: ({})
-    property bool settled: false
+    readonly property alias stored: kept.stored
+    readonly property bool settled: kept.settled
 
     function set(on: bool): void {
         root.save({ on });
     }
 
     function save(part: var): void {
-        root.stored = Object.assign({ version: 1 }, root.stored, part);
-        file.setText(JSON.stringify(root.stored, null, 2));
-    }
-
-    function take(): void {
-        if (root.settled)
-            return;
-        try {
-            const read = JSON.parse(file.text() || "{}");
-            if (read && typeof read === "object")
-                root.stored = read;
-        } catch (e) {
-            console.warn(`saver.json: ${e}`);
-        }
-        root.settled = true;
+        kept.change(part);
     }
 
     // Only a change counts, so what was chosen by hand stays; a loose plug changes nothing
@@ -61,14 +46,10 @@ Singleton {
         }
     }
 
-    FileView {
-        id: file
+    Kept {
+        id: kept
 
-        path: `${Paths.state}/saver.json`
-        blockLoading: true
-        atomicWrites: true
-        printErrors: false
-        onLoaded: Qt.callLater(root.take)
-        onLoadFailed: Qt.callLater(root.take)
+        name: "saver"
+        folder: Paths.state
     }
 }

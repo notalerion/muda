@@ -7,8 +7,6 @@ import Caelestia.Config
 import Caelestia.I18n
 import Caelestia.Scheme
 import qs.components
-import qs.components.controls
-import qs.services
 import qs.modules.nexus
 import qs.modules.nexus.common
 
@@ -41,44 +39,44 @@ PageBase {
         width: root.cappedWidth
         spacing: Tokens.spacing.extraSmall / 2
 
-        RowButton {
+        Group {
             first: true
-            icon: "add"
-            text: root.fonts?.busy ? Tr.tr("One moment...") : drop.containsDrag ? Tr.tr("Let go to install") : Tr.tr("Install a font")
-            subtext: Tr.tr("Choose a file, or drop files here")
-            disabled: Boolean(root.fonts?.busy)
-            onClicked: root.fonts.choose()
 
-            DropArea {
-                id: drop
+            RowButton {
+                icon: "add"
+                text: root.fonts?.busy ? Tr.tr("One moment...") : drop.containsDrag ? Tr.tr("Let go to install") : Tr.tr("Install a font")
+                subtext: Tr.tr("Choose a file, or drop files here. Only for you, no password needed")
+                disabled: Boolean(root.fonts?.busy)
+                onClicked: root.fonts.choose()
 
-                anchors.fill: parent
-                keys: ["text/uri-list"]
-                onDropped: event => {
-                    event.accept();
-                    root.fonts?.install(event.urls);
+                DropArea {
+                    id: drop
+
+                    anchors.fill: parent
+                    keys: ["text/uri-list"]
+                    onDropped: event => {
+                        event.accept();
+                        root.fonts?.install(event.urls);
+                    }
                 }
+            }
+
+            ToggleRow {
+                text: Tr.tr("Only those I installed")
+                checked: root.own
+                onToggled: root.own = checked
+            }
+
+            NoteText {
+                bad: Boolean(root.fonts?.error)
+                text: root.fonts?.error || root.fonts?.message || ""
             }
         }
 
-        ToggleRow {
-            last: true
-            text: Tr.tr("Only those I installed")
-            checked: root.own
-            onToggled: root.own = checked
-        }
-
-        NoteText {
-            bad: Boolean(root.fonts?.error)
-            text: root.fonts?.error || root.fonts?.message || ""
-        }
-
-        SearchBar {
+        SearchRow {
             id: search
 
-            Layout.fillWidth: true
-            Layout.topMargin: Tokens.spacing.medium
-            Layout.bottomMargin: Tokens.spacing.medium
+            label: Tr.tr("Search")
             placeholderText: Tr.tr("Search %1 fonts").arg(root.fonts?.list.length ?? 0)
         }
 
@@ -86,37 +84,36 @@ PageBase {
             text: root.found.length > 0 ? "" : root.fonts?.ready ? Tr.tr("No font found") : Tr.tr("One moment...")
         }
 
-        Repeater {
-            model: root.found.slice(0, root.shown)
+        Group {
+            first: true
 
-            ConnectedRect {
-                id: row
+            Repeater {
+                model: root.found.slice(0, root.shown)
 
-                required property var modelData
-                required property int index
+                ConnectedRect {
+                    id: row
 
-                Layout.fillWidth: true
-                first: row.index === 0
-                last: row.index === root.found.length - 1
-                implicitHeight: words.implicitHeight + Tokens.padding.medium * 2
+                    required property var modelData
 
-                StateLayer {
-                    onClicked: {
-                        root.fonts.show(row.modelData.family);
-                        root.nState.openSubPage(5);
+                    width: parent?.width ?? 0
+                    implicitHeight: words.implicitHeight + Tokens.padding.medium * 2
+
+                    StateLayer {
+                        color: SettingsKit.colorValue("fg", Colours.palette.onSurface)
+                        onClicked: {
+                            root.fonts.show(row.modelData.family);
+                            root.nState.openSubPage("fonts/FontPage.qml");
+                        }
                     }
-                }
-
-                RowLayout {
-                    anchors.fill: parent
-                    anchors.leftMargin: Tokens.padding.largeIncreased
-                    anchors.rightMargin: Tokens.padding.largeIncreased
-                    spacing: Tokens.spacing.medium
 
                     ColumnLayout {
                         id: words
 
-                        Layout.fillWidth: true
+                        anchors.left: parent.left
+                        anchors.right: mark.left
+                        anchors.verticalCenter: parent.verticalCenter
+                        anchors.leftMargin: Tokens.padding.largeIncreased
+                        anchors.rightMargin: Tokens.spacing.medium
                         spacing: 0
 
                         FontSample {
@@ -130,30 +127,35 @@ PageBase {
                             text: Tr.tr("The quick brown fox jumps over the lazy dog")
                         }
 
-                        StyledText {
-                            Layout.fillWidth: true
-                            text: row.modelData.faces > 1 ? `${row.modelData.family} • ${Tr.tr("%1 styles").arg(row.modelData.faces)}` : row.modelData.family
-                            color: Colours.palette.onSurfaceVariant
-                            font: Tokens.font.label.small
+                        NoteText {
+                            topPadding: 0
+                            bottomPadding: 0
+                            leftPadding: 0
+                            text: [row.modelData.family, row.modelData.faces > 1 ? Tr.tr("%1 styles").arg(row.modelData.faces) : "", row.modelData.own ? Tr.tr("Installed by me") : ""].filter(Boolean).join(" • ")
+                            wrapMode: Text.NoWrap
                             elide: Text.ElideRight
                         }
                     }
 
                     MaterialIcon {
+                        id: mark
+
+                        anchors.right: parent.right
+                        anchors.rightMargin: Tokens.padding.largeIncreased
+                        anchors.verticalCenter: parent.verticalCenter
                         text: "chevron_right"
-                        color: Colours.palette.onSurfaceVariant
+                        color: SettingsKit.colorValue("subfg", Colours.palette.onSurfaceVariant)
                         fontStyle: Tokens.font.icon.medium
                     }
                 }
             }
-        }
 
-        RowButton {
-            visible: root.found.length > root.shown
-            last: true
-            icon: "expand_more"
-            text: Tr.tr("Show more")
-            onClicked: root.shown += 60
+            RowButton {
+                visible: root.found.length > root.shown
+                icon: "expand_more"
+                text: Tr.tr("Show more")
+                onClicked: root.shown += 60
+            }
         }
     }
 }

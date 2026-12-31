@@ -6,13 +6,14 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import qs.utils
 
 Scope {
     id: root
 
     // False without cliphist or wl-clipboard
     property bool available: true
-    property bool enabled: true
+    readonly property bool enabled: kept.values.enabled !== false
     // Copies are not kept for now; what is there stays. Until the end of the session
     property bool paused: false
     // Set by a button just before it opens the panel, taken by the panel: { x, y, side ("top", "bottom"
@@ -23,15 +24,27 @@ Scope {
     property string error: ""
     readonly property bool busy: helper.running
 
-    property bool loaded: false
+    property int holders: 0
+
+    readonly property bool loaded: kept.settled
     property var queue: []
     readonly property string runtime: `${Quickshell.env("XDG_RUNTIME_DIR")}/muda-clipboard`
-    readonly property string state: `${Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state"}/muda`
+    readonly property string state: Paths.kept
 
     function takePlace(): var {
         const place = root.place;
         root.place = null;
         return place;
+    }
+
+    // A panel that shows the list, from when it is built until it is gone
+    function hold(on: bool): void {
+        root.holders = Math.max(0, root.holders + (on ? 1 : -1));
+    }
+
+    function letPicturesGo(): void {
+        root.items = root.items.map(item => Object.assign({}, item, { picture: "" }));
+        root.run("rest", "");
     }
 
     function refresh(): void {
@@ -62,8 +75,7 @@ Scope {
 
     // Off also forgets what is there, except the pinned ones
     function setEnabled(on: bool): void {
-        root.enabled = on;
-        settings.setText(JSON.stringify({ enabled: on }));
+        kept.change({ enabled: on });
         if (!on)
             root.clear();
     }
@@ -81,8 +93,14 @@ Scope {
             return;
         const args = root.queue[0];
         root.queue = root.queue.slice(1);
-        helper.command = [`${Quickshell.env("MUDA_MODULES_ROOT") || Quickshell.shellPath("../modules")}/../build/plugins/muda-core`, "clipboard", ...args];
+        helper.command = [Paths.core, "clipboard", ...args];
         helper.running = true;
+    }
+
+    Timer {
+        interval: 60000
+        running: root.holders === 0 && root.items.some(item => item.picture !== "")
+        onTriggered: root.letPicturesGo()
     }
 
     Process {
@@ -104,18 +122,10 @@ Scope {
         }
     }
 
-    FileView {
-        id: settings
+    Kept {
+        id: kept
 
-        path: `${root.state}/clipboard.json`
-        printErrors: false
-        onLoaded: {
-            try {
-                root.enabled = JSON.parse(text()).enabled !== false;
-            } catch (e) {}
-            root.loaded = true;
-        }
-        onLoadFailed: root.loaded = true
+        name: "clipboard"
     }
 
     component Watcher: Process {

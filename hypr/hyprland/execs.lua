@@ -1,5 +1,6 @@
 local vars = require("variables")
 local fn   = require("utils.functions")
+local percent = require("hyprland.rules").percent
 
 hl.on("hyprland.start", function()
     -- Keyring and auth
@@ -52,13 +53,11 @@ hl.on("hyprland.shutdown", function()
 end)
 
 -- Resizer listeners. They run at every new title of every window: nothing is built before a rule fits
-local sized_tags = { float_60_70 = { 60, 70 }, float_70_80 = { 70, 80 }, float_50_60 = { 50, 60 } }
-local function yes() return true end
 
 local function apply_resizer_rules(win)
     if not win then return end
     local function float_center(w, h)
-        fn.resizer(win, yes, w, h, {
+        fn.resizer(win, w, h, {
             hl.dsp.window.float({ action = "on", window = win }),
             hl.dsp.window.center({ window = win }),
         })
@@ -74,12 +73,12 @@ local function apply_resizer_rules(win)
 
     -- Picture in picture
     if title:find("^Picture[- ]in[- ][Pp]icture$") then
-        fn.resizer(win, yes, 0, 0, fn.move_actions(win) or {})
+        fn.resizer(win, 0, 0, fn.move_actions(win) or {})
     end
 
-    -- Tags, because window rules are unreliable
+    -- Hyprland applies size and place of a rule only when a window opens, a title may come later
     for _, tag in ipairs(win.tags or {}) do
-        local size = sized_tags[(tag:gsub("%*$", ""))]
+        local size = percent[(tag:gsub("%*$", ""))]
         if size then float_center(size[1], size[2]) end
     end
 end

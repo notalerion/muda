@@ -468,7 +468,7 @@ FocusScope {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 20
-        width: Math.min(noticeWords.implicitWidth + (wrong ? 58 + close.width : 44), parent.width - 32)
+        width: Math.min(noticeWords.implicitWidth + (wrong ? 58 + close.width + setUp.room : 44), parent.width - 32)
         height: noticeWords.height + 24
         radius: 20
         color: root.text
@@ -497,12 +497,38 @@ FocusScope {
 
             x: notice.wrong ? 36 : 22
             anchors.verticalCenter: parent.verticalCenter
-            width: parent.width - x - (notice.wrong ? close.width + 20 : 22)
+            width: parent.width - x - (notice.wrong ? close.width + 20 + setUp.room : 22)
             ui: root
             color: root.base
             wrapMode: Text.Wrap
             maximumLineCount: 4
             text: notice.wrong ? root.model.error : notice.said
+        }
+
+        Dots.Words {
+            id: setUp
+
+            readonly property real room: visible ? width + 18 : 0
+
+            visible: root.model.needsRootCopy
+            anchors.right: close.left
+            anchors.rightMargin: 18
+            anchors.verticalCenter: parent.verticalCenter
+            ui: root
+            color: root.base
+            text: root.model.tr("Set up")
+            activeFocusOnTab: visible
+            font.underline: activeFocus
+            Accessible.role: Accessible.Button
+            Accessible.name: text
+            Accessible.onPressAction: root.model.rootCopy()
+            Keys.onReturnPressed: root.model.rootCopy()
+
+            MouseArea {
+                anchors.fill: parent
+                anchors.margins: -9
+                onClicked: root.model.rootCopy()
+            }
         }
 
         Dots.Words {
@@ -537,7 +563,7 @@ FocusScope {
         onDone: root.takeKeys()
     },
 
-    Ask {
+    Parts.Ask {
         anchors.fill: parent
         ui: root
         onDone: root.takeKeys()

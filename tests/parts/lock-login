@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Standalone sandbox test proving Windows sign-in (login/windows/Main.qml) and
+# Standalone sandbox test showing Windows sign-in (login/windows/Main.qml) and
 # lock screen (prototype/profiles/slots/lock/windows/Surface.qml) share the same
 # picture (wallpaper + user avatar), display name, clock format (12h/24h), and
 # language (en_US / es_ES) on both outputs (landscape + rotated portrait).
@@ -12,12 +12,12 @@ root=$(cd "$here/../.." && pwd)
 
 # 1. Static QML lint (works even without nested compositor)
 lint=$(mktemp -d)
-for theme in windows muda; do # Login.qml is a link, as qmllint does not follow it a copy is read
+for theme in windows nothing muda; do # Login.qml is a link, as qmllint does not follow it a copy is read
     cp -rL "$root/login/$theme" "$lint/"
     /usr/lib/qt6/bin/qmllint "$lint/$theme/Main.qml" "$lint/$theme/Login.qml"
 done
 rm -r "$lint"
-/usr/lib/qt6/bin/qmllint -I "$root/prototype/profiles/styles" "$root/prototype/profiles/slots/lock/windows/Surface.qml"
+/usr/lib/qt6/bin/qmllint -I "$root/prototype/profiles/styles" "$root/prototype/profiles/slots/lock/"{windows,nothing}/Surface.qml
 
 # Verify login/windows/theme.conf exposes all shared keys
 for key in clock24 background avatar displayName locale; do
@@ -87,6 +87,7 @@ wait "$spid" 2>/dev/null || true
 
 # 4. Launch lock Surface.qml with the exact same wallpaper, avatar, displayName, clock24=false, locale=es_ES
 ln -s "$root/prototype/profiles/styles" "$work/styles"
+ln -s "$root/shell/pieces" "$work/pieces"
 mkdir -p "$work/slots/lock"
 ln -s "$root/prototype/profiles/slots/lock/windows" "$work/slots/lock/windows"
 
@@ -196,9 +197,9 @@ ShellRoot {
                     target: app
                     function onShowPasswordChanged(): void {
                         if (app.showPassword)
-                            lockSurface.openPasswordView("");
+                            lockSurface.content.typeIn("");
                         else
-                            lockSurface.returnToCurtain();
+                            lockSurface.content.leave();
                     }
                 }
             }
@@ -209,7 +210,7 @@ EOF
 
 qs -p "$work" >"$work/qs.log" 2>&1 &
 qspid=$!
-trap 'kill "$qspid" 2>/dev/null || true' EXIT
+trap 'status=$?; kill "$qspid" 2>/dev/null || true; ((status == 0)) || tail -n 25 "$work"/*.log >&2' EXIT
 
 ipc_ok=0
 for _ in {1..40}; do

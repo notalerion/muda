@@ -8,44 +8,44 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
-import Quickshell
+import qs.pieces
 import "../../../styles/windows"
 
 FocusScope {
     id: root
 
-    required property var services
-    required property ShellScreen screen
+    required property var panel
+    readonly property var services: root.panel.services
     readonly property var capture: root.services.capture
-    readonly property var obs: root.capture.obs
     readonly property var system: root.services.system
     readonly property var audio: root.services.audio
-
-    // Which boxes are open; the same the next time
-    property var shown: ({ capture: true, audio: true, performance: true, obs: true, settings: false })
-
-    signal dismissed
-    signal closed
+    readonly property var boxes: root.panel.boxesOpen
+    readonly property int edge: 40
+    readonly property int under: 96
+    readonly property bool open: root.panel.open
 
     function tr(text: string): string {
-        return root.services.i18n.tr(text);
+        return root.panel.tr(text);
     }
 
     function flip(name: string): void {
-        root.shown = Object.assign({}, root.shown, { [name]: !root.shown[name] });
+        root.panel.boxesOpen = Object.assign({}, root.boxes, { [name]: !root.boxes[name] });
     }
 
-    function close(): void {
-        leave.start();
+    function below(box: Item): real {
+        return box.visible ? box.y + box.height + 16 : root.under;
     }
 
-    // The panel is away before the picture or the video begins
-    function after(action: var): void {
-        root.dismissed();
-        later.action = action;
-        later.start();
+    function leaveFor(order: var): void {
+        const capture = root.capture;
+        root.panel.closeAndRun(0, () => order(capture));
     }
 
+    focus: true
+    onOpenChanged: {
+        leave.running = !root.open;
+        arrive.running = root.open;
+    }
     Component.onCompleted: {
         root.system.setStatsActive(true);
         root.capture.setGpuActive(true);
@@ -56,7 +56,13 @@ FocusScope {
         root.system.setStatsActive(false);
         root.capture.setGpuActive(false);
     }
-    Keys.onEscapePressed: root.dismissed()
+    Keys.onEscapePressed: root.panel.close()
+
+    RecorderChoices {
+        id: switches
+
+        services: root.services
+    }
 
     ParallelAnimation {
         id: arrive
@@ -78,33 +84,14 @@ FocusScope {
         }
     }
 
-    SequentialAnimation {
+    NumberAnimation {
         id: leave
 
-        NumberAnimation {
-            target: root
-            property: "opacity"
-            to: 0
-            duration: 120
-        }
-        ScriptAction {
-            script: {
-                if (!later.running)
-                    root.closed();
-            }
-        }
-    }
-
-    Timer {
-        id: later
-
-        property var action: null
-
-        interval: 300
-        onTriggered: {
-            later.action();
-            root.closed();
-        }
+        target: root
+        property: "opacity"
+        to: 0
+        duration: 120
+        onFinished: root.panel.gone()
     }
 
     Rectangle {
@@ -114,7 +101,7 @@ FocusScope {
 
     MouseArea {
         anchors.fill: parent
-        onClicked: root.dismissed()
+        onClicked: root.panel.close()
     }
 
     WPane {
@@ -150,7 +137,7 @@ FocusScope {
                         Layout.leftMargin: index === 0 ? 8 : 0
                         icon.name: modelData.icon
                         tip: root.tr(modelData.text)
-                        lit: Boolean(root.shown[modelData.name])
+                        lit: root.boxes[modelData.name]
                         onClicked: root.flip(modelData.name)
                     }
                 }
@@ -160,7 +147,7 @@ FocusScope {
                 WText {
                     Layout.leftMargin: 8
                     Layout.rightMargin: 8
-                    text: root.services.clock?.timeText ?? ""
+                    text: root.services.clock.timeText
                     font.pixelSize: 14
                 }
 
@@ -170,21 +157,22 @@ FocusScope {
                     Layout.rightMargin: 8
                     icon.name: "settings"
                     tip: root.tr("Settings")
-                    lit: root.shown.settings
+                    lit: root.boxes.settings
                     onClicked: root.flip("settings")
                 }
             }
         }
     }
 
-    Box {
+    GameBox {
         id: captureBox
 
-        name: "capture"
+        visible: root.boxes.capture
         icon: "camera"
         title: root.tr("Capture")
-        x: 40
-        y: 96
+        onShut: root.flip("capture")
+        x: root.edge
+        y: root.under
         width: 340
 
         RowLayout {
@@ -194,7 +182,7 @@ FocusScope {
             Round {
                 icon.name: "camera"
                 tip: root.tr("Take screenshot")
-                onClicked: root.after(() => root.capture.screenshot("screen"))
+                onClicked: root.leaveFor(capture => capture.screenshot("screen"))
             }
             Round {
                 icon.name: "history"
@@ -211,7 +199,7 @@ FocusScope {
                     if (root.capture.recording)
                         root.capture.stopRecording();
                     else
-                        root.after(() => root.capture.record(false, false));
+                        root.leaveFor(capture => capture.record(false, false));
                 }
             }
             Round {
@@ -259,11 +247,7 @@ FocusScope {
         }
 
         SwitchLine {
-            width: parent.width
-            text: root.tr("Keep the last 30 seconds")
-            enabled: root.capture.useObs || root.capture.canReplay
-            on: root.capture.replaying
-            onMoved: root.capture.toggleReplay()
+            choice: switches.all.replay
         }
 
         WText {
@@ -277,18 +261,19 @@ FocusScope {
         LinkText {
             text: root.tr("See my captures")
             onClicked: {
-                root.dismissed();
+                root.panel.close();
                 root.capture.openFolder();
             }
         }
     }
 
-    Box {
-        name: "audio"
+    GameBox {
+        visible: root.boxes.audio
         icon: "speaker"
         title: root.tr("Audio")
-        x: 40
-        y: captureBox.visible ? captureBox.y + captureBox.height + 16 : 96
+        onShut: root.flip("audio")
+        x: root.edge
+        y: root.below(captureBox)
         width: 340
 
         VolumeLine {
@@ -327,14 +312,15 @@ FocusScope {
         }
     }
 
-    Box {
+    GameBox {
         id: performanceBox
 
-        name: "performance"
+        visible: root.boxes.performance
         icon: "desktop"
         title: root.tr("Performance")
-        x: root.width - width - 40
-        y: 96
+        onShut: root.flip("performance")
+        x: root.width - width - root.edge
+        y: root.under
         width: 300
 
         Meter {
@@ -377,223 +363,77 @@ FocusScope {
         }
     }
 
-    Box {
-        name: "obs"
-        icon: "video"
-        title: "OBS"
-        visible: root.capture.hasObs && root.shown.obs
-        x: root.width - width - 40
-        y: performanceBox.visible ? performanceBox.y + performanceBox.height + 16 : 96
+    ObsBox {
+        visible: root.capture.hasObs && root.boxes.obs
+        x: root.width - width - root.edge
+        y: root.below(performanceBox)
         width: 300
-
-        SwitchLine {
-            width: parent.width
-            text: root.tr("Record with OBS")
-            on: root.capture.wantsObs
-            onMoved: root.capture.set("wantsObs", !root.capture.wantsObs)
-        }
-
-        WText {
-            width: parent.width
-            visible: text !== ""
-            wrapMode: Text.WordWrap
-            color: Looks.colors.subfg
-            text: root.obs.problem !== "" ? root.tr(root.obs.problem)
-                : root.obs.state === "starting" ? root.tr("OBS is starting")
-                : root.obs.failed !== "" ? root.tr("OBS could not do that. Its own window says why")
-                : ""
-        }
-
-        WBorderedButton {
-            width: parent.width
-            visible: !root.obs.connected
-            text: root.tr("Open OBS")
-            onClicked: {
-                root.dismissed();
-                root.obs.open();
-            }
-        }
-
-        SwitchLine {
-            width: parent.width
-            visible: root.obs.connected
-            text: root.tr("Stream")
-            on: root.obs.streaming
-            onMoved: root.obs.order("stream", "")
-        }
-        SwitchLine {
-            width: parent.width
-            visible: root.obs.connected
-            text: root.tr("Virtual camera")
-            on: root.obs.camera
-            onMoved: root.obs.order("camera", "")
-        }
-
-        Column {
-            width: parent.width
-            visible: root.obs.scenes.length > 0
-            spacing: 2
-
-            WText {
-                text: root.tr("Scenes")
-                color: Looks.colors.subfg
-                bottomPadding: 4
-            }
-            Repeater {
-                model: root.obs.scenes.slice(0, 8)
-
-                WButton {
-                    id: scene
-
-                    required property string modelData
-
-                    width: parent.width
-                    implicitHeight: 32
-                    text: scene.modelData
-                    font.pixelSize: 14
-                    colBackground: scene.modelData === root.obs.scene ? Looks.colors.bg2Hover : "transparent"
-                    onClicked: root.obs.order("scene", scene.modelData)
-
-                    Rectangle {
-                        visible: scene.modelData === root.obs.scene
-                        y: 8
-                        width: 3
-                        height: 16
-                        radius: 1.5
-                        color: Looks.colors.accent
-                    }
-                }
-            }
-        }
-
-        WBorderedButton {
-            width: parent.width
-            visible: root.obs.connected && !root.obs.profiles.includes("Muda")
-            text: root.tr("Add a recording profile to OBS")
-            onClicked: root.obs.order("setup", "")
-        }
-        WText {
-            width: parent.width
-            visible: root.obs.connected && (!root.obs.profiles.includes("Muda") || root.obs.setupResult === "made")
-            wrapMode: Text.WordWrap
-            color: Looks.colors.subfg
-            text: root.obs.setupResult === "made" ? root.tr("Profile Muda added. OBS asks once which screen it may show") : root.tr("Screen, graphics card encoder and separate sound tracks, beside your own profiles")
-        }
+        panel: root.panel
+        choices: switches
+        onShut: root.flip("obs")
     }
 
-    Box {
-        name: "settings"
+    GameBox {
+        visible: root.boxes.settings
         icon: "settings"
         title: root.tr("Settings")
+        onShut: root.flip("settings")
         x: (root.width - width) / 2
-        y: 96
+        y: root.under
         width: 380
 
-        SwitchLine {
-            width: parent.width
-            text: root.tr("Count down before recording")
-            on: root.capture.countdown
-            onMoved: root.capture.set("countdown", !root.capture.countdown)
-        }
-        SwitchLine {
-            width: parent.width
-            text: root.tr("Record system sound")
-            on: root.capture.sound
-            onMoved: root.capture.set("sound", !root.capture.sound)
-        }
-        SwitchLine {
-            width: parent.width
-            text: root.tr("Keep notifications out of recordings")
-            sub: root.tr("Their place is black in the video and in shared screens")
-            on: root.capture.hideNotifications
-            onMoved: root.capture.set("hideNotifications", !root.capture.hideNotifications)
+        Repeater {
+            model: ["countdown", "sound", "hideNotifications"]
+
+            SwitchLine {
+                required property string modelData
+
+                choice: switches.all[modelData]
+            }
         }
         WBorderedButton {
-            id: themeButton
-
-            property string said: ""
-
             width: parent.width
             visible: root.capture.hasObs
-            text: themeButton.said || root.tr("Use the colors of this style in OBS")
-            onClicked: root.obs.chooseTheme()
-
-            Connections {
-                target: root.obs
-
-                function onThemeChosen(ok: bool, error: string): void {
-                    themeButton.said = ok ? root.tr("Done. OBS shows it at its next start")
-                        : error === "running" ? root.tr("Close OBS first, then again")
-                        : error === "first" ? root.tr("Start OBS once first") : root.tr("That did not work");
-                }
-            }
+            text: switches.themeNote || root.tr("Use the colors of this style in OBS")
+            onClicked: root.capture.obs.chooseTheme()
         }
     }
 
-    component BarButton: WToolbarButton {
+    component BarButton: WToolbarIconButton {
         id: button
 
-        property string tip: ""
         property bool lit: false
 
         implicitWidth: 40
         implicitHeight: 36
+        size: 18
         colBackground: button.lit ? Looks.colors.bg2Hover : "transparent"
 
-        contentItem: Item {
-            FluentIcon {
-                anchors.centerIn: parent
-                icon: button.icon.name
-                genuine: true
-                implicitSize: 18
-                color: button.fgColor
-            }
-            Rectangle {
-                anchors.horizontalCenter: parent.horizontalCenter
-                anchors.bottom: parent.bottom
-                visible: button.lit
-                width: 16
-                height: 3
-                radius: 1.5
-                color: Looks.colors.accent
-            }
-        }
-
-        WToolTip {
-            extraVisibleCondition: button.hovered
-            text: button.tip
+        Rectangle {
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.bottom: parent.bottom
+            visible: button.lit
+            width: 16
+            height: 3
+            radius: 1.5
+            color: Looks.colors.accent
         }
     }
 
-    component Round: WButton {
+    component Round: WToolbarIconButton {
         id: round
 
-        property string tip: ""
         property bool lit: false
-        property color tint: round.lit ? Looks.colors.accentFg : round.fgColor
 
         Layout.fillWidth: true
         implicitHeight: 48
+        size: 20
         opacity: round.enabled ? 1 : 0.4
+        tint: round.lit ? Looks.colors.accentFg : round.fgColor
         colBackground: round.lit ? Looks.colors.accent : Looks.colors.bg2Base
         colBackgroundHover: round.lit ? Looks.colors.accentHover : Looks.colors.bg2Hover
         border.width: 1
         border.color: Looks.colors.bg2Border
-
-        contentItem: Item {
-            FluentIcon {
-                anchors.centerIn: parent
-                icon: round.icon.name
-                genuine: true
-                implicitSize: 20
-                color: round.tint
-            }
-        }
-
-        WToolTip {
-            extraVisibleCondition: round.hovered
-            text: round.tip
-        }
     }
 
     component LinkText: WText {
@@ -612,102 +452,6 @@ FocusScope {
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
             onClicked: link.clicked()
-        }
-    }
-
-    component SwitchLine: RowLayout {
-        id: line
-
-        property string text: ""
-        property string sub: ""
-        property bool on: false
-
-        signal moved
-
-        spacing: 12
-        opacity: line.enabled ? 1 : 0.5
-
-        ColumnLayout {
-            Layout.fillWidth: true
-            spacing: 0
-
-            WText {
-                Layout.fillWidth: true
-                text: line.text
-                wrapMode: Text.WordWrap
-                font.pixelSize: 14
-            }
-            WText {
-                Layout.fillWidth: true
-                visible: line.sub !== ""
-                text: line.sub
-                wrapMode: Text.WordWrap
-                color: Looks.colors.subfg
-            }
-        }
-
-        WSwitch {
-            id: knob
-
-            checked: line.on
-            // It shows what is, not what was asked
-            onClicked: {
-                line.moved();
-                knob.checked = Qt.binding(() => line.on);
-            }
-        }
-    }
-
-    component VolumeLine: RowLayout {
-        id: volume
-
-        property string text: ""
-        property string icon: ""
-        property real value: 0
-
-        signal muted
-        signal changed(v: real)
-
-        spacing: 8
-
-        WToolbarButton {
-            id: speaker
-
-            implicitWidth: 32
-            implicitHeight: 32
-            Layout.alignment: Qt.AlignBottom
-            onClicked: volume.muted()
-
-            contentItem: Item {
-                FluentIcon {
-                    anchors.centerIn: parent
-                    icon: volume.icon
-                    genuine: true
-                    implicitSize: 16
-                    color: speaker.fgColor
-                }
-            }
-        }
-
-        ColumnLayout {
-            Layout.fillWidth: true
-            spacing: 2
-
-            WText {
-                Layout.fillWidth: true
-                text: volume.text
-                elide: Text.ElideRight
-            }
-            WSlider {
-                id: slider
-
-                Layout.fillWidth: true
-                value: volume.value
-                onMoved: {
-                    volume.changed(slider.value);
-                    slider.value = Qt.binding(() => volume.value);
-                }
-            }
         }
     }
 
@@ -745,89 +489,6 @@ FocusScope {
                 radius: 2
                 color: Looks.colors.accent
             }
-        }
-    }
-
-    component Box: Item {
-        id: box
-
-        required property string name
-        required property string icon
-        required property string title
-        default property alias rows: body.data
-
-        visible: Boolean(root.shown[box.name])
-        height: body.implicitHeight + 40 + 16
-
-        WRectangularShadow {
-            target: face
-        }
-
-        Rectangle {
-            id: face
-
-            anchors.fill: parent
-            radius: Looks.radius.large
-            color: Looks.colors.bg0Base
-            border.width: 1
-            border.color: Looks.colors.bg2Border
-        }
-
-        MouseArea {
-            anchors.fill: parent
-        }
-
-        MouseArea {
-            width: parent.width
-            height: 32
-            drag.target: box
-            drag.minimumX: 0
-            drag.maximumX: root.width - box.width
-            drag.minimumY: 0
-            drag.maximumY: root.height - 40
-        }
-
-        FluentIcon {
-            x: 12
-            y: 10
-            icon: box.icon
-            genuine: true
-            implicitSize: 14
-        }
-
-        WText {
-            x: 34
-            height: 34
-            text: box.title
-        }
-
-        WToolbarButton {
-            id: shut
-
-            anchors.right: parent.right
-            anchors.margins: 4
-            y: 4
-            implicitWidth: 28
-            implicitHeight: 28
-            onClicked: root.flip(box.name)
-
-            contentItem: Item {
-                FluentIcon {
-                    anchors.centerIn: parent
-                    icon: "dismiss"
-                    implicitSize: 14
-                    color: shut.fgColor
-                }
-            }
-        }
-
-        Column {
-            id: body
-
-            x: 16
-            y: 40
-            width: box.width - 32
-            spacing: 14
         }
     }
 }

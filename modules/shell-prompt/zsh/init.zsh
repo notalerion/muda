@@ -308,31 +308,9 @@ _muda_p10k() {
     return 0
 }
 
-typeset -g _MUDA_CACHED_PROFILE=""
-typeset -gi _MUDA_PROFILE_MTIME=-2
-
 _muda_detect_profile() {
-    local p="${MUDA_PROFILE:-}"
-    if [[ -z "$p" ]]; then
-        local ap="$_MUDA_CFG_DIR/active-profile"
-        if (( $+builtins[zstat] )); then
-            local -i mt=-1
-            [[ -r "$ap" ]] && { zstat -A mt +mtime "$ap" 2>/dev/null || mt=-1; }
-            if (( mt == _MUDA_PROFILE_MTIME )) && [[ -n "$_MUDA_CACHED_PROFILE" ]]; then
-                REPLY="$_MUDA_CACHED_PROFILE"
-                return
-            fi
-            _MUDA_PROFILE_MTIME=$mt
-        fi
-        [[ -r "$ap" ]] && { IFS= read -r p < "$ap" 2>/dev/null || p=""; }
-        if [[ -n "$p" && -z "${p//[a-z0-9_-]/}" && -r "$_MUDA_ZSH_DIR/prompts/$p.zsh" ]]; then
-            REPLY="$p"
-        else
-            REPLY="default"
-        fi
-        _MUDA_CACHED_PROFILE="$REPLY"
-        return
-    fi
+    local p="${MUDA_PROFILE:-}" ap="$_MUDA_CFG_DIR/active-profile"
+    [[ -n "$p" || ! -r "$ap" ]] || IFS= read -r p < "$ap" 2>/dev/null
     # A style is known by its file in prompts/
     if [[ -n "$p" && -z "${p//[a-z0-9_-]/}" && -r "$_MUDA_ZSH_DIR/prompts/$p.zsh" ]]; then REPLY="$p"; else REPLY="default"; fi
 }

@@ -5,29 +5,17 @@ import QtQuick
 import QtQuick.Effects
 import QtQuick.Layouts
 import Quickshell
+import qs.pieces
 import "../../../styles/windows"
 
-Rectangle {
+OverviewContent {
     id: contentRoot
 
-    required property var services
-    property string screenName: ""
-    property bool panelVisible: true
-    property real screenWidth: 1920
-    property real screenHeight: 1080
-
-    property bool draggingWindow: false
-    property alias openProgress: motion.progress
-    property var hoveredWorkspace: null
-
-    signal closeRequested()
-    signal closed()
-
     // Sizes as parts of the screen, measured on a capture of Windows 11 (README.md)
-    readonly property real padding: Math.max(16, Math.round(contentRoot.width * 0.1))
-    readonly property real spacing: contentRoot.width < 1400 ? 24 : 36
+    padding: Math.max(16, Math.round(contentRoot.width * 0.1))
+    spacing: contentRoot.width < 1400 ? 24 : 36
     // As large as on Windows, smaller when the rows would not fit
-    readonly property real maxWindowHeight: {
+    maxWindowHeight: {
         const room = contentRoot.height - wsBorder.implicitHeight - 16 - 2 * contentRoot.spacing;
         for (let h = 265; h > 110; h -= 10) {
             if (contentRoot.arrange(h).length * (h + 42 + contentRoot.spacing) - contentRoot.spacing <= room)
@@ -41,69 +29,18 @@ Rectangle {
     readonly property real thumbHeight: contentRoot.screenWidth >= contentRoot.screenHeight
         ? Math.round(contentRoot.thumbWidth * contentRoot.screenHeight / contentRoot.screenWidth)
         : 200
-    readonly property real maxWindowWidth: Math.min(738, Math.max(220, contentRoot.width - contentRoot.padding * 2))
-
-    readonly property var overview: contentRoot.services.overview
-    readonly property var desktops: contentRoot.panelVisible ? contentRoot.overview.desktops(contentRoot.screenName) : []
-    readonly property int workspaceSlotCount: contentRoot.panelVisible ? contentRoot.desktops.length + 1 : 0
-    readonly property var visibleToplevels: contentRoot.panelVisible ? contentRoot.overview.windows(contentRoot.screenName) : []
-    readonly property var arrangedToplevels: contentRoot.arrange(contentRoot.maxWindowHeight)
-
-    function arrange(maxHeight: real): var {
-        const room = Math.max(220, contentRoot.width - contentRoot.padding * 2);
-        return contentRoot.overview.rows(contentRoot.visibleToplevels, w => contentRoot.scaleWindow(w, contentRoot.maxWindowWidth, maxHeight).width, contentRoot.spacing, room);
-    }
-
-    function scaleWindow(win: var, maxW: real, maxH: real): size {
-        return contentRoot.overview.scaled(win, Qt.size(maxW, maxH), Qt.size(138, 90));
-    }
-
-    function open(): void {
-        contentRoot.services?.wm?.refresh?.();
-        contentRoot.hoveredWorkspace = null;
-        contentRoot.draggingWindow = false;
-        windowListView.contentY = 0;
-        motion.open();
-        contentRoot.forceActiveFocus();
-    }
-
-    function close(): void {
-        motion.close();
-    }
-
-    function underFingers(to: var): void {
-        if (to.settle)
-            motion.settle();
-        else
-            motion.follow(to.at);
-    }
-
-    function closeImmediately(): void {
-        motion.reset();
-        contentRoot.closeRequested();
-        contentRoot.closed();
-    }
-
-    color: "transparent"
-    focus: true
-
-    Component.onCompleted: {
-        if (contentRoot.panelVisible)
-            contentRoot.open();
-    }
-
-    Keys.onEscapePressed: contentRoot.closeRequested()
+    maxWindowWidth: Math.min(738, contentRoot.room)
+    motion: way
+    onOpening: windowListView.contentY = 0
 
     PanelMotion {
-        id: motion
-
-        onClosed: contentRoot.closed()
+        id: way
     }
 
     // Blurred wallpaper instead of the live windows. Blurred at an eighth of the size, so it costs little.
     Rectangle {
         anchors.fill: parent
-        opacity: motion.fade
+        opacity: way.fade
         color: Looks.colors.bg0Base
 
         Item {
@@ -143,12 +80,6 @@ Rectangle {
         }
     }
 
-    MouseArea {
-        z: 0
-        anchors.fill: parent
-        onClicked: contentRoot.closeRequested()
-    }
-
     WText {
         z: 1
         anchors {
@@ -157,7 +88,7 @@ Rectangle {
             verticalCenterOffset: -(wsBorder.implicitHeight + 16) / 2
         }
         visible: contentRoot.visibleToplevels.length === 0
-        opacity: motion.fade
+        opacity: way.fade
         text: contentRoot.services.i18n.tr("No open windows on this desktop")
         color: Looks.colors.subfg
         font.pixelSize: Looks.font.pixelSize.larger
@@ -210,11 +141,7 @@ Rectangle {
                     required property int index
                     required property var modelData
 
-                    readonly property size scaledSize: contentRoot.scaleWindow(
-                        clientGridArea.modelData,
-                        contentRoot.maxWindowWidth,
-                        contentRoot.maxWindowHeight
-                    )
+                    readonly property size scaledSize: contentRoot.scaleWindow(clientGridArea.modelData, contentRoot.maxWindowHeight)
 
                     implicitWidth: Math.max(138, Math.round(scaledSize.width))
                     implicitHeight: Math.round(scaledSize.height) + windowItem.titleBarImplicitHeight
@@ -223,7 +150,7 @@ Rectangle {
                         id: windowItem
 
                         z: windowItem.Drag.active ? 2 : 1
-                        opacity: motion.running ? motion.fade : 1
+                        opacity: way.running ? way.fade : 1
                         services: contentRoot.services
                         toplevel: clientGridArea.modelData
                         panelVisible: contentRoot.panelVisible
@@ -236,32 +163,14 @@ Rectangle {
                         Drag.hotSpot.x: windowItem.width / 2
                         Drag.hotSpot.y: windowItem.height / 2
 
-                        DragHandler {
+                        CarryHandler {
                             id: dragHandler
 
-                            property point last
-
-                            target: null
-                            onCentroidChanged: {
-                                if (dragHandler.active)
-                                    dragHandler.last = dragHandler.centroid.scenePosition;
-                            }
-                            onActiveChanged: {
-                                contentRoot.draggingWindow = dragHandler.active;
-                                if (!dragHandler.active)
-                                    contentRoot.overview.dropWindow(windowItem.toplevel, contentRoot.screenName, dragHandler.last, contentRoot.hoveredWorkspace);
-                            }
+                            onActiveChanged: contentRoot.draggingWindow = dragHandler.active
+                            onDropped: at => contentRoot.dropWindow(windowItem.toplevel, at)
                         }
 
-                        onActivateRequested: {
-                            if (windowItem.address !== "") {
-                                if (windowItem.isMinimized)
-                                    contentRoot.services.wm.restoreWindow(windowItem.address);
-                                else
-                                    contentRoot.services.wm.focusWindow(windowItem.address);
-                            }
-                            contentRoot.closeRequested();
-                        }
+                        onActivateRequested: contentRoot.enterWindow(windowItem.toplevel)
                     }
                 }
             }
@@ -412,33 +321,17 @@ Rectangle {
                     }
 
                     // A whole desktop to another screen: beyond the edge, or onto a desktop of that screen
-                    DragHandler {
+                    CarryHandler {
                         id: deskDrag
 
-                        property point last
-
                         enabled: contentRoot.overview.manyScreens && !workspaceItem.newWorkspace
-                        target: null
-                        onCentroidChanged: {
-                            if (deskDrag.active)
-                                deskDrag.last = deskDrag.centroid.scenePosition;
-                        }
-                        onActiveChanged: {
-                            if (deskDrag.active)
-                                return;
-                            const at = workspaceListView.mapFromItem(null, deskDrag.last.x, deskDrag.last.y);
-                            const under = workspaceListView.indexAt(at.x + workspaceListView.contentX, at.y + workspaceListView.contentY);
-                            contentRoot.overview.dropDesktop(workspaceItem.desktop, contentRoot.screenName, deskDrag.last, contentRoot.desktops[under] ?? null);
-                        }
+                        onDropped: at => contentRoot.dropDesktop(workspaceItem.desktop, at, workspaceListView)
                     }
 
                     DropArea {
                         anchors.fill: parent
                         onEntered: contentRoot.hoveredWorkspace = workspaceItem
-                        onExited: {
-                            if (contentRoot.hoveredWorkspace === workspaceItem)
-                                contentRoot.hoveredWorkspace = null;
-                        }
+                        onExited: contentRoot.leaveDesktop(workspaceItem)
                     }
 
                     onClicked: event => {
@@ -447,8 +340,7 @@ Rectangle {
                                 workspaceItem.openMenu();
                             return;
                         }
-                        contentRoot.overview.enterDesktop(workspaceItem.desktop, contentRoot.screenName);
-                        contentRoot.closeImmediately();
+                        contentRoot.enterDesktop(workspaceItem.desktop);
                     }
                 }
             }

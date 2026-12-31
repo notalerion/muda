@@ -6,32 +6,9 @@ import QtQuick
 import Quickshell
 
 Singleton {
-    function colorWithHueOf(color1, color2) {
-        const c1 = Qt.color(color1);
-        const c2 = Qt.color(color2);
-        return Qt.hsva(c2.hsvHue, c1.hsvSaturation, c1.hsvValue, c1.a);
-    }
-
-    function colorWithSaturationOf(color1, color2) {
-        const c1 = Qt.color(color1);
-        const c2 = Qt.color(color2);
-        return Qt.hsva(c1.hsvHue, c2.hsvSaturation, c1.hsvValue, c1.a);
-    }
-
     function colorWithLightness(color, lightness) {
         const c = Qt.color(color);
         return Qt.hsla(c.hslHue, c.hslSaturation, lightness, c.a);
-    }
-
-    function colorWithLightnessOf(color1, color2) {
-        const c2 = Qt.color(color2);
-        return colorWithLightness(color1, c2.hslLightness);
-    }
-
-    function adaptToAccent(color1, color2) {
-        const c1 = Qt.color(color1);
-        const c2 = Qt.color(color2);
-        return Qt.hsla(c2.hslHue, c2.hslSaturation, c1.hslLightness, c1.a);
     }
 
     function mix(color1, color2, percentage) {
@@ -51,11 +28,6 @@ Singleton {
         const c = Qt.color(color);
         const a = Math.max(0, Math.min(1, alpha));
         return Qt.rgba(c.r, c.g, c.b, a);
-    }
-
-    function isDark(color) {
-        const c = Qt.color(color);
-        return c.hslLightness < 0.5;
     }
 
     function clamp01(x) {

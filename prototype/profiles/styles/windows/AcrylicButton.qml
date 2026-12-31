@@ -9,7 +9,6 @@ WButton {
     colBackgroundHover: Looks.colors.bg1Hover
     colBackgroundActive: Looks.colors.bg1Active
     property color colBackgroundBorder: ColorUtils.transparentize(root.color, (root.checked || root.hovered) ? Looks.backgroundTransparency : 0)
-    property alias shinyColor: background.borderColor
 
     color: {
         if (root.down)

@@ -5,6 +5,7 @@ import QtQuick.Layouts
 import Caelestia.Config
 import Caelestia.Scheme
 import qs.components
+import qs.components.controls
 import qs.modules.nexus
 import qs.modules.nexus.common
 
@@ -14,13 +15,14 @@ ConnectedRect {
     property alias label: label.text
     property string subtext
     property alias value: value.text
+    property var actions: [] // [{ text, bad, off, run }]
     property string icon
+    property string kitName: "InfoRow"
     property color iconColour: Colours.palette.onSurfaceVariant
     property Component leadingComponent: icon ? iconComp : null
 
     readonly property bool hasCustomLeading: root.leadingComponent !== null && root.leadingComponent !== iconComp
-    readonly property url kitUrl: SettingsKit.componentUrl("InfoRow")
-    readonly property bool useKit: kitUrl.toString() !== "" && kitLoader.status !== Loader.Error
+    readonly property bool useKit: kitLoader.used
 
     useKitChrome: root.useKit
     Layout.fillWidth: true
@@ -36,32 +38,11 @@ ConnectedRect {
         }
     }
 
-    Loader {
+    KitLoader {
         id: kitLoader
 
-        anchors.fill: parent
-        active: root.kitUrl.toString() !== ""
-        visible: root.useKit
-        source: root.kitUrl
-        onLoaded: {
-            if (!kitLoader.item)
-                return;
-            kitLoader.item.control = root;
-        }
-
-        Binding {
-            target: kitLoader.item
-            property: "kit"
-            value: SettingsKit.kit
-            when: kitLoader.item !== null
-        }
-
-        Binding {
-            target: kitLoader.item
-            property: "tokens"
-            value: SettingsKit.tokens
-            when: kitLoader.item !== null
-        }
+        row: root
+        name: root.kitName
     }
 
     RowLayout {
@@ -110,6 +91,19 @@ ConnectedRect {
             color: Colours.palette.onSurfaceVariant
             font: Tokens.font.body.small
             elide: Text.ElideRight
+        }
+
+        Repeater {
+            model: root.useKit ? [] : root.actions
+
+            TextButton {
+                required property var modelData
+
+                type: TextButton.Tonal
+                text: modelData.text
+                disabled: Boolean(modelData.off)
+                onClicked: modelData.run()
+            }
         }
     }
 }

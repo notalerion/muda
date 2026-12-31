@@ -9,12 +9,6 @@ import "../menu.js" as Menu
 BarButton {
     id: root
 
-    required property var services
-    required property var bus
-    required property string screenName
-    property bool barAtBottom: true
-    property string openSlot: ""
-
     readonly property bool isEthernet: root.services.network.type === "ethernet"
     readonly property string networkLabel: !root.services.network.connected
         ? root.services.i18n.tr("Network")
@@ -38,9 +32,19 @@ BarButton {
     readonly property color batteryColor: !root.backup ? root.fg : root.reserve.urgent || root.reserve.ending ? (root.dark ? "#ff99a4" : "#c42b1c") : root.dark ? "#ffb84d" : "#9d5d00"
 
     horizontalPadding: 4
-    checked: root.openSlot === "quickSettings"
-    onHoveredChanged: root.bus.emit("slot.soon", root.screenName, { slot: "quickSettings", soon: root.hovered })
-    onClicked: root.bus.toggle("quickSettings", root.screenName)
+    slot: "quickSettings"
+    rows: Menu.items(root.menuFor, root.services, root.screenName, null)
+    tip: {
+        const tr = root.services.i18n.tr;
+        if (internetHoverArea.containsMouse)
+            return `${root.networkLabel}\n${root.services.network.internetText}`;
+        if (volumeHoverArea.containsMouse)
+            return `${tr("Speakers")}: ${root.volumeLabel}`;
+        if (!batteryHoverArea.containsMouse || root.reserve?.panel)
+            return "";
+        const charge = root.backup ? `${tr("Backup power")}: ${root.reserve.leftText}` : `${tr("Battery")}: ${Math.round(Number(root.services.power.batteryPercent ?? 0))}%${root.batteryLeft}`;
+        return root.services.brightness.canSet(root.screenName) ? `${charge}\n${tr("Scroll to change the brightness")}` : charge;
+    }
 
     contentItem: Item {
         anchors.fill: parent
@@ -174,33 +178,6 @@ BarButton {
 
     altAction: () => {
         root.menuFor = volumeHoverArea.containsMouse ? "sound" : batteryHoverArea.containsMouse ? "battery" : "network";
-        contextMenu.toggle();
-    }
-
-    BarMenu {
-        id: contextMenu
-
-        anchorItem: root
-        barAtBottom: root.barAtBottom
-        model: Menu.items(root.menuFor, root.services, root.screenName, null)
-    }
-
-    BarToolTip {
-        barAtBottom: root.barAtBottom
-        extraVisibleCondition: root.shouldShowTooltip && !root.checked && !contextMenu.active && internetHoverArea.containsMouse
-        text: `${root.networkLabel}\n${root.services.network.internetText}`
-    }
-
-    BarToolTip {
-        barAtBottom: root.barAtBottom
-        extraVisibleCondition: root.shouldShowTooltip && !root.checked && !contextMenu.active && volumeHoverArea.containsMouse
-        text: `${root.services.i18n.tr("Speakers")}: ${root.volumeLabel}`
-    }
-
-    BarToolTip {
-        barAtBottom: root.barAtBottom
-        extraVisibleCondition: root.shouldShowTooltip && !root.checked && !contextMenu.active && batteryHoverArea.containsMouse && Boolean(root.services.power.hasBattery) && !root.reserve?.panel
-        text: (root.backup ? `${root.services.i18n.tr("Backup power")}: ${root.reserve.leftText}` : `${root.services.i18n.tr("Battery")}: ${Math.round(Number(root.services.power.batteryPercent ?? 0))}%${root.batteryLeft}`)
-            + (root.services.brightness.canSet(root.screenName) ? `\n${root.services.i18n.tr("Scroll to change the brightness")}` : "")
+        root.menu.toggle();
     }
 }

@@ -5,15 +5,14 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
-import Quickshell.Io
 import Caelestia.Services
 import Caelestia.I18n
+import qs.utils
 
 Scope {
     id: root
 
     readonly property bool locked: SessionManager.locked
-    // How the shell starts a program of the user
 
     // [{ id, name, usb, volumes: [{ device, label, fs, size, mount, locked }] }]
     property var drives: []
@@ -28,10 +27,10 @@ Scope {
     property string refused: ""
 
     // What a new drive does: "ask", "open" or "nothing"
-    property string autoPlay: "ask"
-    property bool onDesktop: false
+    readonly property string autoPlay: ["open", "nothing"].includes(kept.values.autoPlay) ? kept.values.autoPlay : "ask"
+    readonly property bool onDesktop: kept.values.onDesktop === true
     // The icon "This PC" on the desktop
-    property bool pcOnDesktop: true
+    readonly property bool pcOnDesktop: kept.values.pcOnDesktop !== false
 
     // { computer, groups }: read when a page asks
     property var tree: ({ computer: "", groups: [] })
@@ -41,7 +40,8 @@ Scope {
 
     property bool started: false
     property var there: []
-    property var known: [] // drives that were seen
+    // Drives that were seen
+    property var known: []
 
     function title(volume: var, drive: var): string {
         return volume.label || drive?.name || Tr.tr("USB Drive");
@@ -90,9 +90,11 @@ Scope {
             root.there = now;
             return;
         }
-        const added = now.some(id => !root.there.includes(id)), removed = root.there.some(id => !now.includes(id));
+        const added = now.some(id => !root.there.includes(id));
+        const removed = root.there.filter(id => !now.includes(id));
+        removed.forEach(id => autoplay.takeBack(id));
         root.there = now;
-        if (added || removed)
+        if (added || removed.length > 0)
             root.changed(added);
         if (root.locked)
             return;
@@ -107,8 +109,11 @@ Scope {
                 continue;
             }
             const text = volume.locked ? Tr.tr("%1, encrypted. It asks for its password when you open it.") : Tr.tr("%1. Choose what to do with this drive.");
-            root.tell(root.title(volume, drive), text.arg(root.size(volume)), "drive-removable-media", [["default", Tr.tr("Open")], ["eject", Tr.tr("Eject")]],
-                what => what === "eject" ? root.eject(drive.id) : root.open(volume.device), drive.id);
+            autoplay.tell(root.title(volume, drive), text.arg(root.size(volume)), "drive-removable-media", {
+                about: drive.id,
+                buttons: [["default", Tr.tr("Open")], ["eject", Tr.tr("Eject")]],
+                pressed: what => what === "eject" ? root.eject(drive.id) : root.open(volume.device)
+            });
         }
     }
 
@@ -120,15 +125,14 @@ Scope {
     }
 
     function openPath(path: string): void {
-        Quickshell.execDetached([`${Quickshell.env("MUDA_MODULES_ROOT") || Quickshell.shellPath("../modules")}/files/open`, path]);
+        Paths.openFolder(path);
     }
 
     function mount(device: string, done: var): void {
         root.error = "";
         helper.call(["devices", "mount", device], said => {
             root.error = said.ok ? "" : said.error;
-            if (said.ok)
-                done?.(said.path);
+            done(said);
             root.refresh();
         }, null);
     }
@@ -144,14 +148,12 @@ Scope {
         } else if (at.volume.mount !== "") {
             root.openPath(at.volume.mount);
         } else {
-            helper.call(["devices", "mount", device], said => {
-                root.error = said.ok ? "" : said.error;
+            root.mount(device, said => {
                 if (said.ok)
                     root.openPath(said.path);
                 else
-                    root.tell(Tr.tr("%1 cannot be opened").arg(name), said.error, "dialog-warning", [], null, "");
-                root.refresh();
-            }, null);
+                    autoplay.tell(Tr.tr("%1 cannot be opened").arg(name), said.error, "dialog-warning");
+            });
         }
     }
 
@@ -160,10 +162,16 @@ Scope {
             return;
         root.unlocking = true;
         root.refused = "";
-        opener.password = password;
-        opener.command = [helper.program, "devices", "unlock", root.asked.device];
-        opener.stdinEnabled = true;
-        opener.running = true;
+        helper.call(["devices", "unlock", root.asked.device], said => {
+            root.unlocking = false;
+            if (said.ok) {
+                root.asked = null;
+                root.openPath(said.path);
+            } else {
+                root.refused = said.wrong ? Tr.tr("This password is not right.") : said.error;
+            }
+            root.refresh();
+        }, null, password);
     }
 
     function dismiss(): void {
@@ -181,18 +189,18 @@ Scope {
         writing.start();
         ejector.call(["devices", "eject", id], said => {
             writing.stop();
-            wait.signal(2);
+            autoplay.takeBack("writing");
             root.ejecting = "";
             if (said.ok) {
                 root.error = "";
-                root.tell(Tr.tr("You can take it out"), Tr.tr("%1 can now be safely removed from the computer.").arg(name), "media-eject", [], null, "");
+                autoplay.tell(Tr.tr("You can take it out"), Tr.tr("%1 can now be safely removed from the computer.").arg(name), "media-eject");
             } else {
                 const holders = said.holders ?? [];
                 const writers = holders.filter(h => h.writes);
                 root.error = writers.length > 0 ? Tr.tr("%1 is still writing to it. Wait until it is done, then try again.").arg(root.programs(writers))
                     : holders.length > 0 ? Tr.tr("%1 is still using it. Close it, then try again.").arg(root.programs(holders))
                     : /busy/i.test(said.error) ? Tr.tr("A program is still using this drive. Close it, then try again.") : said.error;
-                root.tell(Tr.tr("Do not take out %1 yet").arg(name), root.error, "dialog-warning", [], null, "");
+                autoplay.tell(Tr.tr("Do not take out %1 yet").arg(name), root.error, "dialog-warning");
             }
             root.refresh();
         }, null);
@@ -206,63 +214,31 @@ Scope {
     }
 
     function setAutoPlay(what: string): void {
-        root.autoPlay = what;
-        root.save();
+        root.keep({ autoPlay: what });
     }
 
     function setOnDesktop(on: bool): void {
-        root.onDesktop = on;
-        root.save();
+        root.keep({ onDesktop: on });
     }
 
     function setPcOnDesktop(on: bool): void {
-        root.pcOnDesktop = on;
-        root.save();
+        root.keep({ pcOnDesktop: on });
     }
 
-    function save(): void {
-        settings.setText(JSON.stringify({ autoPlay: root.autoPlay, onDesktop: root.onDesktop, pcOnDesktop: root.pcOnDesktop }));
+    function keep(part: var): void {
+        kept.change(part);
     }
 
-    // The name of a drive is written by whoever made it: it must not become markup
-    function plain(text: string): string {
-        return text.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+    Kept {
+        id: kept
+
+        name: "devices"
     }
 
-    function tell(title: string, text: string, icon: string, actions: var, chosen: var, drive: string): void {
-        const args = [].concat(...actions.map(a => ["-A", `${a[0]}=${a[1]}`]));
-        notice.createObject(root, {
-            chosen,
-            drive,
-            command: ["notify-send", "-a", Tr.tr("AutoPlay"), "-i", icon, ...args, "--", title, root.plain(text)]
-        });
-    }
+    Notices {
+        id: autoplay
 
-    Component {
-        id: notice
-
-        Process {
-            id: proc
-
-            property var chosen: null
-            property string drive: ""
-            readonly property bool gone: proc.drive !== "" && !root.drives.some(d => d.id === proc.drive)
-
-            onGoneChanged: {
-                if (proc.gone)
-                    proc.signal(2);
-            }
-            running: true
-            stdout: StdioCollector {
-                id: answer
-            }
-            onExited: { // qmllint disable signal-handler-parameters
-                const what = answer.text.trim();
-                if (what !== "")
-                    proc.chosen?.(what);
-                proc.destroy();
-            }
-        }
+        app: Tr.tr("AutoPlay")
     }
 
     Timer {
@@ -271,43 +247,7 @@ Scope {
         property string name: ""
 
         interval: 1500
-        onTriggered: wait.running = true
-    }
-
-    Process {
-        id: wait
-
-        command: ["notify-send", "-w", "-t", "0", "-a", Tr.tr("AutoPlay"), "-i", "drive-removable-media", "--", Tr.tr("Do not take out %1 yet").arg(writing.name), root.plain(Tr.tr("Files are still being written to it. It says so when it is done."))]
-    }
-
-    Process {
-        id: opener
-
-        property string password: ""
-
-        onStarted: {
-            opener.write(opener.password);
-            opener.password = "";
-            opener.stdinEnabled = false;
-        }
-        stdout: StdioCollector {
-            id: opened
-        }
-        onExited: { // qmllint disable signal-handler-parameters
-            let said = { ok: false, error: "No answer" };
-            try {
-                said = JSON.parse(opened.text);
-            } catch (e) {}
-            opener.password = "";
-            root.unlocking = false;
-            if (said.ok) {
-                root.asked = null;
-                root.openPath(said.path);
-            } else {
-                root.refused = said.wrong ? Tr.tr("This password is not right.") : said.error;
-            }
-            root.refresh();
-        }
+        onTriggered: autoplay.tell(Tr.tr("Do not take out %1 yet").arg(writing.name), Tr.tr("Files are still being written to it. It says so when it is done."), "drive-removable-media", { about: "writing", options: ["-w", "-t", "0"] })
     }
 
     HelperProcess {
@@ -319,9 +259,7 @@ Scope {
     HelperProcess {
         id: helper
 
-        readonly property string program: helper.script.replace(/^file:\/\//, "")
-
-        script: `file://${Quickshell.env("MUDA_MODULES_ROOT") || Quickshell.shellPath("../modules")}/../build/plugins/muda-core`
+        script: `file://${Paths.core}`
     }
 
     // Only ObjectManager, mount/unlock property changes, and UDisks2 restarts; ignores SMART/housekeeping signals.
@@ -340,23 +278,6 @@ Scope {
 
         interval: 400
         onTriggered: root.refresh()
-    }
-
-    FileView {
-        id: settings
-
-        path: `${Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state"}/muda/devices.json`
-        atomicWrites: true
-        printErrors: false
-        onLoaded: {
-            try {
-                const kept = JSON.parse(text());
-                if (["ask", "open", "nothing"].includes(kept.autoPlay))
-                    root.autoPlay = kept.autoPlay;
-                root.onDesktop = kept.onDesktop === true;
-                root.pcOnDesktop = kept.pcOnDesktop !== false;
-            } catch (e) {}
-        }
     }
 
     Component.onCompleted: root.refresh()

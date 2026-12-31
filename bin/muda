@@ -9,6 +9,7 @@
 #   muda doctor             what is installed, what is missing, what does not fit
 #   muda doctor --computer [--json]   what works on this computer, part by part; changes nothing
 #   muda uninstall [--yes]
+#   muda root-copy [stable|dev]   (without a word: your channel) the copy of Muda that the parts for the administrator run from; asks for the password
 #   muda security [status|mode NAME|open APP|check]
 #   muda device new|check|share|list|use|job   add a device, see docs/DEVICES.md
 #   muda login [muda|windows|nothing|default|off]   the sign-in screen of this computer; asks first
@@ -55,15 +56,19 @@ runtime=${XDG_RUNTIME_DIR:-/run/user/$UID}
 keep=3 # current and the two before it
 # A Quickshell only for Muda, for a computer whose own is another one (docs/LTS.md)
 [[ ! -x $share/quickshell/bin/qs ]] || export PATH=$share/quickshell/bin:$PATH
+log_most=4000000 log_keeps=1000000 # bytes of shell.log
 need_gb=6
 version_tags='v[0-9]*.[0-9]*.[0-9]*'
 whole='' # set: nothing compiled is taken over from another release
 parts=${MUDA_PARTS:-} # a folder of releases of another computer or trial, only read: compiled parts may come from there too
 system=${MUDA_SYSTEM:-/usr/lib/muda} # there on a computer that was installed with Muda
+helpers_only=$system/helpers-only # muda root-copy made it: the system itself is not Muda's
 mended=/var/lib/muda-update/mended # modules/updates/system/muda-update
 
 say() { echo "muda: $*"; }
 die() { echo "muda: $*" >&2; exit 1; }
+
+of_muda() { [[ -e $system/current && ! -e $helpers_only ]]; } # was this computer installed with Muda?
 
 tell() { # icon text: on the screen, even without a shell
     say "$2"
@@ -129,6 +134,12 @@ before() { # release test: the last one used beside it that is whole and passes 
     return 1
 }
 
+forget_compiled() { # release that goes: only what was compiled of its own files. A link leads to files that stay
+    [[ ! -L $1 ]] || return 0
+    { find -L "$(realpath "$1")" -type f \( -name '*.qml' -o -name '*.js' -o -name '*.mjs' \) -print0 2>/dev/null || true; } |
+        python3 -I "$tree/tools/build/forget-qmlc.py" "${XDG_CACHE_HOME:-$HOME/.cache}/quickshell/qmlcache" || true
+}
+
 prune() { # keeps the last ones used, and the one a running session uses. Of a release of the system only the link goes
     local dir id used
     used=$(realpath "$(sed -n 2p "$runtime/muda-session" 2>/dev/null)" 2>/dev/null) || used=''
@@ -136,6 +147,7 @@ prune() { # keeps the last ones used, and the one a running session uses. Of a r
         id=$(basename "$dir")
         tail -n "$keep" "$share/history" | grep -qxF "$id" && continue
         [[ $(realpath "$dir") != "$used" ]] || continue
+        forget_compiled "${dir%/}"
         rm -rf "${dir%/}"
     done
     tail -n "$keep" "$share/history" >"$share/history.new"
@@ -160,7 +172,7 @@ Qt6ShaderTools qt6-shadertools
 LIST
     name=$(qs --version 2>/dev/null | head -n1 || true)
     [[ $name == Quickshell\ * ]] || echo "  MISSING  quickshell: this is ${name:-not there}; Muda needs the original. On Arch: sudo pacman -S quickshell, or one only for Muda: docs/LTS.md"
-    [[ ! -e $system/current ]] || return 0 # see build()
+    ! of_muda || return 0 # see build()
     for name in bwrap jq dbus-run-session hyprctl; do
         command -v "$name" >/dev/null || echo "  MISSING  $name: the sandbox checks before an update"
     done
@@ -282,7 +294,7 @@ build() { # commit
     # The sandbox needs vgem, which an installed system does not load for this alone. There a release that does not start is
     # replaced at login: safe mode, then the one before it
     local sandbox=1
-    [[ ! -e $system/current ]] || sandbox=''
+    ! of_muda || sandbox=''
     # Minutes of building are for nothing when the checks after it cannot run
     if [[ $sandbox && -e $dir/tools/nested/session ]] && ! "$dir/tools/nested/session" true >"$dir/build/sandbox.log" 2>&1 9>&-; then
         tail -n 3 "$dir/build/sandbox.log" >&2
@@ -407,7 +419,7 @@ outside() {
         ! { [[ $share == "$HOME/.local/share/muda" ]] && cmp -s "$hypr/hyprland.lua" <(start_file /etc/skel/.local/share/muda); }; then
         write=1
     fi
-    [[ $(readlink "$command_link" 2>/dev/null || true) == "$share/current/bin/muda" || -e $system/current ]] || link=1 # an installed system has the command
+    [[ $(readlink "$command_link" 2>/dev/null || true) == "$share/current/bin/muda" ]] || of_muda || link=1 # an installed system has the command
 
     if [[ $link && ( -e $command_link || -L $command_link ) ]]; then
         say "$command_link exists and is not ours: left alone"
@@ -485,10 +497,11 @@ fetch() { # sets `wanted` to the newest commit of the channel
 
 # Root asks the public repository itself: nothing of a user's folder is believed
 published() { # commit
-    local home branch
+    local home branch branches=(stable)
+    [[ $(cat "$share/channel" 2>/dev/null) != dev ]] || branches+=(main)
     for home in "${homes[@]}"; do
         GIT_TERMINAL_PROMPT=0 take_in "$home" -c credential.helper= || continue
-        for branch in stable main; do
+        for branch in "${branches[@]}"; do
             ! git -C "$share/repo" merge-base --is-ancestor "$1" "refs/heads/$branch" 2>/dev/null || return 0
         done
     done
@@ -496,7 +509,7 @@ published() { # commit
 }
 
 renew() { # commit. Its source alone: what root runs is not compiled
-    local wanted=$1 old was dir each
+    local wanted=$1 old was why
     [[ $EUID == 0 && $share == "$system" ]] || die "renew is for the copy that belongs to root"
     [[ $wanted =~ ^[0-9a-f]{40}$ ]] || die "renew needs a whole commit"
     umask 022
@@ -504,11 +517,22 @@ renew() { # commit. Its source alone: what root runs is not compiled
     was=$(commit_of "$old")
     [[ $was != "$wanted" ]] || return 0
     lock
-    published "$wanted" || { rm -rf "$share/repo"; die "${wanted:0:10} was not found in the published repository"; }
+    if ! published "$wanted"; then
+        why="not in the published repository"
+        ! git -C "$share/repo" merge-base --is-ancestor "$wanted" refs/heads/main 2>/dev/null ||
+            why="only in the channel dev, and the copy for root follows stable. Once, in a terminal: muda root-copy dev"
+        rm -rf "$share/repo"
+        die "${wanted:0:10} is $why"
+    fi
     ! newer "$wanted" "$was" || return 0
     newer "$was" "$wanted" || die "${wanted:0:10} is not newer than ${was:0:10}, which is here"
     [[ $(signed "$wanted") != no ]] || die "${wanted:0:10} is not signed by who made the one before it"
     sweep "$was" "$wanted"
+    lay_for_root "$wanted" "$old"
+}
+
+lay_for_root() { # commit [the release that is left]
+    local wanted=$1 old=${2:-} dir each
     dir=$releases/${wanted:0:10}-root
     if [[ ! -d $dir ]]; then
         lay_out "$share/repo" "$wanted" "$dir.new"
@@ -522,6 +546,36 @@ renew() { # commit. Its source alone: what root runs is not compiled
     for each in "$releases"/*-root "$releases"/*-root.new; do
         [[ ! -d $each || $each == "$dir" || $each == "$old" ]] || rm -rf "$each"
     done
+}
+
+# The first copy, on a computer where a user installed Muda, or in place of one that cannot renew itself
+root_copy() { # stable|dev
+    local way=$1 branch=stable home old wanted=''
+    [[ $way == stable || $way == dev ]] || die "root-copy is for stable or dev"
+    [[ $way == stable ]] || branch=main
+    if [[ $EUID != 0 || $share != "$system" ]]; then
+        say "this gets the published Muda ($way) from ${homes[0]} and puts it into $system, where only the administrator can change it"
+        exec sudo HOME=/root PATH=/usr/bin:/bin MUDA_SHARE="$system" MUDA_SYSTEM="$system" bash "$tree/bin/muda" root-copy "$way"
+    fi
+    umask 022
+    lock
+    for home in "${homes[@]}"; do
+        GIT_TERMINAL_PROMPT=0 take_in "$home" -c credential.helper= || continue
+        wanted=$(git -C "$share/repo" rev-parse -q --verify "refs/heads/$branch") && break
+    done
+    [[ $wanted ]] || die "the published repository could not be reached, nothing changed"
+    [[ $(git -C "$share/repo" cat-file blob "$wanted:modules/updates/system/muda-update" 2>/dev/null) == *helpers-only* ]] ||
+        die "the published Muda ($way) is still too old for this, nothing changed; try again after the next release"
+    old=$(current) || old=''
+    [[ ! $old || $(signed "$wanted") != no ]] || die "${wanted:0:10} is not signed by who made the one before it, nothing changed"
+    echo "$way" >"$share/channel"
+    if [[ $old ]] && ! newer "$(commit_of "$old")" "$wanted"; then
+        say "the copy is there already and is not older than $way"
+        return
+    fi
+    [[ $old ]] || touch "$helpers_only"
+    lay_for_root "$wanted" "$old"
+    say "done: $(version_of "$wanted")"
 }
 
 # Who may sign releases is said by the release that is installed, never by the new one.
@@ -659,6 +713,7 @@ update() { # both install and update
         # Only a new computer is asked the questions of the first start
         [[ $old || -e $state/first-start.json ]] || { mkdir -p "$state"; echo '{"version": 1, "wanted": true}' >"$state/first-start.json"; }
         say "ready: ${built##*/} ($channel). It is used from the next login."
+        [[ -e $system/current ]] || say "updates of the system, the store and private networks need one more step, once: muda root-copy"
     fi
     outside
     # Only who has it gets the version of this release
@@ -778,6 +833,7 @@ uninstall() {
         [[ ! $yes ]] || rm -rf "${share:?}/$name"
     done
     if [[ $yes && -d $share ]]; then rmdir "$share" 2>/dev/null || echo "  keep   $share: $(ls -A "$share" | tr '\n' ' ')"; fi
+    [[ ! -e $helpers_only ]] || echo "  left   $system; remove it with: sudo rm -r $system"
     echo "  keep   your settings in $user and $config/caelestia"
 }
 
@@ -966,9 +1022,22 @@ own_notices() { # process of the shell
     done
 }
 
+# Everybody who writes there appends, so the file can be cut under them
+bound_log() { # process of the shell, file: when it is too long, its newest part stays
+    local newest
+    [[ -f $2 ]] || return 0
+    while sleep 300 && kill -0 "$1" 2>/dev/null; do
+        (($(stat -c %s "$2" 2>/dev/null || echo 0) > log_most)) || continue
+        newest=$(tail -c "$log_keeps" "$2" | tr -d '\0' | tail -n +2)
+        : >"$2"
+        printf '%s\n' "$newest" >>"$2"
+    done
+}
+
 # The parent of the shell for as long as it runs. When the shell ends by itself, it starts again
 run_shell() { # folder release
-    local pid up=$runtime/muda-shell.up ends=$runtime/muda-shell.ends now zone
+    local pid log keeper up=$runtime/muda-shell.up ends=$runtime/muda-shell.ends now zone
+    log=$(realpath "/proc/$$/fd/1" 2>/dev/null) || log='' # a pipe has no path
     # With the system clock in UTC (security), the shell alone shows the local time
     zone=''
     [[ ! -r /run/muda-net/status.json ]] || zone=$(jq -r '.zone // ""' /run/muda-net/status.json 2>/dev/null) || zone=''
@@ -978,7 +1047,10 @@ run_shell() { # folder release
     pid=$!
     echo "$pid" >"$runtime/muda-shell.pid"
     [[ $1 == */shell/rescue ]] || own_notices "$pid" & # the rescue shell shows no messages itself
+    bound_log "$pid" "$log" &
+    keeper=$!
     wait "$pid" || true
+    pkill -P "$keeper" 2>/dev/null || true # its pause; then it sees that the shell is gone
     # Not shown yet is for start_shell; `muda shell stop` takes the file away
     [[ $(cat "$up" 2>/dev/null) == "$pid" ]] || return 0
     sleep 1
@@ -1144,7 +1216,7 @@ shell() {
     ! shell_runs "$release" || { say "the shell is running"; return; }
     local -a tries=("$release")
     while read -r r; do
-        r=$(realpath "$releases/$r")
+        r=$(realpath -e "$releases/$r" 2>/dev/null) || continue
         [[ $r == "$release" ]] || ! is_ok "$r" || tries+=("$r")
     done < <(tac "$share/history" 2>/dev/null)
     for r in "${tries[@]}"; do
@@ -1191,17 +1263,19 @@ shell() {
 }
 
 # A program for the keys of Hyprland, also while the shell is in trouble
-app() { # terminal|audio|explorer|browser|editor
-    local id='' set=$config/caelestia/shell.json run=$tree/shell/assets/run-app.sh # a group of its own
+app() { # terminal|audio|explorer|browser|editor|root-copy (the terminal with that command)
+    local id='' ask='' set=$config/caelestia/shell.json run=$tree/shell/assets/run-app.sh # a group of its own
     local -a chosen=() others=()
     case ${1:-} in
         browser) id=$(xdg-settings get default-web-browser 2>/dev/null) || true ;;
         editor) id=$(xdg-mime query default text/plain 2>/dev/null) || true ;;
         explorer) exec "$run" "$tree/modules/files/open" ;;
-        terminal | audio)
+        terminal | audio | root-copy)
+            [[ $1 != root-copy ]] || ask='"$1" root-copy; read -rp "Enter closes this window. "'
+            set -- "${1/root-copy/terminal}"
             mapfile -t chosen < <(jq -r --arg k "$1" '.general.apps[$k] // [] | .[]' "$set" 2>/dev/null)
             mapfile -t others < <(jq -r --arg k "$1" '.roles[] | select(.kind == $k) | .programs[].run // empty' "$tree/shell/assets/programs.json" 2>/dev/null)
-            exec "$run" "$tree/shell/assets/run-role.sh" "${chosen[@]}" -- "${others[@]}" -- ;;
+            exec "$run" "$tree/shell/assets/run-role.sh" "${chosen[@]}" -- "${others[@]}" -- ${ask:+-e bash -c "$ask" muda "$tree/bin/muda"} ;;
         *) die "app terminal, audio, explorer, browser or editor" ;;
     esac
     [[ $id ]] || die "no $1 is chosen; choose one in Settings > Apps > Default apps"
@@ -1329,7 +1403,7 @@ awake() {
     [[ $what =~ ^(off|status|while|screen|lid)$ ]] || jq -e .awake <<<"$answer" >/dev/null
 }
 
-usage() { sed -n '4,17s/^# *//p' "${BASH_SOURCE[0]}"; }
+usage() { sed -n '4,18s/^# *//p' "${BASH_SOURCE[0]}"; }
 
 action=${1:-help}
 (($# == 0)) || shift
@@ -1352,6 +1426,7 @@ case $action in
     rollback | session | ended | facts | version) "$action" ;;
     build-system) build_system "${1:?build-system needs a folder}" ;;
     renew) [[ ${1:-} == --root ]] || die "renew --root COMMIT; muda-update does it by itself"; renew "${2:-}" ;;
+    root-copy) root_copy "${1:-$(cat "$share/channel" 2>/dev/null || echo stable)}" ;;
     finish) [[ ${1:-} == --root ]] || die "finish --root; muda-finish.service does it by itself"; exec python3 -I "$tree/modules/updates/system/muda-finish" ;;
     shell) shell "$@" ;;
     awake) awake "$@" ;;

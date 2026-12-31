@@ -101,6 +101,10 @@ QtObject {
     readonly property int navWidth: 268
     readonly property int maxContentWidth: 900
     readonly property int sectionSpacing: 28
+    readonly property int notePadding: 0
+    readonly property int rowSpacing: 0
+
+    readonly property var barClock: ["seconds", "hours12"]
 
     readonly property var controls: ({
         WindowFrame: Qt.resolvedUrl("WindowFrame.qml"),
@@ -112,6 +116,12 @@ QtObject {
         RowButton: Qt.resolvedUrl("RowButton.qml"),
         OptionRow: Qt.resolvedUrl("OptionRow.qml"),
         InfoRow: Qt.resolvedUrl("InfoRow.qml"),
+        Headline: Qt.resolvedUrl("Headline.qml"),
+        FoldRow: Qt.resolvedUrl("FoldRow.qml"),
+        TimesRow: Qt.resolvedUrl("TimesRow.qml"),
+        LevelRow: Qt.resolvedUrl("LevelRow.qml"),
+        LevelBar: Qt.resolvedUrl("LevelBar.qml"),
+        GraphRow: Qt.resolvedUrl("GraphRow.qml"),
         SelectRow: Qt.resolvedUrl("SelectRow.qml"),
         StepperRow: Qt.resolvedUrl("StepperRow.qml"),
         TextFieldRow: Qt.resolvedUrl("TextFieldRow.qml")
@@ -124,6 +134,10 @@ QtObject {
         const aliases = ({
             laptop: "laptop",
             draft: "draft",
+            description: "draft",
+            folder_open: "folder",
+            cleaning_services: "delete",
+            expand_more: "chevron_down",
             folder_copy: "folder_copy",
             upload: "upload",
             download: "download",
@@ -186,6 +200,12 @@ QtObject {
             lan: "lan",
             lightbulb: "lightbulb",
             language: "globe",
+            translate: "globe",
+            keyboard_command_key: "keyboard",
+            public: "globe",
+            calendar_month: "schedule",
+            sync: "update",
+            groups: "person",
             link: "link",
             lock: "lock",
             lock_open: "lock_open",

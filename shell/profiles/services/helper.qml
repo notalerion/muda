@@ -10,19 +10,27 @@ Scope {
     id: root
 
     required property string script
+    // Another program for calls that begin with this word: { word: program }
+    property var others: ({})
+    // The same call twice is meant twice
+    property bool repeats: false
     // Seconds a call may take, 0: as long as it wants
     property int limit: 0
     property var queue: []
     readonly property bool busy: proc.running
     property string running: ""
 
-    // done(answer): what the program said, { ok: false, error } when it said nothing. line(answer): each line, at once
-    function call(args: var, done: var, line: var): void {
-        // The same question is already waiting
-        if (root.queue.some(t => t.args.join("\n") === args.join("\n")))
+    // done(answer): what the program said, { ok: false, error } when it said nothing, with `unstarted` when it is not there.
+    // line(answer): each line, at once. input: for its stdin, where nobody can read it on the command line
+    function call(args: var, done: var, line: var, input = ""): void {
+        if (!root.repeats && input === "" && root.waits(args))
             return;
-        root.queue = [...root.queue, { args, done, line }];
+        root.queue = [...root.queue, { args, done, line, input }];
         root.next();
+    }
+
+    function waits(args: var): bool {
+        return root.queue.some(t => t.args.join("\n") === args.join("\n"));
     }
 
     // Nobody hears the rest of what was running
@@ -46,8 +54,11 @@ Scope {
 
     // A program that cannot be started never says that it ended
     function finishUnstarted(): void {
-        if (!proc.running)
-            root.finish();
+        if (proc.running)
+            return;
+        if (!proc.began)
+            proc.last = Object.assign({ unstarted: true }, proc.last);
+        root.finish();
     }
 
     Timer {
@@ -66,8 +77,10 @@ Scope {
         proc.fellWith = "";
         root.queue = root.queue.slice(1);
         root.running = proc.task.args[0];
-        const program = Qt.resolvedUrl(root.script).toString().replace(/^file:\/\//, "");
+        const program = Qt.resolvedUrl(root.others[root.running] ?? root.script).toString().replace(/^file:\/\//, "");
         proc.command = [...(program.endsWith(".py") ? ["python3"] : []), program, ...proc.task.args];
+        proc.stdinEnabled = proc.task.input !== "";
+        proc.began = false;
         proc.running = true;
         if (root.limit > 0)
             patience.restart();
@@ -78,10 +91,19 @@ Scope {
 
         property var task: null
         property var last: ({})
+        property bool began: false
         // The last line of ours in what Python says when it falls, and the kind of error
         property string fellAt: ""
         property string fellWith: ""
 
+        onStarted: {
+            proc.began = true;
+            if (proc.task.input === "")
+                return;
+            proc.write(proc.task.input);
+            proc.task.input = "";
+            proc.stdinEnabled = false;
+        }
         stdout: SplitParser {
             onRead: text => {
                 try {

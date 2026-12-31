@@ -21,16 +21,16 @@ local function with_fresh_floating(fn)
     package.loaded["hyprland.minimize"] = nil
     package.loaded["hyprland.snap"]     = nil
     package.loaded["hyprland.floating"] = nil
+    package.loaded["hyprland.zones"]    = nil
+    package.loaded["utils.windows"]     = nil
 
     local snap     = require("hyprland.snap")
     local floating = require("hyprland.floating")
-    snap._reset_for_test()
-    floating._reset_for_test()
 
     local ok, err = pcall(fn, env, floating, snap, tmp_float, tmp_desktop)
 
-    floating._reset_for_test()
-    snap._reset_for_test()
+    snap.disable()
+    floating.disable()
     os.remove(tmp_float)
     os.remove(tmp_float .. ".tmp")
     os.remove(tmp_min)
@@ -123,13 +123,14 @@ local function run(t)
             t.eq(s3.at.y, 396)
 
             -- 6. Sibling on another workspace (e.g. minimized) does NOT trigger false cascade
+            local empty = env:add_workspace({ id = 2, monitor = m1 })
             local ws_min = env:add_workspace({ id = -99, name = "special:minimized", special = true })
             local m_win = env:add_window({
                 address = "0x408", class = "alacritty", floating = true, workspace = ws_min, monitor = m1,
                 at = { x = 640, y = 340 }, size = { x = 640, y = 400 },
             })
             local active_win = env:add_window({
-                address = "0x409", class = "alacritty", floating = true, workspace = ws1, monitor = m1,
+                address = "0x409", class = "alacritty", floating = true, workspace = empty, monitor = m1,
                 at = { x = 640, y = 340 }, size = { x = 640, y = 400 },
             })
             floating.place_new_window(active_win)
@@ -152,7 +153,8 @@ local function run(t)
             })
             env:close_window(w1)
 
-            local saved = floating.get_saved_position("org.kde.kcalc")
+            env:run_timers()
+            local saved = require("utils.files").read(tmp_state).positions["org.kde.kcalc"]
             t.ok(saved ~= nil, "expected saved position")
             t.eq(saved.x_rel, 1100)
             t.eq(saved.y_rel, 140)
@@ -215,6 +217,7 @@ local function run(t)
                 at = { x = 200, y = 120 }, size = { x = 700, y = 400 },
             })
             env:close_window(w1)
+            env:run_timers()
 
             local f = io.open(nested_file, "r")
             t.ok(f ~= nil, "should create parent dir and write positions file")
@@ -225,13 +228,16 @@ local function run(t)
             fw:write('{"version":99,"positions":{"future":{"x_rel":1,"y_rel":2,"w":3,"h":4}}}')
             fw:close()
 
-            floating._reset_for_test()
+            floating.disable()
+            package.loaded["hyprland.floating"] = nil
+            floating = require("hyprland.floating")
             floating.enable()
             local w2 = env:add_window({
                 address = "0x512", class = "foot", floating = true, workspace = ws1, monitor = m1,
                 at = { x = 300, y = 200 }, size = { x = 600, y = 350 },
             })
             env:close_window(w2)
+            env:run_timers()
 
             local fr = io.open(nested_file, "r")
             local kept = fr:read("*a")
@@ -274,7 +280,6 @@ local function run(t)
             reloaded.disable()
             t.eq(w1.floating, false)
             t.eq(base_floater.floating, true)
-            reloaded._reset_for_test()
         end)
     end)
 
@@ -313,7 +318,6 @@ local function run(t)
             t.eq(floating.show_desktop(), true)
             t.eq(w1.workspace.name, "special:muda-desktop")
             floating.disable()
-            t.eq(floating.is_enabled(), false)
             t.eq(floating.is_desktop_shown(), false)
             t.eq(w1.workspace.id, 1)
             t.eq(w2.workspace.id, 2)

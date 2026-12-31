@@ -5,6 +5,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Caelestia.Services
+import qs.utils
 
 Scope {
     id: root
@@ -16,7 +17,7 @@ Scope {
     property bool still: false
     property bool glances: false
 
-    readonly property string folder: `file://${String(Quickshell.env("MUDA_MODULES_ROOT") || "") || Quickshell.shellPath("../modules")}/widgets`
+    readonly property string folder: `file://${Paths.modules}/widgets`
     readonly property var engine: loader.item
     // The cards, to put into the panel of a style: { engine, live, screen, most, room }
     readonly property string board: root.engine ? `${root.folder}/engine/Board.qml` : ""

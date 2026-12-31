@@ -64,7 +64,7 @@ ShellRoot {
             Tasks {
                 id: tasks
 
-                services: services
+                bar: ({ services: services, bus: null, screenName: "", barAtBottom: true, openSlot: "", iconSize: 24, cell: 44 })
                 y: 640
                 height: 48
             }

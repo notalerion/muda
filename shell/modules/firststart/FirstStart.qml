@@ -24,7 +24,7 @@ Item {
         { id: "network", title: Tr.tr("Let's connect you to a network"), sub: Tr.tr("With a cable there is nothing to do."), there: root.all.network.running },
         { id: "you", title: Tr.tr("Who is using this PC?"), sub: Tr.tr("Your name and picture on the sign-in screen and in Start."), there: root.all.accounts.state !== "missing" },
         { id: "style", title: Tr.tr("Choose your style"), sub: Tr.tr("It changes at once, so look around."), there: true },
-        { id: "colour", title: Tr.tr("Pick your colors"), sub: Tr.tr("Dark or light, and one color for what matters."), there: true },
+        { id: "colour", title: Tr.tr("Pick your colors"), sub: Tr.tr("Dark or light, one color for what matters, and a wallpaper."), there: true },
         { id: "screens", title: Tr.tr("Set up your screens"), sub: Tr.tr("The size of everything, and which screen is the main one."), there: root.all.displays.list.length > 0 },
         { id: "programs", title: Tr.tr("Add the programs you need"), sub: Tr.tr("More can come later."), there: root.service.groups.length > 0 },
         { id: "privacy", title: Tr.tr("Choose your privacy level"), sub: Tr.tr("What this computer remembers and what programs may use."), there: true },
@@ -744,6 +744,13 @@ Item {
 
             readonly property var accent: root.all.accent
             readonly property bool styled: styles.activeProfile !== ""
+            readonly property var walls: root.all.wallpaper
+            readonly property var pictures: {
+                const there = (page.walls?.collection ?? []).filter(w => w.isImage && (root.online || !w.offered));
+                const some = (group, most) => there.filter(w => w.category === group).slice(0, most);
+                return [...some("Landscapes", 6), ...some("Arcane", 1), ...some("Anime", 1)];
+            }
+            readonly property int dotSize: (SettingsKit.kit?.accentColors ?? []).length > 12 ? 36 : 44
 
             spacing: 14
 
@@ -789,9 +796,9 @@ Item {
                         required property string modelData
                         readonly property bool chosen: Qt.colorEqual(dot.modelData, page.accent.value || "transparent")
 
-                        width: 44
-                        height: 44
-                        radius: Look.windows ? 4 : 22
+                        width: page.dotSize
+                        height: page.dotSize
+                        radius: Look.windows ? 4 : page.dotSize / 2
                         color: dot.modelData
                         border.width: dot.chosen ? 3 : 0
                         border.color: Look.fg
@@ -817,6 +824,93 @@ Item {
                         MouseArea {
                             anchors.fill: parent
                             onClicked: page.accent.pick(dot.modelData)
+                        }
+                    }
+                }
+            }
+            Item {
+                width: parent.width
+                height: allWalls.height
+
+                LookText {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: page.walls?.trouble ? Tr.tr("The picture could not be downloaded") : Tr.tr("Wallpaper")
+                }
+                LookButton {
+                    id: allWalls
+
+                    anchors.right: parent.right
+                    plain: true
+                    text: Tr.tr("All")
+                    onClicked: Hypr.dispatch('hl.dsp.event("muda-shell>>toggle>>wallpaper")')
+                }
+            }
+            Grid {
+                visible: page.pictures.length > 0
+                columns: 4
+                spacing: 8
+
+                Repeater {
+                    model: page.pictures
+
+                    ClippingRectangle {
+                        id: wall
+
+                        required property var modelData
+                        readonly property bool chosen: Wallpapers.current.endsWith(`/${wall.modelData.own[0]}`)
+                        readonly property bool coming: page.walls.coming.includes(wall.modelData.path)
+                        readonly property string still: page.walls.thumbOf(wall.modelData.path)
+
+                        width: (page.width - 24) / 4
+                        height: 72
+                        radius: Look.small
+                        color: Look.card
+                        activeFocusOnTab: true
+                        Accessible.role: Accessible.Button
+                        Accessible.name: Tr.tr(wall.modelData.name)
+                        Keys.onSpacePressed: wall.wear()
+                        Keys.onReturnPressed: event => wall.enter(event)
+                        Keys.onEnterPressed: event => wall.enter(event)
+
+                        function wear(): void {
+                            if (!wall.chosen && !wall.coming)
+                                page.walls.wearBrought(wall.modelData.path);
+                        }
+
+                        function enter(event: var): void {
+                            event.accepted = !wall.chosen;
+                            if (!event.isAutoRepeat)
+                                wall.wear();
+                        }
+
+                        Image {
+                            anchors.fill: parent
+                            source: wall.still !== "" ? `file://${wall.still.split("/").map(encodeURIComponent).join("/")}` : ""
+                            sourceSize.width: 320
+                            fillMode: Image.PreserveAspectCrop
+                            asynchronous: true
+                            opacity: wall.coming ? 0.4 : wallArea.containsMouse ? 0.85 : 1
+                        }
+                        LookText {
+                            anchors.centerIn: parent
+                            visible: wall.coming
+                            text: Tr.tr("Downloading...")
+                            font.pixelSize: 12
+                        }
+                        Rectangle {
+                            anchors.fill: parent
+                            visible: wall.chosen || wall.activeFocus
+                            radius: Look.small
+                            color: "transparent"
+                            border.width: 3
+                            border.color: wall.activeFocus ? Look.fg : Look.button
+                        }
+                        MouseArea {
+                            id: wallArea
+
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            onClicked: wall.wear()
                         }
                     }
                 }

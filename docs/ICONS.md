@@ -16,12 +16,14 @@
 - **Brands**: Keep brand marks recognisable — prefer clean outlined glyphs (`lawnicons`, `Arcticons-Linux`) before automatic plate/stencil conversion (`monotile`).
 
 ## Line vs Dot-Matrix Grid
-- **Default**: App icons use `nothing-line` (crisp monochrome symbol on the circle tile); `nothing-dots` is selectable per style or per app. System icons (actions, status, panel, tray, menus, buttons) use dot-matrix.
+- **Default**: App icons use `line` (crisp monochrome symbol on the circle tile); `dots` is selectable per style or per app. System icons (actions, status, panel, tray, menus, buttons) use dot-matrix.
 - **Grid by size**: Dot-matrix renders on a whole-pixel grid at **24 px** and **32 px** (`24x24` and `32x32` directories, selectable density `24` or `32`, odd stroke of whole dots where 1 dot suffices so bilateral symmetry stays symmetric). At **16 px** (below 24 px), a plain line version is emitted so icons never turn to mush.
-- **Filter & cache**: Style recipes live as data (`modules/icons/recipes/*.json`). Filtered SVGs are written once and cached by SHA-256 of `(source + recipe)` so apps pay zero runtime cost. Untrusted SVGs run with size, CPU, memory, and local/network isolation limits.
+- **Filter & cache**: A style has its recipes as data (`modules/icons/recipes/STYLE.json`); one without that file leaves the icons as they are. Filtered SVGs are written once and cached by SHA-256 of `(source + recipe)` so apps pay zero runtime cost. Untrusted SVGs run with size, CPU, memory, and local/network isolation limits.
 - **Programs in the panels** (`glyph/AppSign`: launcher, bar, notices): a sign of the font, else a finished line from `glyph/signs.json` (Arcticons-Linux, lawnicons; written by `modules/icons/signs.py UPSTREAM OUT`), else the program's own picture through `glyph/Tone`: grey, its strongest part at the ink of the theme. Desktop icons pass through `Tone` too.
-- **Runtime shader**: `NothingRuntimeIcon.qml` applies a `ShaderEffect` only inside `muda` panels for runtime icons without files (tray pixmaps, notification images, album art) or brief open reveals; idle cost is zero and missing shaders fall back to the plain icon.
 
 ## Precedence & Updates
 - Precedence (highest first): user hand-picked override (`~/.config/muda/icons/overrides/nothing/`) -> per-app style setting (`line` | `dots` | `original`) -> `@apps-` role map -> `Muda-Nothing` / `Muda-Nothing-Light` -> inherited system theme (`breeze-dark`/`breeze`, `Adwaita`, `hicolor`).
-- Newly installed `.desktop` entries convert one icon in under 1 s via event-driven systemd user path unit (no polling, no resident daemon).
+- Programs installed since get their icon at the next start or change of style, beside the desktop; at once with `modules/icons/watch.py enable` (systemd watches the folders, nothing of ours stays running).
+
+## The style `windows` without the owner's Windows files
+An installed Muda has the free set `Win11` only. Where its picture is wrong, `modules/apps/styles/windows.json` names a better one under `pictures`: icon name -> a file of `modules/apps/styles/pictures/` or a path inside the set. `modules/apps/apply.py` lays them over the set in `muda/apps/current/icons`, first in `XDG_DATA_DIRS`, so bar, title, Start, switcher and the programs themselves show the same. A private set of the owner still wins. In `nothing` the same is done by a hint in `modules/icons/data/aliases.json`.

@@ -44,10 +44,11 @@ return {
             bar_text_size = 12,
             bar_text_font = "Selawik,Noto Sans", -- not "Segoe UI": fontconfig turns it into Inter
             edges         = true,
+            own_frames    = true,
             move_cursor   = "left_ptr",
         },
         own_frame = {
-            { class = "^muda-(services|store|calculator|notepad|properties)$" },
+            { class = "^muda-(services|store|calculator|notepad|properties|system)$" },
             { tag = "muda-own-frame" }, -- modules/terminal/kitty/windows_tabs.py
         },
     },

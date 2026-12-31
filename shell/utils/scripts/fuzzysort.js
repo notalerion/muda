@@ -329,6 +329,7 @@ var getPreparedSearch = (search) => {
     var searchPrepared = preparedSearchCache.get(search)
     if(searchPrepared !== undefined) return searchPrepared
     searchPrepared = prepareSearch(search)
+    if(preparedSearchCache.size >= 64) preparedSearchCache.clear()
     preparedSearchCache.set(search, searchPrepared)
     return searchPrepared
 }

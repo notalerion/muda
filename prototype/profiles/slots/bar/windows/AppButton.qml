@@ -17,11 +17,9 @@ BarButton {
     property alias tryCustomIcon: iconWidget.tryCustomIcon
     property real pressedScale: 5 / 6
     property bool springBack: false
-    // From the options, not from its own height, which follows the icon
-    readonly property int barHeight: ({ small: 36, large: 60 })[root.options?.get("height")] ?? 48
-    property int iconSize: Math.min(root.barHeight - 12, root.options?.get("iconSize") ?? 24)
+    property int iconSize: root.bar.iconSize
     // Place on the bar: the button and the room around its icon
-    readonly property int slotWidth: Math.max(40, root.barHeight - 4, root.iconSize + 16)
+    readonly property int slotWidth: root.bar.cell
     // Beside the icon, when the buttons are not combined
     property string label: ""
     property int labelWidth: 108

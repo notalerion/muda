@@ -33,6 +33,10 @@ ShellRoot {
         awake: window.visible && !window.minimized
     }
 
+    Loader {
+        source: "Fingers.qml"
+    }
+
     FloatingWindow {
         id: window
 

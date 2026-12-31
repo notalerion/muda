@@ -9,8 +9,9 @@ import "../../../styles/windows"
 RowLayout {
     id: root
 
-    required property var services
-    property bool barAtBottom: true
+    required property var bar
+    readonly property var services: root.bar.services
+    readonly property bool barAtBottom: root.bar.barAtBottom
     property bool overflowOpen: false
 
     // Ours, only while there is a drive to take out: "Safely Remove Hardware and Eject Media"
@@ -55,46 +56,14 @@ RowLayout {
     Layout.fillHeight: true
     spacing: 0
 
-    // Win + T / Win + B: the button chosen with the keyboard, -1 for none
-    property int keyAt: -1
+    readonly property alias keys: keyRow
 
-    function keyButtons(): var {
-        return [...(overflowButton.visible ? [overflowButton] : []), ...root.pinnedItems.map((b, i) => trayButtons.itemAt(i)).filter(Boolean)];
-    }
-
-    function startKeys(): bool {
-        root.keyAt = root.keyButtons().length > 0 ? 0 : -1;
-        return root.keyAt >= 0;
-    }
-
-    function moveKey(by: int): void {
-        const n = root.keyButtons().length;
-        if (n > 0)
-            root.keyAt = (root.keyAt + by + n) % n;
-    }
-
-    function endKeys(): void {
-        root.keyAt = -1;
-    }
-
-    function press(at: int): void {
-        root.keyButtons()[at]?.clicked();
-    }
-
-    Rectangle {
-        readonly property Item over: root.keyAt < 0 ? null : root.keyButtons()[root.keyAt] ?? null
+    KeyRow {
+        id: keyRow
 
         parent: overKeys
-        visible: over !== null
-        x: (over?.x ?? 0) + 1
-        y: 4
-        width: (over?.width ?? 0) - 2
-        height: root.height - 8
-        z: 5
-        color: "transparent"
-        radius: Looks.radius.medium
-        border.width: 2
-        border.color: Looks.colors.fg
+        rowHeight: root.height
+        buttons: () => [...(overflowButton.visible ? [overflowButton] : []), ...root.pinnedItems.map((b, i) => trayButtons.itemAt(i)).filter(Boolean)]
     }
 
     Item {
@@ -109,22 +78,20 @@ RowLayout {
         id: overflowButton
 
         visible: root.unpinnedItems.length > 0
+        bar: root.bar
         checked: root.overflowOpen
-        barAtBottom: root.barAtBottom
         iconName: "chevron-down"
         iconMonochrome: true
         iconSize: 14
         iconGenuine: true
         iconRotation: (root.barAtBottom ? 180 : 0) + (root.overflowOpen ? 180 : 0)
-        tooltipText: root.services.i18n.tr("Show hidden icons")
+        tip: root.services.i18n.tr("Show hidden icons")
 
         Behavior on iconRotation {
             animation: Looks.transition.rotate.createObject(this)
         }
 
-        onClicked: {
-            overflowPopup.toggle();
-        }
+        press: () => overflowPopup.toggle()
 
         BarPopup {
             id: overflowPopup
@@ -146,8 +113,7 @@ RowLayout {
                         required property var modelData
 
                         item: modelData
-                        services: root.services
-                        barAtBottom: root.barAtBottom
+                        bar: root.bar
                         isPinned: false
                         topInset: 0
                         bottomInset: 0
@@ -176,8 +142,7 @@ RowLayout {
             required property var modelData
 
             item: modelData
-            services: root.services
-            barAtBottom: root.barAtBottom
+            bar: root.bar
             isPinned: true
             // Up into the flyout, or along the bar
             onCarried: (x, y) => root.carry(itemId, y < -8 || y > root.height + 8 ? -1 : x)

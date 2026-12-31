@@ -3,6 +3,7 @@
 // picture that comes late does not swallow a part of the way. Called again halfway it turns round there.
 // The times and curves come from the style: PanelMotion.qml of each.
 import QtQuick
+import Caelestia.Services
 
 Item {
     id: root
@@ -51,7 +52,7 @@ Item {
             return;
         root.shown = false;
         root.held = false;
-        if (root.waiting) {
+        if (root.waiting || SessionManager.locked) {
             root.waiting = false;
             root.finish();
         } else {

@@ -2,6 +2,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import "../.." as Style
 
 // A small picture of the screen with the taskbar as it is set now
 Rectangle {
@@ -35,6 +36,11 @@ Rectangle {
     }
     readonly property bool darkBar: root.options?.darkOn(root.options.mainScreen, root.look, root.page?.kit?.dark !== false) ?? true
     readonly property color ink: root.darkBar ? "#ffffff" : "#000000"
+    readonly property bool atLeft: root.options?.get("alignment") === "left"
+    readonly property real iconWidth: Math.min(root.tall - 8, (root.options?.get("iconSize") ?? 24) * 0.66)
+    readonly property var programs: ["org.kde.dolphin", "firefox", "kitty", "systemsettings"]
+    readonly property var buttons: [].concat(...Array.from(root.options?.get("leftOrder") ?? []).map(part => part === "apps" ? root.programs.map((app, index) => ({ app, index })) : root.options.get(part) ? [{ part }] : []))
+    readonly property var signs: Array.from(root.options?.get("rightOrder") ?? []).filter(part => part === "clock" || (part === "widgets" ? root.atLeft && root.options.get(part) : ["clipboard", "system"].includes(part) && root.options.get(part)))
     readonly property string wall: String(root.page?.services?.wallpaper?.currentStill ?? "").replace(/^file:\/\//, "")
 
     width: root.page?.width ?? 0
@@ -51,13 +57,18 @@ Rectangle {
         border.color: "#66757575"
     }
 
-    component Mark: Rectangle {
+    component Sign: Style.FluentIcon {
         anchors.verticalCenter: parent?.verticalCenter
-        width: 14
-        height: 10
-        radius: 2
+        implicitSize: 11
         color: root.ink
-        opacity: 0.8
+    }
+
+    component Button: Style.WAppIcon {
+        anchors.verticalCenter: parent?.verticalCenter
+        implicitSize: root.iconWidth
+        separateLightDark: true
+        dark: root.darkBar
+        color: root.ink
     }
 
     Image {
@@ -99,24 +110,32 @@ Rectangle {
             color: "#66757575"
         }
 
+        Button {
+            visible: !root.atLeft && Boolean(root.options?.get("widgets"))
+            x: 10
+            separateLightDark: false
+            iconName: "widgets"
+        }
+
         Row {
             id: apps
 
-            x: root.options?.get("alignment") === "left" ? 8 : Math.round((bar.width - width) / 2)
+            x: root.atLeft ? 8 : Math.round((bar.width - width) / 2)
             height: bar.height
             spacing: 8 + (root.options?.get("spacing") ?? 0) * 0.66
 
             Repeater {
-                model: ["org.kde.dolphin", "firefox", "kitty", "systemsettings"]
+                model: root.buttons
 
                 Item {
                     id: app
 
-                    required property string modelData
-                    required property int index
+                    required property var modelData
+                    readonly property string picture: root.options?.get("startPicture") ?? "windows"
+                    readonly property string file: app.modelData.part === "start" && app.picture === "file" ? root.options.get("startFile") : ""
                     readonly property string line: root.options?.get("indicator") ?? "normal"
 
-                    width: Math.min(bar.height - 8, (root.options?.get("iconSize") ?? 24) * 0.66)
+                    width: root.iconWidth
                     height: bar.height
 
                     Image {
@@ -124,17 +143,29 @@ Rectangle {
                         width: app.width
                         height: app.width
                         sourceSize: Qt.size(48, 48)
-                        source: root.page?.services?.apps?.iconFor?.(app.modelData) ?? ""
+                        source: app.file !== "" ? "file://" + app.file.split("/").map(encodeURIComponent).join("/") : app.modelData.app ? root.page?.services?.apps?.iconFor?.(app.modelData.app) ?? "" : ""
+                    }
+                    Button {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        visible: Boolean(app.modelData.part) && app.file === ""
+                        separateLightDark: app.modelData.part !== "start"
+                        iconName: ({ start: app.picture === "apps" ? "" : "start-here", search: "system-search", taskView: "task-view" })[app.modelData.part] ?? ""
+                    }
+                    Sign {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        visible: app.modelData.part === "start" && app.picture === "apps"
+                        implicitSize: root.iconWidth
+                        icon: visible ? "apps" : ""
                     }
                     Rectangle {
-                        visible: app.index < 2 && app.line !== "none"
+                        visible: app.modelData.index < 2 && app.line !== "none"
                         anchors.horizontalCenter: parent.horizontalCenter
                         y: bar.height - 4
-                        width: app.line === "dot" ? 3 : app.line === "wide" ? app.width + 4 : app.index === 0 ? 10 : 4
+                        width: app.line === "dot" ? 3 : app.line === "wide" ? app.width + 4 : app.modelData.index === 0 ? 10 : 4
                         height: app.line === "dot" ? 3 : 2
                         radius: height / 2
-                        color: app.index === 0 ? root.options.get("indicatorColor") || (root.page?.kit?.accent ?? "#4cc2ff") : root.ink
-                        opacity: app.index === 0 ? 1 : 0.55
+                        color: app.modelData.index === 0 ? root.options.get("indicatorColor") || (root.page?.kit?.accent ?? "#4cc2ff") : root.ink
+                        opacity: app.modelData.index === 0 ? 1 : 0.55
                     }
                 }
             }
@@ -148,21 +179,53 @@ Rectangle {
             height: bar.height
             spacing: 6
 
-            Mark {
-                visible: Boolean(root.options?.get("system"))
-            }
-            Label {
-                anchors.verticalCenter: parent.verticalCenter
-                page: root.page
-                horizontalAlignment: Text.AlignRight
-                font.pixelSize: 9
-                color: root.ink
-                text: {
-                    const now = root.page?.services?.clock?.date;
-                    if (!now || !root.options)
-                        return "";
-                    return [root.options.timeText(now, root.options.get("seconds")), root.options.dateText(now, Qt.locale(root.page.services.i18n?.locale ?? ""))]
-                        .filter(t => t !== "").join(root.options.get("clockLines") === "one" || bar.height < 26 ? "  " : "\n");
+            Repeater {
+                model: root.signs
+
+                Row {
+                    id: sign
+
+                    required property string modelData
+
+                    height: bar.height
+                    spacing: 5
+
+                    Button {
+                        visible: sign.modelData === "widgets"
+                        separateLightDark: false
+                        iconName: visible ? "widgets" : ""
+                    }
+                    Sign {
+                        visible: sign.modelData === "clipboard"
+                        icon: visible ? "clipboard" : ""
+                    }
+                    Sign {
+                        visible: sign.modelData === "system"
+                        icon: visible ? Style.WIcons.internetIcon : ""
+                    }
+                    Sign {
+                        visible: sign.modelData === "system"
+                        icon: visible ? Style.WIcons.volumeIcon : ""
+                    }
+                    Label {
+                        visible: sign.modelData === "clock"
+                        anchors.verticalCenter: parent.verticalCenter
+                        page: root.page
+                        horizontalAlignment: Text.AlignRight
+                        font.pixelSize: 9
+                        color: root.ink
+                        text: {
+                            const now = root.page?.services?.clock?.date;
+                            if (!now || !root.options)
+                                return "";
+                            return [root.options.timeText(now, root.options.get("seconds")), root.options.dateText(now, Qt.locale(root.page.services.i18n?.locale ?? ""))]
+                                .filter(t => t !== "").join(root.options.get("clockLines") === "one" || bar.height < 26 ? "  " : "\n");
+                        }
+                    }
+                    Sign {
+                        visible: sign.modelData === "clock" && Boolean(root.options?.get("bell"))
+                        icon: visible ? "alert" : ""
+                    }
                 }
             }
         }

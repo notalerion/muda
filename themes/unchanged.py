@@ -83,7 +83,7 @@ def now(wish):
     told = [
         wish, HERE,
         [names(path) for path in CHOICE],
-        [touched(path) for path in (*FONTS, *(entry.path for entry in sorted(os.scandir(HERE + "/profiles"), key=lambda e: e.name)), HERE + "/apply.py")],
+        [touched(path) for path in (*FONTS, *sorted(entry.path for folder in (HERE, HERE + "/profiles") for entry in os.scandir(folder) if entry.is_file()))],
         [touched(path) for path in sources if path],
         [content(path) for path in (*written, *(MINE + name for name in ("/theme-backup.json", "/theme-state.json", "/program-fonts.json")), STATE + "/caelestia/scheme.json")],
         load(MINE + "/access.json").get("pointers"),

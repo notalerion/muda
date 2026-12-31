@@ -2,13 +2,17 @@
 // Settings > System > Multitasking. hypr/hyprland/snap.lua and desktops.lua read the same file.
 import QtQuick
 import Quickshell
-import Quickshell.Io
+import qs.utils
 
 QtObject {
     id: root
 
-    property var stored: ({})
-    readonly property var defaults: ({
+    readonly property alias defaults: kept.standards
+    readonly property Kept file: Kept {
+        id: kept
+
+        name: "multitasking"
+        standards: ({
             snap: true,
             snapTop: true, // dragged to the top: maximize
             snapLayouts: true, // Super+Z
@@ -21,32 +25,16 @@ QtObject {
             desktops: "separate", // or linked, shared, main: see hypr/hyprland/desktops.lua
             taskViewScreens: "current" // or "all"
         })
+        onSaved: Quickshell.execDetached(["hyprctl", "eval", 'local ok, s = pcall(require, "hyprland.snap"); if ok and s.read_options then s.read_options() end; local found, d = pcall(require, "hyprland.desktops"); if found then d.read_options() end'])
+    }
 
     function get(key: string): var {
-        const value = root.stored[key];
-        return typeof value === typeof root.defaults[key] ? value : root.defaults[key];
+        return kept.values[key];
     }
 
     function set(key: string, value: var): void {
         if (!(key in root.defaults) || typeof value !== typeof root.defaults[key])
             return;
-        root.stored = Object.assign({}, root.stored, { [key]: value });
-        root.file.setText(JSON.stringify(root.stored));
-    }
-
-    readonly property FileView file: FileView {
-        path: `${Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state"}/muda/multitasking.json`
-        atomicWrites: true
-        watchChanges: true // more than one page of settings can write it
-        onFileChanged: reload()
-        printErrors: false
-        onLoaded: {
-            try {
-                const read = JSON.parse(text());
-                if (read && typeof read === "object" && !Array.isArray(read))
-                    root.stored = read;
-            } catch (e) {}
-        }
-        onSaved: Quickshell.execDetached(["hyprctl", "eval", 'local ok, s = pcall(require, "hyprland.snap"); if ok and s.read_options then s.read_options() end; local found, d = pcall(require, "hyprland.desktops"); if found then d.read_options() end'])
+        kept.change({ [key]: value });
     }
 }

@@ -10,6 +10,8 @@ import Quickshell.Io
 import Quickshell.Wayland
 import Caelestia.I18n
 import Caelestia.Services
+import qs.utils
+import "hardware.js" as Sums
 
 Scope {
     id: root
@@ -41,7 +43,7 @@ Scope {
     property var fans: ({ modes: [], mode: "", own: false, curves: [], points: 0, floor: [], fans: [], temps: [] })
 
     // What the user chose. curves: { mode: { fan: [[degrees, percent]] } }
-    property var stored: ({})
+    readonly property alias stored: file.stored
     readonly property bool together: root.stored.together === true
     readonly property bool perStyle: root.stored.perStyle === true
     readonly property int darkAfter: Number(root.stored.darkAfter) || 0 // minutes, 0: never
@@ -108,6 +110,10 @@ Scope {
         }
     }
 
+    function heard(said: var): void {
+        root.error = said.ok ? "" : said.error;
+    }
+
     // --- Lights
 
     function lightOf(id: string): var {
@@ -143,8 +149,15 @@ Scope {
     }
 
     function change(part: var): void {
-        root.stored = Object.assign({ version: 1 }, root.stored, part);
-        file.setText(JSON.stringify(root.stored, null, 2));
+        file.change(part);
+    }
+
+    // With the lights nobody has touched, as they are now
+    function allLooks(): var {
+        const out = Object.assign({}, root.looks);
+        for (const light of root.lights.filter(l => l.usable && !out[l.id]))
+            out[light.id] = root.look(light.id);
+        return out;
     }
 
     function keepLooks(looks: var): void {
@@ -181,28 +194,14 @@ Scope {
     function setGradient(id: string, from: string, to: string): void {
         const all = root.lightOf(id)?.places ?? [];
         const zones = ({});
-        all.forEach(z => zones[z.id] = root.mixed(from, to, all.length > 1 ? z.box[0] / (1 - z.box[2]) : 0));
+        all.forEach(z => zones[z.id] = Sums.mixed(from, to, all.length > 1 ? z.box[0] / (1 - z.box[2]) : 0));
         root.setLook(id, { zones, effect: "static", accent: false, on: true, color: from, color2: to });
-    }
-
-    // In linear light, or the middle gets muddy
-    function mixed(from: string, to: string, part: real): string {
-        const line = v => v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
-        const back = v => v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - 0.055;
-        const a = Qt.color(from);
-        const b = Qt.color(to);
-        const mix = (x, y) => back(line(x) + (line(y) - line(x)) * part);
-        return Qt.rgba(mix(a.r, b.r), mix(a.g, b.g), mix(a.b, b.b), 1).toString();
     }
 
     // key: together, perStyle, darkAfter, darkOnBattery, darkLocked or darkLid
     function setOption(key: string, value: var): void {
-        const before = Object.assign({}, root.looks);
         // From now on somebody else switches them: what they show now has to be known
-        for (const light of root.lights) {
-            if (light.usable && !before[light.id])
-                before[light.id] = root.look(light.id);
-        }
+        const before = root.allLooks();
         const part = { [key]: value };
         if (key === "perStyle" && value)
             part.styles = Object.assign({}, root.stored.styles, { [root.style]: root.stored.styles?.[root.style] ?? before });
@@ -302,11 +301,7 @@ Scope {
         const called = name.trim().slice(0, 40);
         if (called === "")
             return;
-        const looks = Object.assign({}, root.looks);
-        for (const light of root.lights) {
-            if (light.usable && !looks[light.id])
-                looks[light.id] = root.look(light.id);
-        }
+        const looks = root.allLooks();
         root.keepLooks(looks);
         const entry = { name: called, looks };
         root.change({ profiles: root.profiles.some(p => p.name === called) ? root.profiles.map(p => p.name === called ? entry : p) : [...root.profiles, entry] });
@@ -332,11 +327,12 @@ Scope {
         root.tell(Tr.tr("Light profile"), next.name, "keyboard-brightness");
     }
 
-    readonly property bool glowNeeded: root.started && root.lights.some(l => root.look(l.id).effect !== "" && (root.lightWatchers > 0 || root.drawnHere(l.id)))
+    readonly property var glowing: root.lights.filter(l => root.look(l.id).effect !== "" && (root.lightWatchers > 0 || root.drawnHere(l.id)))
+    readonly property bool glowNeeded: root.started && root.glowing.length > 0
     readonly property string glowState: !root.glowNeeded ? "" : JSON.stringify({
         show: root.lightWatchers > 0,
         react: { keys: root.react.keys && !root.locked, heat: root.react.heat },
-        lights: root.lights.filter(l => root.look(l.id).effect !== "" && (root.lightWatchers > 0 || root.drawnHere(l.id))).map(l => {
+        lights: root.glowing.map(l => {
             const look = root.look(l.id);
             return {
                 id: l.id,
@@ -366,16 +362,16 @@ Scope {
     }
 
     function bar(level: real): void {
-        if (root.started && level >= 0)
+        if (level >= 0)
             root.toGlow(JSON.stringify({ bar: level, color: root.accent || "#ffffff" }));
     }
 
     onVolumeChanged: {
-        if (root.react.volume)
+        if (root.started && root.react.volume)
             root.bar(root.volume);
     }
     onScreenLevelChanged: {
-        if (root.react.brightness)
+        if (root.started && root.react.brightness)
             root.bar(root.screenLevel);
     }
 
@@ -453,7 +449,7 @@ Scope {
             else if (light.scaled && !sent.on)
                 root.applied[id] = "";
             helper.call(["light", id, JSON.stringify(sent)], said => {
-                root.error = said.ok ? "" : said.error;
+                root.heard(said);
                 if (said.unsupported)
                     root.refuse(id, said.unsupported);
                 if (drawn)
@@ -556,7 +552,7 @@ Scope {
         const before = root.fans.mode;
         root.fans = Object.assign({}, root.fans, { mode });
         helper.call(["mode", mode], said => {
-            root.error = said.ok ? "" : said.error;
+            root.heard(said);
             if (!said.ok) {
                 root.fans = Object.assign({}, root.fans, { mode: before });
                 root.tell(Tr.tr("Fan mode"), said.error, "dialog-warning");
@@ -574,10 +570,6 @@ Scope {
         root.sayMode(next);
     }
 
-    function nextFanMode(): void {
-        root.stepFanMode(1);
-    }
-
     function sayMode(mode: string): void {
         root.modeChanged(mode);
         root.tell(Tr.tr("Fan mode"), root.modeNames[mode] ?? mode, "power-profile-" + (mode === "quiet" ? "power-saver" : mode));
@@ -592,29 +584,11 @@ Scope {
         }
     }
 
-    // Percent below which this point must not go, as devices.py has it: enough until the next point
-    function least(points: var, index: int): int {
-        const until = index + 1 < points.length ? points[index + 1][0] : 100;
-        const floor = root.fans.floor;
-        if (floor.length === 0 || until < floor[0][0])
-            return 0;
-        for (let i = 1; i < floor.length; i++) {
-            if (until < floor[i][0])
-                return Math.ceil(floor[i - 1][1] + (floor[i][1] - floor[i - 1][1]) * (until - floor[i - 1][0]) / (floor[i][0] - floor[i - 1][0]));
-        }
-        return 100;
-    }
-
-    // Never falls, never under the floor
     function safe(points: var): var {
-        let before = 0;
-        return points.map((p, i) => {
-            before = Math.max(before, root.least(points, i), Math.min(100, Math.round(p[1])));
-            return [p[0], before];
-        });
+        return Sums.safe(points, root.fans.floor);
     }
 
-    readonly property var strongCurve: [[30, 25], [45, 35], [55, 50], [62, 62], [70, 78], [78, 92], [85, 100], [95, 100]]
+    readonly property var coolerCurve: root.safe(Sums.STRONG_CURVE)
     readonly property var fanNames: Object.keys(root.deviceCurves)
 
     // "automatic", "cooler" or "own"
@@ -622,11 +596,11 @@ Scope {
         const kept = root.curves[mode];
         if (!kept)
             return "automatic";
-        return Object.keys(kept).every(f => JSON.stringify(kept[f]) === JSON.stringify(root.safe(root.strongCurve))) ? "cooler" : "own";
+        return Object.values(kept).every(c => Sums.same(c, root.coolerCurve)) ? "cooler" : "own";
     }
 
     function curve(mode: string, fan: string): var {
-        return root.curves[mode]?.[fan] ?? (mode === root.fans.mode ? root.deviceCurves[fan] : null) ?? root.strongCurve;
+        return root.curves[mode]?.[fan] ?? (mode === root.fans.mode ? root.deviceCurves[fan] : null) ?? Sums.STRONG_CURVE;
     }
 
     function setCurveKind(mode: string, kind: string): void {
@@ -635,12 +609,14 @@ Scope {
             delete all[mode];
         } else {
             const names = root.fanNames.length > 0 ? root.fanNames : ["cpu", "gpu"];
-            all[mode] = {};
+            const own = {};
             for (const fan of names)
-                all[mode][fan] = root.safe(kind === "cooler" ? root.strongCurve : root.curve(mode, fan));
+                own[fan] = root.safe(kind === "cooler" ? Sums.STRONG_CURVE : root.curve(mode, fan));
             // Else it would be called cooler again
-            if (kind === "own" && JSON.stringify(all[mode][names[0]]) === JSON.stringify(root.safe(root.strongCurve)))
-                all[mode][names[0]][0][1] = Math.max(0, all[mode][names[0]][0][1] - 5);
+            const first = own[names[0]][0];
+            if (kind === "own" && Sums.same(own[names[0]], root.coolerCurve))
+                first[1] = Math.max(0, first[1] - 5);
+            all[mode] = own;
         }
         root.change({ curves: all });
         root.holdCurves();
@@ -724,14 +700,14 @@ Scope {
     }
 
     function openFile(path: string): void {
-        Quickshell.execDetached([`${Quickshell.env("MUDA_MODULES_ROOT") || Quickshell.shellPath("../modules")}/files/open`, path]);
+        Paths.openFolder(path);
     }
 
     function tell(title: string, text: string, icon: string): void {
         Quickshell.execDetached(["notify-send", "-e", "-u", "low", "-t", "1800", "-a", Tr.tr("Devices"), "-i", icon, "-h", "string:x-canonical-private-synchronous:muda-hardware", "--", title, text.replace(/&/g, "&amp;").replace(/</g, "&lt;")]);
     }
 
-    readonly property string engine: `${Quickshell.env("MUDA_MODULES_ROOT") || Quickshell.shellPath("../modules")}/devices/devices.py`
+    readonly property string engine: `${Paths.modules}/devices/devices.py`
 
     HelperProcess {
         id: helper
@@ -782,7 +758,7 @@ Scope {
                     root.holding = false;
                     root.holdCurves();
                 } else if (said.what === "curves") {
-                    root.error = said.ok ? "" : said.error;
+                    root.heard(said);
                 } else if (said.what === "mode") {
                     const mode = ({ "low-power": "quiet", cool: "quiet", quiet: "quiet", balanced: "balanced", "balanced-performance": "performance", performance: "performance" })[said.value];
                     if (!mode || mode === root.fans.mode)
@@ -835,6 +811,23 @@ Scope {
         }, null)
     }
 
+    readonly property var acts: ({
+            fansNext: () => root.stepFanMode(1),
+            fansPrev: () => root.stepFanMode(-1),
+            lightUp: () => root.stepLight(1),
+            lightDown: () => root.stepLight(-1),
+            lightToggle: () => root.toggleLight(),
+            lightOff: () => {
+                if (root.keyLight() && root.look(root.keyLight().id).on)
+                    root.toggleLight();
+            },
+            lightProfileNext: () => root.nextProfile(),
+            jobDone: () => root.jobEnded(true),
+            jobFailed: () => root.jobEnded(false),
+            lightEffectNext: () => root.stepEffect(1),
+            lightEffectPrev: () => root.stepEffect(-1)
+        })
+
     // Keys: hyprctl dispatch event muda-shell>>event>>hardware.fansNext
     Connections {
         target: Hyprland
@@ -843,44 +836,16 @@ Scope {
             const name = event.name === "custom" ? /^muda-shell>>event>>hardware\.(\w+)$/.exec(event.data)?.[1] : "";
             if (!name)
                 return;
-            // Two steps: Qt 6.12 crashes on a call straight on the literal
-            const step = ({
-                    fansNext: () => root.stepFanMode(1),
-                    fansPrev: () => root.stepFanMode(-1),
-                    lightUp: () => root.stepLight(1),
-                    lightDown: () => root.stepLight(-1),
-                    lightToggle: () => root.toggleLight(),
-                    lightOff: () => {
-                        if (root.keyLight() && root.look(root.keyLight().id).on)
-                            root.toggleLight();
-                    },
-                    lightProfileNext: () => root.nextProfile(),
-                    jobDone: () => root.jobEnded(true),
-                    jobFailed: () => root.jobEnded(false),
-                    lightEffectNext: () => root.stepEffect(1),
-                    lightEffectPrev: () => root.stepEffect(-1)
-                })[name];
-            if (step)
-                step();
+            const act = root.acts[name]; // two steps: Qt 6.12 crashes on a call straight on the look-up
+            if (act)
+                act();
         }
     }
 
-    FileView {
+    Kept {
         id: file
 
-        path: `${Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state"}/muda/lights.json`
-        atomicWrites: true
-        printErrors: false
-        onLoaded: {
-            try {
-                const kept = JSON.parse(text());
-                if (kept && typeof kept === "object" && !Array.isArray(kept))
-                    root.stored = kept;
-            } catch (e) {
-                console.warn(`lights.json cannot be read: ${e}`);
-            }
-            root.refresh();
-        }
-        onLoadFailed: root.refresh()
+        name: "lights"
+        onSettledChanged: root.refresh()
     }
 }

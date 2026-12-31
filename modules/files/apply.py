@@ -7,9 +7,8 @@ Implements docs/MODULES.md and docs/tasks/43-files.md / 50-dolphin.md:
   breadcrumb bar, search on right, command bar New/Cut/Copy/Paste/Rename/Delete/Sort/View,
   Details view by default, 16 px icons, Windows 11 dark/light palette, double-click open).
 - `nothing`: clean minimal monochrome layout (7 icon-only toolbar actions, compact chrome,
-  strictly monochrome dark/light palette, Muda-Nothing / Muda-Nothing-Light icons with a
-  built-in monochrome folder fallback via XDG_DATA_DIRS so Dolphin never shows blue folders
-  even if modules/icons is absent).
+  strictly monochrome dark/light palette, Muda-Nothing / Muda-Nothing-Light icons, and the
+  black folders of Monotile while modules/icons has not built them or is off).
 - `default`: zero overrides, zero generated files; switching to default removes ours.
 
 Safety & isolation (verified against docs/reviews/50-files-module.md):
@@ -30,22 +29,22 @@ from __future__ import annotations
 
 import argparse
 import contextlib
-import fcntl
 import json
 import os
 import re
 import shlex
 import shutil
-import stat
 import subprocess
 import sys
-import tempfile
+from collections.abc import Callable
+from functools import partial
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any
 from urllib.parse import quote
 
-SAFE_NAME_RE = re.compile(r"^[a-zA-Z0-9_-]+$")
-CTRL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f]")
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import hooks  # noqa: E402
+
 SECTION_RE = re.compile(r"^\s*\[(.+)\]\s*$")
 KV_RE = re.compile(r"^(\s*)([^#;=\s][^=]*?)(\s*=\s*)(.*)$")
 
@@ -65,6 +64,7 @@ LOCK_FILENAME = "files.lock"
 STATE_FILENAME = "files-state.json"
 MANIFEST_FILENAME = "files-manifest.json"
 MIME_BACKUP_FILENAME = "files-mime-backup.json"
+MIME_REL = "mimeapps.list"
 USER_NOTE_FILENAME = "files-user-note.json"
 # Dolphin reads these two only from the user's own data folder
 PLACES_REL = "user-places.xbel"
@@ -103,16 +103,13 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "single_click_open": False,
 }
 
-# Breeze icon sizes to shadow for monochrome folders when Muda-Nothing is not built yet
-BREEZE_PLACE_SIZES = ("16", "22", "32", "48", "64")
-
-
-def is_safe_name(name: Any) -> bool:
-    return isinstance(name, str) and bool(SAFE_NAME_RE.match(name))
-
-
-def sanitize_desktop_value(val: str) -> str:
-    return CTRL_CHARS_RE.sub("", str(val or "")).strip()
+# From: https://github.com/TheKimi7/monotile (modules/icons/CREDITS.md)
+BLACK_PLACES = REPO_ROOT / "modules/icons/vendor/monotile/base/Monotile-Base/64x64/places"
+MORE_FOLDERS = {
+    "folder-image": "folder-pictures",
+    "folder-sound": "folder-music",
+    **dict.fromkeys(("folder-blue", "folder-root", "folder-home", "folder-text", "folder-saved-search", "folder-bookmark", "folder-new", "inode-directory", "system-file-manager"), "folder"),
+}
 
 
 def quote_desktop_exec_arg(arg: str) -> str:
@@ -124,38 +121,11 @@ def quote_desktop_exec_arg(arg: str) -> str:
     return f'"{escaped}"'
 
 
-def default_config_dir() -> Path:
-    xdg = os.environ.get("XDG_CONFIG_HOME", "").strip()
-    return Path(xdg) if xdg else (Path.home() / ".config")
-
-
-def default_data_dir() -> Path:
-    xdg = os.environ.get("XDG_DATA_HOME", "").strip()
-    return Path(xdg) if xdg else (Path.home() / ".local" / "share")
-
-
-def default_state_dir() -> Path:
-    xdg = os.environ.get("XDG_STATE_HOME", "").strip()
-    return Path(xdg) if xdg else (Path.home() / ".local" / "state")
-
-
 def resolve_user_home(config_dir: Path) -> Path:
     env_home = os.environ.get("HOME", "").strip()
     if env_home:
         return Path(env_home)
     return config_dir.parent
-
-
-def ensure_safe_owned_root(base: Path, *parts: str) -> Path:
-    resolved_base = base.resolve()
-    if resolved_base in (Path("/"), Path("/usr"), Path("/etc")):
-        raise ValueError(f"refusing unsafe base directory: {base}")
-    cur = base
-    for part in parts:
-        cur = cur / part
-        if cur.is_symlink():
-            raise ValueError(f"refusing to write through symlink: {cur}")
-    return cur
 
 
 def find_symlink_in_relpath(base: Path, rel: str) -> Path | None:
@@ -165,79 +135,6 @@ def find_symlink_in_relpath(base: Path, rel: str) -> Path | None:
         if cur.is_symlink():
             return cur
     return None
-
-
-@contextlib.contextmanager
-def state_lock(state_dir: Path) -> Iterator[None]:
-    muda_state = state_dir / "muda"
-    muda_state.mkdir(parents=True, exist_ok=True)
-    lock_path = muda_state / LOCK_FILENAME
-    with open(lock_path, "a+", encoding="utf-8") as fh:
-        fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
-        try:
-            yield
-        finally:
-            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
-
-
-def atomic_write_text(
-    path: Path,
-    text: str,
-    *,
-    executable: bool = False,
-    errors: str = "strict",
-) -> None:
-    """Atomically write text while preserving existing file mode (never leaving 0600)."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    target_mode: int | None = None
-    if path.exists() and not path.is_symlink():
-        with contextlib.suppress(OSError):
-            target_mode = stat.S_IMODE(path.stat().st_mode)
-    if target_mode is None:
-        target_mode = 0o755 if executable else 0o644
-    elif executable:
-        target_mode |= 0o111
-
-    fd, tmp = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent))
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8", errors=errors) as fh:
-            fh.write(text)
-            fh.flush()
-            os.fsync(fh.fileno())
-        os.chmod(tmp, target_mode)
-        os.replace(tmp, path)
-    except BaseException:
-        with contextlib.suppress(OSError):
-            os.unlink(tmp)
-        raise
-
-
-def atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
-    atomic_write_text(path, json.dumps(payload, indent=2, sort_keys=True, ensure_ascii=False) + "\n")
-
-
-def atomic_symlink(target: str, link_path: Path) -> None:
-    link_path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(prefix=".muda-ln-", dir=str(link_path.parent))
-    os.close(fd)
-    os.unlink(tmp)
-    try:
-        os.symlink(target, tmp)
-        os.replace(tmp, link_path)
-    except BaseException:
-        with contextlib.suppress(OSError):
-            os.unlink(tmp)
-        raise
-
-
-def read_json(path: Path) -> dict[str, Any] | None:
-    if not path.is_file():
-        return None
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-        return data if isinstance(data, dict) else None
-    except (OSError, json.JSONDecodeError):
-        return None
 
 
 def count_ini_section(text: str, section_name: str) -> int:
@@ -266,84 +163,42 @@ def read_ini_keys(text: str) -> dict[str, dict[str, str]]:
     return result
 
 
+def _patch_ini_section(lines: list[str], section: str, keys: dict[str, str | None], end: str) -> list[str]:
+    heads = [(i, m[1]) for i, m in enumerate(map(SECTION_RE.match, lines)) if m]
+    wanted = {k: v for k, v in keys.items() if v is not None}
+    start = next((i for i, name in heads if name == section), None)
+    if start is None:
+        blank = [end] if lines else []
+        return lines + [*blank, f"[{section}]{end}", *(f"{k}={v}{end}" for k, v in wanted.items())] if wanted else lines
+    stop = next((i for i, _ in heads if i > start), len(lines))
+    body: list[str] = []
+    for line in lines[start + 1 : stop]:
+        bare = line.rstrip("\r\n")
+        kv = KV_RE.match(bare)
+        key = kv[2].strip() if kv else None
+        if kv and key in wanted:
+            body.append(f"{kv[1]}{key}{kv[3]}{wanted.pop(key)}{line[len(bare):]}")
+        elif key not in keys or keys[key] is not None:
+            body.append(line)
+    filled = max((i + 1 for i, line in enumerate(body) if line.strip()), default=0)
+    body[filled:filled] = [f"{k}={v}{end}" for k, v in wanted.items()]
+    if None in keys.values() and not any(line.strip() for line in body):
+        above = start - 1 if stop == len(lines) and start and not lines[start - 1].strip() else start
+        return lines[:above] + lines[stop:]
+    return lines[: start + 1] + body + lines[stop:]
+
+
 def patch_ini_text(text: str, changes: dict[str, dict[str, str | None]]) -> str:
-    """Line-preserving INI patcher supporting set (str) and delete (None)."""
-    lines = text.splitlines()
-    to_set: dict[str, dict[str, str]] = {}
-    to_del: dict[str, set[str]] = {}
-    for sec, kvs in changes.items():
-        for k, v in kvs.items():
-            if v is None:
-                to_del.setdefault(sec, set()).add(k)
-            else:
-                to_set.setdefault(sec, {})[k] = v
-
-    out: list[str] = []
-    cur_sec: str | None = None
-
-    def flush(sec: str | None) -> None:
-        if sec and sec in to_set and to_set[sec]:
-            blanks: list[str] = []
-            while out and out[-1].strip() == "":
-                blanks.append(out.pop())
-            for k, v in to_set[sec].items():
-                out.append(f"{k}={v}")
-            to_set[sec].clear()
-            out.extend(reversed(blanks))
-
-    for line in lines:
-        m = SECTION_RE.match(line)
-        if m:
-            flush(cur_sec)
-            cur_sec = m.group(1)
-            out.append(line)
-            continue
-        if cur_sec is not None:
-            kv = KV_RE.match(line)
-            if kv:
-                indent, raw_k, sep, _ = kv.groups()
-                sk = raw_k.strip()
-                if cur_sec in to_del and sk in to_del[cur_sec]:
-                    continue
-                if cur_sec in to_set and sk in to_set[cur_sec]:
-                    val = to_set[cur_sec].pop(sk)
-                    out.append(f"{indent}{sk}{sep}{val}")
-                    continue
-        out.append(line)
-
-    flush(cur_sec)
-
-    for sec, kvs in to_set.items():
-        if not kvs:
-            continue
-        if out and out[-1].strip() != "":
-            out.append("")
-        out.append(f"[{sec}]")
-        for k, v in kvs.items():
-            out.append(f"{k}={v}")
-
-    # Prune sections left empty after key deletion
-    pruned: list[str] = []
-    i = 0
-    while i < len(out):
-        m = SECTION_RE.match(out[i])
-        if m and m.group(1) in to_del:
-            j = i + 1
-            has_body = False
-            while j < len(out) and not SECTION_RE.match(out[j]):
-                if out[j].strip() != "":
-                    has_body = True
-                j += 1
-            if not has_body:
-                i = j
-                continue
-        pruned.append(out[i])
-        i += 1
-
-    while pruned and pruned[-1].strip() == "":
-        pruned.pop()
-
-    return "\n".join(pruned) + ("\n" if pruned else "")
+    """Sets keys, takes away those that are None. Every other line stays as it is, with its line end, also a last one without"""
+    lines = text.splitlines(keepends=True)
+    end = "\r\n" if "\r\n" in text else "\n"
+    open_end = bool(lines) and not lines[-1].endswith(("\n", "\r"))
+    if open_end:
+        lines[-1] += end
+    for section, keys in changes.items():
+        lines = _patch_ini_section(lines, section, keys, end)
+    patched = "".join(lines)
+    return patched.removesuffix(end) if open_end else patched
 
 
 def normalize_settings(raw: dict[str, Any] | None) -> dict[str, Any]:
@@ -390,7 +245,7 @@ def resolve_apps_identity(
         config_dir / "muda" / "modules" / "apps" / "styles" / f"{style}.json",
     ]
     for path in candidates:
-        data = read_json(path)
+        data = hooks.read_json(path)
         if not data or data.get("format") != 1:
             continue
         roles = data.get("roles")
@@ -404,7 +259,7 @@ def resolve_apps_identity(
         if isinstance(spec.get("icon"), str) and spec["icon"].strip():
             icon = spec["icon"].strip()
 
-    return sanitize_desktop_value(name) or fallback["name"], sanitize_desktop_value(icon) or fallback["icon"]
+    return hooks.desktop_value(name) or fallback["name"], hooks.desktop_value(icon) or fallback["icon"]
 
 
 def read_xdg_user_dirs(config_dir: Path, home: Path) -> dict[str, Path]:
@@ -562,163 +417,22 @@ def device_xml(uuid: str, device: str) -> str:
 
 
 def build_dolphinrc(style: str, settings: dict[str, Any], icon_theme: str = "") -> str:
-    """Build Dolphin's XDG_CONFIG_DIRS cascade dolphinrc for windows or nothing."""
-    max_bytes = int(settings["max_preview_mb"]) * 1024 * 1024
-    single_click = "true" if settings["single_click_open"] else "false"
-    # Rows are the icon + 4 px, Explorer has 28. The free Win11 set has coloured small folders only at 16 px
-    row_icon = 20 if icon_theme.startswith("Muda-Windows-Private") else 16
-    plugins = FAST_LOCAL_PREVIEW_PLUGINS if settings["local_previews"] else ""
-
+    changes = {
+        "KDE": {"SingleClick": "true" if settings["single_click_open"] else "false"},
+        "PreviewSettings": {
+            "Plugins": FAST_LOCAL_PREVIEW_PLUGINS if settings["local_previews"] else "",
+            "MaximumSize": str(int(settings["max_preview_mb"]) * 1024 * 1024),
+        },
+    }
     if style == "windows":
-        return (
-            "# SPDX-License-Identifier: GPL-3.0-or-later\n"
-            "# Managed by muda modules/files (windows: File Explorer layout).\n"
-            "[General]\n"
-            "AlwaysShowTabBar=false\n"
-            "ShowCloseButtonOnTabs=true\n"
-            "OpenNewTabAfterLastTab=true\n"
-            "EditableUrl=false\n"
-            "ShowFullPath=false\n"
-            "ShowFullPathInTitlebar=false\n"
-            "GlobalViewProps=true\n"
-            "RememberOpenedTabs=false\n"
-            "SplitView=false\n"
-            "FilterBar=false\n"
-            "BrowseThroughArchives=false\n"
-            "DynamicView=false\n"
-            "LockPanels=true\n"
-            "RenameInline=true\n"
-            "ShowSelectionToggle=false\n"
-            "ShowToolTips=false\n"
-            "ShowStatusBar=1\n"
-            "ShowZoomSlider=false\n"
-            "ShowPasteBarAfterCopying=false\n"
-            "EnlargeSmallPreviews=false\n"
-            "\n"
-            "[ContentDisplay]\n"
-            "DirectorySizeMode=None\n"
-            "UseShortRelativeDates=false\n"
-            "\n"
-            "[DetailsMode]\n"
-            "UseSystemFont=true\n"
-            f"IconSize={row_icon}\n"
-            f"PreviewSize={row_icon}\n"
-            "HighlightEntireRow=true\n"
-            "ExpandableFolders=false\n"
-            "LeftPadding=8\n"
-            "RightPadding=12\n"
-            "\n"
-            "[IconsMode]\n"
-            "UseSystemFont=true\n"
-            "IconSize=48\n"
-            "PreviewSize=64\n"
-            "MaximumTextLines=2\n"
-            "\n"
-            "[CompactMode]\n"
-            "UseSystemFont=true\n"
-            "IconSize=16\n"
-            "PreviewSize=16\n"
-            "\n"
-            "[PlacesPanel]\n"
-            "IconSize=16\n"
-            "\n"
-            "[InformationPanel]\n"
-            "previewsShown=false\n"
-            "\n"
-            "[KDE]\n"
-            f"SingleClick={single_click}\n"
-            "\n"
-            "[MainWindow]\n"
-            "MenuBar=Disabled\n"
-            "ToolBarsMovable=Disabled\n"
-            "\n"
-            "[MainWindow][Toolbar mainToolBar]\n"
-            "IconSize=16\n"
-            "ToolButtonStyle=IconOnly\n"
-            "\n"
-            "[MainWindow][Toolbar commandBar]\n"
-            "IconSize=16\n"
-            "ToolButtonStyle=TextBesideIcon\n"
-            "\n"
-            "[PreviewSettings]\n"
-            f"Plugins={plugins}\n"
-            "MaximumRemoteSize=0\n"
-            f"MaximumSize={max_bytes}\n"
-            "\n"
-            "[VersionControl]\n"
-            "enabledPlugins=\n"
-        )
-
-    return (
-        "# SPDX-License-Identifier: GPL-3.0-or-later\n"
-        "# Managed by muda modules/files (nothing: minimal monochrome layout).\n"
-        "[General]\n"
-        "AlwaysShowTabBar=false\n"
-        "ShowCloseButtonOnTabs=true\n"
-        "OpenNewTabAfterLastTab=true\n"
-        "EditableUrl=false\n"
-        "ShowFullPath=false\n"
-        "ShowFullPathInTitlebar=false\n"
-        "GlobalViewProps=true\n"
-        "RememberOpenedTabs=false\n"
-        "SplitView=false\n"
-        "FilterBar=false\n"
-        "BrowseThroughArchives=false\n"
-        "DynamicView=false\n"
-        "LockPanels=true\n"
-        "RenameInline=true\n"
-        "ShowSelectionToggle=false\n"
-        "ShowToolTips=false\n"
-        "ShowStatusBar=1\n"
-        "ShowZoomSlider=false\n"
-        "ShowPasteBarAfterCopying=false\n"
-        "EnlargeSmallPreviews=false\n"
-        "\n"
-        "[DetailsMode]\n"
-        "UseSystemFont=true\n"
-        "IconSize=16\n"
-        "PreviewSize=16\n"
-        "HighlightEntireRow=true\n"
-        "ExpandableFolders=false\n"
-        "LeftPadding=10\n"
-        "RightPadding=12\n"
-        "\n"
-        "[IconsMode]\n"
-        "UseSystemFont=true\n"
-        "IconSize=48\n"
-        "PreviewSize=64\n"
-        "MaximumTextLines=2\n"
-        "\n"
-        "[CompactMode]\n"
-        "UseSystemFont=true\n"
-        "IconSize=16\n"
-        "PreviewSize=16\n"
-        "\n"
-        "[PlacesPanel]\n"
-        "IconSize=16\n"
-        "\n"
-        "[InformationPanel]\n"
-        "previewsShown=false\n"
-        "\n"
-        "[KDE]\n"
-        f"SingleClick={single_click}\n"
-        "\n"
-        "[MainWindow]\n"
-        "MenuBar=Disabled\n"
-        "ToolBarsMovable=Disabled\n"
-        "\n"
-        "[MainWindow][Toolbar mainToolBar]\n"
-        "IconSize=16\n"
-        "ToolButtonStyle=IconOnly\n"
-        "\n"
-        "[PreviewSettings]\n"
-        f"Plugins={plugins}\n"
-        "MaximumRemoteSize=0\n"
-        f"MaximumSize={max_bytes}\n"
-        "\n"
-        "[VersionControl]\n"
-        "enabledPlugins=\n"
-    )
+        # Rows are the icon + 4 px, Explorer has 28. The free Win11 set has coloured small folders only at 16 px
+        row_icon = "20" if icon_theme.startswith("Muda-Windows-Private") else "16"
+        changes |= {
+            "ContentDisplay": {"DirectorySizeMode": "None", "UseShortRelativeDates": "false"},
+            "DetailsMode": {"IconSize": row_icon, "PreviewSize": row_icon, "LeftPadding": "8"},
+            "MainWindow][Toolbar commandBar": {"IconSize": "16", "ToolButtonStyle": "TextBesideIcon"},
+        }
+    return patch_ini_text((MODULE_ROOT / "styles" / "dolphinrc").read_text(encoding="utf-8"), changes)
 
 
 def build_view_properties(style: str, settings: dict[str, Any]) -> str:
@@ -744,151 +458,32 @@ def build_view_properties(style: str, settings: dict[str, Any]) -> str:
     )
 
 
-def _mono_folder_svg(fill: str, stroke: str, badge_path: str = "") -> str:
-    return (
-        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48">\n'
-        f'  <path d="M5 12c0-1.66 1.34-3 3-3h10.5l3.5 4H40c1.66 0 3 1.34 3 3v21c0 1.66-1.34 3-3 3H8c-1.66 0-3-1.34-3-3V12z"'
-        f' fill="{fill}" stroke="{stroke}" stroke-width="2" stroke-linejoin="round"/>\n'
-        f'  <path d="M5 17h38" stroke="{stroke}" stroke-width="1.5" opacity="0.45"/>\n'
-        + (f"  {badge_path}\n" if badge_path else "")
-        + "</svg>\n"
-    )
-
-
-def _mono_glyph_svg(stroke: str, body: str) -> str:
-    return (
-        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24"'
-        f' fill="none" stroke="{stroke}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">\n'
-        f"  {body}\n"
-        "</svg>\n"
-    )
-
-
-def write_nothing_monochrome_fallback_icons(
-    data_out: Path,
-    mode: str,
-    written_files: set[Path],
-) -> str:
-    """Emit strictly-monochrome (R==G==B) fallback folder icons for Dolphin in nothing.
-
-    Writes both:
-    1. Standalone theme `Muda-Files-Nothing-{Dark,Light}` (for XDG_CONFIG_DIRS fallback).
-    2. Matching `places/{16,22,32,48,64}` folder SVGs under `icons/breeze-dark/` (dark)
-       or `icons/breeze/` (light) WITHOUT shadowing `index.theme`, so even if user/theme
-       kdeglobals falls back to `breeze-dark`/`breeze` when `Muda-Nothing` is not built,
-       Dolphin's XDG_DATA_DIRS lookup renders strictly monochrome folders instead of blue ones.
-    """
-    is_light = mode == "light"
-    theme_name = "Muda-Files-Nothing-Light" if is_light else "Muda-Files-Nothing-Dark"
-    breeze_name = "breeze" if is_light else "breeze-dark"
-    inherits = "breeze,Adwaita,hicolor" if is_light else "breeze-dark,Adwaita,hicolor"
-    fill = "#E0E0E0" if is_light else "#262626"
-    stroke = "#141414" if is_light else "#F2F2F2"
-
-    theme_dir = data_out / "icons" / theme_name
-    places_dir = theme_dir / "scalable" / "places"
-
-    index_path = theme_dir / "index.theme"
-    index_text = (
+def write_black_folders(data_out: Path, mode: str, written_files: set[Path]) -> str:
+    """The folders of Monotile, until modules/icons has built its theme or where it is off; without them Breeze"""
+    light = mode == "light"
+    breeze = "breeze" if light else "breeze-dark"
+    icons = {src.stem.replace("-black", "", 1): src for src in BLACK_PLACES.glob("*-black*.svg")}
+    if "folder" not in icons:
+        return breeze
+    icons |= {name: BLACK_PLACES / f"{name}.svg" for name in ("user-trash", "user-trash-full", "network-workgroup")}
+    icons |= {name: icons.get(like, icons["folder"]) for name, like in MORE_FOLDERS.items()}
+    name = "Muda-Files-Nothing-Light" if light else "Muda-Files-Nothing-Dark"
+    theme = data_out / "icons" / name
+    index = (
         "[Icon Theme]\n"
-        f"Name={theme_name}\n"
-        "Comment=Built-in monochrome folder fallback for muda nothing file manager\n"
-        f"Inherits={inherits}\n"
-        "Directories=scalable/places\n"
-        "\n"
-        "[scalable/places]\n"
-        "Context=Places\n"
-        "Size=48\n"
-        "MinSize=16\n"
-        "MaxSize=256\n"
-        "Type=Scalable\n"
+        f"Name={name}\n"
+        "Comment=Folders of Monotile for the file manager of nothing\n"
+        f"Inherits={'Muda-Nothing-Light' if light else 'Muda-Nothing'},{breeze},Adwaita,hicolor\n"
+        "Directories=scalable/places\n\n"
+        "[scalable/places]\nContext=Places\nSize=64\nMinSize=16\nMaxSize=256\nType=Scalable\n"
     )
-    atomic_write_text(index_path, index_text)
-    written_files.add(index_path)
-
-    folder_base = _mono_folder_svg(fill, stroke)
-    folder_open = (
-        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48">\n'
-        f'  <path d="M5 12c0-1.66 1.34-3 3-3h10.5l3.5 4H39c1.66 0 3 1.34 3 3v3H9l-4 17V12z"'
-        f' fill="{fill}" stroke="{stroke}" stroke-width="2" stroke-linejoin="round"/>\n'
-        f'  <path d="M9 20h34l-4 17c-.3 1.2-1.4 2-2.7 2H7.5c-1.5 0-2.6-1.4-2.2-2.9L9 20z"'
-        f' fill="{fill}" stroke="{stroke}" stroke-width="2" stroke-linejoin="round"/>\n'
-        "</svg>\n"
-    )
-
-    badges = {
-        "folder-downloads": f'<path d="M24 22v10m-4-4 4 4 4-4" fill="none" stroke="{stroke}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
-        "folder-download": f'<path d="M24 22v10m-4-4 4 4 4-4" fill="none" stroke="{stroke}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
-        "folder-documents": f'<path d="M20 22h8m-8 4h8m-8 4h5" fill="none" stroke="{stroke}" stroke-width="2" stroke-linecap="round"/>',
-        "folder-pictures": f'<rect x="18" y="22" width="12" height="9" rx="1" fill="none" stroke="{stroke}" stroke-width="1.8"/><circle cx="21.5" cy="25" r="1" fill="{stroke}"/>',
-        "folder-music": f'<path d="M22 31v-7l6-1.5V29" fill="none" stroke="{stroke}" stroke-width="2" stroke-linecap="round"/><circle cx="20.5" cy="31" r="1.6" fill="{stroke}"/><circle cx="26.5" cy="29.5" r="1.6" fill="{stroke}"/>',
-        "folder-videos": f'<polygon points="21,22 29,26.5 21,31" fill="none" stroke="{stroke}" stroke-width="2" stroke-linejoin="round"/>',
-        "folder-desktop": f'<rect x="18" y="22" width="12" height="8" rx="1" fill="none" stroke="{stroke}" stroke-width="1.8"/><path d="M21 33h6" stroke="{stroke}" stroke-width="2" stroke-linecap="round"/>',
-    }
-
-    svgs: dict[str, str] = {
-        "folder": folder_base,
-        "folder-open": folder_open,
-        "folder-visiting": folder_open,
-        "inode-directory": folder_base,
-        "folder-blue": folder_base,
-        "folder-root": folder_base,
-        "folder-home": folder_base,
-        "folder-publicshare": folder_base,
-        "folder-templates": folder_base,
-        "folder-tar": folder_base,
-        "folder-text": folder_base,
-        "folder-image": folder_base,
-        "folder-sound": folder_base,
-        "folder-video": folder_base,
-        "folder-saved-search": folder_base,
-        "folder-recent": folder_base,
-        "folder-remote": folder_base,
-        "folder-network": folder_base,
-        "folder-favorites": folder_base,
-        "folder-bookmark": folder_base,
-        "folder-locked": folder_base,
-        "folder-new": folder_base,
-        "system-file-manager": folder_base,
-        "user-home": _mono_glyph_svg(stroke, '<path d="M3 11.5 12 4l9 7.5"/><path d="M6 10v9h12v-9"/>'),
-        "user-desktop": _mono_glyph_svg(stroke, '<rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M8 20h8M12 16v4"/>'),
-        "user-trash": _mono_glyph_svg(stroke, '<path d="M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13"/>'),
-        "user-trash-full": _mono_glyph_svg(stroke, '<path d="M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13M10 11v6M14 11v6"/>'),
-        "computer": _mono_glyph_svg(stroke, '<rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M8 20h8M12 16v4"/>'),
-        "drive-harddisk": _mono_glyph_svg(stroke, f'<rect x="4" y="6" width="16" height="12" rx="2"/><circle cx="16" cy="14" r="1" fill="{stroke}"/>'),
-        "network-workgroup": _mono_glyph_svg(stroke, '<circle cx="12" cy="12" r="8"/><path d="M4 12h16M12 4a12 12 0 0 1 0 16M12 4a12 12 0 0 0 0 16"/>'),
-    }
-    for name, badge in badges.items():
-        svgs[name] = _mono_folder_svg(fill, stroke, badge)
-
-    for icon_name, content in svgs.items():
-        p = places_dir / f"{icon_name}.svg"
-        atomic_write_text(p, content)
-        written_files.add(p)
-
-    # Also shadow blue Breeze folder icons at standard Breeze place sizes in XDG_DATA_DIRS
-    breeze_folder_names = (
-        "folder",
-        "folder-open",
-        "folder-visiting",
-        "inode-directory",
-        "folder-blue",
-        "folder-documents",
-        "folder-downloads",
-        "folder-download",
-        "folder-pictures",
-        "folder-music",
-        "folder-videos",
-        "folder-desktop",
-    )
-    for sz in BREEZE_PLACE_SIZES:
-        bdir = data_out / "icons" / breeze_name / "places" / sz
-        for icon_name in breeze_folder_names:
-            bp = bdir / f"{icon_name}.svg"
-            atomic_write_text(bp, svgs[icon_name])
-            written_files.add(bp)
-
-    return theme_name
+    for path, content in {
+        theme / "index.theme": index,
+        **{theme / "scalable/places" / f"{icon}.svg": src.read_bytes() for icon, src in icons.items() if src.is_file()},
+    }.items():
+        hooks.write(path, content)
+        written_files.add(path)
+    return name
 
 
 def has_icon_theme(name: str, data_dir: Path) -> bool:
@@ -931,10 +526,10 @@ def choose_icon_theme(
         exported_xdg = data_dir / "icons" / preferred
         if (direct_muda / "index.theme").is_file() and not (exported_xdg / "index.theme").is_file():
             link_path = data_out / "icons" / preferred
-            atomic_symlink(str(direct_muda), link_path)
+            hooks.link(str(direct_muda), link_path)
             written_links.add(link_path)
         return preferred
-    return write_nothing_monochrome_fallback_icons(data_out, mode, written_files)
+    return write_black_folders(data_out, mode, written_files)
 
 
 def choose_qt_style() -> str:
@@ -990,7 +585,7 @@ def write_overlay_kdeglobals_and_qtengine(
     cs_sections = read_ini_keys(cs_text) if cs_text else {}
 
     # Letters of the style: its profile file, the same that themes/apply.py gives to the other programs
-    look = ((read_json(THEMES_PROFILES_DIR / f"{style}.json") or {}).get("modes") or {}).get(mode) or {}
+    look = ((hooks.read_json(THEMES_PROFILES_DIR / f"{style}.json") or {}).get("modes") or {}).get(mode) or {}
     family, size = (look.get("font") or ["Inter"])[0], int(look.get("font_size") or 10)
 
     changes: dict[str, dict[str, str | None]] = {
@@ -1011,13 +606,13 @@ def write_overlay_kdeglobals_and_qtengine(
 
     kde_path = cfg_out / "kdeglobals"
     # [$i]: these colours, font and icons win over the user's kdeglobals, for this program only
-    atomic_write_text(kde_path, re.sub(r"(?m)^([^\[#=\n][^=\n]*)=", r"\1[$i]=", patch_ini_text("", changes)))
+    hooks.write(kde_path, re.sub(r"(?m)^([^\[#=\n][^=\n]*)=", r"\1[$i]=", patch_ini_text("", changes)))
     written_files.add(kde_path)
 
     qt_out_dir = cfg_out / "qtengine"
     local_colors_path = qt_out_dir / "muda-dolphin.colors"
     if cs_text:
-        atomic_write_text(local_colors_path, cs_text)
+        hooks.write(local_colors_path, cs_text)
         written_files.add(local_colors_path)
 
     qt_cfg: dict[str, Any] = {
@@ -1030,7 +625,7 @@ def write_overlay_kdeglobals_and_qtengine(
     if cs_text:
         qt_cfg["theme"]["colorScheme"] = str(local_colors_path)
     qt_path = qt_out_dir / "config.json"
-    atomic_write_json(qt_path, qt_cfg)
+    hooks.write_json(qt_path, qt_cfg)
     written_files.add(qt_path)
 
 
@@ -1040,87 +635,10 @@ exec "$(dirname -- "${BASH_SOURCE[0]}")/../../../launch" "$@"
 """
 
 
-def build_launch_script() -> str:
-    """Launcher stored at $XDG_CONFIG_HOME/muda/files/launch, without paths of a release.
-
-    XDG_CONFIG_HOME and XDG_DATA_HOME stay the user's, so the trash, Dolphin's own settings
-    and everything opened from Dolphin never write into our folder.
-    """
-    return """#!/usr/bin/env bash
-# SPDX-License-Identifier: GPL-3.0-or-later
-# Managed by muda modules/files. Starts Dolphin with the look of the active style, through
-# XDG_CONFIG_DIRS, XDG_DATA_DIRS and options only: the user's own files win.
-set -euo pipefail
-
-real_data="${XDG_DATA_HOME:-$HOME/.local/share}"
-src="${BASH_SOURCE[0]}"
-if [[ ! -L $src && $src == /* && $src != */./* && $src != */../* ]]; then
-    script_dir="${src%/*}"
-else
-    script_dir="$(cd -P -- "$(dirname -- "$src")" && pwd)"
-fi
-cur="$script_dir/current"
-
-# The real Dolphin, not our command for new windows
-path=
-IFS=: read -ra dirs <<<"$PATH"
-for dir in "${dirs[@]}"; do
-    [[ $dir == "$script_dir"/* ]] || path+="${path:+:}$dir"
-done
-dolphin="$(PATH="$path" type -P dolphin)" || { echo "files: Dolphin is not installed" >&2; exit 127; }
-
-if [[ ! -d $cur/config ]]; then
-    PATH="$path" exec "$dolphin" "$@"
-fi
-
-# A window opened from a window of ours has the folders already
-if [[ ":${XDG_CONFIG_DIRS:-}:" != *":$cur/config:"* ]]; then
-    extra="$cur/data"
-    # The style plugin loads our toolbars itself. Without it: given a newer layout, KDE rewrites the
-    # toolbars the user made, so ours stays away
-    [[ -r $cur/qt/styles/muda-explorer.so || -e $real_data/kxmlgui5/dolphin/dolphinui.rc ]] || extra="$cur/ui:$extra"
-    private="$real_data/muda/private/windows-icons"
-    [[ ! -d $private/icons ]] || extra+=":$private"
-    [[ ! -d $real_data/muda/apps/current ]] || extra+=":$real_data/muda/apps/current"
-    export XDG_CONFIG_DIRS="$cur/config:${XDG_CONFIG_DIRS:-/etc/xdg}"
-    export XDG_DATA_DIRS="$extra:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
-fi
-export QT_WAYLAND_DISABLE_WINDOWDECORATION="${QT_WAYLAND_DISABLE_WINDOWDECORATION:-1}"
-export PATH="$cur/bin:$path"
-
-look=()
-[[ ! -e /usr/lib/qt6/plugins/styles/breeze6.so && ! -e /usr/lib64/qt6/plugins/styles/breeze6.so ]] || look=(-style breeze)
-target="$(readlink -- "$cur" 2>/dev/null || printf '%s' "$cur")"
-style="${target##*/}"
-if [[ $look && -r $cur/qt/styles/muda-explorer.so ]]; then
-    look=(-style muda-explorer)
-    [[ $style == windows ]] || look=(-style muda-files)
-    export QT_PLUGIN_PATH="$cur/qt${QT_PLUGIN_PATH:+:$QT_PLUGIN_PATH}"
-    export MUDA_FILES_UI="$cur/ui/kxmlgui5/dolphin/dolphinui.rc"
-    # Views of folders and the size of the window: apart from those of the user's own Dolphin
-    view="$real_data/muda/files-$style/dolphin/view_properties/global"
-    if [[ -r $cur/view.directory && ( ! -r $view/shipped || $cur/view.directory -nt $view/shipped ) ]] && ! cmp -s "$cur/view.directory" "$view/shipped"; then
-        mkdir -p "$view" && cp "$cur/view.directory" "$view/.directory" && cp "$cur/view.directory" "$view/shipped"
-    fi
-    state="${XDG_STATE_HOME:-$HOME/.local/state}/muda/files-$style"
-    if [[ -d $state ]] || mkdir -p "$state"; then
-        export MUDA_FILES_STATE="${XDG_STATE_HOME:-}" XDG_STATE_HOME="$state" # the plugin gives the user's back
-    fi
-    if [[ $style == windows ]]; then
-        # KDE has gaps in European Portuguese: better Brazilian words there than English ones
-        [[ ${LC_ALL:-${LC_MESSAGES:-${LANG:-}}} != pt_PT* || ${LANGUAGE:-} ]] || export LANGUAGE=pt_PT:pt:pt_BR
-        (($#)) || set -- recentlyused:/files # Explorer opens on Home
-    fi
-fi
-[[ ! -r $cur/dolphin.qss ]] || look+=(-stylesheet "$cur/dolphin.qss")
-exec "$dolphin" "${look[@]}" "$@"
-"""
-
-
 def build_desktop_entry(style: str, name: str, icon: str, launch_path: Path) -> str:
-    safe_name = sanitize_desktop_value(name)
-    safe_icon = sanitize_desktop_value(icon)
-    safe_style = sanitize_desktop_value(style)
+    safe_name = hooks.desktop_value(name)
+    safe_icon = hooks.desktop_value(icon)
+    safe_style = hooks.desktop_value(style)
     quoted_launch = quote_desktop_exec_arg(str(launch_path))
     return (
         "[Desktop Entry]\n"
@@ -1168,7 +686,7 @@ def _prune_empty_parents(path: Path, stop_at: Path) -> None:
 
 
 def _load_manifest(state_dir: Path) -> tuple[set[Path], set[Path]]:
-    data = read_json(state_dir / "muda" / MANIFEST_FILENAME)
+    data = hooks.read_json(state_dir / "muda" / MANIFEST_FILENAME)
     if not data or data.get("version") != 1:
         return set(), set()
     files = {Path(p) for p in (data.get("files") or []) if isinstance(p, str)}
@@ -1181,7 +699,7 @@ def _save_manifest(state_dir: Path, files: set[Path], links: set[Path]) -> None:
     if not files and not links:
         manifest_path.unlink(missing_ok=True)
         return
-    atomic_write_json(
+    hooks.write_json(
         manifest_path,
         {
             "version": 1,
@@ -1215,8 +733,8 @@ def remove_managed_files_only(
 
     Any foreign file inside our directories is preserved untouched.
     """
-    cfg_root = ensure_safe_owned_root(config_dir, "muda", "files")
-    data_root = ensure_safe_owned_root(data_dir, "muda", "files")
+    cfg_root = hooks.owned(config_dir, "muda", "files")
+    data_root = hooks.owned(data_dir, "muda", "files")
     owned_roots = (cfg_root, data_root)
     keep_f = keep_files or set()
     keep_l = keep_links or set()
@@ -1255,111 +773,82 @@ def remove_managed_files_only(
     return removed
 
 
-def apply_mime_default(
-    config_dir: Path,
-    state_dir: Path,
-    *,
-    consent_granted: bool,
-    enable_default: bool,
-) -> tuple[bool, list[str]]:
-    """Set or revert [Default Applications] inode/directory in mimeapps.list safely.
+def _give_back(base: Path, rel: str, warnings: list[str], without_ours: Callable[[str], str | None]) -> bool | None:
+    """The one way ours leaves a file of the user. `without_ours` gives its text without ours, or None where nothing of the user is in it.
 
-    - Never writes unless consent_granted AND enable_default are both True.
-    - Refuses symlinked mimeapps.list.
-    - Refuses files with duplicate [Default Applications] sections.
-    - Preserves file permissions and non-UTF-8 bytes (surrogateescape).
-    - Respects later out-of-band user choices across mode/style switches (never overwrites).
+    True: changed; False: nothing of ours was there; None: must be left alone, so the note about it stays.
     """
-    warnings: list[str] = []
-    backup_path = state_dir / "muda" / MIME_BACKUP_FILENAME
-
-    if not enable_default or not consent_granted:
-        if backup_path.is_file():
-            revert_mime_default(config_dir, state_dir, warnings)
-        return False, warnings
-
-    sym = find_symlink_in_relpath(config_dir, "mimeapps.list")
-    if sym is not None:
-        warnings.append(f"skipping mimeapps.list: {sym} is a symlink")
-        return False, warnings
-
-    mime_path = config_dir / "mimeapps.list"
-    existed = mime_path.is_file()
-    existing_text = (
-        mime_path.read_text(encoding="utf-8", errors="surrogateescape") if existed else ""
-    )
-
-    if existed and count_ini_section(existing_text, "Default Applications") > 1:
-        warnings.append("skipping mimeapps.list: duplicate [Default Applications] section")
-        return False, warnings
-
-    cur_map = read_ini_keys(existing_text)
-    cur_val = cur_map.get("Default Applications", {}).get("inode/directory")
-
-    desired_val = f"{DESKTOP_ID};"
-    ours_vals = [desired_val, DESKTOP_ID]
-
-    backup = read_json(backup_path)
-    if backup is not None:
-        recorded_ours = backup.get("ours") or ours_vals
-        if cur_val not in recorded_ours:
-            # User changed inode/directory out of band after we set it: respect their choice permanently.
-            warnings.append("mimeapps.list: user changed inode/directory out of band; leaving user choice untouched")
-            return False, warnings
+    try:
+        now = _read_user_file(base, rel, warnings)
+        left = now if now is None else without_ours(now)
+    except (OSError, ValueError):
+        return None
+    if now == left:
+        return False
+    if left is None:
+        (base / rel).unlink()
     else:
-        backup = {
+        hooks.write(base / rel, left)
+    return True
+
+
+def _folder_handler(text: str, warnings: list[str]) -> str | None:
+    if count_ini_section(text, "Default Applications") > 1:
+        warnings.append(f"skipping {MIME_REL}: duplicate [Default Applications] section")
+        raise ValueError(MIME_REL)
+    return read_ini_keys(text).get("Default Applications", {}).get("inode/directory")
+
+
+def apply_mime_default(config_dir: Path, state_dir: Path, *, wanted: bool) -> tuple[bool, list[str]]:
+    """Our window as the program for folders, when the user wants it. What the user chooses later stays"""
+    warnings: list[str] = []
+    note_path = state_dir / "muda" / MIME_BACKUP_FILENAME
+    if not wanted:
+        revert_mime_default(config_dir, state_dir, warnings)
+        return False, warnings
+    try:
+        now = _read_user_file(config_dir, MIME_REL, warnings)
+        handler = _folder_handler(now or "", warnings)
+    except (OSError, ValueError):
+        return False, warnings
+
+    ours = f"{DESKTOP_ID};"
+    note = hooks.read_json(note_path)
+    if note is None:
+        hooks.write_json(note_path, {
             "version": 1,
             "config_dir": str(config_dir),
-            "existed": existed,
-            "old": cur_val,
-            "ours": ours_vals,
-        }
-        # Write-ahead backup BEFORE touching mimeapps.list
-        atomic_write_json(backup_path, backup)
-
-    if cur_val != desired_val:
-        updated = patch_ini_text(existing_text, {"Default Applications": {"inode/directory": desired_val}})
-        atomic_write_text(mime_path, updated, errors="surrogateescape")
-
+            "existed": now is not None,
+            "old": handler,
+            "ours": [ours, DESKTOP_ID],
+        })
+    elif handler not in (note.get("ours") or [ours, DESKTOP_ID]):
+        warnings.append(f"{MIME_REL}: user changed inode/directory out of band; leaving user choice untouched")
+        return False, warnings
+    if handler != ours:
+        hooks.write(config_dir / MIME_REL, patch_ini_text(now or "", {"Default Applications": {"inode/directory": ours}}))
     return True, warnings
 
 
 def revert_mime_default(config_dir: Path, state_dir: Path, warnings: list[str]) -> bool:
-    backup_path = state_dir / "muda" / MIME_BACKUP_FILENAME
-    if not backup_path.is_file():
+    note_path = state_dir / "muda" / MIME_BACKUP_FILENAME
+    if not note_path.is_file():
+        return False
+    note = hooks.read_json(note_path)
+    if note is None or note.get("version") != 1:
+        warnings.append(f"corrupt mime backup {note_path}; leaving {MIME_REL} untouched")
         return False
 
-    backup = read_json(backup_path)
-    if backup is None or backup.get("version") != 1:
-        warnings.append(f"corrupt mime backup {backup_path}; leaving mimeapps.list untouched")
-        return False
+    def without_ours(text: str) -> str | None:
+        if _folder_handler(text, warnings) not in (note.get("ours") or [f"{DESKTOP_ID};", DESKTOP_ID]):
+            return text
+        left = patch_ini_text(text, {"Default Applications": {"inode/directory": note.get("old")}})
+        return left if left.strip() or note.get("existed") else None
 
-    sym = find_symlink_in_relpath(config_dir, "mimeapps.list")
-    if sym is not None:
-        # Keep backup_path intact so undo can still restore if the symlink is later removed.
-        warnings.append(f"skipping mimeapps.list restore: {sym} is a symlink (backup kept)")
-        return False
-
-    mime_path = config_dir / "mimeapps.list"
-    restored = False
-    if mime_path.is_file():
-        existing_text = mime_path.read_text(encoding="utf-8", errors="surrogateescape")
-        if count_ini_section(existing_text, "Default Applications") > 1:
-            warnings.append("skipping mimeapps.list restore: duplicate [Default Applications] section (backup kept)")
-            return False
-        cur_map = read_ini_keys(existing_text)
-        cur_val = cur_map.get("Default Applications", {}).get("inode/directory")
-        ours_vals = backup.get("ours") or [f"{DESKTOP_ID};", DESKTOP_ID]
-        if cur_val in ours_vals:
-            old_val = backup.get("old")
-            updated = patch_ini_text(existing_text, {"Default Applications": {"inode/directory": old_val}})
-            if updated.strip() == "" and not backup.get("existed"):
-                mime_path.unlink(missing_ok=True)
-            else:
-                atomic_write_text(mime_path, updated, errors="surrogateescape")
-            restored = True
-    backup_path.unlink(missing_ok=True)
-    return restored
+    given = _give_back(config_dir, MIME_REL, warnings, without_ours)
+    if given is not None:
+        note_path.unlink()
+    return given is True
 
 
 def _place_group_re(group: str, state: str) -> re.Pattern[str]:
@@ -1371,7 +860,7 @@ def _own_places(text: str) -> list[tuple[str, str]] | None:
     import xml.etree.ElementTree as ET
     try:
         root = ET.fromstring(text)
-    except ET.ParseError:
+    except (ET.ParseError, ValueError):
         return None
     places = []
     for mark in root.iter("bookmark"):
@@ -1396,9 +885,9 @@ def pin_places(data_dir: Path, state_dir: Path, base: str, home: Path, disk: tup
     what the user takes out, renames or shows again stays so. In every style."""
     warnings: list[str] = []
     note_path = state_dir / "muda" / USER_NOTE_FILENAME
-    if note_path.exists() and read_json(note_path) is None:
+    if note_path.exists() and hooks.read_json(note_path) is None:
         return []
-    note = read_json(note_path) or {}
+    note = hooks.read_json(note_path) or {}
     done = set(note.get("pins", []))
     hide, enter = disk
     projects = home / "Projects"
@@ -1432,8 +921,8 @@ def pin_places(data_dir: Path, state_dir: Path, base: str, home: Path, disk: tup
             new.append(device_xml(uuid, device))
     head, _, tail = now.rpartition("</xbel>")
     note["pins"] = sorted(done | {p[0] for p in pins} | set(hide))
-    atomic_write_json(note_path, note)
-    atomic_write_text(data_dir / PLACES_REL, head + "".join(f"{x}\n" for x in new) + "</xbel>" + tail)
+    hooks.write_json(note_path, note)
+    hooks.write(data_dir / PLACES_REL, head + "".join(f"{x}\n" for x in new) + "</xbel>" + tail)
     return warnings
 
 
@@ -1441,13 +930,13 @@ def drop_closed_link(home: Path, state_dir: Path) -> None:
     """The installer of 0.0.3 made ~/Backups, a link to a folder of root alone. Only that link goes, once."""
     link, target = home / "Backups", "/data/backups"
     note_path = state_dir / "muda" / USER_NOTE_FILENAME
-    note = read_json(note_path)
+    note = hooks.read_json(note_path)
     if note is None and note_path.exists() or (note or {}).get("backupsLink"):
         return
     with contextlib.suppress(OSError):
         if link.is_symlink() and os.readlink(link) == target and os.path.isdir(target) and not os.access(target, os.R_OK | os.X_OK):
             link.unlink()
-            atomic_write_json(note_path, {**(note or {}), "backupsLink": "removed"})
+            hooks.write_json(note_path, {**(note or {}), "backupsLink": "removed"})
 
 
 def unpin_places(text: str, pins: list[str]) -> tuple[str, list[str]]:
@@ -1462,14 +951,14 @@ def unpin_places(text: str, pins: list[str]) -> tuple[str, list[str]]:
     return text, kept
 
 
-def _read_user_file(data_dir: Path, rel: str, warnings: list[str]) -> str | None:
+def _read_user_file(base: Path, rel: str, warnings: list[str]) -> str | None:
     """Text of the file, None if there is none; raises OSError or ValueError when it must be left alone."""
-    link = find_symlink_in_relpath(data_dir, rel)
+    link = find_symlink_in_relpath(base, rel)
     if link is not None:
         warnings.append(f"skipping {rel}: {link} is a symlink")
         raise ValueError(rel)
-    path = data_dir / rel
-    return path.read_text(encoding="utf-8") if path.exists() else None
+    path = base / rel
+    return hooks.read(path) if path.exists() else None
 
 
 def apply_user_data(data_dir: Path, state_dir: Path, wanted: dict[str, str], consented: set[str]) -> list[str]:
@@ -1480,9 +969,9 @@ def apply_user_data(data_dir: Path, state_dir: Path, wanted: dict[str, str], con
     warnings: list[str] = []
     note_path = state_dir / "muda" / USER_NOTE_FILENAME
     revert_user_data(data_dir, state_dir, warnings, only=set(wanted) - consented)
-    if note_path.exists() and read_json(note_path) is None:
+    if note_path.exists() and hooks.read_json(note_path) is None:
         return [*warnings, f"corrupt note {note_path}; leaving the user's files untouched"]
-    note = read_json(note_path) or {}
+    note = hooks.read_json(note_path) or {}
     for rel in sorted(consented & set(wanted)):
         text, rec = wanted[rel], note.get(rel)
         try:
@@ -1503,50 +992,43 @@ def apply_user_data(data_dir: Path, state_dir: Path, wanted: dict[str, str], con
             note[rel] = {"created": text}
         else:
             continue
-        atomic_write_json(note_path, note)
-        atomic_write_text(data_dir / rel, text)
+        hooks.write_json(note_path, note)
+        hooks.write(data_dir / rel, text)
     return warnings
+
+
+def _without_first_text(rel: str, rec: dict[str, Any], text: str) -> str | None:
+    if "created" not in rec:
+        for group in rec.get("hidden", []):
+            text = _place_group_re(group, "true").sub(r"\1false\2", text)
+        return text
+    if text == rec["created"]:
+        return None
+    places = _own_places(text) if rel == PLACES_REL else None
+    return None if places is not None and places == _own_places(rec["created"]) else text
 
 
 def revert_user_data(data_dir: Path, state_dir: Path, warnings: list[str], only: set[str] | None = None, keep_pins: bool = False) -> None:
     note_path = state_dir / "muda" / USER_NOTE_FILENAME
-    note = read_json(note_path)
+    note = hooks.read_json(note_path)
     if note is None:
         return
     if note.get("pins") and not keep_pins and (only is None or PLACES_REL in only):
-        with contextlib.suppress(OSError, ValueError):
-            now = _read_user_file(data_dir, PLACES_REL, warnings)
-            text, note["pins"] = unpin_places(now or "", note["pins"])
-            if now is not None and text != now:
-                atomic_write_text(data_dir / PLACES_REL, text)
+        def without_pins(text: str) -> str:
+            left, note["pins"] = unpin_places(text, note["pins"])
+            return left
+
+        _give_back(data_dir, PLACES_REL, warnings, without_pins)
         if not note["pins"]:
             del note["pins"]
     for rel in sorted(set(note) & {PLACES_REL, VIEW_REL}):
-        if keep_pins and rel == PLACES_REL and note.get("pins") and "created" in note[rel]:
-            continue
-        if only is not None and rel not in only:
-            continue
         rec = note[rel]
-        try:
-            now = _read_user_file(data_dir, rel, warnings)
-        except (OSError, ValueError):
+        if only is not None and rel not in only or keep_pins and rel == PLACES_REL and note.get("pins") and "created" in rec:
             continue
-        if now is not None and "created" in rec:
-            same = now == rec["created"]
-            if rel == PLACES_REL and not same:
-                places = _own_places(now)
-                same = places is not None and places == _own_places(rec["created"])
-            if same:
-                (data_dir / rel).unlink()
-        elif now is not None:
-            text = now
-            for group in rec.get("hidden", []):
-                text = _place_group_re(group, "true").sub(r"\1false\2", text)
-            if text != now:
-                atomic_write_text(data_dir / rel, text)
-        del note[rel]
+        if _give_back(data_dir, rel, warnings, partial(_without_first_text, rel, rec)) is not None:
+            del note[rel]
     if note:
-        atomic_write_json(note_path, note)
+        hooks.write_json(note_path, note)
     else:
         note_path.unlink(missing_ok=True)
 
@@ -1564,23 +1046,23 @@ def apply_style(
     user_data_consent: set[str] | None = None,
     apps_styles_dir: Path = APPS_STYLES_DIR,
 ) -> dict[str, Any]:
-    if not is_safe_name(style):
+    if not hooks.is_safe_name(style):
         raise ValueError(f"invalid style name: {style!r}")
-    if fallback is not None and fallback != "" and not is_safe_name(fallback):
+    if fallback is not None and fallback != "" and not hooks.is_safe_name(fallback):
         raise ValueError(f"invalid fallback style name: {fallback!r}")
     if mode not in VALID_MODES:
         mode = "dark"
 
-    cdir = config_dir or default_config_dir()
-    ddir = data_dir or default_data_dir()
-    sdir = state_dir or default_state_dir()
+    cdir = config_dir or hooks.xdg("CONFIG")
+    ddir = data_dir or hooks.xdg("DATA")
+    sdir = state_dir or hooks.xdg("STATE")
     eff_settings = normalize_settings(settings)
 
-    cfg_root = ensure_safe_owned_root(cdir, "muda", "files")
-    data_root = ensure_safe_owned_root(ddir, "muda", "files")
+    cfg_root = hooks.owned(cdir, "muda", "files")
+    data_root = hooks.owned(ddir, "muda", "files")
     eff_style = resolve_effective_style(style, fallback)
 
-    with state_lock(sdir):
+    with hooks.locked(sdir / "muda" / LOCK_FILENAME):
         drop_closed_link(resolve_user_home(cdir), sdir)
         if eff_style is None:
             warnings: list[str] = []
@@ -1610,14 +1092,14 @@ def apply_style(
 
         # Markers
         for marker in (cfg_root / MARKER_FILENAME, data_root / MARKER_FILENAME):
-            atomic_write_text(marker, "muda-files\n")
+            hooks.write(marker, "muda-files\n")
             written_files.add(marker)
 
         icon_theme = choose_icon_theme(eff_style, mode, ddir, data_out, written_files, written_links)
         # 1. Overlay dolphinrc (XDG_CONFIG_DIRS)
         drc_path = cfg_out / "dolphinrc"
         # [$i]: Dolphin of this style neither reads nor writes the dolphinrc of the user's own Dolphin
-        atomic_write_text(drc_path, "[$i]\n" + build_dolphinrc(eff_style, eff_settings, icon_theme))
+        hooks.write(drc_path, "[$i]\n" + build_dolphinrc(eff_style, eff_settings, icon_theme))
         written_files.add(drc_path)
 
         # 2. Toolbars. Apart from data/, because `launch` offers them only to users without their own
@@ -1626,22 +1108,22 @@ def apply_style(
             (style_src / "dolphinui.rc", cfg_profile / "ui" / "kxmlgui5" / "dolphin" / "dolphinui.rc"),
             (style_src / "dolphin.qss", cfg_profile / "dolphin.qss"),
         ):
-            atomic_write_text(dst, src.read_text(encoding="utf-8"))
+            hooks.write(dst, src.read_text(encoding="utf-8"))
             written_files.add(dst)
         for src in sorted((style_src / "icons").glob("*.svg")):
             dst = data_out / "icons" / "hicolor" / "scalable" / "actions" / src.name
-            atomic_write_text(dst, src.read_text(encoding="utf-8"))
+            hooks.write(dst, src.read_text(encoding="utf-8"))
             written_files.add(dst)
         for src in sorted((style_src / "places").glob("*.svg")):
             for theme in ("Win11", "Win11-dark"):
                 for size in (f"{at}/{px}" for at in ("places", "places@2x") for px in SMALL_SIZES):
                     for name in (src.stem, *SMALL_PLACES[src.stem]):
                         dst = data_out / "icons" / theme / size / f"{name}.svg"
-                        atomic_write_text(dst, src.read_text(encoding="utf-8"))
+                        hooks.write(dst, src.read_text(encoding="utf-8"))
                         written_files.add(dst)
         # First view of folders; `launch` puts it where Dolphin of this style keeps its views
         dst = cfg_profile / "view.directory"
-        atomic_write_text(dst, build_view_properties(eff_style, eff_settings))
+        hooks.write(dst, build_view_properties(eff_style, eff_settings))
         written_files.add(dst)
         # The Explorer look, when it is built (plugins/explorer); without it Breeze and the qss stay
         if EXPLORER_PLUGIN.is_file():
@@ -1652,19 +1134,18 @@ def apply_style(
             os.replace(tmp, dst)  # an open Dolphin keeps the file it has
             written_files.add(dst)
         shim = cfg_profile / "bin" / "dolphin"
-        atomic_write_text(shim, NEW_WINDOW_SCRIPT, executable=True)
+        hooks.write(shim, NEW_WINDOW_SCRIPT, executable=True)
         written_files.add(shim)
         # Properties of modules/twins; plugins/explorer looks for this command
         if eff_style == "windows" and TWIN.is_file():
             shim = cfg_profile / "bin" / "muda-properties"
-            atomic_write_text(shim, f'#!/usr/bin/env bash\nexec {shlex.quote(str(TWIN))} properties "$@"\n', executable=True)
+            hooks.write(shim, f'#!/usr/bin/env bash\nexec {shlex.quote(str(TWIN))} properties "$@"\n', executable=True)
             written_files.add(shim)
         if PREVIEW.is_file():
             shim = cfg_profile / "bin" / "muda-preview"
-            atomic_write_text(shim, f'#!/usr/bin/env bash\nexec {shlex.quote(str(PREVIEW))}\n', executable=True)
+            hooks.write(shim, f'#!/usr/bin/env bash\nexec {shlex.quote(str(PREVIEW))}\n', executable=True)
             written_files.add(shim)
 
-        # 5. Overlay kdeglobals + qtengine + monochrome fallback icons (nothing)
         qt_style = choose_qt_style()
         write_overlay_kdeglobals_and_qtengine(
             style=eff_style,
@@ -1677,20 +1158,20 @@ def apply_style(
 
         # 6. Launcher wrapper at fixed user path ($XDG_CONFIG_HOME/muda/files/launch)
         launch_path = cfg_root / "launch"
-        atomic_write_text(launch_path, build_launch_script(), executable=True)
+        hooks.write(launch_path, (MODULE_ROOT / "launch").read_bytes(), executable=True)
         written_files.add(launch_path)
 
         # 7. Desktop entry using name & icon from @apps-
         app_name, app_icon = resolve_apps_identity(eff_style, cdir, apps_styles_dir=apps_styles_dir)
         de_path = data_profile / "applications" / DESKTOP_ID
-        atomic_write_text(de_path, build_desktop_entry(eff_style, app_name, app_icon, launch_path))
+        hooks.write(de_path, build_desktop_entry(eff_style, app_name, app_icon, launch_path))
         written_files.add(de_path)
 
         # 8. Update atomic current symlinks
         cfg_cur = cfg_root / "current"
         data_cur = data_root / "current"
-        atomic_symlink(f"profiles/{eff_style}", cfg_cur)
-        atomic_symlink(f"profiles/{eff_style}", data_cur)
+        hooks.link(f"profiles/{eff_style}", cfg_cur)
+        hooks.link(f"profiles/{eff_style}", data_cur)
         written_links.add(cfg_cur)
         written_links.add(data_cur)
 
@@ -1708,8 +1189,7 @@ def apply_style(
         mime_applied, warnings = apply_mime_default(
             cdir,
             sdir,
-            consent_granted=consent_granted,
-            enable_default=bool(eff_settings["set_default_for_folders"]),
+            wanted=consent_granted and bool(eff_settings["set_default_for_folders"]),
         )
 
         # 11. The two files Dolphin reads only from the user's data folder, with consent
@@ -1741,7 +1221,7 @@ def apply_style(
             "settings": eff_settings,
             "warnings": warnings,
         }
-        atomic_write_json(sdir / "muda" / STATE_FILENAME, state_payload)
+        hooks.write_json(sdir / "muda" / STATE_FILENAME, state_payload)
         return state_payload
 
 
@@ -1751,12 +1231,12 @@ def undo_style(
     data_dir: Path | None = None,
     state_dir: Path | None = None,
 ) -> dict[str, Any]:
-    cdir = config_dir or default_config_dir()
-    ddir = data_dir or default_data_dir()
-    sdir = state_dir or default_state_dir()
+    cdir = config_dir or hooks.xdg("CONFIG")
+    ddir = data_dir or hooks.xdg("DATA")
+    sdir = state_dir or hooks.xdg("STATE")
     warnings: list[str] = []
 
-    with state_lock(sdir):
+    with hooks.locked(sdir / "muda" / LOCK_FILENAME):
         mime_restored = revert_mime_default(cdir, sdir, warnings)
         revert_user_data(ddir, sdir, warnings)
         removed = remove_managed_files_only(config_dir=cdir, data_dir=ddir, state_dir=sdir)
@@ -1787,7 +1267,7 @@ def show_in_folder_with(launch: Path | None) -> None:
     if (service.read_text() if service.is_file() else "") == wanted:
         return
     if wanted:
-        atomic_write_text(service, wanted)
+        hooks.write(service, wanted)
     else:
         service.unlink()
     with contextlib.suppress(OSError, subprocess.SubprocessError):
@@ -1804,13 +1284,6 @@ def check_module() -> tuple[bool, str]:
         if not ui.is_file():
             return False, f"missing style resource: {ui}"
     return True, "ok"
-
-
-def format_env(config_dir: Path | None = None, data_dir: Path | None = None) -> str:
-    ddir = data_dir or default_data_dir()
-    cur_data = str(ddir / "muda" / "files" / "current")
-    existing = [p for p in os.environ.get("XDG_DATA_DIRS", "/usr/local/share:/usr/share").split(":") if p and p != cur_data]
-    return ":".join([cur_data] + existing)
 
 
 def expand_consent_path(raw: str, config_dir: Path, data_dir: Path) -> Path:
@@ -1837,30 +1310,14 @@ def has_consent(payload: dict[str, Any], target: Path, config_dir: Path, data_di
 
 
 def handle_module_hook(action: str) -> int:
-    raw = "" if sys.stdin.isatty() else sys.stdin.read().strip()
-    payload: dict[str, Any] = {}
-    if raw:
-        try:
-            parsed = json.loads(raw)
-            if isinstance(parsed, dict):
-                payload = parsed
-        except json.JSONDecodeError as exc:
-            print(f"invalid hook JSON on stdin: {exc}", file=sys.stderr)
-            return 1
+    payload = hooks.asked_on_stdin()
 
-    if payload.get("configDir"):
-        p_cfg = Path(payload["configDir"])
-        cdir = p_cfg.parent if p_cfg.name == "muda" else p_cfg
-    else:
-        cdir = default_config_dir()
+    def around(given: str | None, kind: str) -> Path:
+        folder = Path(given) if given else hooks.xdg(kind) / "muda"
+        return folder.parent if folder.name == "muda" else folder
 
-    if payload.get("stateDir"):
-        p_st = Path(payload["stateDir"])
-        sdir = p_st.parent if p_st.name == "muda" else p_st
-    else:
-        sdir = default_state_dir()
-
-    ddir = default_data_dir()
+    cdir, sdir = around(payload.get("configDir"), "CONFIG"), around(payload.get("stateDir"), "STATE")
+    ddir = hooks.xdg("DATA")
 
     if action == "hook-check":
         ok, msg = check_module()
@@ -1973,8 +1430,8 @@ def main(argv: list[str] | None = None) -> int:
             return 0
 
         if args.cmd == "status":
-            sdir = args.state_dir or default_state_dir()
-            st = read_json(sdir / "muda" / STATE_FILENAME) or {"active": "", "applied": False}
+            sdir = args.state_dir or hooks.xdg("STATE")
+            st = hooks.read_json(sdir / "muda" / STATE_FILENAME) or {"active": "", "applied": False}
             if args.json:
                 print(json.dumps(st, indent=2, ensure_ascii=False))
             else:
@@ -1982,7 +1439,7 @@ def main(argv: list[str] | None = None) -> int:
             return 0
 
         if args.cmd == "env":
-            print(format_env(args.config_dir, args.data_dir))
+            print(hooks.data_dirs_with((args.data_dir or hooks.xdg("DATA")) / "muda" / "files" / "current"))
             return 0
     except Exception as exc:
         print(f"files: error: {exc}", file=sys.stderr)

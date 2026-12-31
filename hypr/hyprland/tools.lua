@@ -3,7 +3,8 @@
 -- Small tools behind keys: magnifier, window to the other screen, peek, all windows away,
 -- on-screen keyboard. For all styles; the keys are in windows_keys.lua and keybinds.lua.
 
-local json     = require("utils.json")
+local files    = require("utils.files")
+local windows  = require("utils.windows")
 local minimize = require("hyprland.minimize")
 local floating = require("hyprland.floating")
 
@@ -16,14 +17,13 @@ end
 -- The strip of the magnifier has to be where one looks: the pointer keeps its place on the screen, so
 -- its place says which part is seen. Hyprland moves there smoothly by itself (animation zoomFactor)
 local zoom = 1
-local rect
 local function set_zoom(value)
     zoom = value
     hl.config({ cursor = { zoom_factor = value } })
     local mon, pos = hl.get_active_monitor(), hl.get_cursor_pos()
     local x, y = 0.5, 0.5
     if mon and pos then
-        local r = rect(mon)
+        local r = windows.screen(mon)
         x = math.max(0, math.min(1, (pos.x - r.x) / r.w))
         y = math.max(0, math.min(1, (pos.y - r.y) / r.h))
     end
@@ -36,16 +36,6 @@ function M.magnify(by)
     set_zoom(by == 0 and 1 or math.max(1, math.min(10, now + by * (now < 3 and 0.5 or 1))))
 end
 
-function rect(mon)
-    local scale = mon.scale or 1
-    local w, h = mon.width / scale, mon.height / scale
-    if (tonumber(mon.transform) or 0) % 2 == 1 then
-        w, h = h, w
-    end
-    local at = mon.position or mon
-    return { x = at.x or mon.x, y = at.y or mon.y, w = w, h = h }
-end
-
 --- Window to the screen beside this one, at the same place and with the same part of it.
 --- After the last screen comes the first, as in Windows
 function M.to_screen(by, snap)
@@ -53,19 +43,16 @@ function M.to_screen(by, snap)
     if not win or not win.monitor then
         return
     end
-    local screens = {}
-    for _, mon in ipairs(hl.get_monitors()) do
-        screens[#screens + 1] = { mon = mon, r = rect(mon) }
-    end
+    local screens = windows.screens()
     if #screens < 2 then
         return
     end
     table.sort(screens, function(a, b)
-        return a.r.x < b.r.x or (a.r.x == b.r.x and a.r.y < b.r.y)
+        return a.x < b.x or (a.x == b.x and a.y < b.y)
     end)
     local at = 1
     for i, s in ipairs(screens) do
-        if s.mon.name == win.monitor.name then
+        if s.name == win.monitor.name then
             at = i
         end
     end
@@ -75,19 +62,15 @@ function M.to_screen(by, snap)
     if snap and tonumber(win.fullscreen) == 1 then
         zone = "maximize"
     end
-    if zone and zone ~= "" and snap.snap_zone_to_window(zone, win, to.mon) then
+    if zone and zone ~= "" and snap.snap_zone_to_window(zone, win, to.monitor) then
         hl.dispatch(hl.dsp.focus({ window = win }))
         return
     end
-    local x, y, w, h = win.at.x - from.r.x, win.at.y - from.r.y, win.size.x, win.size.y
-    hl.dispatch(hl.dsp.window.move({ window = win, monitor = to.mon.name }))
+    local x, y, w, h = win.at.x - from.x, win.at.y - from.y, win.size.x, win.size.y
+    hl.dispatch(hl.dsp.window.move({ window = win, monitor = to.name }))
     if win.floating then
-        w, h = math.min(w, to.r.w), math.min(h, to.r.h)
-        local room = function(a, size, all) return math.max(0, math.min(a, all - size)) end
-        local nx = room(x / from.r.w * to.r.w, w, to.r.w)
-        local ny = room(y / from.r.h * to.r.h, h, to.r.h)
-        hl.dispatch(hl.dsp.window.resize({ window = win, x = math.floor(w), y = math.floor(h), relative = false }))
-        hl.dispatch(hl.dsp.window.move({ window = win, x = math.floor(to.r.x + nx), y = math.floor(to.r.y + ny), relative = false }))
+        w, h = math.min(w, to.w), math.min(h, to.h)
+        windows.put(win, windows.into({ x = to.x + x / from.w * to.w, y = to.y + y / from.h * to.h, w = w, h = h }, to))
     end
     hl.dispatch(hl.dsp.focus({ window = win }))
 end
@@ -181,14 +164,7 @@ end
 
 --- Win + number: "apps" (the Nth of the taskbar) or "desktops", chosen in Settings > Multitasking
 function M.numbers()
-    local state = os.getenv("XDG_STATE_HOME")
-    local file = io.open((state and state ~= "" and state or (os.getenv("HOME") or "") .. "/.local/state") .. "/muda/multitasking.json")
-    if not file then
-        return "apps"
-    end
-    local ok, data = pcall(json.decode, file:read("a"))
-    file:close()
-    return ok and type(data) == "table" and data.numbers == "desktops" and "desktops" or "apps"
+    return files.read(files.lasting("multitasking.json")).numbers == "desktops" and "desktops" or "apps"
 end
 
 return M

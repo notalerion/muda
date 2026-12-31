@@ -2,7 +2,8 @@
 --
 -- Puts windows that are opened again where they were (shell/profiles/services/openagain.py starts
 -- the programs). Loaded only when it is asked; two minutes later it forgets who did not come.
-local json     = require("utils.json")
+local files    = require("utils.files")
+local windows  = require("utils.windows")
 local desktops = require("hyprland.desktops")
 
 local M = {}
@@ -25,19 +26,14 @@ local function place(win, want)
     if not mon then return end
     if want.id then desktops.move_id(address(win), want.id) end
     if want.floating ~= win.floating then
-        hl.dispatch(hl.dsp.window.float({ action = want.floating and "on" or "off", window = win }))
+        windows.float(win, want.floating)
     end
     if want.floating and (want.full or 0) == 0 then
         -- Another size of the screen: the same part of it
-        local scale = mon.scale or 1
-        local w, h = mon.width / scale, mon.height / scale
-        if (mon.transform or 0) % 2 == 1 then w, h = h, w end
-        local fx = (want.screenW or 0) > 0 and w / want.screenW or 1
-        local fy = (want.screenH or 0) > 0 and h / want.screenH or 1
-        local x  = mon.x or mon.position and mon.position.x or 0
-        local y  = mon.y or mon.position and mon.position.y or 0
-        hl.dispatch(hl.dsp.window.resize({ x = math.floor(want.w * fx), y = math.floor(want.h * fy), relative = false, window = win }))
-        hl.dispatch(hl.dsp.window.move({ x = math.floor(x + want.x * fx), y = math.floor(y + want.y * fy), relative = false, window = win }))
+        local screen = windows.screen(mon)
+        local fx = (want.screenW or 0) > 0 and screen.w / want.screenW or 1
+        local fy = (want.screenH or 0) > 0 and screen.h / want.screenH or 1
+        windows.put(win, windows.rect(screen.x + want.x * fx, screen.y + want.y * fy, want.w * fx, want.h * fy))
     end
     if (want.full or 0) == 1 then
         hl.dispatch(hl.dsp.window.fullscreen({ mode = "maximized", action = "set", window = win }))
@@ -62,12 +58,9 @@ end
 
 --- path: { take, windows }. With take, windows that are open already are put in place at once
 function M.expect(path)
-    local file = io.open(path)
-    if not file then return end
-    local ok, data = pcall(json.decode, file:read("a"))
-    file:close()
-    if not ok or type(data) ~= "table" then return end
-    waiting = data.windows or {}
+    local data = files.read(path)
+    if not data.windows then return end
+    waiting = data.windows
 
     -- Desktop 3 comes back as desktop 3: the ids are given out before the first window is there
     local counts, monitors = {}, {}

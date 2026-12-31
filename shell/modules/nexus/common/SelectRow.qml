@@ -18,8 +18,7 @@ ConnectedRect {
     property alias fallbackIcon: splitButton.fallbackIcon
     property alias menuOnTop: splitButton.menuOnTop
 
-    readonly property url kitUrl: SettingsKit.componentUrl("SelectRow")
-    readonly property bool useKit: kitUrl.toString() !== "" && kitLoader.status !== Loader.Error
+    readonly property bool useKit: kitLoader.used
 
     signal selected(item: MenuItem)
 
@@ -29,32 +28,11 @@ ConnectedRect {
     clip: false
     z: (root.useKit && kitLoader.item?.expanded) ? 10 : (splitButton.expanded ? 1 : 0)
 
-    Loader {
+    KitLoader {
         id: kitLoader
 
-        anchors.fill: parent
-        active: root.kitUrl.toString() !== ""
-        visible: root.useKit
-        source: root.kitUrl
-        onLoaded: {
-            if (!kitLoader.item)
-                return;
-            kitLoader.item.control = root;
-        }
-
-        Binding {
-            target: kitLoader.item
-            property: "kit"
-            value: SettingsKit.kit
-            when: kitLoader.item !== null
-        }
-
-        Binding {
-            target: kitLoader.item
-            property: "tokens"
-            value: SettingsKit.tokens
-            when: kitLoader.item !== null
-        }
+        row: root
+        name: "SelectRow"
     }
 
     RowLayout {

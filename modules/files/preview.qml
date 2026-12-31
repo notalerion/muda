@@ -91,6 +91,10 @@ ShellRoot {
         WlrLayershell.layer: WlrLayer.Top
         WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
 
+        Loader {
+            source: "kit/Fingers.qml"
+        }
+
         Kit.Look {
             id: look
 

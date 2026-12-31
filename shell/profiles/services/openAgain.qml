@@ -8,6 +8,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Hyprland
 import Caelestia.I18n
+import qs.utils
 
 Scope {
     id: root
@@ -24,7 +25,7 @@ Scope {
     readonly property var skipped: root.stored.skipped ?? []
     // [{ name, windows, style, dnd, gameMode }]
     readonly property var sets: root.stored.sets ?? []
-    property var stored: ({})
+    readonly property alias stored: kept.stored
 
     // What was open when the computer was left; empty once answered
     property var before: []
@@ -33,15 +34,14 @@ Scope {
     property string error: ""
 
     readonly property string script: Qt.resolvedUrl("openagain.py").toString().replace(/^file:\/\//, "")
-    readonly property string folder: `${Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state"}/muda`
+    readonly property string folder: Paths.kept
     readonly property string list: `${root.folder}/open-again.json`
     // One start of Hyprland is asked once, however often the shell starts
     readonly property string session: String(Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE") ?? "")
     property bool ready: false
 
     function save(part: var): void {
-        root.stored = Object.assign({ version: 1 }, root.stored, part);
-        file.setText(JSON.stringify(root.stored, null, 2));
+        kept.change(part);
     }
 
     function setMode(mode: string): void {
@@ -166,24 +166,18 @@ Scope {
         }
     }
 
-    FileView {
-        id: file
+    Kept {
+        id: kept
 
-        path: `${root.folder}/open-again-settings.json`
-        atomicWrites: true
-        printErrors: false
-        onLoaded: {
-            try {
-                const read = JSON.parse(text());
-                if (read && typeof read === "object")
-                    root.stored = read;
-            } catch (e) {}
+        name: "open-again-settings"
+        onRead: {
+            if (root.ready)
+                return;
             if (root.mode !== "off" && root.stored.session !== root.session)
                 last.reload();
             else
                 root.ready = true;
         }
-        onLoadFailed: root.ready = true
     }
 
     FileView {

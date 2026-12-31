@@ -59,6 +59,11 @@ pub fn helper() -> PathBuf {
     util::modules().join("store/system/muda-store-root")
 }
 
+/// The same program where only the administrator can change it: from the image, or by `muda root-copy`.
+pub fn helper_of_root() -> Option<PathBuf> {
+    Some(PathBuf::from("/usr/lib/muda/current/modules/store/system/muda-store-root")).filter(|p| p.is_file())
+}
+
 /// A new installation has no lists of the system at all until its first update.
 fn lists() -> bool {
     !has("pacman") || fs::read_dir("/var/lib/pacman/sync").into_iter().flatten().flatten().any(|f| f.path().extension().is_some_and(|e| e == "db"))

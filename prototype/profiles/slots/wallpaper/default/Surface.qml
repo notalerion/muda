@@ -5,27 +5,11 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
-import Quickshell.Wayland
+import qs.pieces
 
-// qmllint disable uncreatable-type
-PanelWindow {
-    // qmllint enable uncreatable-type
+WallpaperSurface {
     id: root
 
-    required property var tokens
-    required property var services
-    required property var bus
-    property bool committed: false
-
-    property bool open: false
-    property var choice: null
-
-    readonly property bool surfaceReady: true
-    readonly property bool mustMap: false
-    readonly property string surfaceNamespace: WlrLayershell.namespace
-    readonly property int reportedExclusiveZone: 0
-
-    readonly property string screenNameKey: root.screen ? root.screen.name : ""
     readonly property bool lightMode: (root.tokens?.mode ?? "dark") === "light"
 
     readonly property color bgCol: root.tokens?.bg ?? (root.lightMode ? "#f5f4f8" : "#141318")
@@ -42,81 +26,22 @@ PanelWindow {
     readonly property int panelHeight: Math.max(280, Math.min(Number(root.tokens?.height ?? 520), Math.max(280, root.height - 64)))
     readonly property int cols: Math.max(2, Math.min(4, Math.floor((root.panelWidth - 44) / 176)))
 
-    function tr(text: string): string {
-        return root.services?.i18n ? root.services.i18n.tr(text) : text;
-    }
-
     function still(path: string): string {
         return root.fileUrl(root.services?.wallpaper?.stillOf?.(path) ?? path);
     }
 
-    function fileUrl(path: string): string {
-        if (path === "")
-            return "";
-        return (path.startsWith("file://") || path.startsWith("image://")) ? path : `file://${path}`;
-    }
+    style: "default"
 
-    visible: root.committed && root.open
-    color: "transparent"
+    content: FocusScope {
+        focus: root.alive
 
-    anchors {
-        top: true
-        bottom: true
-        left: true
-        right: true
-    }
+        Connections {
+            target: root.choice
 
-    WlrLayershell.namespace: "muda-proto-wallpaper-default"
-    WlrLayershell.layer: WlrLayer.Overlay
-    WlrLayershell.exclusionMode: ExclusionMode.Ignore
-    WlrLayershell.keyboardFocus: root.visible ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
-
-    Component.onCompleted: {
-        root.choice = root.services.wallpaper.choice.createObject(root);
-        if (root.bus && typeof root.bus.isOpen === "function")
-            root.open = Boolean(root.bus.isOpen("wallpaper", root.screenNameKey));
-    }
-
-    onVisibleChanged: {
-        if (!root.visible) {
-            root.choice?.end();
-            return;
-        }
-        root.choice.begin(root.screenNameKey);
-    }
-
-    Connections {
-        target: root.choice
-
-        function onDone(): void {
-            root.bus.close("wallpaper", root.screenNameKey);
-        }
-    }
-
-    Connections {
-        target: root.bus
-
-        function onSlotOpenChanged(slot: string, screenName: string, isOpen: bool): void {
-            if (slot === "wallpaper" && (screenName === "" || screenName === root.screenNameKey))
-                root.open = isOpen;
-        }
-    }
-
-    Loader {
-        anchors.fill: parent
-        active: root.visible
-
-        sourceComponent: FocusScope {
-            anchors.fill: parent
-            focus: root.visible
-
-            Connections {
-                target: root.choice
-
-                function onStepped(): void {
-                    wallRowsView.positionViewAtIndex(Math.floor(root.choice.index / root.cols), ListView.Contain);
-                }
+            function onStepped(): void {
+                wallRowsView.positionViewAtIndex(Math.floor(root.choice.index / root.cols), ListView.Contain);
             }
+        }
 
         Rectangle {
             anchors.fill: parent
@@ -182,7 +107,7 @@ PanelWindow {
                             selectedTextColor: root.accentInkCol
                             font.pixelSize: 14
                             Component.onCompleted: {
-                                if (root.visible)
+                                if (root.alive)
                                     forceActiveFocus();
                             }
                             onTextChanged: root.choice.query = searchInput.text
@@ -230,8 +155,8 @@ PanelWindow {
                     }
 
                     PillButton {
-                        text: root.screenNameKey !== ""
-                            ? `${root.tr("Only")} ${root.screenNameKey}${root.choice.upright ? " (" + root.tr("Portrait") + ")" : ""}`
+                        text: root.screenName !== ""
+                            ? `${root.tr("Only")} ${root.screenName}${root.choice.upright ? " (" + root.tr("Portrait") + ")" : ""}`
                             : root.tr("This screen")
                         highlighted: root.choice.onlyHere
                         compact: true
@@ -354,7 +279,7 @@ PanelWindow {
                                         bottom: labelBar.top
                                         margins: 3
                                     }
-                                    source: root.visible ? root.still(String(tile.modelData.path)) : ""
+                                    source: root.alive ? root.still(String(tile.modelData.path)) : ""
                                     sourceSize: Qt.size(gridRow.cellW, 96)
                                     fillMode: Image.PreserveAspectCrop
                                     asynchronous: true
@@ -414,7 +339,6 @@ PanelWindow {
                 }
             }
         }
-    }
     }
 
     component PillButton: Rectangle {

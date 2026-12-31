@@ -48,16 +48,24 @@ Item {
             active: root.blurEnabled && root.width > 0 && root.height > 0
 
             sourceComponent: MultiEffect {
-                source: ShaderEffectSource {
-                    sourceItem: root.wallpaper
-                    sourceRect: Qt.rect(root.absX, root.absY, root.width, root.height)
-                }
+                source: behind
                 maskSource: backgroundPlate
                 maskEnabled: true
                 blurEnabled: true
                 blur: 1
                 blurMax: 64
                 autoPaddingEnabled: false
+
+                // Written into source it has no window at first and never gives back the one of the wallpaper.
+                // https://github.com/qt/qtdeclarative/blob/v6.12.1/src/quick/items/qquickshadereffectsource.cpp (setSourceItem)
+                ShaderEffectSource {
+                    id: behind
+
+                    anchors.fill: parent
+                    visible: false
+                    sourceItem: root.wallpaper
+                    sourceRect: Qt.rect(root.absX, root.absY, root.width, root.height)
+                }
             }
         }
 

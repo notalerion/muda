@@ -1,4 +1,5 @@
 singleton Glyphs 1.0 Glyphs.qml
+Fingers 1.0 Fingers.qml
 Frame 1.0 Frame.qml
 Icon 1.0 Icon.qml
 Words 1.0 Words.qml
@@ -10,3 +11,6 @@ Switcher 1.0 Switcher.qml
 Files 1.0 Files.qml
 Bar 1.0 Bar.qml
 Look 1.0 Look.qml
+Helper 1.0 Helper.qml
+InputBox 1.0 InputBox.qml
+ListRow 1.0 ListRow.qml

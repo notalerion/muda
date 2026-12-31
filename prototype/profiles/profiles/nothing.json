@@ -4,6 +4,8 @@
   "tokens": {
     "swipes": { "3up": "taskview", "3down": "desktop", "3side": "programs", "4side": "desktops", "4up": "taskview", "4down": "desktop" },
     "sounds": ["muda-dots"],
+    "greyShell": true,
+    "lights": ["#d71921", "#ffffff", "#303030"],
     "bg": "#000000",
     "surface": "#0e0e0e",
     "fg": "#f2f2f2",

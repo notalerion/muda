@@ -6,7 +6,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
-import Quickshell.Wayland
+import qs.pieces
 import "../../../styles/nothing"
 import "../../../styles/nothing/glyph"
 
@@ -43,7 +43,6 @@ Item {
     }
 
     readonly property bool lit: wsCard.isActiveWorkspace && !wsCard.newWorkspace && !wsCard.droppable
-    readonly property real safeScreenHeight: Math.max(1, wsCard.screenHeight)
 
     function tr(text: string): string {
         return wsCard.services?.i18n ? wsCard.services.i18n.tr(text) : text;
@@ -122,49 +121,21 @@ Item {
                                 values: wsCard.workspaceToplevels
                             }
 
-                            delegate: Item {
+                            delegate: WindowOnDesktop {
                                 id: miniWin
 
                                 required property var modelData
 
-                                readonly property ShellScreen winScreen: {
-                                    const monName = String(miniWin.modelData?.monitor ?? "");
-                                    if (monName !== "") {
-                                        const screens = Quickshell.screens;
-                                        for (let i = 0; i < screens.length; i++) {
-                                            if (screens[i].name === monName)
-                                                return screens[i];
-                                        }
-                                    }
-                                    return null;
-                                }
-                                readonly property real monX: miniWin.winScreen ? miniWin.winScreen.x : 0
-                                readonly property real monY: miniWin.winScreen ? miniWin.winScreen.y : 0
-                                readonly property real monW: Math.max(1, miniWin.winScreen ? miniWin.winScreen.width : wsCard.screenWidth)
-                                readonly property real monH: Math.max(1, miniWin.winScreen ? miniWin.winScreen.height : wsCard.safeScreenHeight)
-                                readonly property real monScale: Math.min(miniStage.width / miniWin.monW, miniStage.height / miniWin.monH)
-
-                                x: Math.round(((Number(miniWin.modelData?.x) || 0) - miniWin.monX) * miniWin.monScale)
-                                y: Math.round(((Number(miniWin.modelData?.y) || 0) - miniWin.monY) * miniWin.monScale)
-                                width: Math.max(14, Math.round((Number(miniWin.modelData?.width) || 320) * miniWin.monScale))
-                                height: Math.max(10, Math.round((Number(miniWin.modelData?.height) || 200) * miniWin.monScale))
-
-                                Loader {
-                                    id: miniCopy
-
-                                    anchors.fill: parent
-                                    active: wsCard.panelVisible && wsCard.visible && Boolean(miniWin.modelData?.wayland)
-
-                                    sourceComponent: ScreencopyView {
-                                        captureSource: miniWin.modelData.wayland
-                                        live: Boolean(wsCard.services?.wm?.liveWindows) && wsCard.panelVisible && wsCard.visible
-                                        constraintSize: Qt.size(Math.max(1, miniWin.width), Math.max(1, miniWin.height))
-                                    }
-                                }
+                                window: miniWin.modelData
+                                stage: miniStage
+                                usualScreen: Qt.size(wsCard.screenWidth, wsCard.screenHeight)
+                                smallest: Qt.size(14, 10)
+                                shown: wsCard.panelVisible
+                                live: Boolean(wsCard.services?.wm?.liveWindows)
 
                                 Rectangle {
                                     anchors.fill: parent
-                                    visible: !Boolean((miniCopy.item as ScreencopyView)?.hasContent)
+                                    visible: !miniWin.hasContent
                                     radius: 3
                                     color: wsCard.theme.s2
                                     border {

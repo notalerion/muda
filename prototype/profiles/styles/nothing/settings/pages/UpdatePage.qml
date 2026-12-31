@@ -149,11 +149,19 @@ Column {
                 }
             }
             Words {
+                id: fault
+
                 x: 0
                 width: parent.width
                 kit: root.kit
                 bad: true
                 text: [root.updates?.error ?? "", root.updates?.found.errors?.system ? root.updates.explain(root.updates.found.errors.system, "") : "", root.updates?.found.trouble ?? "", ...(root.updates?.leftovers ?? [])].filter(Boolean).join("\n")
+            }
+            Pill {
+                visible: root.services?.session?.needsRootCopy(fault.text) ?? false
+                kit: root.kit
+                text: root.tr("Set up")
+                onClicked: root.services.session.rootCopy()
             }
         }
     }

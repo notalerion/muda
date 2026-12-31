@@ -50,6 +50,7 @@ Newer versions are not refused: they count as supported on a machine once the bu
 ## Installed with the system (os/iso)
 - The image has one release for all users in `/usr/lib/muda`, made by `muda build-system`. It belongs to root; each user has links to it in `~/.local/share/muda` and builds updates there. Cleaning up removes the link, never the release.
 - `/usr/lib/muda/current` is also the copy that root runs. An update asked for with a password renews it first (`muda renew --root`): root fetches the commit of the user's release from the published repository, puts its source beside the release of the image and moves `current` in one step. The parts outside it (hooks of pacman, `muda-kernels`, `muda-low`, the start generator) are renewed only then; a start only puts what is missing.
+- What asks for the administrator's password (updates, store, accounts, private networks) starts only from that copy. Where a user installed Muda, it is made once with `muda root-copy [stable|dev]`: root gets the published branch itself and marks the folder with `helpers-only`, so nothing of the system around it is changed. Without the copy these parts say so and do nothing; `muda update` for the desktop goes on without it. The same command replaces a copy that is too old to renew itself, and chooses its channel.
 - An update never goes down. Newer is a commit that contains the installed one and has no lower version, or, where neither contains the other (a repository made anew), one whose file `version` has the higher number. So each release raises that file; without one, or with one that is not `1.2.3`, a foreign history is refused. Both the user's part and root's ask `newer` in `bin/muda`.
 - Given up by that: whoever holds the confirmed home can put a history there that lacks what is installed, if its number is higher; before, they had to build on ours. Home, https, checksums and signers are asked as before.
 - A commit that differs from the installed one only in `README.md`, `pictures/` or `docs/` is no update: nothing is built or announced, and the next one is measured against what is installed. So nothing that runs may read these three. A diff that fails counts as an update.
@@ -72,6 +73,7 @@ No packages, no root, no services: `vgem` (see Checks) is for the owner to switc
 ## Channels
 - `stable`: branch `stable`, what is installed without asking for more. A state of `main` that was built, checked and used on a real PC, then only fixes.
 - `dev`: branch `main`.
+- The copy for root (`/usr/lib/muda`) has a channel of its own, `/usr/lib/muda/channel`, which only root writes; without that file it is `stable`. What the user chose for the desktop does not change it.
 
 ## Off until proven
 - `shell/plugin/src/Caelestia/qtonce.cpp` changes two addresses inside Qt (about 20 ms less for each new window). Only with `MUDA_FAST_QT=1`. On only after `tools/smooth` shows the gain on real cards, and off again if one crash points to it.

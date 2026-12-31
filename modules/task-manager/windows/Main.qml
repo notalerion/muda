@@ -33,6 +33,8 @@ FocusScope {
     readonly property color pressed: main.dark ? "#0affffff" : "#06000000"
     readonly property color menu: main.dark ? "#2c2c2c" : "#f9f9f9"
     readonly property color stroke: main.dark ? "#454545" : "#d0d0d0"
+    readonly property color control: main.dark ? "#2d2d2d" : "#fdfdfd"
+    readonly property color accentInk: main.dark ? "#000000" : "#ffffff"
     readonly property string font: Qt.fontFamilies().includes("Selawik") ? "Selawik" : "Noto Sans"
     // Heat behind the numbers: the accent on the background
     readonly property var heat: (main.dark ? [0.16, 0.34, 0.5, 0.66, 0.82] : [0.09, 0.22, 0.36, 0.5, 0.66]).map(a => {
@@ -333,7 +335,7 @@ FocusScope {
                     iconName: "new-task"
                     text: main.monitor?.tr("Run new task") ?? ""
                     visible: main.monitor?.page !== "settings"
-                    onClicked: main.askingRun = true
+                    onClicked: main.askRun()
                 }
 
                 Rectangle {
@@ -443,48 +445,36 @@ FocusScope {
         }
     }
 
-    property bool askingRun: false
-
-    Loader {
-        anchors.fill: parent
-        active: (main.monitor?.asking ?? null) !== null
-        sourceComponent: Question {
-            readonly property var asked: main.monitor?.asking ?? null
-
-            ui: main
-            shown: asked !== null
-            title: main.monitor?.tr("Do you want to end %1?").arg(asked?.name ?? "") ?? ""
-            body: asked?.system ? main.monitor.tr("It belongs to the system. Ending it can make the computer unstable or shut it down.") : main.monitor?.tr("Your session needs it. Ending it can close the desktop, and you lose what is not saved.") ?? ""
-            accept: asked?.accept ?? ""
-            onAccepted: main.monitor.end(asked)
-            onCancelled: main.monitor.asking = null
-        }
+    function askRun(): void {
+        question.ask({
+            title: main.monitor.tr("Create new task"),
+            body: main.monitor.tr("Type the name of a program or a command, and it opens for you."),
+            prompt: main.monitor.tr("Open:"),
+            answers: [[main.monitor.tr("OK"), typed => main.finish(() => main.monitor.runNew(typed))], [main.monitor.tr("Cancel"), () => main.finish()]]
+        });
     }
 
-    Loader {
-        anchors.fill: parent
-        active: main.askingRun
-        onLoaded: item.show()
-        sourceComponent: Question {
-            function show(): void {
-                shown = true;
-                input = "";
-            }
+    function finish(act = null): void {
+        main.forceActiveFocus();
+        act?.();
+    }
 
-            ui: main
-            title: main.monitor?.tr("Create new task") ?? ""
-            body: main.monitor?.tr("Type the name of a program or a command, and it opens for you.") ?? ""
-            prompt: main.monitor?.tr("Open:") ?? ""
-            accept: main.monitor?.tr("OK") ?? ""
-            onAccepted: {
-                main.monitor.runNew(input);
-                shown = false;
-                main.askingRun = false;
-            }
-            onCancelled: {
-                shown = false;
-                main.askingRun = false;
-            }
-        }
+    readonly property var ending: main.monitor?.asking ?? null
+    onEndingChanged: {
+        if (!ending)
+            return;
+        const request = ending;
+        question.ask({
+            title: main.monitor.tr("Do you want to end %1?").arg(request.name),
+            body: request.system ? main.monitor.tr("It belongs to the system. Ending it can make the computer unstable or shut it down.") : main.monitor.tr("Your session needs it. Ending it can close the desktop, and you lose what is not saved."),
+            enter: 1,
+            answers: [[request.accept, () => main.finish(() => main.monitor.end(request))], [main.monitor.tr("Cancel"), () => main.finish(() => main.monitor.asking = null)]]
+        });
+    }
+
+    Question {
+        id: question
+
+        ui: main
     }
 }

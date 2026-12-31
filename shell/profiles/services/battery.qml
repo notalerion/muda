@@ -6,6 +6,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import qs.utils
 
 Scope {
     id: root
@@ -21,7 +22,7 @@ Scope {
     property var choices: []
     property string error: ""
     // What the user chose; -1 nothing yet
-    property int wanted: -1
+    readonly property int wanted: Number.isInteger(kept.values.limit) && kept.values.limit >= 0 && kept.values.limit <= 100 ? kept.values.limit : -1
     // Charging to 100 % this time
     property bool once: false
 
@@ -30,7 +31,7 @@ Scope {
     // At the limit: plugged in and not charging is right
     readonly property bool resting: root.limited && root.limit > 0 && root.pluggedIn && root.percent >= root.limit - 1
 
-    property bool loaded: false
+    readonly property bool loaded: kept.settled
     property var queue: []
 
     function refresh(): void {
@@ -40,8 +41,7 @@ Scope {
 
     function setLimit(value: int): void {
         root.once = false;
-        root.wanted = value;
-        settings.setText(JSON.stringify({ limit: value }));
+        kept.change({ limit: value });
         root.run(["set", String(value)]);
     }
 
@@ -50,8 +50,7 @@ Scope {
             return;
         // A limit set elsewhere counts as chosen, or it would not come back
         if (root.wanted < 0 || root.wanted === 100) {
-            root.wanted = root.limit;
-            settings.setText(JSON.stringify({ limit: root.limit }));
+            kept.change({ limit: root.limit });
         }
         root.once = true;
         root.run(["full"]);
@@ -60,7 +59,7 @@ Scope {
     // The user's choice again: after login, after waking up, after charging once
     function restore(): void {
         root.once = false;
-        if (root.hasBattery && root.loaded)
+        if (root.hasBattery && kept.settled)
             root.run(root.wanted >= 0 && root.wanted < 100 ? ["set", String(root.wanted)] : ["status"]);
     }
 
@@ -112,20 +111,9 @@ Scope {
         }
     }
 
-    FileView {
-        id: settings
+    Kept {
+        id: kept
 
-        path: `${Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state"}/muda/battery.json`
-        atomicWrites: true
-        printErrors: false
-        onLoaded: {
-            try {
-                const kept = JSON.parse(text()).limit;
-                if (Number.isInteger(kept) && kept >= 0 && kept <= 100)
-                    root.wanted = kept;
-            } catch (e) {}
-            root.loaded = true;
-        }
-        onLoadFailed: root.loaded = true
+        name: "battery"
     }
 }

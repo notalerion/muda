@@ -1,0 +1,3 @@
+import Caelestia.Touchpad
+
+FingerScroll {}

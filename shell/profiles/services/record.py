@@ -349,7 +349,8 @@ def main(args):
     if what == "can":
         name = next(filter(shutil.which, RECORDERS), "")
         print(json.dumps({"recorder": name, "pause": bool(name and shutil.which("ffmpeg")), "replay": bool(shutil.which("gpu-screen-recorder")),
-                          "sound": bool(shutil.which("pactl")), "obs": bool(shutil.which("obs"))}))
+                          "sound": bool(shutil.which("pactl")), "obs": bool(shutil.which("obs")),
+                          "text": bool(shutil.which("tesseract"))}))
     elif what == "start":
         start(args[1], args[2], *flags)
     elif what in ("stop", "pause", "discard") and state:

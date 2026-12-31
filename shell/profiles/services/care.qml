@@ -7,6 +7,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Caelestia.I18n
+import qs.utils
 
 Scope {
     id: root
@@ -16,9 +17,9 @@ Scope {
     // For the sizes, and to look again after cleaning
     property var storage: null
 
-    readonly property string folder: `${String(Quickshell.env("MUDA_MODULES_ROOT") || "") || Quickshell.shellPath("../modules")}/care`
+    readonly property string folder: `${Paths.modules}/care`
     readonly property string runtime: `${String(Quickshell.env("XDG_RUNTIME_DIR") || "")}/muda-care`
-    readonly property string stateDir: `${String(Quickshell.env("XDG_STATE_HOME") || "") || `${Quickshell.env("HOME")}/.local/state`}/muda/care`
+    readonly property string stateDir: `${Paths.kept}/care`
     // False when the module is not there
     property bool available: true
 
@@ -521,7 +522,7 @@ Scope {
             if (!said.ok)
                 return;
             if (how === "look")
-                Quickshell.execDetached([`${Quickshell.env("MUDA_MODULES_ROOT") || Quickshell.shellPath("../modules")}/files/open`, said.path]);
+                Paths.openFolder(said.path);
             else
                 root.restored = said.path;
         });

@@ -5,11 +5,12 @@ import QtQuick
 import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Io
+import qs.utils
 
 Scope {
     id: root
 
-    property var stored: ({})
+    readonly property alias stored: kept.stored
     // tokens.swipes of the style: { "3up": id, "3down", "3side", "4up", "4down", "4side" }
     property var usual: ({})
     // The same for what holds now: of the person, else of the style, else of the desktop. Hyprland says it
@@ -44,13 +45,11 @@ Scope {
     ]
 
     function save(part: var): void {
-        root.stored = Object.assign({ version: 1 }, root.stored, part);
-        file.setText(JSON.stringify(root.stored, null, 2));
+        kept.change(part);
     }
 
     function setSwipe(name: string, id: string): void {
         root.save({ swipes: Object.assign({}, root.stored.swipes, { [name]: id }) });
-        Quickshell.execDetached(["hyprctl", "eval", 'require("hyprland.touch").apply()']);
     }
 
     function setCorner(name: string, id: string): void {
@@ -98,19 +97,10 @@ Scope {
         }
     }
 
-    FileView {
-        id: file
+    Kept {
+        id: kept
 
-        path: `${Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state"}/muda/touch.json`
-        blockWrites: true
-        atomicWrites: true
-        printErrors: false
-        onLoaded: {
-            try {
-                const read = JSON.parse(text());
-                if (read && typeof read === "object")
-                    root.stored = read;
-            } catch (e) {}
-        }
+        name: "touch"
+        onSaved: Quickshell.execDetached(["hyprctl", "eval", 'require("hyprland.touch").apply()'])
     }
 }

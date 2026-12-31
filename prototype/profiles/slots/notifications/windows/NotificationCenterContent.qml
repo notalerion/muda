@@ -3,12 +3,12 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
+import qs.pieces
 import "../../../styles/windows"
 
-Item {
+PanelView {
     id: root
 
-    signal closed
     signal toggleCollapsed()
 
     required property var services
@@ -19,35 +19,21 @@ Item {
     property bool showClock: false
     property bool force2CharDayOfWeek: true
     property real visualMargin: 12
-    property bool startOpen: false
-    property alias openProgress: motion.progress
+    readonly property real openProgress: way.progress
 
-    function open(): void {
+    motion: way
+    onOpening: {
         calendarWidget.resetToToday();
         notifPaneContent.resetScroll();
-        motion.open();
-        root.forceActiveFocus();
-    }
-
-    function close(): void {
-        motion.close();
-    }
-
-    Component.onCompleted: {
-        if (root.startOpen)
-            root.open();
     }
 
     implicitWidth: contentLayout.implicitWidth + root.visualMargin * 2
     implicitHeight: contentLayout.implicitHeight + root.visualMargin * 2
 
-    focus: true
-
     PanelMotion {
-        id: motion
+        id: way
 
         solid: true
-        onClosed: root.closed()
     }
 
     Item {
@@ -61,7 +47,7 @@ Item {
         }
         implicitWidth: contentLayout.implicitWidth
         implicitHeight: contentLayout.implicitHeight
-        opacity: motion.fade
+        opacity: way.fade
         transform: Translate {
             x: (1 - root.openProgress) * (panelContent.implicitWidth + root.visualMargin)
         }

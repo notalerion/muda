@@ -131,7 +131,7 @@ local function run(t)
             t.eq(#mod.get_state().order, 1)
 
             -- Origin workspace must remain 1, not special:minimized
-            t.eq(mod.get_state().entries["0x3333"].workspace_id, 1)
+            t.eq(mod.get_state().entries["0x3333"].workspace_addressable, "1")
         end)
     end)
 
@@ -417,7 +417,7 @@ local function run(t)
             t.eq(mod.is_minimized(win), false)
             -- Can be minimized again cleanly
             t.eq(mod.minimize(win), true)
-            t.eq(mod.get_state().entries["0xabcd"].workspace_id, 2)
+            t.eq(mod.get_state().entries["0xabcd"].workspace_addressable, "2")
         end)
     end)
 
@@ -514,7 +514,7 @@ local function run(t)
             t.eq(mod.restore(win), false)
             t.eq(mod.is_minimized(win), true)
             t.eq(#mod.get_state().order, 1)
-            t.eq(mod.get_state().entries["0x9101"].workspace_id, 1)
+            t.eq(mod.get_state().entries["0x9101"].workspace_addressable, "1")
 
             -- Once compositor accepts, restore recovers exact saved origin
             env.reject_window_move = false

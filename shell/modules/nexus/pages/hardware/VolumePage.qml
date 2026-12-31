@@ -48,6 +48,13 @@ PageBase {
             onToggled: checked ? root.service.mount(root.part.device) : root.service.unmount(root.part.device)
         }
 
+        RowButton {
+            visible: root.open
+            icon: "folder_open"
+            text: Tr.tr("Open")
+            onClicked: SettingsKit.services.devices.openPath(root.part.mounts[0])
+        }
+
         ToggleRow {
             // Lines of fstab that somebody else wrote stay as they are
             disabled: !root.can || root.part.system || !root.part.ends || (root.part.start && !root.part.startOurs)

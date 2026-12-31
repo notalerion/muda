@@ -1,1 +1,4 @@
 Surface 1.0 Surface.qml
+RecorderCard 1.0 RecorderCard.qml
+RecorderPill 1.0 RecorderPill.qml
+PauseMark 1.0 PauseMark.qml

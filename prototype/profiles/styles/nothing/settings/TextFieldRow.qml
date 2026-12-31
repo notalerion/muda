@@ -29,6 +29,10 @@ FieldPill {
         if (typeof root.control?.valueEdited === "function")
             root.control.valueEdited(root.input.text);
     }
+    input.onAccepted: {
+        if (typeof root.control?.accepted === "function")
+            root.control.accepted(root.input.text);
+    }
     input.onEditingFinished: {
         if (typeof root.control?.editingFinished === "function")
             root.control.editingFinished(root.input.text);

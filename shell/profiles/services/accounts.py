@@ -52,9 +52,9 @@ SDDM = "/etc/sddm.conf.d/zz-muda-autologin.conf"
 PASSWD = "/usr/bin/passwd"
 WAIT = 180  # somebody types a password into polkit
 POLICY = pathlib.Path("/etc/muda/accounts.json")
-MODULES = pathlib.Path(os.environ.get("MUDA_MODULES_ROOT") or pathlib.Path(__file__).resolve().parents[3] / "modules")
-ROOT_PART = MODULES / "accounts" / "system" / "accounts-root"
-DISK_PART = MODULES / "accounts" / "system" / "disk-password"
+OF_ROOT = pathlib.Path("/usr/lib/muda/current/modules/accounts/system")
+ROOT_PART, DISK_PART = OF_ROOT / "accounts-root", OF_ROOT / "disk-password"
+NO_COPY = "The part for the administrator is not on this computer yet. Once, in a terminal: muda root-copy"
 # It changes the sign-in: False until it was read by somebody else and used in a virtual machine
 ROOT_PART_READY = False
 
@@ -339,6 +339,8 @@ def password():
     old, new = secret(data, "old"), secret(data, "new")
     if not new:
         raise OSError("Enter a new password")
+    if data.get("disk") is True and not DISK_PART.is_file():
+        raise OSError(NO_COPY)
     pid, fd = pty.fork()
     if pid == 0:
         try:
@@ -490,7 +492,9 @@ def special():
     why = ""
     if not ROOT_PART_READY:
         why = "Not switched on yet: this part still has to be tried out"
-    elif not ROOT_PART.is_file() or not shutil.which("pkexec"):
+    elif not ROOT_PART.is_file():
+        why = NO_COPY
+    elif not shutil.which("pkexec"):
         why = "A part of muda is missing"
     try:
         data = json.loads(POLICY.read_text())

@@ -14,11 +14,7 @@ BarButton {
     property alias iconGenuine: iconContent.genuine
     property alias iconRotation: iconContent.rotation
     property alias iconMonochrome: iconContent.monochrome
-    property alias iconScale: iconContent.scale
     property alias iconColor: iconContent.color
-    property alias tooltipText: tooltip.text
-    property alias barAtBottom: tooltip.barAtBottom
-    property alias overlayingItems: iconContent.data
 
     implicitWidth: 32
 
@@ -36,11 +32,5 @@ BarButton {
             monochrome: false
             color: root.fg
         }
-    }
-
-    BarToolTip {
-        id: tooltip
-
-        extraVisibleCondition: root.shouldShowTooltip && !root.checked && tooltip.text !== ""
     }
 }

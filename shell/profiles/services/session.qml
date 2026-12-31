@@ -95,37 +95,26 @@ QtObject {
         SessionManager.poweroff();
     }
 
+    function needsRootCopy(text: string): bool {
+        return AppRun.needsRootCopy(text);
+    }
+
+    function rootCopy(): void {
+        AppRun.rootCopy();
+    }
+
+    // Programs of their own, so that they open and stay when the shell is in trouble: modules/NAME/open
+    readonly property var ownPrograms: ({ taskManager: "task-manager", diskManagement: "disk-management", services: "services", store: "store", explorer: "files" })
+
     function execApp(role) {
-        // A program of its own, so that it opens and stays when the shell is in trouble
-        if (role === "taskManager") {
-            const modules = String(Quickshell.env("MUDA_MODULES_ROOT") || "") || Quickshell.shellPath("../modules");
-            Quickshell.execDetached([`${modules}/task-manager/open`]);
+        const own = root.ownPrograms[role];
+        if (own) {
+            Quickshell.execDetached([`${Paths.modules}/${own}/open`]);
             return;
         }
         // sudo asks for the password in the terminal itself
         if (role === "adminTerminal") {
             AppRun.role("terminal", ["-e", "sh", "-c", "command -v sudo >/dev/null && exec sudo -i; exec su -"]);
-            return;
-        }
-        if (role === "diskManagement") {
-            const modules = String(Quickshell.env("MUDA_MODULES_ROOT") || "") || Quickshell.shellPath("../modules");
-            Quickshell.execDetached([`${modules}/disk-management/open`]);
-            return;
-        }
-        if (role === "services") {
-            const modules = String(Quickshell.env("MUDA_MODULES_ROOT") || "") || Quickshell.shellPath("../modules");
-            Quickshell.execDetached([`${modules}/services/open`]);
-            return;
-        }
-        if (role === "store") {
-            const modules = String(Quickshell.env("MUDA_MODULES_ROOT") || "") || Quickshell.shellPath("../modules");
-            Quickshell.execDetached([`${modules}/store/open`]);
-            return;
-        }
-        // Folders open in one way everywhere: modules/files/open
-        if (role === "explorer") {
-            const modules = String(Quickshell.env("MUDA_MODULES_ROOT") || "") || Quickshell.shellPath("../modules");
-            Quickshell.execDetached([`${modules}/files/open`]);
             return;
         }
         if (role === "settings") {

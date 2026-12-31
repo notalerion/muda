@@ -5,7 +5,7 @@ import QtQuick
 import QtQuick.Effects
 import QtQuick.Controls
 import QtQuick.Layouts
-import Quickshell.Wayland
+import qs.pieces
 import "../../../styles/windows"
 
 WMouseAreaButton {
@@ -22,24 +22,10 @@ WMouseAreaButton {
     readonly property string address: String(winCard.toplevel?.address ?? "")
     readonly property string title: String(winCard.toplevel?.title ?? "")
     readonly property string appId: String(winCard.toplevel?.appId ?? "")
-    readonly property string displayTitle: {
-        const _rev = winCard.services?.apps?.identityRevision ?? 0;
-        const apps = winCard.services?.apps;
-        if (apps && typeof apps.formatTitle === "function" && winCard.appId !== "") {
-            const formatted = String(apps.formatTitle(winCard.appId, winCard.title) ?? "");
-            if (formatted !== "")
-                return formatted;
-        }
-        void _rev;
-        const mappedName = String(winCard.toplevel?.displayName ?? "");
-        if (mappedName !== "" && (winCard.title === "" || winCard.title.toLowerCase() === winCard.appId.toLowerCase()))
-            return mappedName;
-        return winCard.title || mappedName || winCard.appId || winCard.services.i18n.tr("Window");
-    }
+    readonly property string displayTitle: Looks.titleOf(winCard.toplevel)
     readonly property bool isMinimized: Boolean(winCard.toplevel?.isMinimized)
     readonly property bool isFloating: Boolean(winCard.toplevel?.floating)
     readonly property bool isPinned: Boolean(winCard.toplevel?.pinned)
-    readonly property var waylandToplevel: winCard.toplevel?.wayland ?? null
     readonly property real titleBarImplicitHeight: 40
 
     function closeWindow(): void {
@@ -144,7 +130,7 @@ WMouseAreaButton {
         Item {
             id: previewArea
 
-            readonly property bool hasPreview: Boolean((livePreview.item as ScreencopyView)?.hasContent)
+            readonly property bool hasPreview: livePreview.hasContent
 
             Layout.fillWidth: true
             Layout.fillHeight: true
@@ -175,22 +161,18 @@ WMouseAreaButton {
                 }
             }
 
-            Loader {
+            WindowPicture {
                 id: livePreview
 
                 anchors.fill: parent
-                active: winCard.panelVisible && winCard.visible && winCard.waylandToplevel !== null
-
-                sourceComponent: ScreencopyView {
-                    captureSource: winCard.waylandToplevel
-                    live: Boolean(winCard.services?.wm?.liveWindows) && winCard.panelVisible && winCard.visible
-                    constraintSize: Qt.size(Math.max(1, Math.round(previewArea.width)), Math.max(1, Math.round(previewArea.height)))
-                }
+                window: winCard.toplevel
+                shown: winCard.panelVisible
+                live: Boolean(winCard.services?.wm?.liveWindows)
             }
 
             Rectangle {
                 anchors.fill: parent
-                visible: !Boolean((livePreview.item as ScreencopyView)?.hasContent)
+                visible: !livePreview.hasContent
                 color: Looks.colors.bg1
                 radius: Math.max(0, Looks.radius.large)
 

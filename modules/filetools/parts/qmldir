@@ -1,0 +1,14 @@
+singleton Style 1.0 Style.qml
+singleton Desk 1.0 Desk.qml
+Look 1.0 Look.qml
+Tool 1.0 Tool.qml
+Word 1.0 Word.qml
+Head 1.0 Head.qml
+Push 1.0 Push.qml
+Entry 1.0 Entry.qml
+Choice 1.0 Choice.qml
+Tick 1.0 Tick.qml
+Card 1.0 Card.qml
+Group 1.0 Group.qml
+Foot 1.0 Foot.qml
+Rows 1.0 Rows.qml

@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Caelestia
 import Caelestia.I18n
 import Caelestia.Models
 import Caelestia.State
@@ -17,11 +18,10 @@ Scope {
     property bool recording: false
     property bool sharing: false
     property bool playing: false
-    property var quietWhile: ({ record: true, share: true })
+    readonly property alias quietWhile: quietFile.values
 
     function setQuietWhile(reason: string, on: bool): void {
-        root.quietWhile = Object.assign({}, root.quietWhile, { [reason]: on });
-        quietFile.setText(JSON.stringify(root.quietWhile));
+        quietFile.change({ [reason]: on });
     }
 
     Binding {
@@ -34,16 +34,38 @@ Scope {
         ].filter(Boolean)
     }
 
-    FileView {
+    Kept {
         id: quietFile
 
-        path: `${Paths.state}/quiet-while.json`
-        atomicWrites: true
-        printErrors: false
-        onLoaded: {
-            try {
-                root.quietWhile = Object.assign({}, root.quietWhile, JSON.parse(text()));
-            } catch (e) {}
+        name: "quiet-while"
+        folder: Paths.state
+        standards: ({ record: true, share: true })
+    }
+
+    // A message of Muda to the user; how: as in Notices.qml
+    function tell(title: string, text: string, icon: string, how = {}): void {
+        messages.tell(title, text, icon, how);
+    }
+
+    Notices {
+        id: messages
+
+        app: "Muda"
+    }
+
+    readonly property bool toastsAreDrawn: !root.active
+    readonly property var unseenFailures: root.toastsAreDrawn ? [] : [...Toaster.toasts].filter(t => t.type === Toast.Warning || t.type === Toast.Error)
+
+    Variants {
+        model: root.unseenFailures
+
+        QtObject {
+            required property Toast modelData
+
+            Component.onCompleted: {
+                const failed = modelData.type === Toast.Error;
+                root.tell(Tr.trMarked(modelData.title), Tr.trMarked(modelData.message), failed ? "dialog-error" : "dialog-warning", { options: failed ? ["-u", "critical"] : [] });
+            }
         }
     }
 
@@ -264,7 +286,7 @@ Scope {
     }
 
     // Focus session: do not disturb until focusUntil (ms since 1970, 0 is none), then as it was before
-    property var focus: null
+    readonly property var focus: focusFile.stored?.until ? focusFile.stored : null
     property real focusLeft: 0
     property int focusMinutes: 25
     readonly property real focusUntil: Number(root.focus?.until) || 0
@@ -298,8 +320,7 @@ Scope {
     }
 
     function saveFocus(next) {
-        root.focus = next;
-        focusFile.setText(JSON.stringify(next));
+        focusFile.put(next);
     }
 
     function countFocus(): void {
@@ -347,19 +368,11 @@ Scope {
     }
 
     // A restart of the shell must not leave do not disturb on
-    FileView {
+    Kept {
         id: focusFile
 
-        path: `${Paths.state}/focus-session.json`
-        printErrors: false
-        onLoaded: {
-            try {
-                const kept = JSON.parse(text());
-                root.focusMinutes = Number(kept?.minutes) || 25;
-                root.focus = kept;
-            } catch (e) {
-                root.focus = null;
-            }
-        }
+        name: "focus-session"
+        folder: Paths.state
+        onRead: root.focusMinutes = Number(focusFile.stored?.minutes) || 25
     }
 }

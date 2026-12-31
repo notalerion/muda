@@ -99,15 +99,18 @@ Rectangle {
                 clip: true
                 model: fonts.visible ? Qt.fontFamilies() : []
 
-                delegate: Rectangle {
+                delegate: ListRow {
                     id: family
 
                     required property string modelData
 
                     width: ListView.view.width
                     height: 32
-                    radius: 4
-                    color: familyMouse.containsMouse ? root.ui.hover : "transparent"
+                    ui: root.ui
+                    onClicked: {
+                        root.ui.set("font", modelData);
+                        fonts.visible = false;
+                    }
 
                     Text {
                         x: 12
@@ -116,18 +119,6 @@ Rectangle {
                         font.family: family.modelData
                         font.pixelSize: 14
                         text: family.modelData
-                    }
-
-                    MouseArea {
-                        id: familyMouse
-
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        onClicked: {
-                            root.ui.options.font = family.modelData;
-                            root.ui.options.save();
-                            fonts.visible = false;
-                        }
                     }
                 }
             }
@@ -152,10 +143,7 @@ Rectangle {
                         iconSize: 12
                         iconName: modelData[0]
                         text: modelData[1] ? "" : root.ui.options.size
-                        onClicked: {
-                            root.ui.options.size = Math.max(6, Math.min(72, root.ui.options.size + modelData[1]));
-                            root.ui.options.save();
-                        }
+                        onClicked: root.ui.set("size", Math.max(6, Math.min(72, root.ui.options.size + modelData[1])))
                     }
                 }
             }
@@ -170,10 +158,7 @@ Rectangle {
                 anchors.verticalCenter: parent.verticalCenter
                 ui: root.ui
                 on: root.ui.options.wrap
-                onToggled: {
-                    root.ui.options.wrap = !root.ui.options.wrap;
-                    root.ui.options.save();
-                }
+                onToggled: root.ui.set("wrap", !root.ui.options.wrap)
             }
         }
     }

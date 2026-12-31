@@ -437,10 +437,7 @@ Page {
         page: root
         value: seconds
         otherText: root.words?.span(seconds) ?? ""
-        choices: [60, 120, 180, 300, 600, 900, 1200, 1500, 1800, 2700, 3600, 7200, 10800, 14400, 18000, 0].map(s => ({
-                    text: s > 0 ? (root.words?.span(s) ?? "") : root.tr("Never"),
-                    value: s
-                }))
+        choices: root.words?.times ?? []
         onPicked: v => root.power.setPlan(source, key, v)
     }
 
@@ -451,14 +448,7 @@ Page {
         page: root
         value: root.power?.plans?.[source]?.[key] ?? "nothing"
         otherText: value === "sleep" ? root.tr("Sleep") : root.tr("Hibernate")
-        choices: [
-            { text: root.tr("Do nothing"), value: "nothing" },
-            { text: root.tr("Turn off the screen"), value: "screenOff" },
-            { text: root.tr("Lock"), value: "lock" },
-            ...(root.canSleep ? [{ text: root.tr("Sleep"), value: "sleep" }] : []),
-            ...(root.canHibernate ? [{ text: root.tr("Hibernate"), value: "hibernate" }] : []),
-            { text: root.tr("Shut down"), value: "shutdown" }
-        ]
+        choices: root.words?.actions ?? []
         onPicked: v => root.power.setPlan(source, key, v)
     }
 }

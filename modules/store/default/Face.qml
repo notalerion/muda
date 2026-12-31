@@ -674,7 +674,7 @@ FocusScope {
         anchors.horizontalCenter: sheet.horizontalCenter
         anchors.bottom: sheet.bottom
         anchors.bottomMargin: 20
-        width: Math.min(words.implicitWidth + 40 + (bad ? 40 : 0), sheet.width - 40)
+        width: Math.min(words.implicitWidth + 40 + (bad ? 40 : 0) + setUp.room, sheet.width - 40)
         height: words.height + 28
         radius: 16
         visible: opacity > 0
@@ -701,10 +701,26 @@ FocusScope {
 
             x: 20
             anchors.verticalCenter: parent.verticalCenter
-            width: note.width - 40 - (note.bad ? 40 : 0)
+            width: note.width - 40 - (note.bad ? 40 : 0) - setUp.room
             look: face.look
             wrapMode: Text.Wrap
             color: face.look.tone("inverseOnSurface", "#2d3135", "#eff1f6")
+        }
+
+        Parts.Press {
+            id: setUp
+
+            readonly property real room: visible ? width + 8 : 0
+
+            visible: note.bad && face.model.needsRootCopy
+            anchors.right: parent.right
+            anchors.rightMargin: 48
+            anchors.verticalCenter: parent.verticalCenter
+            implicitHeight: 32
+            look: face.look
+            ink: words.color
+            text: face.model.tr("Set up")
+            onClicked: face.model.rootCopy()
         }
 
         Parts.Press {
@@ -727,7 +743,7 @@ FocusScope {
         look: face.look
     }
 
-    Ask {
+    Parts.Ask {
         anchors.fill: parent
         model: face.model
         look: face.look

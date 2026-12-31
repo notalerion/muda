@@ -1,24 +1,24 @@
 {
-  "number": 6,
+  "number": 7,
   "points": [
     {
-      "icon": "dashboard",
-      "title": "Windows go into their button",
-      "text": "A minimized window shrinks into its button in the bar and comes out of it again, and closing a program no longer takes half a second.",
-      "button": "Open Files",
-      "open": "program:explorer"
+      "icon": "mouse",
+      "title": "Two fingers move our pages as in other programs",
+      "text": "Settings, Start and all windows of Muda follow the touchpad about as far as a browser does.",
+      "button": "Open gestures",
+      "open": "page:touch"
     },
     {
       "icon": "lock",
-      "title": "The sign-in looks like your style",
-      "text": "After signing out you see the sign-in of the style you were in; after switching on, the one of Muda.",
+      "title": "The sign-in shows your wallpaper",
+      "text": "After signing out you see the lock screen of your style with the wallpaper you had.",
       "button": "Open accounts",
       "open": "page:accounts"
     },
     {
       "icon": "monitor",
-      "title": "A screen goes, its windows stay in sight",
-      "text": "What an unplugged screen showed moves to the one that is left, and goes back when the screen returns.",
+      "title": "A screen goes and comes back in peace",
+      "text": "Switching a second screen off and on no longer makes the desktop hang.",
       "button": "Open display",
       "open": "page:display"
     }

@@ -28,3 +28,4 @@ singleton OpenPopup 1.0 OpenPopup.qml
 LayoutButton 1.0 LayoutButton.qml
 AwakeButton 1.0 AwakeButton.qml
 FocusButton 1.0 FocusButton.qml
+KeyRow 1.0 KeyRow.qml

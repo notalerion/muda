@@ -36,5 +36,11 @@
 - **Copyright**: Lawnchair Team and Lawnicons contributors
 - **Used for**: Outlined monochrome brand glyphs (`svgs/`), modified by normalizing viewBox, optical size, stroke weight, monochrome palette, and compositing onto the `Muda-Nothing` circle tile (or dot-matrix grid when `nothing-dots` is selected).
 
+## 5. Win11-icon-theme and Fluent UI System Icons (style `windows`)
+`modules/apps/styles/pictures/` holds pictures that lie over the free set of the style `windows`; `modules/apps/styles/windows.json`, "pictures", says for which names.
+- `task-manager.svg`: https://github.com/yeyushengfan258/Win11-icon-theme, commit `a5b460a407da143b32f19a503d7fcebb3edf2371`, `src/apps/scalable/utilities-system-monitor.svg`, `GPL-3.0`; its green made blue, its line white and wider.
+- `phone-link.svg`: https://github.com/microsoft/fluentui-system-icons (package `@fluentui/svg-icons` 1.1.348, `phone_laptop_32_color.svg`), Copyright Microsoft Corporation, `MIT`; not changed.
+- The other names of that table show another picture of the same Win11 set.
+
 ## Modifications
 All upstream SVGs incorporated into `Muda-Nothing` and `Muda-Nothing-Light` are modified automatically by `modules/icons/filter.py` and `modules/icons/build.py` (2026) to enforce the `docs/ICONS.md` palette, tile geometry, optical size, stroke weight, and whole-pixel dot-matrix grids. The combined work is licensed under `GPL-3.0-or-later`.

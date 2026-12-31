@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# take TICKET.md [back ROW]: several agents on one list. Gives you the next row nobody has, never makes you wait
+set -euo pipefail
+here=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
+main=$(dirname "$(realpath "$here/build")")
+name=$(basename "${1:?take TICKET.md}" .md) rows=$main/build/rows/$(basename "$1" .md)
+mkdir -p "$rows"
+exec 9>"$rows/.lock"; flock 9
+if [[ ${2:-} == back ]]; then rm -f "$rows/${3:?which row}"; echo "$3 is free again"; exit; fi
+branch=$(git -C "$main" symbolic-ref --short HEAD)
+while read -r line; do
+    [[ $line =~ ^-\ \[\ \]\ ([A-Z][0-9]+)\  ]] || continue
+    row=${BASH_REMATCH[1]}
+    [[ -e $rows/$row ]] && continue
+    echo "${HCOM_INSTANCE_NAME:-$PWD} $(date +%H:%M)" >"$rows/$row"
+    echo "$line"; exit
+done < <(git -C "$main" show "$branch:docs/goals/$name.md")
+echo "none left: report and stop"

@@ -1,0 +1,144 @@
+-- SPDX-License-Identifier: GPL-3.0-or-later
+-- Windows and screens as plain rectangles { x, y, w, h }, and what one does to a window again and again.
+-- New: snap.lua and floating.lua had each of these for itself.
+
+local fn = require("utils.functions")
+
+local GIVEN_BY_A_RULE = "*"
+
+local M = {
+    MAXIMIZED         = 1,
+    POINTER_PASSED_BY = 1, -- https://github.com/hyprwm/Hyprland/blob/v0.57.2/src/desktop/state/FocusState.hpp
+}
+
+function M.round(n)
+    return math.floor(n + 0.5)
+end
+
+function M.clamp(value, low, high)
+    return math.max(low, math.min(value, math.max(low, high)))
+end
+
+function M.rect(x, y, w, h)
+    return { x = M.round(x), y = M.round(y), w = math.max(1, M.round(w)), h = math.max(1, M.round(h)) }
+end
+
+function M.contains(r, x, y)
+    return x >= r.x and x < r.x + r.w and y >= r.y and y < r.y + r.h
+end
+
+function M.near(a, b, tolerance)
+    return math.abs(a.x - b.x) <= tolerance and math.abs(a.y - b.y) <= tolerance
+        and math.abs(a.w - b.w) <= tolerance and math.abs(a.h - b.h) <= tolerance
+end
+
+function M.into(r, area)
+    return M.rect(M.clamp(r.x, area.x, area.x + area.w - r.w), M.clamp(r.y, area.y, area.y + area.h - r.h), r.w, r.h)
+end
+
+function M.centred(w, h, area)
+    return M.rect(area.x + (area.w - w) / 2, area.y + (area.h - h) / 2, w, h)
+end
+
+function M.address(text)
+    local digits = text:lower():gsub("^address:", ""):gsub("^0x", "")
+    return digits:match("^%x+$") and "0x" .. digits or nil
+end
+
+function M.key(win)
+    return win and win.address and M.address(win.address)
+end
+
+function M.find(target)
+    if target == nil or target == "" then
+        return hl.get_active_window()
+    elseif type(target) ~= "string" then
+        return target
+    end
+    local address = M.address(target)
+    return hl.get_window(address and "address:" .. address or target)
+end
+
+function M.rect_of(win)
+    return M.rect(win.at.x, win.at.y, win.size.x, win.size.y)
+end
+
+function M.fullscreen(win)
+    return tonumber(win.fullscreen) or 0
+end
+
+function M.has_tag(win, name)
+    for _, tag in ipairs(type(win.tags) == "table" and win.tags or {}) do
+        if tag == name or tag == name .. GIVEN_BY_A_RULE then
+            return true
+        end
+    end
+    return false
+end
+
+function M.tag(win, name, on)
+    hl.dispatch(hl.dsp.window.tag({ tag = (on and "+" or "-") .. name, window = win }))
+end
+
+function M.float(win, on)
+    hl.dispatch(hl.dsp.window.float({ action = on and "on" or "off", window = win }))
+end
+
+function M.move(win, x, y)
+    hl.dispatch(hl.dsp.window.move({ x = x, y = y, relative = false, window = win }))
+end
+
+function M.put(win, r)
+    hl.dispatch(hl.dsp.window.resize({ x = r.w, y = r.h, relative = false, window = win }))
+    M.move(win, r.x, r.y)
+end
+
+function M.lay(win, mode)
+    hl.dispatch(hl.dsp.window.alter_zorder({ mode = mode, window = win }))
+end
+
+function M.to_workspace(win, workspace, follow)
+    hl.dispatch(hl.dsp.window.move({ window = win, workspace = workspace, follow = follow }))
+end
+
+function M.usable(mon)
+    return mon and mon.name and mon.name ~= "FALLBACK" and mon.enabled ~= false and not mon.is_mirror
+end
+
+function M.monitors()
+    local out = {}
+    for _, mon in ipairs(hl.get_monitors()) do
+        if M.usable(mon) then
+            out[#out + 1] = mon
+        end
+    end
+    return out
+end
+
+function M.screen(mon)
+    local size, reserved = fn.logical_size(mon), mon.reserved
+    if not size then
+        return nil
+    end
+    local r = M.rect(mon.x, mon.y, size.width, size.height)
+    r.name, r.monitor = mon.name, mon
+    r.reserved = {
+        left   = M.round(reserved.left or reserved[1] or 0),
+        top    = M.round(reserved.top or reserved[2] or 0),
+        right  = M.round(reserved.right or reserved[3] or 0),
+        bottom = M.round(reserved.bottom or reserved[4] or 0),
+    }
+    return r
+end
+
+function M.screens()
+    local out = {}
+    for _, mon in ipairs(hl.get_monitors()) do
+        if mon.enabled ~= false then
+            out[#out + 1] = M.screen(mon)
+        end
+    end
+    return out
+end
+
+return M

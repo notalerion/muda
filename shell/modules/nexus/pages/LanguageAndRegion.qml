@@ -1,90 +1,20 @@
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Layouts
-import Quickshell
 import Caelestia.Config
 import Caelestia.I18n
-import Caelestia.Scheme
-import qs.components
-import qs.components.controls
-import qs.services
 import qs.modules.nexus
 import qs.modules.nexus.common
 
 PageBase {
     id: root
 
-    // Temperature units (there must be one for each value of the TemperatureUnit enum)
-    readonly property list<MenuItem> tempItems: [
-        MenuItem {
-            text: Tr.tr("Auto")
-            value: TemperatureUnit.Auto
-        },
-        MenuItem {
-            text: Tr.tr("°C")
-            value: TemperatureUnit.Celsius
-        },
-        MenuItem {
-            text: Tr.tr("°F")
-            value: TemperatureUnit.Fahrenheit
-        },
-        MenuItem {
-            text: Tr.tr("K")
-            value: TemperatureUnit.Kelvin
-        }
-    ]
-
-    // Data size units (there must be one for each value of the DataUnit enum)
-    readonly property list<MenuItem> dataItems: [
-        MenuItem {
-            text: Tr.tr("Binary (KiB, MiB)")
-            value: DataUnit.Binary
-        },
-        MenuItem {
-            text: Tr.tr("Decimal (KB, MB)")
-            value: DataUnit.Decimal
-        }
-    ]
-
-    // Clock formats (there must be one for each value of the ClockFormat enum)
-    readonly property list<MenuItem> clockItems: [
-        MenuItem {
-            text: Tr.tr("Auto")
-            value: ClockFormat.Auto
-        },
-        MenuItem {
-            text: Tr.tr("12-hour")
-            value: ClockFormat.TwelveHour
-        },
-        MenuItem {
-            text: Tr.tr("24-hour")
-            value: ClockFormat.TwentyFourHour
-        }
-    ]
-
     readonly property var board: SettingsKit.services?.layouts ?? null
-    property string wantedLayout: ""
-    readonly property var foundLayouts: root.wantedLayout.length < 2 || root.board?.full ? [] : (root.board?.all ?? []).filter(l => `${l.name} ${l.layout}`.toLowerCase().includes(root.wantedLayout)).slice(0, 6)
-
-    // Languages and formats of the programs; the shell has its own language
     readonly property var lang: SettingsKit.services?.timelang ?? null
-    readonly property bool canSpeak: Boolean(root.lang?.localeService) && root.lang?.busy !== "set-locale"
-    readonly property var form: Qt.locale((root.lang?.formats ?? "C").split(/[.@]/)[0])
-    readonly property var everyLocale: [...new Set([...(root.lang?.installed ?? []), ...(root.lang?.available ?? [])])]
-    readonly property var countries: {
-        // One entry for each, in the language of the user where the country has it
-        const best = {};
-        const mine = String(root.lang?.locale.LANG ?? "").split("_")[0];
-        for (const l of root.everyLocale) {
-            const land = l.slice(l.indexOf("_") + 1, l.indexOf("_") + 3);
-            if (!best[land] || (l.split("_")[0] === mine && best[land].split("_")[0] !== mine))
-                best[land] = l;
-        }
-        return Object.values(best).map(l => ({ text: root.lang.countryName(l), value: l })).sort((a, b) => a.text.localeCompare(b.text));
-    }
-
-    function named(ids: var): var {
-        return ids.map(l => ({ text: root.lang.languageName(l), value: l })).sort((a, b) => a.text.localeCompare(b.text));
-    }
+    readonly property bool can: root.lang?.localeService !== false
+    readonly property date openedAt: new Date()
+    readonly property bool making: root.lang?.busy === "set-locale"
 
     title: Tr.tr("Language & region")
     Component.onCompleted: {
@@ -98,246 +28,181 @@ PageBase {
         width: root.cappedWidth
         spacing: Tokens.spacing.extraSmall / 2
 
-        // Language
-        SectionHeader {
+        Group {
             first: true
-            text: Tr.tr("Language")
-        }
+            title: Tr.tr("Language")
 
-        SelectRow {
-            first: true
-            label: Tr.tr("UI language")
-            subtext: Tr.tr("The language used in the shell UI")
-            active: menuItems.find(i => i.modelData === Tr.language) ?? autoLang
-            onSelected: item => {
-                Tr.language = item.modelData ?? ""; // qmllint disable missing-property
+            InfoRow {
+                visible: Boolean(root.lang?.signInAgain)
+                label: Tr.tr("Sign in again")
+                subtext: Tr.tr("Your programs use the new language and formats after you sign in again.")
+                actions: [{ text: Tr.tr("Sign out"), run: () => SettingsKit.services.session.logout() }]
             }
 
-            menuItems: [autoLang, ...langItems.instances]
-
-            MenuItem {
-                id: autoLang
-
-                text: Tr.tr("Auto")
+            NoteText {
+                bad: true
+                text: root.lang?.error ?? ""
             }
 
-            Variants {
-                id: langItems
-
-                model: Tr.supportedLanguages
-
-                MenuItem {
-                    required property string modelData
-
-                    text: {
-                        const locale = Qt.locale(modelData);
-                        return locale.name === "C" ? modelData : locale.nativeLanguageName || locale.name;
-                    }
-                }
+            PickRow {
+                visible: root.can
+                page: root
+                enabled: !root.making
+                icon: "translate"
+                label: Tr.tr("Language")
+                subtext: Tr.tr("The desktop changes at once, programs after signing in again")
+                choices: root.lang?.readyLanguages ?? []
+                value: root.lang?.locale.LANG ?? ""
+                fallbackText: root.lang?.languageName(root.lang.locale.LANG ?? "C") ?? ""
+                onPicked: value => root.lang.speak(value)
             }
-        }
 
-        PickRow {
-            page: root
-            enabled: root.canSpeak
-            icon: "translate"
-            label: Tr.tr("Language of programs")
-            choices: root.named(root.lang?.installed ?? [])
-            value: root.lang?.locale.LANG ?? ""
-            fallbackText: root.lang?.languageName(root.lang.locale.LANG ?? "C") ?? ""
-            onPicked: value => root.lang.setLanguage(value, null)
-        }
-
-        PickRow {
-            last: true
-            page: root
-            enabled: root.canSpeak && root.lang.available.length > 0
-            icon: "add"
-            label: Tr.tr("Add a language")
-            fallbackText: root.lang?.busy === "set-locale" ? Tr.tr("Setting up the language. This can take a minute...") : Tr.tr("It is set up and becomes the language of programs")
-            choices: root.named((root.lang?.available ?? []).filter(l => !root.lang.installed.includes(l)))
-            onPicked: value => root.lang.setLanguage(value, null)
-        }
-
-        NoteText {
-            text: root.lang?.localeService === false ? Tr.tr("The language of programs can be changed here only with the language service of systemd, which does not answer.") : root.lang?.signInAgain ? Tr.tr("Your programs use the new language and formats after you sign in again.") : ""
-        }
-
-        NoteText {
-            bad: true
-            text: root.lang?.error ?? ""
-        }
-
-        // Region
-        SectionHeader {
-            text: Tr.tr("Region")
-        }
-
-        PickRow {
-            first: true
-            page: root
-            enabled: root.canSpeak
-            icon: "public"
-            label: Tr.tr("Country")
-            choices: root.countries
-            value: root.lang?.country ?? ""
-            fallbackText: root.lang?.countryName(root.lang.country) ?? ""
-            onPicked: value => root.lang.setCountry(value)
-        }
-
-        PickRow {
-            page: root
-            enabled: root.canSpeak
-            icon: "calendar_month"
-            label: Tr.tr("Format of dates and numbers")
-            choices: root.named(root.everyLocale)
-            value: root.lang?.formats ?? ""
-            fallbackText: root.lang?.languageName(root.lang.formats) ?? ""
-            onPicked: value => root.lang.setFormats(value)
-        }
-
-        InfoRow {
-            label: Tr.tr("Date and time")
-            value: Time.date.toLocaleString(root.form, Locale.ShortFormat)
-        }
-
-        InfoRow {
-            last: true
-            label: Tr.tr("Number and currency")
-            value: `${(1234567.89).toLocaleString(root.form, "f", 2)}   ${(1234.5).toLocaleCurrencyString(root.form)}`
-        }
-
-        // Keyboards: a click on one takes it away, typing finds others
-        SectionHeader {
-            text: Tr.tr("Keyboards")
-        }
-
-        Repeater {
-            model: root.board?.list ?? []
-
-            RowButton {
-                id: layout
-
-                required property var modelData
-                required property int index
-
-                first: layout.index === 0
-                icon: "keyboard"
-                text: `${layout.modelData.mark}  ${layout.modelData.name}`
-                subtext: layout.index === 0 ? Tr.tr("Used after sign-in. Super + Space goes to the next one") : Tr.tr("Click to remove")
-                trailingIcon: layout.index === 0 ? "" : "delete"
-                onClicked: {
-                    if (layout.index > 0)
-                        root.board.remove(layout.index);
-                }
-            }
-        }
-
-        TextFieldRow {
-            first: (root.board?.list.length ?? 0) === 0
-            last: root.foundLayouts.length === 0
-            label: Tr.tr("Add a keyboard")
-            subtext: root.board?.full ? Tr.tr("Four is the most that can be used at the same time") : Tr.tr("Type a language or country")
-            onValueEdited: value => root.wantedLayout = value.trim().toLowerCase()
-        }
-
-        Repeater {
-            model: root.foundLayouts
-
-            RowButton {
-                id: found
-
-                required property var modelData
-                required property int index
-
-                last: found.index === root.foundLayouts.length - 1
+            PickRow {
+                visible: root.can && (root.lang?.moreLanguages.length ?? 0) > 0
+                page: root
+                enabled: !root.making
                 icon: "add"
-                text: found.modelData.name
-                trailingIcon: ""
-                onClicked: root.board.add(found.modelData.layout, found.modelData.variant)
+                label: Tr.tr("Add a language")
+                subtext: root.making ? Tr.tr("Setting up the language. This can take a minute...") : Tr.tr("It is set up for programs and becomes the language of the desktop")
+                choices: root.lang?.moreLanguages ?? []
+                onPicked: value => root.lang.speak(value)
+            }
+
+            ChoiceRow {
+                label: Tr.tr("Language of the desktop")
+                subtext: root.can ? Tr.tr("Where it should be another one than that of programs") : Tr.tr("That of programs needs the language service of systemd, which does not answer")
+                choices: SettingsData.languages
+                value: SettingsData.language
+                onPicked: value => SettingsData.setLanguage(value)
             }
         }
 
-        SectionHeader {
-            text: Tr.tr("Shortcuts")
+        Group {
+            title: Tr.tr("Keyboards")
+
+            NoteText {
+                bad: true
+                text: root.board?.error ?? ""
+            }
+
+            Repeater {
+                model: root.board?.list ?? []
+
+                InfoRow {
+                    id: layout
+
+                    required property var modelData
+                    required property int index
+                    readonly property bool inUse: root.board.current === layout.index
+
+                    icon: "keyboard"
+                    label: layout.modelData.name
+                    subtext: layout.index === 0 ? Tr.tr("Used after sign-in") : layout.modelData.language
+                    value: layout.inUse ? Tr.tr("In use") : ""
+                    actions: [
+                        ...(layout.inUse ? [] : [{ text: Tr.tr("Use"), run: () => root.board.use(layout.index) }]),
+                        ...(layout.index > 0 ? [{ text: Tr.tr("Use first"), run: () => root.board.first(layout.index) }] : []),
+                        ...(root.board.list.length > 1 ? [{ text: Tr.tr("Remove"), run: () => root.board.remove(layout.index) }] : [])
+                    ]
+                }
+            }
+
+            PickRow {
+                visible: root.board !== null
+                page: root
+                enabled: !root.board?.full
+                icon: "add"
+                label: Tr.tr("Add a keyboard")
+                subtext: root.board?.full ? Tr.tr("Four is the most that can be used at the same time") : Tr.tr("Super + Space goes from one to the next")
+                choices: (root.board?.all ?? []).map(l => ({ text: l.name, value: l }))
+                onPicked: value => root.board.add(value.layout, value.variant)
+            }
+
+            RowButton {
+                icon: "keyboard_command_key"
+                text: Tr.tr("Keyboard shortcuts")
+                subtext: Tr.tr("See all of them and change them: Super + Shift + /")
+                trailingIcon: "open_in_new"
+                onClicked: SettingsKit.services?.shortcuts.show()
+            }
         }
 
-        RowButton {
-            first: true
-            last: true
-            icon: "keyboard_command_key"
-            text: Tr.tr("Keyboard shortcuts")
-            subtext: Tr.tr("See all of them and change them: Super + Shift + /")
-            trailingIcon: "open_in_new"
-            onClicked: SettingsKit.services?.shortcuts.show()
+        Group {
+            title: Tr.tr("Region")
+
+            PickRow {
+                visible: root.can
+                page: root
+                enabled: !root.making
+                icon: "public"
+                label: Tr.tr("Country or region")
+                subtext: Tr.tr("Paper size, measures, addresses and telephone numbers")
+                choices: root.lang?.countries ?? []
+                value: root.lang?.country ?? ""
+                fallbackText: root.lang?.countryName(root.lang.country) ?? ""
+                onPicked: value => root.lang.setCountry(value)
+            }
+
+            PickRow {
+                visible: root.can
+                page: root
+                enabled: !root.making
+                icon: "calendar_month"
+                label: Tr.tr("Regional format")
+                subtext: Tr.tr("Programs write dates, times and numbers this way")
+                choices: root.lang?.everyFormat ?? []
+                value: root.lang?.formats ?? ""
+                fallbackText: root.lang?.languageName(root.lang.formats) ?? ""
+                onPicked: value => root.lang.setFormats(value)
+            }
+
+            Repeater {
+                model: root.lang?.samples(root.openedAt) ?? []
+
+                InfoRow {
+                    required property var modelData
+
+                    label: modelData.text
+                    value: modelData.value
+                }
+            }
         }
 
-        // Weather
-        SectionHeader {
-            text: Tr.tr("Weather")
-        }
+        Group {
+            title: Tr.tr("On the desktop")
 
-        TextFieldRow {
-            first: true
-            last: true
-            label: Tr.tr("City")
-            subtext: Tr.tr("Empty: found by itself")
-            value: GlobalConfig.services.weatherLocation
-            onEditingFinished: value => GlobalConfig.services.weatherLocation = value.trim()
-        }
+            NavRow {
+                visible: SettingsKit.pageIndex("date-time") < 0
+                icon: "schedule"
+                text: Tr.tr("Date & time")
+                subtext: Tr.tr("Time zone, setting the clock, other places")
+                onClicked: root.nState.openSubPage(1)
+            }
 
-        // Units
-        SectionHeader {
-            text: Tr.tr("Units")
-        }
+            TextFieldRow {
+                label: Tr.tr("City for the weather")
+                subtext: Tr.tr("Empty: found by itself")
+                value: SettingsData.city
+                onEditingFinished: value => SettingsData.setCity(value)
+            }
 
-        SelectRow {
-            first: true
-            label: Tr.tr("Temperature")
-            subtext: Tr.tr("Units for weather temperatures")
-            menuItems: root.tempItems
-            active: root.tempItems.find(i => i.value === GlobalConfig.services.weatherUnits)
-            onSelected: item => GlobalConfig.services.weatherUnits = item.value
-        }
+            Repeater {
+                model: SettingsData.regionKeys
 
-        SelectRow {
-            label: Tr.tr("System temperatures")
-            subtext: Tr.tr("Units for CPU and GPU temperatures")
-            menuItems: root.tempItems
-            active: root.tempItems.find(i => i.value === GlobalConfig.services.sensorUnits)
-            onSelected: item => GlobalConfig.services.sensorUnits = item.value
-        }
+                ChoiceRow {
+                    id: unit
 
-        SelectRow {
-            last: true
-            label: Tr.tr("Data sizes")
-            subtext: Tr.tr("Units for data sizes and network speeds")
-            menuItems: root.dataItems
-            active: root.dataItems.find(i => i.value === GlobalConfig.services.dataUnits)
-            onSelected: item => GlobalConfig.services.dataUnits = item.value
-        }
+                    required property string modelData
+                    readonly property var entry: SettingsData.regionEntry(unit.modelData)
 
-        // Time & date
-        SectionHeader {
-            text: Tr.tr("Time & date")
-        }
-
-        NavRow {
-            first: true
-            icon: "schedule"
-            text: Tr.tr("Date & time")
-            subtext: Tr.tr("Time zone, setting the clock, other places")
-            onClicked: root.nState.openSubPage(1)
-        }
-
-        SelectRow {
-            last: true
-            label: Tr.tr("Clock format")
-            subtext: Tr.tr("How times are shown across the shell")
-            menuOnTop: true
-            menuItems: root.clockItems
-            active: root.clockItems.find(i => i.value === GlobalConfig.services.clockFormat)
-            onSelected: item => GlobalConfig.services.clockFormat = item.value
+                    menuOnTop: true
+                    label: unit.entry.title
+                    subtext: unit.entry.sub
+                    choices: unit.entry.choices
+                    value: unit.entry.value
+                    onPicked: value => SettingsData.setRegion(unit.modelData, value)
+                }
+            }
         }
     }
 }

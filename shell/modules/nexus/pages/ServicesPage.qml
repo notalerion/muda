@@ -45,12 +45,10 @@ PageBase {
         }
     ]
 
-    readonly property var charge: SettingsKit.services?.battery ?? null
 
     readonly property var displays: SettingsKit.services?.displays ?? null
 
     title: Tr.tr("Services")
-    Component.onCompleted: root.charge?.refresh()
 
     ColumnLayout {
         anchors.horizontalCenter: parent.horizontalCenter
@@ -73,64 +71,14 @@ PageBase {
             }
         }
 
-        // Battery
-        Variants {
-            id: limitVariants
-
-            model: root.charge?.choices ?? []
-
-            MenuItem {
-                required property int modelData
-
-                text: modelData === 100 ? Tr.tr("Off") : modelData === 0 ? Tr.tr("Limit chosen by the system") : `${modelData}%`
-            }
-        }
-
         NavRow {
             first: true
-            last: batteryHeader.visible || displaysHeader.visible
+            last: displaysHeader.visible
             icon: "settings_ethernet"
             text: Tr.tr("Services and open ports")
             subtext: Tr.tr("What runs on this computer, and who can reach it")
             trailingIcon: "open_in_new"
             onClicked: SettingsKit.services?.session?.execApp("services")
-        }
-
-        SectionHeader {
-            id: batteryHeader
-
-            visible: Boolean(root.charge?.hasBattery) && root.charge?.way !== ""
-            text: Tr.tr("Battery")
-        }
-
-        SelectRow {
-            first: true
-            last: !once.visible
-            visible: Boolean(root.charge?.available)
-            label: Tr.tr("Charge limit")
-            subtext: root.charge?.resting ? Tr.tr("Plugged in, not charging") : Tr.tr("A battery that is always plugged in lasts longer when it is not kept full")
-            menuItems: limitVariants.instances
-            active: limitVariants.instances.find(i => i.modelData === root.charge?.limit) ?? null
-            fallbackText: `${root.charge?.limit ?? 100}%`
-            onSelected: item => root.charge.setLimit(item.modelData)
-        }
-
-        ToggleRow {
-            id: once
-
-            last: true
-            visible: Boolean(root.charge?.once) || Boolean(root.charge?.limited && root.charge?.pluggedIn)
-            text: Tr.tr("Charge to 100% once")
-            subtext: Tr.tr("Back to the limit when it is full or unplugged")
-            checked: Boolean(root.charge?.once)
-            onToggled: checked ? root.charge.fullOnce() : root.charge.restore()
-        }
-
-        StyledText {
-            Layout.fillWidth: true
-            visible: Boolean(root.charge?.hasBattery) && root.charge?.way === "missing"
-            wrapMode: Text.Wrap
-            text: Tr.tr("This battery can stop charging at a limit, but no program here can set it. The package asusctl does it on ASUS laptops.")
         }
 
         // Displays
@@ -187,7 +135,6 @@ PageBase {
         }
 
         NavRow {
-            first: batteryHeader.visible && !displaysHeader.visible
             last: true
             icon: "home_work"
             text: Tr.tr("Known screens and places")

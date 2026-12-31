@@ -23,6 +23,9 @@ end() {
     [[ -d $t ]] || return 0
     left=$(git -C "$t" status --porcelain) || return 1
     [[ -z $left ]] || { echo "tree: $1 stays, uncommitted in it:"$'\n'"$left" >&2; return 1; }
+    # What .git/info/exclude names is somebody's own and git deletes it without a word; .gitignore only names what is made again
+    left=$(git -C "$t" ls-files --others --ignored --exclude-from="$main/.git/info/exclude" -- ':!build' ':!upstream') || return 1
+    [[ -z $left ]] || { echo "tree: $1 stays, notes outside git in it:"$'\n'"$left" >&2; return 1; }
     [[ $(git -C "$t" symbolic-ref -q --short HEAD) == "tree/$1" ]] || { echo "tree: $1 stays, a rebase is open in it" >&2; return 1; }
     left=$(git -C "$t" log --oneline "$branch..HEAD") || return 1
     [[ -z $left ]] || { echo "tree: $1 stays, not given to $branch:"$'\n'"$left" >&2; return 1; }

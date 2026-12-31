@@ -87,10 +87,6 @@ Singleton {
     property real panelLayerTransparency: root.dark ? 0.9 : 0.7
     property real contentTransparency: root.dark ? 0.87 : 0.5
 
-    function applyBackgroundTransparency(col) {
-        return ColorUtils.applyAlpha(col, 1 - root.backgroundTransparency);
-    }
-
     function applyContentTransparency(col) {
         return ColorUtils.applyAlpha(col, 1 - root.contentTransparency);
     }
@@ -211,10 +207,6 @@ Singleton {
         property color accentHover: ColorUtils.mix(root.accentColor, root.dark ? "#000000" : "#FFFFFF", 0.9) // WinUI: the accent at 90 % and 80 %
         property color accentActive: ColorUtils.mix(root.accentColor, root.dark ? "#000000" : "#FFFFFF", 0.8)
         property color accentText: root.dark ? Qt.lighter(root.accentColor, 1.3) : Qt.darker(root.accentColor, 1.3)
-        // Taskbar buttons: hover and open, pressed, outline
-        property color barButton: root.dark ? "#0FFFFFFF" : "#80FFFFFF"
-        property color barButtonActive: root.dark ? "#0AFFFFFF" : "#4DFFFFFF"
-        property color barButtonBorder: root.dark ? "#18FFFFFF" : "#0F000000"
         property color accentUnfocused: root.dark ? darkPalette.accentUnfocused : lightPalette.accentUnfocused
         property color accentFg: Tint.textOn(activeColors.accent)
         property color selection: ColorUtils.applyAlpha(root.accentColor, 0.35)
@@ -335,14 +327,6 @@ Singleton {
             }
         }
 
-        property Component longMovement: Component {
-            NumberAnimation {
-                duration: 1000
-                easing.type: Easing.BezierSpline
-                easing.bezierCurve: Looks.transition.easing.bezierCurve.easeIn
-            }
-        }
-
         property Component scroll: Component {
             NumberAnimation {
                 duration: 250
@@ -368,5 +352,14 @@ Singleton {
         if (identity?.overridden && identity.name)
             return String(identity.name);
         return ownName !== "" ? ownName : appId;
+    }
+
+    function titleOf(window: var): string {
+        const title = String(window?.title ?? "");
+        const appId = String(window?.appId ?? "");
+        const apps = root.services?.apps;
+        const formatted = apps && apps.identityRevision >= 0 && appId !== "" ? String(apps.formatTitle(appId, title) ?? "") : "";
+        const mapped = String(window?.displayName ?? "");
+        return formatted || (title.toLowerCase() !== appId.toLowerCase() && title) || mapped || title || appId || (root.services?.i18n?.tr("Window") ?? "");
     }
 }

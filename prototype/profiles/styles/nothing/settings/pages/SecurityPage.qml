@@ -20,6 +20,13 @@ Column {
 
     spacing: 18
 
+    function openVault(verb: string): void {
+        if (password.text === "")
+            return;
+        root.security.setVault(verb, password.text);
+        password.text = again.text = "";
+    }
+
     function tr(text: string): string {
         return root.kit ? root.kit.tr(text) : text;
     }
@@ -47,6 +54,7 @@ Column {
         bad: true
         title: root.tr("That did not work")
         sub: root.security?.error ?? ""
+        actions: root.services?.session?.needsRootCopy(sub) ? [{ text: root.tr("Set up"), run: () => root.services.session.rootCopy() }] : []
     }
     Line {
         kit: root.kit
@@ -325,13 +333,27 @@ Column {
             actions: [{ text: root.tr("Choose"), off: !root.security?.tools.mat2, run: () => root.security.pickClean() }]
         }
         Entry {
+            id: password
+
             kit: root.kit
             visible: Boolean(root.security?.tools.gocryptfs) && root.security.vault !== "open"
             secret: true
             title: root.security?.vault === "none" ? root.tr("New vault: a password for it") : root.tr("Open the vault")
+            onAccepted: root.security.vault === "none" ? again.input.forceActiveFocus() : root.openVault("open")
+        }
+        Entry {
+            id: again
+
+            kit: root.kit
+            visible: password.visible && root.security.vault === "none"
+            secret: true
+            wrong: text !== "" && text !== password.text
+            title: root.tr("Once more")
+            note: wrong ? root.tr("They are not the same") : ""
+            noteBad: true
             onAccepted: {
-                root.security.setVault(root.security.vault === "none" ? "create" : "open", text);
-                text = "";
+                if (text === password.text)
+                    root.openVault("create");
             }
         }
         Words {

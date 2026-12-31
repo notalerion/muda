@@ -319,8 +319,7 @@ create_bind(vars.kbMagnifyLess, function() tools.magnify(-1) end, repeating)
 create_bind(vars.kbMagnifyOff, function() tools.magnify(0) end)
 create_bind(
     vars.kbClipboardPasteLatest,
-    hl.dsp.exec_cmd('sleep 0.5s && ydotool type -d 1 "$(cliphist list | head -1 | cliphist decode)"'),
-    locked
+    hl.dsp.exec_cmd([[sleep 0.5s && printf %s "$(cliphist list | head -1 | cliphist decode)" | ydotool type -d 1 --file -]])
 )
 
 -- Shared input submap: suppresses local shortcuts while input is captured by a

@@ -16,7 +16,11 @@
 -- adapted from split-monitor-workspaces (https://github.com/zjeffer/split-monitor-workspaces),
 -- BSD-3-Clause; its notice: desktops.LICENSE.
 
-local json = require("utils.json")
+local json    = require("utils.json")
+local files   = require("utils.files")
+local windows = require("utils.windows")
+
+local usable, screens = windows.usable, windows.monitors
 
 local M     = {}
 local BLOCK = 10000
@@ -30,51 +34,27 @@ local busy   = false
 -- ── State: lives as long as this Hyprland, through reloads ────
 
 local function state_path()
-    if MUDA_DESKTOPS_STATE then return MUDA_DESKTOPS_STATE end
-    local dir, id = os.getenv("XDG_RUNTIME_DIR"), os.getenv("HYPRLAND_INSTANCE_SIGNATURE")
-    return dir and id and (dir .. "/hypr/" .. id .. "/muda-desktops.json") or nil
+    return MUDA_DESKTOPS_STATE or files.session("muda-desktops.json")
 end
 
 local saved
 local function save()
-    local path = state_path()
     state.way, state.block = way, BLOCK
-    local ok, text = pcall(json.encode, state)
-    if not path or not ok or text == saved then return end
-    local file = io.open(path .. ".tmp", "w")
-    if not file then return end
-    file:write(text)
-    file:close()
-    if os.rename(path .. ".tmp", path) then
+    local text = json.encode(state)
+    if text ~= saved and files.write(state_path(), state) then
         saved = text
         hl.dispatch(hl.dsp.event("muda-desktops"))
     end
 end
 
 local function load()
-    local file = state_path() and io.open(state_path(), "r")
-    if not file then return end
-    local ok, read = pcall(json.decode, file:read("a"))
-    file:close()
-    if not ok or type(read) ~= "table" then return end
+    local read = files.read(state_path())
     for key, default in pairs(state) do
         if type(read[key]) == type(default) then state[key] = read[key] end
     end
 end
 
 -- ── Screens and their blocks ──────────────────────────────────
-
-local function usable(mon)
-    return mon and mon.name and mon.name ~= "FALLBACK" and mon.enabled ~= false and not mon.is_mirror
-end
-
-local function screens()
-    local out = {}
-    for _, mon in ipairs(hl.get_monitors() or {}) do
-        if usable(mon) then out[#out + 1] = mon end
-    end
-    return out
-end
 
 --- The screen with the pointer: the keys act there
 local function here()
@@ -193,7 +173,7 @@ local function place(id, mon)
 end
 
 local function move_window(win, id, mon)
-    hl.dispatch(hl.dsp.window.move({ window = win, workspace = tostring(id), follow = false }))
+    windows.to_workspace(win, tostring(id), false)
     place(id, mon)
 end
 
@@ -427,7 +407,7 @@ function M.pin(address, program)
     end
     for _, each in ipairs(all) do
         -- Hyprland keeps only floating windows in sight
-        if on and not each.floating then hl.dispatch(hl.dsp.window.float({ action = "on", window = each })) end
+        if on and not each.floating then windows.float(each, true) end
         hl.dispatch(hl.dsp.window.pin({ action = on and "on" or "off", window = each }))
     end
     save()
@@ -462,12 +442,11 @@ local function rect_on(win, mon)
 end
 
 local function same(a, b)
-    return math.abs(a.x - b.x) <= 2 and math.abs(a.y - b.y) <= 2
-        and math.abs(a.w - b.w) <= 2 and math.abs(a.h - b.h) <= 2
+    return windows.near(a, b, 2)
 end
 
 local function free(win)
-    return win.floating and win.mapped ~= false and win.monitor and (tonumber(win.fullscreen) or 0) == 0
+    return win.floating and win.mapped ~= false and win.monitor and windows.fullscreen(win) == 0
         and not (win.workspace and win.workspace.special)
 end
 
@@ -514,8 +493,7 @@ local function stand(desktops_are_home)
         local kept, mon = state.places[address], win.monitor
         local back = { x = mon.x + kept.x, y = mon.y + kept.y, w = kept.w, h = kept.h }
         if mon.name == kept.home and displays.stands(win, back) then
-            hl.dispatch(hl.dsp.window.resize({ window = win, x = back.w, y = back.h, relative = false }))
-            hl.dispatch(hl.dsp.window.move({ window = win, x = back.x, y = back.y, relative = false }))
+            windows.put(win, back)
             state.places[address] = nil
         else
             kept.rest = rect_on(win, mon)
@@ -627,15 +605,7 @@ function M.start() quietly(settle) end
 
 --- What the user chose in Settings > Multitasking (shell/profiles/services/multitasking.qml)
 function M.read_options()
-    local base = os.getenv("XDG_STATE_HOME")
-    if not base or base == "" then base = (os.getenv("HOME") or "") .. "/.local/state" end
-    local file = io.open(base .. "/muda/multitasking.json", "r")
-    local chosen
-    if file then
-        local ok, read = pcall(json.decode, file:read("a"))
-        file:close()
-        chosen = ok and type(read) == "table" and read.desktops or nil
-    end
+    local chosen = files.read(files.lasting("multitasking.json")).desktops
     chosen = WAYS[chosen] and chosen or "separate"
     if chosen ~= way then
         if way == "shared" then -- each belongs to the screen where it is now
@@ -655,10 +625,10 @@ end
 function M.restore()
     for id, old in pairs(state.originals) do
         for _, win in ipairs(windows_of(id)) do
-            hl.dispatch(hl.dsp.window.move({ window = win, workspace = tostring(old), follow = false }))
+            windows.to_workspace(win, tostring(old), false)
         end
     end
-    if state_path() then os.remove(state_path()) end
+    os.remove(state_path())
 end
 
 load()
@@ -678,7 +648,7 @@ end)
 hl.on("config.reloaded", function() M.start() end)
 hl.on("window.open", function(win)
     if win and state.sticky[win.class] and not win.pinned then
-        if not win.floating then hl.dispatch(hl.dsp.window.float({ action = "on", window = win })) end
+        if not win.floating then windows.float(win, true) end
         hl.dispatch(hl.dsp.window.pin({ action = "on", window = win }))
     end
 end)

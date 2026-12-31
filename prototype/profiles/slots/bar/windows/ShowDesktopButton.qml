@@ -8,8 +8,9 @@ import "../menu.js" as Menu
 MouseArea {
     id: root
 
-    required property var services
-    property bool barAtBottom: true
+    required property var bar
+    readonly property var services: root.bar.services
+    readonly property bool barAtBottom: root.bar.barAtBottom
     property bool tip: false
 
     implicitWidth: 12

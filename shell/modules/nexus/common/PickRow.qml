@@ -26,12 +26,20 @@ PopupRow {
         return root.page.flickable.height - root.mapToItem(root.page.flickable, 0, 0).y - Tokens.padding.large - Tokens.padding.extraExtraLarge;
     }
 
+    property string subtext
+    readonly property var menuItems: root.choices
+    readonly property var active: root.choices.find(c => c.value === root.value) ?? null
+
     signal picked(value: var)
+    signal selected(item: var)
+
+    kitName: "SelectRow"
+    onSelected: item => root.picked(item.value)
 
     icon: "list"
     popup.icon: "unfold_more"
-    status: root.choices.find(c => c.value === root.value)?.text ?? root.fallbackText
-    opacity: root.enabled ? 1 : 0.5
+    status: [root.active?.text ?? root.fallbackText, root.subtext].filter(Boolean).join("  ·  ")
+    opacity: root.enabled || root.useKit ? 1 : 0.5
     keepPopupAsChild: {
         if (root.page.nState.animatingContainer || root.page.opacity < 1)
             return true;

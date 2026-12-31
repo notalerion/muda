@@ -15,6 +15,8 @@ use std::{
     io::Write,
     path::{Path, PathBuf},
     process::{Command, Stdio},
+    sync::atomic::{AtomicU32, Ordering},
+    time::Duration,
 };
 
 const AUR: &str = "https://aur.archlinux.org";
@@ -183,9 +185,36 @@ fn seen_before(base: &str) -> PathBuf {
     util::state().join("store/aur").join(base)
 }
 
+struct Workshop(PathBuf);
+
+impl Workshop {
+    fn new() -> Self {
+        static COUNT: AtomicU32 = AtomicU32::new(0);
+        Self(work().join(format!("{}.{}", std::process::id(), COUNT.fetch_add(1, Ordering::Relaxed))))
+    }
+}
+
+impl Drop for Workshop {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+pub fn clear_leftovers() {
+    for one in fs::read_dir(work()).into_iter().flatten().flatten() {
+        let name = one.file_name().to_string_lossy().into_owned();
+        let works = Path::new("/proc").join(name.split('.').next().unwrap_or("")).exists();
+        let old = one.metadata().and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|e| e > Duration::from_secs(24 * 60 * 60)));
+        if old && !works {
+            let _ = fs::remove_dir_all(one.path());
+        }
+    }
+}
+
 /// The files of a package as the AUR has them now, in a new folder.
-fn unpack(base: &str) -> Result<(PathBuf, Vec<Source>), Fault> {
-    let folder = work().join(base);
+fn unpack(base: &str) -> Result<(Workshop, Vec<Source>), Fault> {
+    let workshop = Workshop::new();
+    let folder = workshop.0.clone();
     let _ = fs::remove_dir_all(&folder);
     let wrong = |e: std::io::Error| Fault { word: "space".into(), detail: e.to_string() };
     fs::create_dir_all(folder.join("script")).map_err(wrong)?;
@@ -222,7 +251,7 @@ fn unpack(base: &str) -> Result<(PathBuf, Vec<Source>), Fault> {
     if files.first().is_none_or(|f| f.name != "PKGBUILD") {
         return fault("gone", base);
     }
-    Ok((folder, files))
+    Ok((workshop, files))
 }
 
 fn mark(all: &[(String, Vec<Source>)]) -> String {
@@ -251,7 +280,7 @@ pub fn script(cat: &Catalog, name: &str) -> Result<Value, Fault> {
     let plan = plan(cat, name)?;
     let (mut all, mut files, mut notes, mut first) = (Vec::new(), Vec::new(), Vec::new(), true);
     for base in bases(&plan) {
-        let (folder, found) = unpack(&base)?;
+        let (workshop, found) = unpack(&base)?;
         let old = seen_before(&base);
         first &= !old.is_dir();
         for f in &found {
@@ -263,7 +292,7 @@ pub fn script(cat: &Catalog, name: &str) -> Result<Value, Fault> {
                 continue;
             };
             notes.extend(unusual(text, f.name.ends_with(".install")));
-            let diff = if old.is_dir() { changes(&old.join(&f.name), &folder.join("script").join(&f.name)) } else { String::new() };
+            let diff = if old.is_dir() { changes(&old.join(&f.name), &workshop.0.join("script").join(&f.name)) } else { String::new() };
             let name = if base == name { f.name.clone() } else { format!("{base}/{}", f.name) };
             files.push(json!({"name": shown(&name), "text": shown(text), "diff": shown(&diff)}));
         }
@@ -382,10 +411,10 @@ pub fn install(cat: &Catalog, l: &Local, name: &str, seen: &str, hands: &mut dyn
     hands.phase("download");
     let plan = plan(cat, name)?;
     let mut all = Vec::new();
-    let mut folders = Vec::new();
+    let mut workshops = Vec::new();
     for base in bases(&plan) {
-        let (folder, files) = unpack(&base)?;
-        folders.push(folder);
+        let (workshop, files) = unpack(&base)?;
+        workshops.push(workshop);
         all.push((base, files));
     }
     if mark(&all) != seen {
@@ -394,7 +423,8 @@ pub fn install(cat: &Catalog, l: &Local, name: &str, seen: &str, hands: &mut dyn
     if !plan.needed.is_empty() {
         hands.root(&[&["needed".to_string()][..], &plan.needed].concat())?;
     }
-    for ((base, files), folder) in all.iter().zip(&folders) {
+    for ((base, files), workshop) in all.iter().zip(workshops) {
+        let folder = &workshop.0;
         let names: Vec<&str> = plan.built.iter().filter(|i| i.package_base == *base).map(|i| i.name.as_str()).collect();
         hands.phase("build");
         keys(files, folder);
@@ -420,7 +450,6 @@ pub fn install(cat: &Catalog, l: &Local, name: &str, seen: &str, hands: &mut dyn
         for f in files.iter().filter(|f| f.text.is_some()) {
             let _ = util::write(&old.join(&f.name), f.text.as_deref().unwrap_or("").as_bytes());
         }
-        let _ = fs::remove_dir_all(folder);
     }
     Ok(())
 }

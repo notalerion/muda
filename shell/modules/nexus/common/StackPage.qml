@@ -20,8 +20,8 @@ StackView {
         return failedPage;
     }
 
-    function openSubPage(idx: int, immediate: bool): void {
-        const page = idx < pageUrls.length ? pageUrls[idx] : pages[idx];
+    function openSubPage(idx: var, immediate: bool): void {
+        const page = typeof idx === "string" ? Qt.resolvedUrl(`../pages/${idx}`) : idx < pageUrls.length ? pageUrls[idx] : pages[idx];
         if (page) {
             // The first one has nothing to go back to, also when it is a sub-page elsewhere
             push(root.whole(page), idx === 0 ? {
@@ -125,7 +125,7 @@ StackView {
     }
 
     Connections {
-        function onSubPageOpened(idx: int): void {
+        function onSubPageOpened(idx: var): void {
             const keys = root.activeFocus;
             root.backs.push(keys ? root.Window.activeFocusItem : null);
             root.openSubPage(idx, false);

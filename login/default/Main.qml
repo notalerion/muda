@@ -149,6 +149,31 @@ Login {
         font.pixelSize: root.px(18)
     }
 
+    Image {
+        id: wall
+
+        anchors.fill: parent
+        visible: false
+        source: root.picture !== "" ? Qt.resolvedUrl(root.picture) : ""
+        sourceSize: Qt.size(root.width, root.height)
+        asynchronous: true
+        fillMode: Image.PreserveAspectCrop
+    }
+    MultiEffect {
+        anchors.fill: parent
+        visible: wall.status === Image.Ready
+        source: wall
+        autoPaddingEnabled: false
+        blurEnabled: true
+        blur: 1
+        blurMax: 64
+    }
+    Rectangle {
+        anchors.fill: parent
+        visible: wall.status === Image.Ready
+        color: Qt.alpha(root.color, 0.6)
+    }
+
     MouseArea {
         anchors.fill: parent
         onClicked: password.forceActiveFocus()

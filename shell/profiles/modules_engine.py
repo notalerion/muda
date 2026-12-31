@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Standalone module discovery, validation, lifecycle, and doctor engine (docs/MODULES.md).
+"""Modules: found, checked, put on and taken off. The contract is docs/MODULES.md.
 
-Used by both shell/profiles/ModuleManager.qml and `muda doctor` so they never disagree,
-and `muda doctor` runs without the shell.
+For ModuleManager.qml, Settings, bin/muda and `muda doctor`, which runs without the shell. Takes nothing from modules/:
+that folder may be another one, or missing.
 """
 
 from __future__ import annotations
@@ -13,7 +13,6 @@ import contextlib
 import fcntl
 import json
 import os
-import pathlib
 import re
 import shutil
 import signal
@@ -22,452 +21,322 @@ import sys
 import tempfile
 import threading
 import time
-from typing import Any
+from collections.abc import Callable, Iterator
+from pathlib import Path, PurePosixPath
+from typing import Any, NamedTuple
 
+Module = dict[str, Any]
+Record = dict[str, Any]
+State = dict[str, Any]
+Answer = dict[str, Any]
+
+FORMAT = 1
+STATE_PARTS = ("enabled", "disabled", "settings")
 NAME_RE = re.compile(r"^[a-zA-Z0-9_-]+$")
 SETTING_KEY_RE = re.compile(r"^[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)*$")
-KNOWN_MANIFEST_KEYS = {
-    "format",
-    "name",
-    "description",
-    "provides",
-    "needs",
-    "userFiles",
-    "settings",
-    "hooks",
-    "independent",
-}
-KNOWN_HOOK_KEYS = {"apply", "undo", "check"}
-KNOWN_SETTING_KEYS = {
-    "key",
-    "type",
-    "default",
-    "label",
-    "description",
-    "min",
-    "max",
-    "step",
-    "unit",
-    "choices",
-    "profileOverride",
-}
-ALLOWED_SETTING_TYPES = {"bool", "int", "real", "choice", "string"}
+MANIFEST_KEYS = {"format", "name", "description", "provides", "needs", "userFiles", "settings", "hooks", "independent"}
+HOOK_KEYS = {"apply", "undo", "check"}
+SETTING_KEYS = {"key", "type", "default", "label", "description", "min", "max", "step", "unit", "choices", "profileOverride"}
 
 
-def repo_root() -> pathlib.Path:
-    env_root = os.environ.get("MUDA_REPO_ROOT", "").strip()
-    if env_root:
-        return pathlib.Path(env_root)
-    return pathlib.Path(__file__).resolve().parent.parent.parent
+class Broken(ValueError):
+    """What is wrong with a manifest"""
 
 
-def shipped_modules_dir() -> pathlib.Path:
-    env = os.environ.get("MUDA_MODULES_ROOT", "").strip()
-    if env:
-        return pathlib.Path(env)
-    return repo_root() / "modules"
+class Refused(Exception):
+    """Why a change is not made; `more` goes into the answer"""
+
+    def __init__(self, error: str, **more: Any) -> None:
+        super().__init__(error)
+        self.more = more
 
 
-def user_config_dir() -> pathlib.Path:
-    user_dir = os.environ.get("MUDA_USER_DIR", "").strip()
-    if user_dir:
-        return pathlib.Path(user_dir)
-    xdg = os.environ.get("XDG_CONFIG_HOME", "").strip()
-    if xdg:
-        return pathlib.Path(xdg) / "muda"
-    return pathlib.Path.home() / ".config" / "muda"
+class Worn(NamedTuple):
+    profile: str = ""
+    mode: str = "dark"
+    tokens: dict[str, Any] | None = None
 
 
-def user_modules_dir() -> pathlib.Path:
+def folder_of(variable: str, usual: Callable[[], Path]) -> Path:
+    named = os.environ.get(variable, "").strip()
+    return Path(named) if named else usual()
+
+
+def repo_root() -> Path:
+    return folder_of("MUDA_REPO_ROOT", lambda: Path(__file__).resolve().parents[2])
+
+
+def shipped_modules_dir() -> Path:
+    return folder_of("MUDA_MODULES_ROOT", lambda: repo_root() / "modules")
+
+
+def plugins_dir() -> Path:
+    return folder_of("MUDA_PLUGINS_DIR", lambda: repo_root() / "build" / "plugins")
+
+
+def user_config_dir() -> Path:
+    return folder_of("MUDA_USER_DIR", lambda: folder_of("XDG_CONFIG_HOME", lambda: Path.home() / ".config") / "muda")
+
+
+def user_modules_dir() -> Path:
     return user_config_dir() / "modules"
 
 
-def state_dir() -> pathlib.Path:
-    env = os.environ.get("MUDA_STATE_DIR", "").strip()
-    if env:
-        return pathlib.Path(env)
-    xdg = os.environ.get("XDG_STATE_HOME", "").strip()
-    if xdg:
-        return pathlib.Path(xdg) / "muda"
-    return pathlib.Path.home() / ".local" / "state" / "muda"
+def state_dir() -> Path:
+    return folder_of("MUDA_STATE_DIR", lambda: folder_of("XDG_STATE_HOME", lambda: Path.home() / ".local" / "state") / "muda")
 
 
-def plugins_dir() -> pathlib.Path:
-    env = os.environ.get("MUDA_PLUGINS_DIR", "").strip()
-    if env:
-        return pathlib.Path(env)
-    return repo_root() / "build" / "plugins"
-
-
-def hook_timeout() -> float:
-    raw = os.environ.get("MUDA_MODULE_HOOK_TIMEOUT", "").strip()
-    if raw:
-        try:
-            v = float(raw)
-            if v > 0:
-                return v
-        except ValueError:
-            pass
-    return 10.0
-
-
-def state_file_path() -> pathlib.Path:
+def state_file_path() -> Path:
     return user_config_dir() / "modules.json"
 
 
-def atomic_write_text(path: pathlib.Path, content: str) -> None:
+def hook_timeout() -> float:
+    with contextlib.suppress(ValueError):
+        seconds = float(os.environ.get("MUDA_MODULE_HOOK_TIMEOUT", ""))
+        if seconds > 0:
+            return seconds
+    return 10.0
+
+
+def write_whole(path: Path, content: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=str(path.parent))
+    handle, fresh = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            fh.write(content)
-            fh.flush()
-            os.fsync(fh.fileno())
-        os.replace(tmp_name, path)
-    except Exception:
+        with os.fdopen(handle, "w", encoding="utf-8") as out:
+            out.write(content)
+            out.flush()
+            os.fsync(out.fileno())
+        os.replace(fresh, path)
+    except BaseException:
         with contextlib.suppress(OSError):
-            os.unlink(tmp_name)
+            os.unlink(fresh)
         raise
 
 
 @contextlib.contextmanager
-def engine_lock():
-    sdir = state_dir()
-    sdir.mkdir(parents=True, exist_ok=True)
-    lock_path = sdir / "modules.lock"
-    with open(lock_path, "a+", encoding="utf-8") as fh:
-        fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
-        try:
-            yield
-        finally:
-            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+def engine_lock() -> Iterator[None]:
+    folder = state_dir()
+    folder.mkdir(parents=True, exist_ok=True)
+    with open(folder / "modules.lock", "a", encoding="utf-8") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        yield
 
 
-def quarantine_state_file(path: pathlib.Path, reason: str) -> str:
-    """Move a damaged or unsupported-format modules.json aside so user data is never overwritten."""
-    stamp = time.strftime("%Y%m%d-%H%M%S")
-    candidate = path.with_name(f"{path.name}.damaged.{stamp}")
-    idx = 1
-    while candidate.exists():
-        candidate = path.with_name(f"{path.name}.damaged.{stamp}.{idx}")
-        idx += 1
-    os.replace(path, candidate)
-    msg = f"{reason}; moved original file aside to {candidate}"
-    print(f"[modules] WARNING: {msg}", file=sys.stderr)
-    return msg
+def dict_of(value: Any) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
 
 
-def load_state(quarantine: bool = False) -> tuple[dict[str, Any], list[str]]:
-    """Load modules.json. Point 4: never silently overwrite damaged or newer-format state."""
+def list_of(value: Any) -> list[Any]:
+    return value if isinstance(value, list) else []
+
+
+def is_whole(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def is_number(value: Any) -> bool:
+    return is_whole(value) or isinstance(value, float)
+
+
+def is_text(value: Any) -> bool:
+    return isinstance(value, str) and value.strip() != ""
+
+
+def state_from(raw: Any) -> State:
+    """The content of modules.json in our shape; one that is not ours to read is a ValueError"""
+    if not isinstance(raw, dict):
+        raise ValueError("modules.json root must be a JSON object")
+    if not is_whole(raw.get("format")):
+        raise ValueError("modules.json missing valid integer 'format'")
+    if raw["format"] != FORMAT:
+        raise ValueError(f"modules.json has unsupported format {raw['format']} (supported: {FORMAT})")
+    if not all(isinstance(raw.get(part, {}), dict) for part in STATE_PARTS):
+        raise ValueError("modules.json 'enabled', 'disabled', and 'settings' must be objects")
+    return {
+        "format": FORMAT,
+        "enabled": {
+            name: {**record, "source": str(record.get("source", "")), "consentedPaths": [p for p in list_of(record.get("consentedPaths")) if isinstance(p, str)]}
+            for name, record in raw.get("enabled", {}).items()
+            if isinstance(record, dict)
+        },
+        "disabled": raw.get("disabled", {}),
+        "settings": {
+            name: {
+                **stored,
+                "values": dict_of(stored.get("values")),
+                "profileOverrides": {p: v for p, v in dict_of(stored.get("profileOverrides")).items() if isinstance(v, dict)},
+            }
+            for name, stored in raw.get("settings", {}).items()
+            if isinstance(stored, dict)
+        },
+    }
+
+
+def move_aside(path: Path) -> Path:
+    stamp = f"{path.name}.damaged.{time.strftime('%Y%m%d-%H%M%S')}"
+    aside, count = path.with_name(stamp), 0
+    while aside.exists():
+        count += 1
+        aside = path.with_name(f"{stamp}.{count}")
+    os.replace(path, aside)
+    return aside
+
+
+def load_state(quarantine: bool = False) -> tuple[State, list[str]]:
+    """The state and its warnings. A damaged or newer file is never written over: `quarantine` moves it aside"""
     path = state_file_path()
-    default_state: dict[str, Any] = {"format": 1, "enabled": {}, "disabled": {}, "settings": {}}
-    warnings: list[str] = []
+    nothing_yet = state_from({"format": FORMAT})
     if not path.exists() and not path.is_symlink():
-        return default_state, warnings
-
-    problem = ""
-    raw: Any = None
+        return nothing_yet, []
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
-    except Exception as exc:
-        problem = f"modules.json is damaged ({exc})"
-
-    if not problem:
-        if not isinstance(raw, dict):
-            problem = "modules.json root must be a JSON object"
-        else:
-            fmt = raw.get("format")
-            if not isinstance(fmt, int) or isinstance(fmt, bool):
-                problem = "modules.json missing valid integer 'format'"
-            elif fmt != 1:
-                problem = f"modules.json has unsupported format {fmt} (supported: 1)"
-            elif (
-                not isinstance(raw.get("enabled", {}), dict)
-                or not isinstance(raw.get("disabled", {}), dict)
-                or not isinstance(raw.get("settings", {}), dict)
-            ):
-                problem = "modules.json 'enabled', 'disabled', and 'settings' must be objects"
-
-    if problem:
-        if quarantine:
-            warnings.append(quarantine_state_file(path, problem))
-        else:
-            warnings.append(f"{problem}; refusing to discard until moved aside")
-        return default_state, warnings
-
-    return {
-        "format": 1,
-        "enabled": raw.get("enabled", {}),
-        "disabled": raw.get("disabled", {}),
-        "settings": raw.get("settings", {}),
-    }, warnings
+    except (OSError, ValueError, RecursionError) as error:
+        problem = f"modules.json is damaged ({error})"
+    else:
+        try:
+            return state_from(raw), []
+        except ValueError as error:
+            problem = str(error)
+    if not quarantine:
+        return nothing_yet, [f"{problem}; refusing to discard until moved aside"]
+    warning = f"{problem}; moved original file aside to {move_aside(path)}"
+    print(f"[modules] WARNING: {warning}", file=sys.stderr)
+    return nothing_yet, [warning]
 
 
-def save_state(state: dict[str, Any]) -> None:
-    out = {
-        "format": 1,
-        "enabled": state.get("enabled", {}),
-        "disabled": state.get("disabled", {}),
-        "settings": state.get("settings", {}),
+def save_state(state: State) -> None:
+    write_whole(state_file_path(), json.dumps(state, indent=2, sort_keys=True) + "\n")
+
+
+def in_range(setting: dict[str, Any], value: float) -> bool:
+    lowest, highest = setting.get("min"), setting.get("max")
+    return (lowest is None or value >= lowest) and (highest is None or value <= highest)
+
+
+SETTING_TYPES: dict[str, Callable[[dict[str, Any], Any], bool]] = {
+    "bool": lambda setting, value: isinstance(value, bool),
+    "int": lambda setting, value: is_whole(value) and in_range(setting, value),
+    "real": lambda setting, value: is_number(value) and in_range(setting, value),
+    "choice": lambda setting, value: any(value == c["value"] and type(value) is type(c["value"]) for c in setting["choices"]),
+    "string": lambda setting, value: isinstance(value, str),
+}
+
+
+def fits(setting: dict[str, Any], value: Any) -> bool:
+    return SETTING_TYPES[setting["type"]](setting, value)
+
+
+def in_type(setting: dict[str, Any], value: Any) -> Any:
+    return float(value) if setting["type"] == "real" else value
+
+
+def must(holds: Any, otherwise: str) -> None:
+    if not holds:
+        raise Broken(otherwise)
+
+
+def hook_file(folder: Path, name: str, relative: Any) -> str:
+    must(is_text(relative), f"hooks.{name}: hook path must be a non-empty string")
+    must(not relative.startswith("/") and ".." not in PurePosixPath(relative).parts, f"hooks.{name}: unsafe hook path '{relative}'")
+    root = folder.resolve()
+    target = (root / relative).resolve()
+    must(target.is_relative_to(root), f"hooks.{name}: hook path '{relative}' escapes module folder")
+    must(target.is_file(), f"hooks.{name}: hook '{relative}' not found")
+    return str(target)
+
+
+def user_file_from(at: int, raw: Any) -> dict[str, str]:
+    must(isinstance(raw, dict) and is_text(raw.get("path")), f"userFiles[{at}] must have non-empty string 'path'")
+    must(isinstance(raw.get("reason", ""), str), f"userFiles[{at}].reason must be a string")
+    return {"path": raw["path"].strip(), "reason": raw.get("reason", "").strip()}
+
+
+def choice_from(where: str, raw: Any) -> dict[str, Any]:
+    must(isinstance(raw, dict) and "value" in raw and isinstance(raw.get("label"), str), f"{where} must have value and string label")
+    return {"value": raw["value"], "label": raw["label"]}
+
+
+def setting_from(at: int, raw: Any) -> dict[str, Any]:
+    where = f"settings[{at}]"
+    must(isinstance(raw, dict), f"{where} must be an object")
+    key, kind = raw.get("key"), raw.get("type")
+    must(isinstance(key, str) and SETTING_KEY_RE.match(key), f"{where}.key invalid")
+    must(isinstance(kind, str) and kind in SETTING_TYPES, f"{where}.type must be one of {sorted(SETTING_TYPES)}")
+    must(is_text(raw.get("label")), f"{where}.label required")
+    must("default" in raw, f"{where}.default required")
+    setting = {
+        "key": key,
+        "type": kind,
+        "default": raw["default"],
+        "label": raw["label"].strip(),
+        "description": str(raw.get("description") or ""),
+        "profileOverride": bool(raw.get("profileOverride", False)),
     }
-    atomic_write_text(state_file_path(), json.dumps(out, indent=2, sort_keys=True) + "\n")
+    for limit in ("min", "max", "step"):
+        if raw.get(limit) is not None:
+            must(is_number(raw[limit]), f"{where}.{limit} must be numeric")
+            setting[limit] = raw[limit]
+    if raw.get("unit") is not None:
+        must(isinstance(raw["unit"], str), f"{where}.unit must be a string")
+        setting["unit"] = raw["unit"]
+    if kind == "choice":
+        must(list_of(raw.get("choices")), f"{where}.choices required for choice type")
+        setting["choices"] = [choice_from(f"{where}.choices[{i}]", c) for i, c in enumerate(raw["choices"])]
+    must(fits(setting, raw["default"]), f"{where}.default does not match type/range/choices")
+    return setting
 
 
-def is_number(val: Any) -> bool:
-    return isinstance(val, (int, float)) and not isinstance(val, bool)
-
-
-def validate_setting_value(desc: dict[str, Any], value: Any) -> tuple[bool, Any]:
-    stype = desc["type"]
-    if stype == "bool":
-        if isinstance(value, bool):
-            return True, value
-        return False, desc["default"]
-    if stype == "int":
-        if isinstance(value, int) and not isinstance(value, bool):
-            lo = desc.get("min")
-            hi = desc.get("max")
-            if (lo is None or value >= lo) and (hi is None or value <= hi):
-                return True, value
-        return False, desc["default"]
-    if stype == "real":
-        if is_number(value):
-            fval = float(value)
-            lo = desc.get("min")
-            hi = desc.get("max")
-            if (lo is None or fval >= float(lo)) and (hi is None or fval <= float(hi)):
-                return True, fval
-        return False, desc["default"]
-    if stype == "choice":
-        allowed = [c["value"] for c in desc.get("choices", [])]
-        if any(value == a and type(value) is type(a) for a in allowed):
-            return True, value
-        return False, desc["default"]
-    if stype == "string":
-        if isinstance(value, str):
-            return True, value
-        return False, desc["default"]
-    return False, desc["default"]
-
-
-def resolve_safe_hook(mod_dir: pathlib.Path, rel: Any) -> tuple[pathlib.Path | None, str]:
-    if not isinstance(rel, str) or not rel.strip():
-        return None, "hook path must be a non-empty string"
-    if rel.startswith("/") or ".." in pathlib.PurePosixPath(rel).parts:
-        return None, f"unsafe hook path '{rel}'"
-    root_resolved = mod_dir.resolve()
-    target = (root_resolved / rel).resolve()
+def manifest_of(folder: Path) -> dict[str, Any]:
+    must(NAME_RE.match(folder.name), f"invalid folder name '{folder.name}'")
+    path = folder / "module.json"
+    must(path.is_file(), "missing module.json")
     try:
-        target.relative_to(root_resolved)
-    except ValueError:
-        return None, f"hook path '{rel}' escapes module folder"
-    if not target.is_file():
-        return None, f"hook '{rel}' not found"
-    return target, ""
+        manifest = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        raise Broken(f"invalid module.json: {error}") from None
+    must(isinstance(manifest, dict), "module.json root must be an object")
+    return manifest
 
 
-def _validate_manifest_inner(folder: pathlib.Path, source: str, base: dict[str, Any]) -> dict[str, Any]:
-    folder_name = folder.name
-    notices: list[str] = base["notices"]
+def fill_from_manifest(module: Module, folder: Path) -> None:
+    manifest = manifest_of(folder)
+    module["notices"] += [f"unknown manifest key: {key}" for key in sorted(manifest.keys() - MANIFEST_KEYS)]
+    must(is_whole(manifest.get("format")), "missing or invalid integer 'format'")
+    must(manifest["format"] == FORMAT, f"unsupported manifest format {manifest['format']} (supported: {FORMAT})")
+    must(manifest.get("name") == folder.name, f"manifest 'name' must match folder name '{folder.name}'")
+    must(is_text(manifest.get("description")), "missing or empty 'description'")
+    module["description"] = manifest["description"].strip()
+    provides = manifest.get("provides")
+    must(isinstance(provides, str) and NAME_RE.match(provides), "missing or invalid 'provides' role")
+    module["provides"] = provides
 
-    if not NAME_RE.match(folder_name):
-        base["broken"] = True
-        base["error"] = f"invalid folder name '{folder_name}'"
-        return base
+    hooks = manifest.get("hooks")
+    must(isinstance(hooks, dict), "missing or invalid 'hooks' object")
+    module["notices"] += [f"unknown hook key: {key}" for key in hooks if key not in HOOK_KEYS]
+    module["hooks"] = {name: hook_file(folder, name, path) for name, path in hooks.items() if name in HOOK_KEYS and path not in (None, "")}
+    module["independent"] = manifest.get("independent") is True
 
-    manifest_path = folder / "module.json"
-    if not manifest_path.is_file():
-        base["broken"] = True
-        base["error"] = "missing module.json"
-        return base
+    needs = manifest.get("needs", [])
+    must(isinstance(needs, list) and all(map(is_text, needs)), "'needs' must be a list of non-empty strings")
+    module["needs"] = [need.strip() for need in needs]
+    user_files = manifest.get("userFiles", [])
+    must(isinstance(user_files, list), "'userFiles' must be a list")
+    module["userFiles"] = [user_file_from(at, raw) for at, raw in enumerate(user_files)]
 
-    try:
-        data = json.loads(manifest_path.read_text(encoding="utf-8"))
-    except Exception as exc:
-        base["broken"] = True
-        base["error"] = f"invalid module.json: {exc}"
-        return base
-
-    if not isinstance(data, dict):
-        base["broken"] = True
-        base["error"] = "module.json root must be an object"
-        return base
-
-    # Point 1 (LTS): unknown keys are ignored with a notice, never broken.
-    for key in sorted(data.keys()):
-        if not isinstance(key, str) or key not in KNOWN_MANIFEST_KEYS:
-            notices.append(f"unknown manifest key: {key}")
-
-    fmt = data.get("format")
-    if not isinstance(fmt, int) or isinstance(fmt, bool):
-        base["broken"] = True
-        base["error"] = "missing or invalid integer 'format'"
-        return base
-    if fmt < 1 or fmt > 1:
-        base["broken"] = True
-        base["error"] = f"unsupported manifest format {fmt} (supported: 1)"
-        return base
-
-    name = data.get("name")
-    if not isinstance(name, str) or name != folder_name:
-        base["broken"] = True
-        base["error"] = f"manifest 'name' must match folder name '{folder_name}'"
-        return base
-
-    desc = data.get("description")
-    if not isinstance(desc, str) or not desc.strip():
-        base["broken"] = True
-        base["error"] = "missing or empty 'description'"
-        return base
-    base["description"] = desc.strip()
-
-    provides = data.get("provides")
-    if not isinstance(provides, str) or not NAME_RE.match(provides):
-        base["broken"] = True
-        base["error"] = "missing or invalid 'provides' role"
-        return base
-    base["provides"] = provides
-
-    hooks = data.get("hooks")
-    if not isinstance(hooks, dict):
-        base["broken"] = True
-        base["error"] = "missing or invalid 'hooks' object"
-        return base
-    clean_hooks: dict[str, str] = {}
-    for hk, hv in hooks.items():
-        if not isinstance(hk, str) or hk not in KNOWN_HOOK_KEYS:
-            notices.append(f"unknown hook key: {hk}")
-            continue
-        if hv is None or hv == "":
-            continue
-        resolved, err = resolve_safe_hook(folder, hv)
-        if err or resolved is None:
-            base["broken"] = True
-            base["error"] = f"hooks.{hk}: {err}"
-            return base
-        clean_hooks[hk] = str(resolved)
-    base["hooks"] = clean_hooks
-    base["independent"] = data.get("independent") is True
-
-    needs = data.get("needs", [])
-    if not isinstance(needs, list) or not all(isinstance(n, str) and n.strip() for n in needs):
-        base["broken"] = True
-        base["error"] = "'needs' must be a list of non-empty strings"
-        return base
-    base["needs"] = [n.strip() for n in needs]
-
-    user_files = data.get("userFiles", [])
-    if not isinstance(user_files, list):
-        base["broken"] = True
-        base["error"] = "'userFiles' must be a list"
-        return base
-    clean_ufiles: list[dict[str, str]] = []
-    for idx, uf in enumerate(user_files):
-        if not isinstance(uf, dict) or not isinstance(uf.get("path"), str) or not uf["path"].strip():
-            base["broken"] = True
-            base["error"] = f"userFiles[{idx}] must have non-empty string 'path'"
-            return base
-        reason = uf.get("reason", "")
-        if not isinstance(reason, str):
-            base["broken"] = True
-            base["error"] = f"userFiles[{idx}].reason must be a string"
-            return base
-        clean_ufiles.append({"path": uf["path"].strip(), "reason": reason.strip()})
-    base["userFiles"] = clean_ufiles
-
-    settings = data.get("settings", [])
-    if not isinstance(settings, list):
-        base["broken"] = True
-        base["error"] = "'settings' must be a list"
-        return base
-    clean_settings: list[dict[str, Any]] = []
-    seen_keys: set[str] = set()
-    for idx, item in enumerate(settings):
-        if not isinstance(item, dict):
-            base["broken"] = True
-            base["error"] = f"settings[{idx}] must be an object"
-            return base
-        skey = item.get("key")
-        stype = item.get("type")
-        slabel = item.get("label")
-        if not isinstance(skey, str) or not SETTING_KEY_RE.match(skey):
-            base["broken"] = True
-            base["error"] = f"settings[{idx}].key invalid"
-            return base
-        if skey in seen_keys:
-            base["broken"] = True
-            base["error"] = f"duplicate setting key '{skey}'"
-            return base
-        seen_keys.add(skey)
-        if not isinstance(stype, str) or stype not in ALLOWED_SETTING_TYPES:
-            base["broken"] = True
-            base["error"] = f"settings[{idx}].type must be one of {sorted(ALLOWED_SETTING_TYPES)}"
-            return base
-        if not isinstance(slabel, str) or not slabel.strip():
-            base["broken"] = True
-            base["error"] = f"settings[{idx}].label required"
-            return base
-        if "default" not in item:
-            base["broken"] = True
-            base["error"] = f"settings[{idx}].default required"
-            return base
-
-        for k in sorted(item.keys()):
-            if not isinstance(k, str) or k not in KNOWN_SETTING_KEYS:
-                notices.append(f"unknown setting key: {skey}.{k}")
-
-        desc_item: dict[str, Any] = {
-            "key": skey,
-            "type": stype,
-            "default": item["default"],
-            "label": slabel.strip(),
-            "description": str(item.get("description", "") or ""),
-            "profileOverride": bool(item.get("profileOverride", False)),
-        }
-        for num_field in ("min", "max", "step"):
-            if num_field in item and item[num_field] is not None:
-                if not is_number(item[num_field]):
-                    base["broken"] = True
-                    base["error"] = f"settings[{idx}].{num_field} must be numeric"
-                    return base
-                desc_item[num_field] = item[num_field]
-        if "unit" in item and item["unit"] is not None:
-            if not isinstance(item["unit"], str):
-                base["broken"] = True
-                base["error"] = f"settings[{idx}].unit must be a string"
-                return base
-            desc_item["unit"] = item["unit"]
-
-        if stype == "choice":
-            choices = item.get("choices")
-            if not isinstance(choices, list) or len(choices) == 0:
-                base["broken"] = True
-                base["error"] = f"settings[{idx}].choices required for choice type"
-                return base
-            clean_choices = []
-            for ci, c in enumerate(choices):
-                if not isinstance(c, dict) or "value" not in c or not isinstance(c.get("label"), str):
-                    base["broken"] = True
-                    base["error"] = f"settings[{idx}].choices[{ci}] must have value and string label"
-                    return base
-                clean_choices.append({"value": c["value"], "label": c["label"]})
-            desc_item["choices"] = clean_choices
-
-        ok_def, _ = validate_setting_value(desc_item, item["default"])
-        if not ok_def:
-            base["broken"] = True
-            base["error"] = f"settings[{idx}].default does not match type/range/choices"
-            return base
-
-        clean_settings.append(desc_item)
-
-    base["settings"] = clean_settings
-    return base
+    raw_settings = manifest.get("settings", [])
+    must(isinstance(raw_settings, list), "'settings' must be a list")
+    settings: dict[str, dict[str, Any]] = {}
+    for at, raw in enumerate(raw_settings):
+        setting = setting_from(at, raw)
+        must(setting["key"] not in settings, f"duplicate setting key '{setting['key']}'")
+        settings[setting["key"]] = setting
+        module["notices"] += [f"unknown setting key: {setting['key']}.{key}" for key in sorted(raw.keys() - SETTING_KEYS)]
+    module["settings"] = list(settings.values())
 
 
-def validate_manifest(folder: pathlib.Path, source: str) -> dict[str, Any]:
-    """Point 5: any error in one manifest marks ONLY that module broken, never crashes discovery."""
-    base: dict[str, Any] = {
+def validate_manifest(folder: Path, source: str) -> Module:
+    """Always gives a module; one with an error in its manifest is `broken` and disturbs no other"""
+    module: Module = {
         "name": folder.name,
         "source": source,
         "dir": str(folder),
@@ -483,216 +352,151 @@ def validate_manifest(folder: pathlib.Path, source: str) -> dict[str, Any]:
         "notices": [],
     }
     try:
-        return _validate_manifest_inner(folder, source, base)
-    except Exception as exc:
-        base["broken"] = True
-        base["error"] = f"manifest error: {exc}"
-        return base
+        fill_from_manifest(module, folder)
+    except Broken as error:
+        module |= {"broken": True, "error": str(error)}
+    except Exception as error:
+        module |= {"broken": True, "error": f"manifest error: {error}"}
+    return module
 
 
-def discover_all() -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, dict[str, Any]]]]:
-    """Returns (active_by_name, all_sources_by_name). User wins over shipped."""
-    by_source: dict[str, dict[str, dict[str, Any]]] = {}
-    for source, base_dir in (("shipped", shipped_modules_dir()), ("user", user_modules_dir())):
-        if not base_dir.is_dir():
-            continue
-        for entry in sorted(base_dir.iterdir(), key=lambda p: p.name):
-            if not entry.is_dir() or entry.name.startswith("."):
-                continue
-            if not (entry / "module.json").exists():
-                continue
-            parsed = validate_manifest(entry, source)
-            by_source.setdefault(entry.name, {})[source] = parsed
-
-    active: dict[str, dict[str, Any]] = {}
-    for name, sources in sorted(by_source.items()):
-        active[name] = sources["user"] if "user" in sources else sources["shipped"]
-    return active, by_source
+def discover_all() -> tuple[dict[str, Module], dict[str, dict[str, Module]]]:
+    """The modules by name, the user's before ours, and all of them by name and source"""
+    by_source: dict[str, dict[str, Module]] = {}
+    for source, folder in (("shipped", shipped_modules_dir()), ("user", user_modules_dir())):
+        for entry in sorted(folder.iterdir()) if folder.is_dir() else ():
+            if entry.is_dir() and not entry.name.startswith(".") and (entry / "module.json").exists():
+                by_source.setdefault(entry.name, {})[source] = validate_manifest(entry, source)
+    return {name: sources.get("user") or sources["shipped"] for name, sources in sorted(by_source.items())}, by_source
 
 
-def check_needs(mod: dict[str, Any]) -> list[str]:
-    missing: list[str] = []
-    mod_dir = pathlib.Path(mod["dir"])
-    pdir = plugins_dir()
-    for need in mod.get("needs", []):
-        if need.startswith("plugin:"):
-            so_name = need[len("plugin:") :].strip()
-            if not so_name or "/" in so_name or ".." in so_name:
-                missing.append(need)
-            elif not (pdir / so_name).is_file():
-                missing.append(need)
-        elif need.startswith("./"):
-            rel = need[2:]
-            target = (mod_dir / rel).resolve()
-            try:
-                target.relative_to(mod_dir.resolve())
-                if not target.exists():
-                    missing.append(need)
-            except ValueError:
-                missing.append(need)
-        else:
-            if shutil.which(need) is None:
-                missing.append(need)
-    return missing
+def is_there(module: Module, need: str) -> bool:
+    if need.startswith("plugin:"):
+        plugin = need.removeprefix("plugin:").strip()
+        return plugin != "" and "/" not in plugin and ".." not in plugin and (plugins_dir() / plugin).is_file()
+    if need.startswith("./"):
+        folder = Path(module["dir"]).resolve()
+        target = (folder / need).resolve()
+        return target.is_relative_to(folder) and target.exists()
+    return shutil.which(need) is not None
 
 
-def unconsented_user_files(mod: dict[str, Any], en_rec: dict[str, Any] | None) -> list[dict[str, str]]:
-    """Point 1: consent is bound to the exact userFiles paths previously agreed to for this source."""
-    ufiles = mod.get("userFiles", [])
-    if not ufiles:
-        return []
-    if not isinstance(en_rec, dict) or en_rec.get("source") != mod["source"]:
-        return list(ufiles)
-    raw_paths = en_rec.get("consentedPaths")
-    agreed = {p for p in raw_paths if isinstance(p, str)} if isinstance(raw_paths, list) else set()
-    return [uf for uf in ufiles if uf["path"] not in agreed]
+def check_needs(module: Module) -> list[str]:
+    return [need for need in module["needs"] if not is_there(module, need)]
 
 
-def resolve_settings(
-    mod: dict[str, Any],
-    state: dict[str, Any],
-    profile: str = "",
-) -> tuple[dict[str, Any], dict[str, dict[str, Any]], dict[str, Any]]:
-    """Returns (global_values, profile_overrides, effective_values_for_profile).
-    Stale/invalid stored values fall back to default silently.
-    """
-    stored_mod = state.get("settings", {}).get(mod["name"], {})
-    if not isinstance(stored_mod, dict):
-        stored_mod = {}
-    stored_vals = stored_mod.get("values", {})
-    if not isinstance(stored_vals, dict):
-        stored_vals = {}
-    stored_profs = stored_mod.get("profileOverrides", {})
-    if not isinstance(stored_profs, dict):
-        stored_profs = {}
-
-    global_vals: dict[str, Any] = {}
-    clean_profs: dict[str, dict[str, Any]] = {}
-    effective: dict[str, Any] = {}
-
-    for desc in mod.get("settings", []):
-        key = desc["key"]
-        if key in stored_vals:
-            _, val = validate_setting_value(desc, stored_vals[key])
-        else:
-            val = desc["default"]
-        global_vals[key] = val
-        effective[key] = val
-
-        if desc.get("profileOverride"):
-            for pname, pdict in stored_profs.items():
-                if not isinstance(pdict, dict) or key not in pdict:
-                    continue
-                ok, pval = validate_setting_value(desc, pdict[key])
-                if ok:
-                    clean_profs.setdefault(pname, {})[key] = pval
-                    if pname == profile:
-                        effective[key] = pval
-
-    return global_vals, clean_profs, effective
+def not_agreed(module: Module, record: Record | None) -> list[dict[str, str]]:
+    """Files of the user in the manifest that they have not agreed to, for this source"""
+    agreed = record["consentedPaths"] if record and record["source"] == module["source"] else []
+    return [each for each in module["userFiles"] if each["path"] not in agreed]
 
 
-def _kill_process_group(proc: subprocess.Popen[bytes]) -> None:
-    """Point 2: kill the hook's entire process group so no timed-out child keeps writing."""
-    pgid = proc.pid
-    with contextlib.suppress(ProcessLookupError, PermissionError, OSError):
-        os.killpg(pgid, signal.SIGTERM)
-    deadline = time.monotonic() + 0.25
-    while time.monotonic() < deadline:
-        proc.poll()
-        try:
-            os.killpg(pgid, 0)
-        except ProcessLookupError:
-            return
-        except PermissionError:
-            break
-        time.sleep(0.02)
-    with contextlib.suppress(ProcessLookupError, PermissionError, OSError):
-        os.killpg(pgid, signal.SIGKILL)
-    proc.poll()
+def resolve_settings(module: Module, state: State, profile: str = "") -> tuple[dict[str, Any], dict[str, dict[str, Any]], dict[str, Any]]:
+    """The values, those of each profile, and what holds in `profile`. A stored value that no longer fits is the default"""
+    stored = state["settings"].get(module["name"], {"values": {}, "profileOverrides": {}})
+    values = {
+        s["key"]: in_type(s, stored["values"][s["key"]]) if s["key"] in stored["values"] and fits(s, stored["values"][s["key"]]) else s["default"]
+        for s in module["settings"]
+    }
+    overrides = {
+        name: own
+        for name, theirs in stored["profileOverrides"].items()
+        if (own := {s["key"]: in_type(s, theirs[s["key"]]) for s in module["settings"] if s["profileOverride"] and s["key"] in theirs and fits(s, theirs[s["key"]])})
+    }
+    return values, overrides, values | overrides.get(profile, {})
 
 
-def run_hook(
-    mod: dict[str, Any],
-    hook_name: str,
-    effective_settings: dict[str, Any],
-    profile: str = "",
-    mode: str = "dark",
-    tokens: dict[str, Any] | None = None,
-    consented_paths: list[str] | None = None,
-) -> tuple[bool, str]:
-    hook_path = mod.get("hooks", {}).get(hook_name)
-    if not hook_path:
-        return True, ""
-    hp = pathlib.Path(hook_path)
-    if not hp.is_file():
-        return False, f"hook {hook_name} disappeared: {hook_path}"
+def end_group(process: subprocess.Popen[bytes]) -> None:
+    """The hook and all it started, so that nothing goes on writing after its time"""
+    with contextlib.suppress(OSError):
+        os.killpg(process.pid, signal.SIGTERM)
+        end = time.monotonic() + 0.25
+        while time.monotonic() < end:
+            process.poll()
+            os.killpg(process.pid, 0)
+            time.sleep(0.02)
+    with contextlib.suppress(OSError):
+        os.killpg(process.pid, signal.SIGKILL)
+    with contextlib.suppress(subprocess.TimeoutExpired):
+        process.wait(timeout=1.0)
 
-    paths_list = sorted({p for p in (consented_paths or []) if isinstance(p, str)})
-    payload = {
-        "module": mod["name"],
-        "provides": mod["provides"],
-        "profile": profile,
-        "mode": mode or "dark",
-        "tokens": tokens if isinstance(tokens, dict) else {},
-        "settings": effective_settings,
-        "moduleDir": mod["dir"],
+
+def hook_command(hook: Path) -> list[str]:
+    if os.access(hook, os.X_OK):
+        return [str(hook)]
+    return ["python3" if hook.suffix == ".py" else "bash", str(hook)]
+
+
+def run_hook(module: Module, name: str, state: State, worn: Worn, agreed: list[str]) -> str:
+    """Runs a hook of the module to its end and gives what went wrong, "" for nothing. It talks through files: a program it leaves running would hold a pipe open"""
+    if name not in module["hooks"]:
+        return ""
+    hook = Path(module["hooks"][name])
+    if not hook.is_file():
+        return f"hook {name} disappeared: {hook}"
+    asked = {
+        "module": module["name"],
+        "provides": module["provides"],
+        "profile": worn.profile,
+        "mode": worn.mode or "dark",
+        "tokens": dict_of(worn.tokens),
+        "settings": resolve_settings(module, state, worn.profile)[2],
+        "moduleDir": module["dir"],
         "stateDir": str(state_dir()),
         "configDir": str(user_config_dir()),
         "pluginsDir": str(plugins_dir()),
-        "consentGranted": len(paths_list) > 0,
-        "consentedPaths": paths_list,
+        "consentGranted": bool(agreed),
+        "consentedPaths": sorted(set(agreed)),
     }
-
-    cmd = [str(hp)] if os.access(hp, os.X_OK) else (["python3", str(hp)] if hp.suffix == ".py" else ["bash", str(hp)])
-    timeout = hook_timeout()
-
-    # Points 2 & 7: use file-backed stdin/stdout/stderr (not pipes) and start_new_session=True.
-    # - A hook that spawns a background program and exits 0 completes immediately (no pipe EOF hang).
-    # - A hook that exceeds timeout has its entire process group SIGTERM/SIGKILL'd before returning.
-    with (
-        tempfile.TemporaryFile(mode="w+b") as in_fh,
-        tempfile.TemporaryFile(mode="w+b") as out_fh,
-        tempfile.TemporaryFile(mode="w+b") as err_fh,
-    ):
-        in_fh.write(json.dumps(payload).encode("utf-8"))
-        in_fh.flush()
-        in_fh.seek(0)
-
+    with tempfile.TemporaryFile() as stdin, tempfile.TemporaryFile() as stdout, tempfile.TemporaryFile() as stderr:
+        stdin.write(json.dumps(asked).encode())
+        stdin.seek(0)
         try:
-            proc = subprocess.Popen(
-                cmd,
-                stdin=in_fh,
-                stdout=out_fh,
-                stderr=err_fh,
-                cwd=mod["dir"],
+            process = subprocess.Popen(
+                hook_command(hook),
+                stdin=stdin,
+                stdout=stdout,
+                stderr=stderr,
+                cwd=module["dir"],
+                env={**os.environ, "PYTHONPATH": str(shipped_modules_dir())},
                 start_new_session=True,
             )
-        except Exception as exc:
-            return False, f"{hook_name} hook failed to start: {exc}"
-
+        except OSError as error:
+            return f"{name} hook failed to start: {error}"
+        timeout = hook_timeout()
         try:
-            rc = proc.wait(timeout=timeout)
+            code = process.wait(timeout=timeout)
         except subprocess.TimeoutExpired:
-            _kill_process_group(proc)
-            with contextlib.suppress(Exception):
-                proc.wait(timeout=1.0)
-            return False, f"{hook_name} hook timed out after {timeout:g}s"
+            end_group(process)
+            return f"{name} hook timed out after {timeout:g}s"
+        if code == 0:
+            return ""
+        for said in (stderr, stdout):
+            said.seek(0)
+            if text := said.read(65536).decode("utf-8", errors="replace").strip():
+                return text.splitlines()[0].strip()
+        return f"{name} exited with code {code}"
 
-        if rc == 0:
-            return True, ""
 
-        err_fh.seek(0)
-        out_fh.seek(0)
-        err_text = err_fh.read(65536).decode("utf-8", errors="replace").strip()
-        out_text = out_fh.read(65536).decode("utf-8", errors="replace").strip()
-        lines = (err_text or out_text).splitlines()
-        reason = lines[0].strip() if lines else f"{hook_name} exited with code {rc}"
-        return False, reason
+def paths_of(user_files: list[dict[str, str]]) -> str:
+    return ", ".join(each["path"] for each in user_files)
+
+
+def standing(module: Module, record: Record | None, missing: list[str]) -> Answer:
+    """Whether a module can be on, and the first reason why not. The one rule for the list, the start and a change of style"""
+    if module["broken"]:
+        return {"state": "broken", "reason": module["error"]}
+    if record and record["source"] != module["source"]:
+        return {"sourceChanged": True, "reason": f"{module['source']} module shadows enabled {record['source']} module; enable explicitly"}
+    if record and (files := not_agreed(module, record)):
+        return {"needsConsent": True, "reason": f"consent required for userFiles: {paths_of(files)}"}
+    if missing:
+        return {"reason": f"missing: {', '.join(missing)}"}
+    return {"state": "on", "enabled": True} if record else {"reason": "disabled"}
 
 
 def build_module_list(
-    state: dict[str, Any],
+    state: State,
     state_warnings: list[str],
     profile: str = "",
     mode: str = "dark",
@@ -700,584 +504,274 @@ def build_module_list(
     run_checks: bool = False,
 ) -> tuple[list[dict[str, Any]], list[str]]:
     active, _ = discover_all()
-    enabled_map = state.get("enabled", {})
-    out: list[dict[str, Any]] = []
-    orphan_notices: list[str] = list(state_warnings)
+    worn = Worn(profile, mode, tokens)
 
-    for ename in sorted(enabled_map.keys()):
-        if ename not in active:
-            orphan_notices.append(f"enabled module '{ename}' folder was deleted (inactive)")
-
-    for name, mod in active.items():
-        en_rec = enabled_map.get(name) if isinstance(enabled_map.get(name), dict) else None
-        applied_source = str(en_rec.get("source", "")) if en_rec else ""
-        consented_paths = (
-            list(en_rec.get("consentedPaths", []))
-            if (en_rec and isinstance(en_rec.get("consentedPaths"), list))
-            else []
-        )
-        global_vals, prof_overrides, effective = resolve_settings(mod, state, profile)
-
-        entry: dict[str, Any] = {
+    def entry(name: str, module: Module) -> dict[str, Any]:
+        record = state["enabled"].get(name)
+        missing = [] if module["broken"] else check_needs(module)
+        values, overrides, _ = resolve_settings(module, state, profile)
+        stands = standing(module, record, missing)
+        if run_checks and stands.get("enabled") and (wrong := run_hook(module, "check", state, worn, record["consentedPaths"])):
+            stands |= {"state": "broken", "reason": wrong}
+        return {
             "name": name,
-            "description": mod["description"],
-            "provides": mod["provides"],
-            "source": mod["source"],
-            "appliedSource": applied_source,
+            "description": module["description"],
+            "provides": module["provides"],
+            "source": module["source"],
+            "appliedSource": record["source"] if record else "",
             "state": "off",
             "reason": "",
-            "notices": list(mod["notices"]),
+            "notices": module["notices"],
             "enabled": False,
             "sourceChanged": False,
             "needsConsent": False,
-            "missingNeeds": [],
-            "userFiles": mod["userFiles"],
-            "settings": mod["settings"],
-            "values": global_vals,
-            "profileOverrides": prof_overrides,
-        }
+            "missingNeeds": missing,
+            "userFiles": module["userFiles"],
+            "settings": module["settings"],
+            "values": values,
+            "profileOverrides": overrides,
+        } | stands
 
-        if mod["broken"]:
-            entry["state"] = "broken"
-            entry["reason"] = mod["error"]
-            out.append(entry)
-            continue
-
-        missing = check_needs(mod)
-        entry["missingNeeds"] = missing
-
-        # Source binding: if enabled under a different source, stay off until explicitly enabled.
-        if en_rec and applied_source and applied_source != mod["source"]:
-            entry["state"] = "off"
-            entry["enabled"] = False
-            entry["sourceChanged"] = True
-            entry["reason"] = (
-                f"{mod['source']} module shadows enabled {applied_source} module; enable explicitly"
-            )
-            out.append(entry)
-            continue
-
-        # Point 1: if an enabled module added new userFiles paths, stay off until consented.
-        if en_rec:
-            unconsented = unconsented_user_files(mod, en_rec)
-            if unconsented:
-                entry["state"] = "off"
-                entry["enabled"] = False
-                entry["needsConsent"] = True
-                entry["reason"] = "consent required for userFiles: " + ", ".join(u["path"] for u in unconsented)
-                out.append(entry)
-                continue
-
-        if missing:
-            entry["state"] = "off"
-            entry["enabled"] = False
-            entry["reason"] = "missing: " + ", ".join(missing)
-            out.append(entry)
-            continue
-
-        if en_rec:
-            if run_checks and "check" in mod["hooks"]:
-                ok, reason = run_hook(mod, "check", effective, profile, mode, tokens, consented_paths)
-                if not ok:
-                    entry["state"] = "broken"
-                    entry["enabled"] = True
-                    entry["reason"] = reason
-                    out.append(entry)
-                    continue
-            entry["state"] = "on"
-            entry["enabled"] = True
-            entry["reason"] = ""
-        else:
-            entry["state"] = "off"
-            entry["enabled"] = False
-            entry["reason"] = "disabled"
-
-        out.append(entry)
-
-    return out, orphan_notices
+    gone = [f"enabled module '{name}' folder was deleted (inactive)" for name in sorted(state["enabled"].keys() - active.keys())]
+    return [entry(name, module) for name, module in active.items()], state_warnings + gone
 
 
-def cmd_enable(
-    name: str,
-    consent: bool,
-    profile: str,
-    mode: str,
-    tokens: dict[str, Any],
-) -> dict[str, Any]:
+def change(make: Callable[[State], Answer]) -> Answer:
+    """One change at a time, on the state as it is now"""
     with engine_lock():
-        state, state_warnings = load_state(quarantine=True)
+        state, warnings = load_state(quarantine=True)
+        try:
+            answer = {"ok": True} | make(state)
+        except Refused as refusal:
+            answer = {"ok": False, "error": str(refusal)} | refusal.more
+        return answer | {"warnings": warnings}
+
+
+def whole_module(active: dict[str, Module], name: str) -> Module:
+    if name not in active:
+        raise Refused(f"module '{name}' not found")
+    if active[name]["broken"]:
+        raise Refused(f"module '{name}' is broken: {active[name]['error']}")
+    return active[name]
+
+
+def in_the_way(module: Module, state: State, by_source: dict[str, dict[str, Module]]) -> tuple[str, Module | None]:
+    """Who has the role now, "" for nobody: the same module from the other source, or another one. Its folder may be gone"""
+    enabled = state["enabled"]
+
+    def applied(name: str) -> Module | None:
+        return by_source.get(name, {}).get(enabled[name]["source"])
+
+    name = module["name"]
+    if name in enabled and enabled[name]["source"] != module["source"]:
+        return name, applied(name)
+    for other in enabled:
+        there = applied(other)
+        if other != name and (there or enabled[other]).get("provides") == module["provides"]:
+            return other, there
+    return "", None
+
+
+def cmd_enable(name: str, consent: bool, profile: str, mode: str, tokens: dict[str, Any]) -> Answer:
+    worn = Worn(profile, mode, tokens)
+
+    def make(state: State) -> Answer:
         active, by_source = discover_all()
-        if name not in active:
-            return {"ok": False, "error": f"module '{name}' not found", "warnings": state_warnings}
+        module = whole_module(active, name)
+        if missing := check_needs(module):
+            raise Refused(f"missing: {', '.join(missing)}", missingNeeds=missing)
+        asked = not_agreed(module, state["enabled"].get(name))
+        if asked and not consent:
+            raise Refused("explicit consent required before modifying external user files", needsConsent=True, module=name, userFiles=asked)
 
-        mod = active[name]
-        if mod["broken"]:
-            return {"ok": False, "error": f"module '{name}' is broken: {mod['error']}", "warnings": state_warnings}
+        displaced, before = in_the_way(module, state, by_source)
+        if before and before["broken"]:
+            raise Refused(f"failed to undo '{displaced}': manifest is broken ({before['error']})")
+        before_agreed = state["enabled"][displaced]["consentedPaths"] if displaced else []
+        if before and (wrong := run_hook(before, "undo", state, worn, before_agreed)):
+            raise Refused(f"failed to undo '{displaced}': {wrong}")
 
-        missing = check_needs(mod)
-        if missing:
-            return {
-                "ok": False,
-                "error": "missing: " + ", ".join(missing),
-                "missingNeeds": missing,
-                "warnings": state_warnings,
-            }
+        agreed = sorted({each["path"] for each in module["userFiles"]})
+        if wrong := run_hook(module, "apply", state, worn, agreed):
+            run_hook(module, "undo", state, worn, agreed)
+            if before:
+                run_hook(before, "apply", state, worn, before_agreed)
+            raise Refused(wrong)
 
-        en_map = state["enabled"]
-        existing_self = en_map.get(name) if isinstance(en_map.get(name), dict) else None
-        unconsented = unconsented_user_files(mod, existing_self)
-        if unconsented and not consent:
-            return {
-                "ok": False,
-                "needsConsent": True,
-                "module": name,
-                "userFiles": unconsented,
-                "error": "explicit consent required before modifying external user files",
-                "warnings": state_warnings,
-            }
-
-        # Find any active peer providing the same role (or previous source of self if source changed).
-        role = mod["provides"]
-        displaced_name = ""
-        displaced_rec: dict[str, Any] | None = None
-        displaced_mod: dict[str, Any] | None = None
-
-        if existing_self and existing_self.get("source") != mod["source"]:
-            displaced_name = name
-            displaced_rec = existing_self
-            displaced_mod = by_source.get(name, {}).get(str(existing_self.get("source", "")))
-        else:
-            for other_name, rec in list(en_map.items()):
-                if other_name == name or not isinstance(rec, dict):
-                    continue
-                other_src = str(rec.get("source", ""))
-                other_mod = by_source.get(other_name, {}).get(other_src)
-                other_role = other_mod["provides"] if other_mod else str(rec.get("provides", ""))
-                if other_role == role:
-                    displaced_name = other_name
-                    displaced_rec = rec
-                    displaced_mod = other_mod
-                    break
-
-        displaced_eff: dict[str, Any] = {}
-        displaced_paths = (
-            list(displaced_rec.get("consentedPaths", []))
-            if (displaced_rec and isinstance(displaced_rec.get("consentedPaths"), list))
-            else []
-        )
-        if displaced_name:
-            if displaced_mod and displaced_mod["broken"]:
-                return {
-                    "ok": False,
-                    "error": f"failed to undo '{displaced_name}': manifest is broken ({displaced_mod['error']})",
-                    "warnings": state_warnings,
-                }
-            if displaced_mod:
-                _, _, displaced_eff = resolve_settings(displaced_mod, state, profile)
-                ok_undo, undo_err = run_hook(
-                    displaced_mod,
-                    "undo",
-                    displaced_eff,
-                    profile,
-                    mode,
-                    tokens,
-                    displaced_paths,
-                )
-                if not ok_undo:
-                    return {
-                        "ok": False,
-                        "error": f"failed to undo '{displaced_name}': {undo_err}",
-                        "warnings": state_warnings,
-                    }
-
-        _, _, mod_eff = resolve_settings(mod, state, profile)
-        agreed_paths = sorted({uf["path"] for uf in mod["userFiles"]})
-        ok_apply, apply_err = run_hook(mod, "apply", mod_eff, profile, mode, tokens, agreed_paths)
-        if not ok_apply:
-            run_hook(mod, "undo", mod_eff, profile, mode, tokens, agreed_paths)
-            if displaced_name and displaced_mod and not displaced_mod["broken"]:
-                run_hook(
-                    displaced_mod,
-                    "apply",
-                    displaced_eff,
-                    profile,
-                    mode,
-                    tokens,
-                    displaced_paths,
-                )
-            return {"ok": False, "error": apply_err, "warnings": state_warnings}
-
-        if displaced_name and displaced_name != name:
-            en_map.pop(displaced_name, None)
-            state["disabled"][displaced_name] = True
-
+        if displaced and displaced != name:
+            del state["enabled"][displaced]
+            state["disabled"][displaced] = True
         state["disabled"].pop(name, None)
-        en_map[name] = {
-            "source": mod["source"],
-            "provides": role,
-            "consentGranted": len(agreed_paths) > 0,
-            "consentedPaths": agreed_paths,
+        state["enabled"][name] = {
+            "source": module["source"],
+            "provides": module["provides"],
+            "consentGranted": bool(agreed),
+            "consentedPaths": agreed,
         }
         save_state(state)
-        return {
-            "ok": True,
-            "module": name,
-            "source": mod["source"],
-            "displaced": displaced_name,
-            "warnings": state_warnings,
-        }
+        return {"module": name, "source": module["source"], "displaced": displaced}
+
+    return change(make)
 
 
-def cmd_disable(name: str, profile: str, mode: str, tokens: dict[str, Any]) -> dict[str, Any]:
-    with engine_lock():
-        state, state_warnings = load_state(quarantine=True)
-        _, by_source = discover_all()
-        en_map = state["enabled"]
-        rec = en_map.get(name) if isinstance(en_map.get(name), dict) else None
-        if not rec:
-            return {"ok": True, "module": name, "wasEnabled": False, "warnings": state_warnings}
-
-        applied_source = str(rec.get("source", ""))
-        applied_mod = by_source.get(name, {}).get(applied_source)
-
-        # Point 3: if the applied module's manifest is broken, keep the record and return the error.
-        if applied_mod and applied_mod["broken"]:
-            return {
-                "ok": False,
-                "error": f"cannot disable '{name}': manifest is broken ({applied_mod['error']})",
-                "warnings": state_warnings,
-            }
-
-        if applied_mod:
-            _, _, eff = resolve_settings(applied_mod, state, profile)
-            consented_paths = (
-                list(rec.get("consentedPaths", [])) if isinstance(rec.get("consentedPaths"), list) else []
-            )
-            ok_undo, undo_err = run_hook(
-                applied_mod,
-                "undo",
-                eff,
-                profile,
-                mode,
-                tokens,
-                consented_paths,
-            )
-            if not ok_undo:
-                return {
-                    "ok": False,
-                    "error": f"failed to undo '{name}': {undo_err}",
-                    "warnings": state_warnings,
-                }
-
-        en_map.pop(name, None)
+def cmd_disable(name: str, profile: str, mode: str, tokens: dict[str, Any]) -> Answer:
+    def make(state: State) -> Answer:
+        record = state["enabled"].get(name)
+        if not record:
+            return {"module": name, "wasEnabled": False}
+        applied = discover_all()[1].get(name, {}).get(record["source"])
+        if applied and applied["broken"]:
+            raise Refused(f"cannot disable '{name}': manifest is broken ({applied['error']})")
+        if applied and (wrong := run_hook(applied, "undo", state, Worn(profile, mode, tokens), record["consentedPaths"])):
+            raise Refused(f"failed to undo '{name}': {wrong}")
+        del state["enabled"][name]
         state["disabled"][name] = True
         save_state(state)
-        return {"ok": True, "module": name, "wasEnabled": True, "warnings": state_warnings}
+        return {"module": name, "wasEnabled": True}
+
+    return change(make)
 
 
-def cmd_set_setting(
-    name: str,
-    key: str,
-    value: Any,
-    profile: str,
-    mode: str,
-    tokens: dict[str, Any],
-    profile_override: str,
-) -> dict[str, Any]:
-    with engine_lock():
-        state, state_warnings = load_state(quarantine=True)
-        active, _ = discover_all()
-        if name not in active:
-            return {"ok": False, "error": f"module '{name}' not found", "warnings": state_warnings}
-        mod = active[name]
-        if mod["broken"]:
-            return {"ok": False, "error": f"module '{name}' is broken: {mod['error']}", "warnings": state_warnings}
-
-        desc = next((s for s in mod["settings"] if s["key"] == key), None)
-        if not desc:
-            return {"ok": False, "error": f"unknown setting '{key}' on module '{name}'", "warnings": state_warnings}
-
-        ok_val, clean_val = validate_setting_value(desc, value)
-        if not ok_val:
-            return {"ok": False, "error": f"invalid value for setting '{key}'", "warnings": state_warnings}
-
-        smod = state["settings"].setdefault(name, {"values": {}, "profileOverrides": {}})
-        if not isinstance(smod.get("values"), dict):
-            smod["values"] = {}
-        if not isinstance(smod.get("profileOverrides"), dict):
-            smod["profileOverrides"] = {}
-
-        if profile_override:
-            if not desc.get("profileOverride"):
-                return {
-                    "ok": False,
-                    "error": f"setting '{key}' does not allow profile overrides",
-                    "warnings": state_warnings,
-                }
-            smod["profileOverrides"].setdefault(profile_override, {})[key] = clean_val
-        else:
-            smod["values"][key] = clean_val
-
+def cmd_set_setting(name: str, key: str, value: Any, profile: str, mode: str, tokens: dict[str, Any], profile_override: str) -> Answer:
+    def make(state: State) -> Answer:
+        module = whole_module(discover_all()[0], name)
+        setting = next((s for s in module["settings"] if s["key"] == key), None)
+        if not setting:
+            raise Refused(f"unknown setting '{key}' on module '{name}'")
+        if not fits(setting, value):
+            raise Refused(f"invalid value for setting '{key}'")
+        if profile_override and not setting["profileOverride"]:
+            raise Refused(f"setting '{key}' does not allow profile overrides")
+        clean = in_type(setting, value)
+        stored = state["settings"].setdefault(name, {"values": {}, "profileOverrides": {}})
+        (stored["profileOverrides"].setdefault(profile_override, {}) if profile_override else stored["values"])[key] = clean
         save_state(state)
 
-        rec = state["enabled"].get(name) if isinstance(state["enabled"].get(name), dict) else None
-        if rec and rec.get("source") == mod["source"] and not check_needs(mod):
-            unconsented = unconsented_user_files(mod, rec)
-            if unconsented:
-                return {
-                    "ok": False,
-                    "needsConsent": True,
-                    "module": name,
-                    "userFiles": unconsented,
-                    "error": "consent required for new userFiles before applying setting",
-                    "warnings": state_warnings,
-                }
-            _, _, eff = resolve_settings(mod, state, profile)
-            consented_paths = (
-                list(rec.get("consentedPaths", [])) if isinstance(rec.get("consentedPaths"), list) else []
-            )
-            ok_apply, apply_err = run_hook(mod, "apply", eff, profile, mode, tokens, consented_paths)
-            if not ok_apply:
-                return {"ok": False, "error": apply_err, "warnings": state_warnings}
+        record = state["enabled"].get(name)
+        if record and record["source"] == module["source"] and not check_needs(module):
+            if files := not_agreed(module, record):
+                raise Refused("consent required for new userFiles before applying setting", needsConsent=True, module=name, userFiles=files)
+            if wrong := run_hook(module, "apply", state, Worn(profile, mode, tokens), record["consentedPaths"]):
+                raise Refused(wrong)
+        return {"module": name, "key": key, "value": clean}
 
-        return {"ok": True, "module": name, "key": key, "value": clean_val, "warnings": state_warnings}
+    return change(make)
 
 
-def cmd_reapply(
-    profile: str,
-    mode: str,
-    tokens: dict[str, Any],
-    is_startup: bool = False,
-) -> dict[str, Any]:
-    with engine_lock():
-        state, state_warnings = load_state(quarantine=True)
+def waits_in_safe_mode(module: Module) -> bool:
+    """bin/muda starts first without the user's own modules, then without any"""
+    safe = os.environ.get("MUDA_SAFE", "")
+    return safe in ("2", "3") or (safe == "1" and module["source"] == "user")
+
+
+def held_back(module: Module | None, record: Record) -> Answer | None:
+    """What is told about an enabled module that is not put on now, None for one that is"""
+    if not module:
+        return {"ok": True, "skipped": "folder deleted"}
+    stands = standing(module, record, check_needs(module))
+    if module["broken"]:
+        return {"ok": False, "error": stands["reason"]}
+    if "sourceChanged" in stands:
+        return {"ok": True, "skipped": "source changed"}
+    if waits_in_safe_mode(module):
+        return {"ok": True, "skipped": "safe mode"}
+    if "needsConsent" in stands:
+        return {"ok": False, "needsConsent": True, "userFiles": not_agreed(module, record), "error": stands["reason"]}
+    return None if "enabled" in stands else {"ok": True, "skipped": stands["reason"]}
+
+
+def cmd_reapply(profile: str, mode: str, tokens: dict[str, Any], is_startup: bool = False) -> Answer:
+    worn = Worn(profile, mode, tokens)
+
+    def make(state: State) -> Answer:
         active, _ = discover_all()
-        en_map = state["enabled"]
-        results: list[dict[str, Any]] = []
-        pruned: list[str] = []
-        beside: list[tuple[dict[str, Any], tuple[Any, ...]]] = []
-        in_turn: list[tuple[dict[str, Any], tuple[Any, ...]]] = []
-
+        enabled = state["enabled"]
         if profile:
-            atomic_write_text(user_config_dir() / "active-profile", f"{profile}\n")
+            write_whole(user_config_dir() / "active-profile", f"{profile}\n")
 
-        for name in sorted(list(en_map.keys())):
-            rec = en_map.get(name)
-            if not isinstance(rec, dict):
-                en_map.pop(name, None)
-                continue
-            mod = active.get(name)
-            if not mod:
-                if is_startup:
-                    en_map.pop(name, None)
-                    pruned.append(name)
-                results.append({"module": name, "ok": True, "skipped": "folder deleted"})
-                continue
-            if mod["broken"]:
-                results.append({"module": name, "ok": False, "error": mod["error"]})
-                continue
-            if rec.get("source") != mod["source"]:
-                results.append({"module": name, "ok": True, "skipped": "source changed"})
-                continue
-            # Safe loading (bin/muda): first without the user's own modules, then without any
-            safe = os.environ.get("MUDA_SAFE", "")
-            if safe in ("2", "3") or (safe == "1" and mod["source"] == "user"):
-                results.append({"module": name, "ok": True, "skipped": "safe mode"})
-                continue
-            # Point 1: never auto-run apply if manifest added new unconsented userFiles.
-            unconsented = unconsented_user_files(mod, rec)
-            if unconsented:
-                results.append({
-                    "module": name,
-                    "ok": False,
-                    "needsConsent": True,
-                    "userFiles": unconsented,
-                    "error": "consent required for new userFiles: " + ", ".join(u["path"] for u in unconsented),
-                })
-                continue
-            missing = check_needs(mod)
-            if missing:
-                results.append({"module": name, "ok": True, "skipped": "missing: " + ", ".join(missing)})
-                continue
-            _, _, eff = resolve_settings(mod, state, profile)
-            consented_paths = (
-                list(rec.get("consentedPaths", [])) if isinstance(rec.get("consentedPaths"), list) else []
-            )
-            # `independent` hooks run beside the others, which wait for each other as always
-            result = {"module": name}
-            results.append(result)
-            (beside if mod["independent"] else in_turn).append((result, (mod, "apply", eff, profile, mode, tokens, consented_paths)))
+        results = {name: {"module": name} | (held_back(active.get(name), enabled[name]) or {}) for name in sorted(enabled)}
 
-        def work(jobs: list[tuple[dict[str, Any], tuple[Any, ...]]]) -> None:
-            for result, job in jobs:
+        def put_on(names: list[str]) -> None:
+            for name in names:
                 try:
-                    ok, err = run_hook(*job)
-                except Exception as exc:
-                    ok, err = False, f"apply hook failed: {exc}"
-                result |= {"ok": ok, "error": err}
+                    wrong = run_hook(active[name], "apply", state, worn, enabled[name]["consentedPaths"])
+                except Exception as error:
+                    wrong = f"apply hook failed: {error}"
+                results[name] |= {"ok": wrong == "", "error": wrong}
 
-        threads = [threading.Thread(target=work, args=([job],)) for job in beside]
-        for thread in threads:
+        going = [name for name, result in results.items() if "ok" not in result]
+        beside = [threading.Thread(target=put_on, args=([name],)) for name in going if active[name]["independent"]]
+        for thread in beside:
             thread.start()
-        work(in_turn)
-        for thread in threads:
+        put_on([name for name in going if not active[name]["independent"]])
+        for thread in beside:
             thread.join()
 
+        pruned = sorted(enabled.keys() - active.keys()) if is_startup else []
+        for name in pruned:
+            del enabled[name]
         if pruned:
             save_state(state)
+        return {"ok": all(result["ok"] for result in results.values()), "results": list(results.values()), "pruned": pruned}
 
-        return {
-            "ok": all(r["ok"] for r in results),
-            "results": results,
-            "pruned": pruned,
-            "warnings": state_warnings,
-        }
+    return change(make)
 
 
-def parse_tokens(raw: str) -> dict[str, Any]:
-    if not raw:
-        return {}
+def json_or(raw: str, usual: Any) -> Any:
     try:
-        parsed = json.loads(raw)
-        return parsed if isinstance(parsed, dict) else {}
-    except Exception:
-        return {}
+        return json.loads(raw)
+    except ValueError:
+        return usual
+
+
+def print_modules(args: argparse.Namespace) -> None:
+    doctor = args.cmd == "doctor"
+    modules, notices = build_module_list(*load_state(), args.profile, args.mode, args.tokens_json, run_checks=doctor or args.check)
+    if args.as_json:
+        print(json.dumps({"modules": modules, "notices": notices}))
+        return
+    for module in modules:
+        where = module["source"] if doctor else f"{module['source']}, {module['provides']}"
+        why = f" — {module['reason']}" if module["reason"] else ""
+        print(f"{module['name']} ({where}): {module['state']}{why}")
+        for notice in module["notices"] if doctor else ():
+            print(f"  notice: {notice}")
+    for notice in notices:
+        print(f"notice: {notice}")
 
 
 def main(argv: list[str]) -> int:
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--profile", default="")
+    common.add_argument("--mode", default="dark")
+    common.add_argument("--tokens-json", default={}, type=lambda raw: dict_of(json_or(raw, {})))
+    common.add_argument("--json", action="store_true", dest="as_json")
     parser = argparse.ArgumentParser(prog="muda-modules")
-    sub = parser.add_subparsers(dest="cmd", required=True)
-
-    p_list = sub.add_parser("list")
-    p_list.add_argument("--profile", default="")
-    p_list.add_argument("--mode", default="dark")
-    p_list.add_argument("--tokens-json", default="")
-    p_list.add_argument("--check", action="store_true")
-    p_list.add_argument("--json", action="store_true", dest="as_json")
-
-    p_doc = sub.add_parser("doctor")
-    p_doc.add_argument("--profile", default="")
-    p_doc.add_argument("--mode", default="dark")
-    p_doc.add_argument("--json", action="store_true", dest="as_json")
-
-    p_en = sub.add_parser("enable")
-    p_en.add_argument("name")
-    p_en.add_argument("--consent", action="store_true")
-    p_en.add_argument("--profile", default="")
-    p_en.add_argument("--mode", default="dark")
-    p_en.add_argument("--tokens-json", default="")
-    p_en.add_argument("--json", action="store_true", dest="as_json")
-
-    p_dis = sub.add_parser("disable")
-    p_dis.add_argument("name")
-    p_dis.add_argument("--profile", default="")
-    p_dis.add_argument("--mode", default="dark")
-    p_dis.add_argument("--tokens-json", default="")
-    p_dis.add_argument("--json", action="store_true", dest="as_json")
-
-    p_set = sub.add_parser("set-setting")
-    p_set.add_argument("name")
-    p_set.add_argument("key")
-    p_set.add_argument("value_json")
-    p_set.add_argument("--profile", default="")
-    p_set.add_argument("--mode", default="dark")
-    p_set.add_argument("--tokens-json", default="")
-    p_set.add_argument("--profile-override", default="")
-    p_set.add_argument("--json", action="store_true", dest="as_json")
-
-    p_re = sub.add_parser("reapply")
-    p_re.add_argument("--profile", default="")
-    p_re.add_argument("--mode", default="dark")
-    p_re.add_argument("--tokens-json", default="")
-    p_re.add_argument("--json", action="store_true", dest="as_json")
-
-    p_st = sub.add_parser("startup")
-    p_st.add_argument("--profile", default="")
-    p_st.add_argument("--mode", default="dark")
-    p_st.add_argument("--tokens-json", default="")
-    p_st.add_argument("--json", action="store_true", dest="as_json")
-
+    commands = parser.add_subparsers(dest="cmd", required=True)
+    of = {name: commands.add_parser(name, parents=[common]) for name in ("list", "doctor", "enable", "disable", "set-setting", "reapply", "startup")}
+    of["list"].add_argument("--check", action="store_true")
+    for name in ("enable", "disable", "set-setting"):
+        of[name].add_argument("name")
+    of["enable"].add_argument("--consent", action="store_true")
+    of["set-setting"].add_argument("key")
+    of["set-setting"].add_argument("value", type=lambda raw: json_or(raw, raw))
+    of["set-setting"].add_argument("--profile-override", default="")
     args = parser.parse_args(argv)
 
-    if args.cmd == "list":
-        state, state_warnings = load_state(quarantine=False)
-        mods, orphans = build_module_list(
-            state,
-            state_warnings,
-            profile=args.profile,
-            mode=args.mode,
-            tokens=parse_tokens(args.tokens_json),
-            run_checks=args.check,
-        )
-        if args.as_json:
-            print(json.dumps({"modules": mods, "notices": orphans}))
-        else:
-            for m in mods:
-                why = f" — {m['reason']}" if m["reason"] else ""
-                print(f"{m['name']} ({m['source']}, {m['provides']}): {m['state']}{why}")
-            for note in orphans:
-                print(f"notice: {note}")
+    if args.cmd in ("list", "doctor"):
+        print_modules(args)
         return 0
-
-    if args.cmd == "doctor":
-        state, state_warnings = load_state(quarantine=False)
-        mods, orphans = build_module_list(
-            state,
-            state_warnings,
-            profile=args.profile,
-            mode=args.mode,
-            run_checks=True,
-        )
-        if args.as_json:
-            print(json.dumps({"modules": mods, "notices": orphans}))
-        else:
-            for m in mods:
-                why = f" — {m['reason']}" if m["reason"] else ""
-                print(f"{m['name']} ({m['source']}): {m['state']}{why}")
-                for note in m["notices"]:
-                    print(f"  notice: {note}")
-            for note in orphans:
-                print(f"notice: {note}")
-        return 0
-
+    worn = (args.profile, args.mode, args.tokens_json)
     if args.cmd == "enable":
-        res = cmd_enable(args.name, args.consent, args.profile, args.mode, parse_tokens(args.tokens_json))
-        print(json.dumps(res))
-        return 0 if res.get("ok") else 1
-
-    if args.cmd == "disable":
-        res = cmd_disable(args.name, args.profile, args.mode, parse_tokens(args.tokens_json))
-        print(json.dumps(res))
-        return 0 if res.get("ok") else 1
-
-    if args.cmd == "set-setting":
-        try:
-            parsed_val = json.loads(args.value_json)
-        except Exception:
-            parsed_val = args.value_json
-        res = cmd_set_setting(
-            args.name,
-            args.key,
-            parsed_val,
-            args.profile,
-            args.mode,
-            parse_tokens(args.tokens_json),
-            args.profile_override,
-        )
-        print(json.dumps(res))
-        return 0 if res.get("ok") else 1
-
-    if args.cmd == "reapply":
-        res = cmd_reapply(args.profile, args.mode, parse_tokens(args.tokens_json), is_startup=False)
-        print(json.dumps(res))
-        return 0 if res.get("ok") else 1
-
-    if args.cmd == "startup":
-        res = cmd_reapply(args.profile, args.mode, parse_tokens(args.tokens_json), is_startup=True)
-        print(json.dumps(res))
-        return 0 if res.get("ok") else 1
-
-    return 2
+        answer = cmd_enable(args.name, args.consent, *worn)
+    elif args.cmd == "disable":
+        answer = cmd_disable(args.name, *worn)
+    elif args.cmd == "set-setting":
+        answer = cmd_set_setting(args.name, args.key, args.value, *worn, args.profile_override)
+    else:
+        answer = cmd_reapply(*worn, is_startup=args.cmd == "startup")
+    print(json.dumps(answer))
+    return 0 if answer["ok"] else 1
 
 
 if __name__ == "__main__":

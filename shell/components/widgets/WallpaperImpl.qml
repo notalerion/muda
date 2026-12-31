@@ -26,32 +26,43 @@ Item {
     property real transitionProgress: 1
     readonly property bool arrived: live.ready && live.source === root.source
 
-    onSourceChanged: {
-        transitionAnim.stop();
+    onSourceChanged: change()
 
-        coming?.destroy();
+    // Never a copy of the effect that shows a copy: the two hold each other's window and Qt hangs when a screen goes.
+    // https://github.com/qt/qtdeclarative/blob/v6.12.1/src/quick/items/qquickitem.cpp (derefWindow)
+    function change(): void {
+        if (coming || transitionAnim.running || live.source === source)
+            return;
+        if (transitionProgress < 1) {
+            load();
+            return;
+        }
         coming = copy.createObject(root, {
-            sourceItem: transitionProgress < 1 && transitionLoader.item ? transitionLoader.item : live
+            sourceItem: live
         });
         coming.scheduleUpdate();
     }
 
-    function swap(next: ShaderEffectSource): void {
-        const last = transitionFrom;
-        transitionFrom = next;
-        if (last) {
-            last.parent = null;
-            last.destroy();
-        }
+    function load(): void {
+        live.source = source;
+        if (live.ready)
+            transitionAnim.start();
     }
 
     function changeFrom(old: ShaderEffectSource): void {
         coming = null;
-        swap(old);
+        transitionFrom = old;
         transitionProgress = 0;
-        live.source = source;
-        if (live.ready)
-            transitionAnim.start();
+        load();
+    }
+
+    function dropCopy(): void {
+        const last = transitionFrom;
+        transitionFrom = null;
+        if (last) {
+            last.parent = null;
+            last.destroy();
+        }
     }
 
     Component.onCompleted: live.source = source
@@ -63,6 +74,7 @@ Item {
         duration: root.shader.duration * Tokens.anim.durations.scale
         easing: root.shader.easing
         to: 1
+        onFinished: root.change()
     }
 
     Component {
@@ -105,7 +117,7 @@ Item {
         active: root.transitionProgress < 1
         onItemChanged: {
             if (!item)
-                root.swap(null);
+                root.dropCopy();
         }
 
         sourceComponent: ShaderEffect {

@@ -14,8 +14,8 @@ Scope {
 
     readonly property string home: String(Quickshell.env("HOME") || "")
     readonly property string file: `${Quickshell.env("XDG_CACHE_HOME") || `${home}/.cache`}/muda/app-icons.json`
-    readonly property string themeState: `${Quickshell.env("XDG_STATE_HOME") || `${home}/.local/state`}/muda/theme-state.json`
-    readonly property string program: `${Quickshell.env("MUDA_MODULES_ROOT") || Quickshell.shellPath("../modules")}/../build/plugins/muda-core`
+    readonly property string themeState: `${Paths.kept}/theme-state.json`
+    readonly property string program: Paths.core
     // The very first start has no list for some seconds: until then Qt's own lookup answers
     property bool ready: false
     property var index: ({ style: "", generic: "" })

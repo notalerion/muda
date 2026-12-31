@@ -1,3 +1,7 @@
 Surface 1.0 Surface.qml
 GameBar 1.0 GameBar.qml
+GameBox 1.0 GameBox.qml
+ObsBox 1.0 ObsBox.qml
+SwitchLine 1.0 SwitchLine.qml
+VolumeLine 1.0 VolumeLine.qml
 RecordOverlay 1.0 RecordOverlay.qml

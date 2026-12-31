@@ -1,16 +1,8 @@
-local vars = require("variables")
-
-local function file_exists(path)
-    local f = io.open(path, "r")
-    if not f then
-        return false
-    end
-    f:close()
-    return true
-end
+local files = require("utils.files")
+local vars  = require("variables")
 
 local function pick_qt_platformtheme(exists_fn, plugin_dirs)
-    local exists = exists_fn or file_exists
+    local exists = exists_fn or files.exists
     local dirs = plugin_dirs
     if not dirs then
         dirs = {}
@@ -56,7 +48,7 @@ end
 -- KDE programs read the list of applications ("Open with") from PREFIXapplications.menu, and only
 -- Plasma says which prefix. Without it the list is empty. nil when nothing has to be set
 local function pick_menu_prefix(exists_fn, config_dirs)
-    local exists = exists_fn or file_exists
+    local exists = exists_fn or files.exists
     local dirs = (config_dirs and config_dirs ~= "") and config_dirs or "/etc/xdg"
     for _, prefix in ipairs({ "", "plasma-", "arch-", "gnome-", "xfce-", "lxqt-", "mate-" }) do
         for dir in dirs:gmatch("[^:]+") do
@@ -109,9 +101,7 @@ hl.env("ELECTRON_OZONE_PLATFORM_HINT", "auto")
 local function has_wallet()
     local data = os.getenv("XDG_DATA_HOME")
     data = data and data ~= "" and data or (os.getenv("HOME") or "") .. "/.local/share"
-    local file = io.open(data .. "/kwalletd/kdewallet.kwl")
-    if file then file:close() end
-    return file ~= nil
+    return files.exists(data .. "/kwalletd/kdewallet.kwl")
 end
 _G.MUDA_KWALLET = (os.getenv("PAM_KWALLET5_LOGIN") or "") ~= "" or has_wallet()
 hl.env("XDG_CURRENT_DESKTOP", _G.MUDA_KWALLET and "Hyprland:KDE" or "Hyprland")

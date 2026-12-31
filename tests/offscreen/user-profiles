@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# The real ProfileManager with a user folder: list, broken ones, saving and its copies.
+# The real ProfileFiles with a user folder: list, broken ones, saving and its copies.
 # Needs no sandbox: no compositor, no graphics card. Switching is in tests/parts/user-styles.
 set -euo pipefail
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp"/{home,run,muda/profiles}; chmod 700 "$tmp/run"
-cp "$root/shell/profiles/ProfileManager.qml" "$root/tests/offscreen/user-profiles.d/shell.qml" "$tmp/"
+cp "$root/shell/profiles/"{ProfileFiles.qml,profileRules.js} "$root/tests/offscreen/user-profiles.d/shell.qml" "$tmp/"
 echo '{ "extends": "windows", "mode": "light" }' >"$tmp/muda/profiles/mine.json"
 echo '{ "extends": ' >"$tmp/muda/profiles/bad.json"
 status=0

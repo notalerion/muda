@@ -8,12 +8,7 @@ import "../../../styles/windows"
 AppButton {
     id: root
 
-    required property var services
-    required property var bus
-    required property string screenName
-    property bool barAtBottom: true
     property bool leftAlignApps: false
-    property string openSlot: ""
 
     // With weather Windows shows icon, temperature and condition; without it only the widgets icon
     readonly property bool hasWeather: root.options?.get("weather") !== false && root.weatherTemp !== "" && !root.weatherTemp.startsWith("--")
@@ -31,10 +26,8 @@ AppButton {
         ? Math.ceil(widgetRow.implicitWidth) + 16 + root.leftInset + root.rightInset
         : root.slotWidth + (root.leftAlignApps ? 0 : 2)
     iconName: "widgets"
-    checked: root.openSlot === "widgets"
-
-    onHoveredChanged: root.bus.emit("slot.soon", root.screenName, { slot: "widgets", soon: root.hovered })
-    onClicked: root.bus.toggle("widgets", root.screenName)
+    slot: "widgets"
+    tip: root.services.i18n.tr("Widgets")
 
     onDownChanged: {
         widgetScaleAnim.duration = root.down ? 150 : 200;
@@ -115,11 +108,5 @@ AppButton {
                 }
             }
         }
-    }
-
-    BarToolTip {
-        barAtBottom: root.barAtBottom
-        text: root.services.i18n.tr("Widgets")
-        extraVisibleCondition: root.shouldShowTooltip && !root.checked
     }
 }

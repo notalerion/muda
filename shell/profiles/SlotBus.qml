@@ -1,5 +1,6 @@
 import QtQuick
 import Quickshell
+import Caelestia.Services
 
 Scope {
     id: root
@@ -22,6 +23,10 @@ Scope {
         if (!slot)
             return;
         const key = String(screenName ?? "");
+        if (SessionManager.locked) {
+            root.close(slot, key);
+            return;
+        }
         const prev = root.openByScreen[key] ?? "";
         if (prev !== "" && prev !== slot) {
             root.openByScreen[key] = "";
@@ -67,5 +72,14 @@ Scope {
                 close(active, keys[i]);
         }
         root.openByScreen = ({});
+    }
+
+    Connections {
+        target: SessionManager
+
+        function onLockedChanged(): void {
+            if (SessionManager.locked)
+                root.closeAll("");
+        }
     }
 }

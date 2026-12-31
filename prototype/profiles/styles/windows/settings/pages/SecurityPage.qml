@@ -437,12 +437,12 @@ Page {
         page: root
         title: root.tr("Vault")
         accept: root.security?.vault === "none" ? root.tr("Create") : root.tr("Open")
-        ready: word.text.length > 7
+        ready: word.text.length > 7 && (root.security?.vault !== "none" || again.text === word.text)
         onAccepted: {
             root.security.setVault(root.security.vault === "none" ? "create" : "open", word.text);
-            word.text = "";
+            word.text = again.text = "";
         }
-        onRefused: word.text = ""
+        onRefused: word.text = again.text = ""
 
         Field {
             id: word
@@ -451,6 +451,22 @@ Page {
             width: parent.width
             secret: true
             label: root.tr("Password")
+        }
+        Field {
+            id: again
+
+            page: root
+            width: parent.width
+            visible: root.security?.vault === "none"
+            secret: true
+            label: root.tr("Once more")
+        }
+        Label {
+            page: root
+            width: parent.width
+            visible: again.visible && again.text !== "" && again.text !== word.text
+            wrapMode: Text.Wrap
+            text: root.tr("They are not the same")
         }
         Label {
             page: root

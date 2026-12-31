@@ -119,28 +119,19 @@ Rectangle {
 
             MediaControlButton {
                 iconName: "previous"
-                onClicked: {
-                    if (root.services?.media?.previous)
-                        root.services.media.previous();
-                }
+                onClicked: root.services.media.previous()
             }
 
             MediaControlButton {
                 readonly property bool isPlaying: Boolean(root.services?.media?.playing ?? false)
 
                 iconName: isPlaying ? "pause" : "play"
-                onClicked: {
-                    if (root.services?.media?.playPause)
-                        root.services.media.playPause();
-                }
+                onClicked: root.services.media.playPause()
             }
 
             MediaControlButton {
                 iconName: "next"
-                onClicked: {
-                    if (root.services?.media?.next)
-                        root.services.media.next();
-                }
+                onClicked: root.services.media.next()
             }
         }
     }

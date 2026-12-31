@@ -4,6 +4,7 @@
   "mode": "dark",
   "tokens": {
     "holdWindows": false,
+    "lights": "accent",
     "taskbar": { "appsOn": "all" },
     "swipes": { "3up": "taskview", "3down": "desktop", "3side": "programs", "4side": "desktops", "4up": "taskview", "4down": "desktop" },
     "sounds": ["Muda-Windows-Private", "muda-soft"],

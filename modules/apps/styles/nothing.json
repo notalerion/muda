@@ -147,6 +147,18 @@
       "icon": "kdeconnect",
       "desktopIds": ["muda-phone"],
       "wmClasses": ["muda-phone"]
+    },
+    "feedback": {
+      "name": "",
+      "icon": "preferences-desktop-feedback",
+      "desktopIds": ["muda-feedback"],
+      "wmClasses": ["muda-feedback"]
+    },
+    "shared-mouse": {
+      "name": "",
+      "icon": "input-mouse",
+      "desktopIds": ["de.feschber.LanMouse"],
+      "wmClasses": ["de.feschber.LanMouse"]
     }
   }
 }

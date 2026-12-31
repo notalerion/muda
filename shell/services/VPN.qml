@@ -209,7 +209,7 @@ Singleton {
         connected = false;
         connectedChanged(); // Force bindings to reeval (mainly for switches)
         if (GlobalConfig.utilities.toasts.vpnChanged)
-            Toaster.toast(Tr.tr("VPN connection failed"), reason, "vpn_key_alert");
+            Toaster.toast(Tr.tr("VPN connection failed"), reason, "vpn_key_alert", Toast.Warning);
     }
 
     function reportDisconnectFailure(reason: string): void {
@@ -217,7 +217,7 @@ Singleton {
         pendingSwitchProvider = "";
         connectedChanged(); // Force bindings to reeval (mainly for switches)
         if (GlobalConfig.utilities.toasts.vpnChanged)
-            Toaster.toast(Tr.tr("VPN disconnection failed"), reason, "vpn_key_alert");
+            Toaster.toast(Tr.tr("VPN disconnection failed"), reason, "vpn_key_alert", Toast.Warning);
     }
 
     function checkStatus(): void {
@@ -461,12 +461,12 @@ Singleton {
             break;
         case "needs-auth":
             const authMsg = statusObj.reason ? Tr.trMarked(statusObj.reason) : Tr.tr("Authentication required");
-            Toaster.toast(Tr.tr("VPN authentication required"), Tr.trCtx("%1: %2", "vpn name and reason").arg(displayName).arg(authMsg), "vpn_lock");
+            Toaster.toast(Tr.tr("VPN authentication required"), Tr.trCtx("%1: %2", "vpn name and reason").arg(displayName).arg(authMsg), "vpn_lock", Toast.Warning);
             break;
         case "error":
             if (status.state === "connected" || status.state === "connecting" || status.state === "needs-auth") {
                 const errMsg = statusObj.reason ? Tr.trMarked(statusObj.reason) : Tr.tr("Unknown error");
-                Toaster.toast(Tr.tr("VPN error"), Tr.trCtx("%1: %2", "vpn name and reason").arg(displayName).arg(errMsg), "error");
+                Toaster.toast(Tr.tr("VPN error"), Tr.trCtx("%1: %2", "vpn name and reason").arg(displayName).arg(errMsg), "error", Toast.Warning);
             }
             break;
         }

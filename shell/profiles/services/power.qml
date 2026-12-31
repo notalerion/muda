@@ -7,22 +7,21 @@ import qs.services
 QtObject {
     id: root
 
-    property bool active: false
     // hardware.qml. A computer with fan modes of its own is set there, both at once
     property var fans: null
     readonly property bool ownModes: root.fans?.fans.own === true
 
-    readonly property bool hasBattery: root.active ? Power.hasBattery : false
-    readonly property int batteryPercent: root.active ? Power.percent : 100
-    readonly property bool charging: root.active ? !UPower.onBattery : false
+    readonly property bool hasBattery: Power.hasBattery
+    readonly property int batteryPercent: Power.percent
+    readonly property bool charging: !UPower.onBattery
     // Seconds until empty or full, 0: not known
-    readonly property real secondsLeft: root.active ? Reserve.secondsLeft : 0
+    readonly property real secondsLeft: Reserve.secondsLeft
     // Backup power: on, minutes, shortText, leftText, urgent, ending, part, realPercent, held, enabled, showReal, togglePanel(screen)... (services/Reserve.qml)
-    readonly property var reserve: root.active && root.hasBattery ? Reserve : null
+    readonly property var reserve: root.hasBattery ? Reserve : null
 
     // Power mode
-    readonly property bool hasProfiles: root.active && (Power.hasProfiles || root.ownModes)
-    readonly property bool hasPerformanceProfile: root.active ? (Power.hasProfiles && PowerProfiles.hasPerformanceProfile) || (root.ownModes && root.fans.fans.modes.includes("performance")) : false
+    readonly property bool hasProfiles: Power.hasProfiles || root.ownModes
+    readonly property bool hasPerformanceProfile: (Power.hasProfiles && PowerProfiles.hasPerformanceProfile) || (root.ownModes && root.fans.fans.modes.includes("performance"))
     readonly property string profile: {
         // Without the daemon PowerProfiles reads as power saver
         if (!root.hasProfiles)

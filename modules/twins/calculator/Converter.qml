@@ -210,7 +210,7 @@ FocusScope {
             model: root.units
             boundsBehavior: Flickable.StopAtBounds
 
-            delegate: Rectangle {
+            delegate: ListRow {
                 id: unit
 
                 required property var modelData
@@ -218,16 +218,11 @@ FocusScope {
 
                 width: ListView.view.width
                 height: 36
-                radius: 4
-                color: unitMouse.containsMouse || root.chosen[list.side] === index ? root.ui.hover : "transparent"
-
-                Rectangle {
-                    visible: root.chosen[list.side] === unit.index
-                    y: 10
-                    width: 3
-                    height: 16
-                    radius: 1.5
-                    color: root.ui.accentColor
+                ui: root.ui
+                current: root.chosen[list.side] === index
+                onClicked: {
+                    root.chosen = root.chosen.map((c, side) => side === list.side ? index : c);
+                    list.visible = false;
                 }
 
                 Words {
@@ -236,19 +231,6 @@ FocusScope {
                     ui: root.ui
                     size: 14
                     text: root.ui.tr(unit.modelData[0])
-                }
-
-                MouseArea {
-                    id: unitMouse
-
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    onClicked: {
-                        const next = root.chosen.slice();
-                        next[list.side] = unit.index;
-                        root.chosen = next;
-                        list.visible = false;
-                    }
                 }
             }
         }
