@@ -3,6 +3,8 @@
 // English: [Spanish, Portuguese, German]
 const words = {
     "Not everything could be fetched": ["No se pudo descargar todo", "Não foi possível transferir tudo", "Nicht alles konnte geladen werden"],
+    "The text below goes to a public box on the internet that forgets it after some hours. Nothing else is sent.": ["El texto de abajo va a un buzón público de internet que lo olvida tras unas horas. No se envía nada más.", "O texto abaixo vai para uma caixa pública na internet que o esquece após algumas horas. Nada mais é enviado.", "Der Text unten geht an ein öffentliches Postfach im Internet, das ihn nach einigen Stunden vergisst. Sonst wird nichts gesendet."],
+    "What is saved or sent, without names and numbers of yours": ["Lo que se guarda o se envía, sin tus nombres ni números", "O que é guardado ou enviado, sem os seus nomes nem números", "Was gespeichert oder gesendet wird, ohne deine Namen und Nummern"],
     "Test this computer": ["Comprobar este PC", "Verificar este PC", "Diesen PC prüfen"],
     "Looking at the parts of this computer…": ["Mirando las piezas de este PC…", "A ver as peças deste PC…", "Die Teile dieses PCs werden angesehen…"],
     "Nothing was changed. Without names, addresses or serial numbers.": ["No se cambió nada. Sin nombres, direcciones ni números de serie.", "Nada foi alterado. Sem nomes, endereços nem números de série.", "Nichts wurde geändert. Ohne Namen, Adressen oder Seriennummern."],

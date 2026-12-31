@@ -19,6 +19,7 @@ Item {
     component Tool: Process {
         id: tool
 
+        property var program: root.tool
         // One line for its standard input
         property string send
         property var then: null
@@ -30,7 +31,7 @@ Item {
                 next = [args, line, then];
                 return;
             }
-            tool.command = [...root.tool, ...args];
+            tool.command = [...tool.program, ...args];
             tool.send = line;
             tool.then = then;
             tool.stdinEnabled = true;
@@ -72,6 +73,18 @@ Item {
     Tool { id: check }
     Tool { id: key }
     Tool { id: hardware }
+    Tool { id: log }
+    Tool { id: computer; program: ["python3", "-B", Qt.resolvedUrl("../../modules/diagnostics/computer.py").toString().replace("file://", "")] }
+
+    function gather(): void {
+        app.report = "";
+        const disks = [...app.disks, ...app.now].reduce((all, d) => all.concat(d.serial, d.partitions.map(p => p.label)), []);
+        const names = [app.name, app.wifi, app.timezone, ...app.networks.map(n => n.name), ...disks];
+        log.start(["log"], "", told => computer.start(["fault"], JSON.stringify({ log: told.log ?? "", names }), made => {
+            app.report = made.text ?? "";
+            app.reportSaid = made.text ? "" : T.tr(made.error ?? made.why);
+        }));
+    }
 
     Process {
         id: run
@@ -107,6 +120,7 @@ Item {
 
     Component.onCompleted: {
         root.read();
+        computer.start(["list"], "", () => {});
         key.start(["key"], "", told => app.recovery = told.key ?? "");
         hardware.start(["hardware"], "", told => app.pc = told.name ? told : null);
     }
@@ -141,7 +155,16 @@ Item {
         onLeave: Qt.quit()
         onKeyboardChanged: root.type()
         onJoin: (name, password) => root.join(name, password)
-        onAtChanged: if (app.at === "network") slow.restart()
+        onAtChanged: {
+            if (app.at === "network")
+                slow.restart();
+            else if (app.at === "fault")
+                root.gather();
+        }
+        onTestComputer: helper.open(["env", `MUDA_LANG=${T.lang}`, "qs", "-p", "/usr/local/lib/muda-check"])
+        onFindSticks: computer.start(["sticks"], "", told => app.sticks = told.sticks ?? [])
+        onSaveReport: where => computer.start(["save", where, "fault"], "", told => app.reportSaid = told.ok ? T.tr("Saved: %1", told.path) : T.tr(told.error ?? told.why))
+        onSendReport: computer.start(["send", "fault"], "", told => app.reportSaid = told.ok ? T.tr("Sent. Its number is %1", told.id) : T.tr("It was not sent: %1", T.tr(told.error ?? told.why)))
     }
     // The disks can be others afterwards
     Process {

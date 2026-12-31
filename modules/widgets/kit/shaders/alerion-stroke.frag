@@ -17,7 +17,7 @@ layout(std140, binding = 0) uniform buf {
 
 #define boil drawing
 const vec4 coat = vec4(0.07, 0.05, 0.12, 1.0), main_ = vec4(1.0);
-#include "../../kit/shaders/paint-lib.frag"
+#include "paint-lib.frag"
 
 void main() {
     vec2 p = qt_TexCoord0 * size;

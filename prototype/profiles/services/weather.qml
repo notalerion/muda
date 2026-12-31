@@ -15,5 +15,6 @@ QtObject {
     property var forecast: []
     property var hours: []
 
+    function isStale(): bool { return false; }
     function reload() {}
 }

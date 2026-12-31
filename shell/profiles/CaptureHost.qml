@@ -68,7 +68,7 @@ Scope {
     readonly property var colours: {
         const c = Colours.palette;
         const t = root.tokens;
-        const light = t ? root.services.profile.mode === "light" : Colours.light;
+        const light = t ? root.services.profile.mode === "light" : Colours.mode === ColoursImpl.Light;
         // The tokens of the windows style are its dark ones
         const own = t && !(light && Qt.color(t.bg).hslLightness < 0.5) ? t : null;
         const base = own ?? (t ? { bg: "#f3f3f3", surface: "#fbfbfb", fg: "#1a1a1a", muted: "#5c5c5c", border: "#d9d9d9", accent: t.accent } : {

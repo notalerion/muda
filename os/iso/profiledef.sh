@@ -11,6 +11,6 @@ pacman_conf=pacman.conf
 airootfs_image_type=squashfs
 airootfs_image_tool_options=(-comp zstd -Xcompression-level 19 -b 1M -wildcards -e 'var/cache/muda/*')
 # No automatic mounts of what is on the disks of the computer; changes live in up to half of the memory
-kernel_params_x86_64="quiet systemd.gpt_auto=0 copytoram=n cow_spacesize=50%"
+kernel_params_x86_64="quiet splash systemd.gpt_auto=0 copytoram=n cow_spacesize=50%"
 # mkarchiso makes these folders readable for everybody before their packages come; this is what the packages want
 file_permissions=(["/root"]="0:0:750" ["/etc/sudoers.d"]="0:0:750")

@@ -4,6 +4,7 @@ qml_module(caelestia-multimedia
         visualsource.cpp
         imagecache.cpp
         ktxencoder.cpp
+        storedpicture.cpp
         visualanalyser.cpp
         remotecache.cpp
         mediautils.cpp
@@ -11,6 +12,8 @@ qml_module(caelestia-multimedia
         Visual.qml
     LIBRARIES
         Qt::Quick
+        Qt::GuiPrivate
+        Qt::QuickPrivate
         Qt::Multimedia
         Qt::Concurrent
         Qt::Network

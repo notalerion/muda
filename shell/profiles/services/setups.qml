@@ -126,6 +126,7 @@ Scope {
     function leave(): void {
         root.settled = false;
         soon.stop();
+        calm.stop(); // that of a change just before would keep the things of the old style as those of the new one
         arrive.interval = 1200; // the style itself, its pointer and its wallpaper come first
         arrive.restart();
     }

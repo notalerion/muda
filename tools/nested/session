@@ -74,7 +74,10 @@ dir=$PWD; [[ $dir/ == "$root"/* ]] || dir=$root # called from elsewhere, as by `
 # A Quickshell only for Muda lies in the home folder, which is not in there (docs/LTS.md)
 own_qs=() qs_path='' qs=$(realpath "$(command -v qs)")
 if [[ $qs != /usr/* ]]; then own_qs=(--ro-bind "$(dirname "$(dirname "$qs")")" "$(dirname "$(dirname "$qs")")") qs_path=$(dirname "$qs"):; fi
-exec timeout --kill-after=5 "$limit" bwrap \
+cores=$(nproc)
+polite=(nice -n 15)
+((cores < 8)) || polite+=(taskset -c "$((cores / 2))-$((cores - 1))")
+exec "${polite[@]}" timeout --kill-after=5 "$limit" bwrap \
     --unshare-user --unshare-pid --unshare-net --unshare-ipc --unshare-uts \
     --die-with-parent --new-session --hostname nested \
     --ro-bind / / --proc /proc --dev /dev --dev-bind "$card" "$node" \
@@ -83,7 +86,7 @@ exec timeout --kill-after=5 "$limit" bwrap \
     --dir /home/user --ro-bind-data 4 /etc/passwd \
     --ro-bind "$main" "$main" --bind "$main/build" "$main/build" --ro-bind "$root/tools" "$root/tools" \
     --chdir "$dir" \
-    --clearenv --setenv LIBGL_ALWAYS_SOFTWARE 1 --setenv VK_LOADER_DRIVERS_SELECT '*lvp*' \
+    --clearenv --setenv LIBGL_ALWAYS_SOFTWARE 1 --setenv LP_NUM_THREADS 4 --setenv VK_LOADER_DRIVERS_SELECT '*lvp*' \
     "${own_qs[@]}" --setenv PATH "$here/bin:$qs_path/usr/bin" --setenv HOME /home/user --setenv USER user --setenv SHELL /bin/bash \
     --setenv LANG C.UTF-8 --setenv XDG_RUNTIME_DIR /run/nested --setenv MUDA_NESTED 1 \
     --setenv XDG_CURRENT_DESKTOP Hyprland --setenv XDG_SESSION_TYPE wayland \

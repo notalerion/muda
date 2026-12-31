@@ -20,7 +20,7 @@ PanelWindow {
     readonly property var question: root.known.question
     property bool always: true
 
-    readonly property bool dark: !Colours.light
+    readonly property bool dark: Colours.mode !== ColoursImpl.Light
     readonly property bool win: root.style === "windows"
     readonly property bool dots: root.style === "nothing"
     readonly property color ground: root.win ? (root.dark ? "#2c2c2c" : "#f9f9f9") : root.dots ? (root.dark ? "#0e0e0e" : "#ffffff") : Colours.palette.surfaceContainer

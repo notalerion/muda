@@ -9,7 +9,6 @@ QtObject {
     id: root
 
     Component.onCompleted: GlyphFontStore.retain()
-    Component.onDestruction: GlyphFontStore.release()
 
     readonly property string dot: GlyphFontStore.dot
     readonly property string ui: GlyphFontStore.ui

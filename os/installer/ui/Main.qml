@@ -338,6 +338,13 @@ Item {
     // Try Muda first: the window goes away, the icon on the desktop brings it back
     signal leave
     onLeave: root.Window.window?.close()
+    property string report
+    property string reportSaid
+    property var sticks: []
+    signal findSticks
+    signal saveReport(where: string)
+    signal sendReport
+    signal testComputer
     // The disks are read again before the next try
     signal retry
 
@@ -378,6 +385,7 @@ Item {
         root.percent = 0;
         root.doing = "verify";
         root.later = [];
+        root.reportSaid = "";
         root.at = "disk";
     }
 
@@ -426,7 +434,7 @@ Item {
                 look(child);
         };
         root.starting = true;
-        if (content.item && root.at !== "key")
+        if (content.item && !["key", "fault"].includes(root.at))
             look(content.item);
         (stops.find(s => s.chosen) ?? stops[0] ?? (root.wrong ? root : next)).forceActiveFocus();
         Qt.callLater(() => root.starting = false);
@@ -688,6 +696,13 @@ Item {
                     text: T.tr("Back")
                     font.pixelSize: 16
                     onClicked: root.back()
+                }
+                Link {
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: root.at === "language" && !root.choosing
+                    text: T.tr("Test this computer")
+                    font.pixelSize: 16
+                    onClicked: root.testComputer()
                 }
                 Link {
                     id: aside
@@ -1578,6 +1593,22 @@ Item {
                 fixed: true
                 title: T.tr("Your disks")
                 text: T.tr(root.fault.changes)
+            }
+            HandOut {
+                width: parent.width
+                wait: root.report ? "" : T.tr("One moment")
+                warning: T.tr("The text below goes to a public box on the internet that forgets it after some hours. Nothing else is sent.")
+                said: root.reportSaid
+                sticks: root.sticks
+                onFindSticks: root.findSticks()
+                onSave: where => root.saveReport(where)
+                onSend: root.sendReport()
+            }
+            Choice {
+                fixed: true
+                visible: root.report !== ""
+                title: T.tr("What is saved or sent, without names and numbers of yours")
+                text: root.report
             }
         }
     }

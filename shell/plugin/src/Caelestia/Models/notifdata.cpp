@@ -5,6 +5,7 @@
 #include <qdatetime.h>
 #include <qfile.h>
 #include <qimage.h>
+#include <qimagereader.h>
 #include <qloggingcategory.h>
 #include <qmetaobject.h>
 #include <qqml.h>
@@ -67,6 +68,15 @@ QByteArray readFile(const QString& path) {
     if (!file.open(QIODevice::ReadOnly))
         return {};
     return file.readAll();
+}
+
+QImage readSmallImage(const QString& path) {
+    QImageReader reader(path);
+    const auto size = reader.size();
+    const bool drawn = reader.format().startsWith("svg");
+    if (drawn || size.width() > k_providerCacheSize.width() || size.height() > k_providerCacheSize.height())
+        reader.setScaledSize(size.scaled(k_providerCacheSize, Qt::KeepAspectRatio));
+    return reader.read();
 }
 
 QByteArray encodeImage(const QImage& image) {
@@ -393,8 +403,14 @@ void NotifData::cacheImage() {
     }
 
     // Don't cache named icons
-    if (url.host() == u"icon" && !url.path().mid(1).contains(u'/'))
+    const auto name = url.path().mid(1);
+    if (url.host() == u"icon" && !name.contains(u'/'))
         return;
+
+    if (url.host() == u"icon" && name.startsWith(u'/') && QFile::exists(name)) {
+        storeSmall(QtFuture::makeReadyValueFuture(name).then(QtFuture::Launch::Async, readSmallImage));
+        return;
+    }
 
     const auto* engine = qmlEngine(parent());
     if (!engine) {
@@ -425,6 +441,10 @@ void NotifData::cacheImage() {
         return;
     }
 
+    storeSmall(std::move(image));
+}
+
+void NotifData::storeSmall(QFuture<QImage> image) {
     image
         .then(QtFuture::Launch::Async,
             [](const QImage& img) {

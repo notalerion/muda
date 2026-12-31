@@ -151,10 +151,13 @@ Item {
 
         Words {
             required property var modelData
+            required property int index
+            readonly property int next: root.months[index + 1]?.week ?? 53
 
             x: 408 + 9.7 * (modelData.week - 26.5)
             y: 27.5
-            width: 42
+            width: Math.min(42, 9.7 * (next - modelData.week) - 3)
+            minimumPixelSize: 7
             px: 12
             gap: 1
             tone: "#e0bd74"

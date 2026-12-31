@@ -106,6 +106,10 @@ pacman -Qlq "${gone[@]}" | grep -v '/$' | tar -cf - -T - | tar -xf - -C live/fil
 pacman -Rns --noconfirm "${tools[@]}"
 cp live/hook /usr/lib/initcpio/hooks/muda_live
 cp live/install /usr/lib/initcpio/install/muda_live
+# The picture of the start; the installed system gets it from muda-install. Before a graphics driver is there it takes the screen of the firmware
+cp /etc/plymouth/plymouthd.conf plymouthd.conf
+cp -r "$dir/os/plymouth/muda" /usr/share/plymouth/themes/
+printf '[Daemon]\nTheme=muda\nShowDelay=0\nUseSimpledrm=1\n' >/etc/plymouth/plymouthd.conf
 for kernel in /usr/lib/modules/*/; do
     name=$(<"$kernel/pkgbase")
     cp "$kernel/vmlinuz" "/boot/vmlinuz-$name"
@@ -113,6 +117,8 @@ for kernel in /usr/lib/modules/*/; do
 done
 
 # What was only for this. The root image is the system to install
+mv plymouthd.conf /etc/plymouth/plymouthd.conf
+rm -r /usr/share/plymouth/themes/muda
 rm -f /usr/lib/initcpio/{hooks,install}/muda_live /etc/pacman.d/hooks/90-mkinitcpio-install.hook /root/.gitconfig
 rmdir --ignore-fail-on-non-empty /etc/pacman.d/hooks
 pacman -Rns --noconfirm mkinitcpio-archiso sassc ccache

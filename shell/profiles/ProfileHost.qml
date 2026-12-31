@@ -364,6 +364,15 @@ Scope {
     }
 
     Connections {
+        target: shellServices
+
+        function onProgramModeChanged(): void {
+            if (!manager.active)
+                moduleManager.reapplyAll("default", shellServices.programMode, ({}));
+        }
+    }
+
+    Connections {
         target: manager.active ? null : Colours.palette
 
         function onChanged(): void {
@@ -422,7 +431,7 @@ Scope {
 
         onSlotOpenChanged: (slot, screenName, isOpen) => {
             shellServices.diagnostics.did(isOpen ? "opened" : "closed", slot);
-            if (isOpen && manager.active && slot === "widgets")
+            if (isOpen && manager.active && slot === "widgets" && shellServices.weather.isStale())
                 Qt.callLater(() => shellServices.weather.reload());
         }
     }
@@ -535,13 +544,14 @@ Scope {
             }
         }
 
+        onRoomChanged: Hypr.roomChanged()
         onProfileUnloaded: {
             root.readySlotNames = [];
             root.hasDeferredOutside = false;
             SysInfo.style = ["default"];
             Colours.grey = false;
             SettingsKit.reset();
-            moduleManager.reapplyAll("default", shellServices.profile.mode, ({}));
+            moduleManager.reapplyAll("default", Colours.mode === ColoursImpl.Light ? "light" : "dark", ({}));
             Hypr.extras.message('eval require("hyprland.profiles").reset()');
             root.enqueueThemeTask({ action: "reset" });
         }
@@ -650,11 +660,11 @@ Scope {
         }
 
         function refresh(): void {
-            moduleManager.refresh(manager.currentProfile, shellServices.profile.mode);
+            moduleManager.refresh(manager.currentProfile, shellServices.programMode);
         }
 
         function setEnabled(name: string, enabled: bool, consentGranted: bool): void {
-            moduleManager.setEnabled(name, enabled, consentGranted, manager.currentProfile, shellServices.profile.mode, manager.currentSpec?.tokens ?? ({}));
+            moduleManager.setEnabled(name, enabled, consentGranted, manager.currentProfile, shellServices.programMode, manager.currentSpec?.tokens ?? ({}));
         }
     }
 
@@ -672,7 +682,7 @@ Scope {
                 initial = own.extends || "none";
         }
         if (initial === "" || initial === "none" || !JSON.parse(manager.switchProfile(initial)).ok) {
-            moduleManager.startup("", shellServices.profile.mode, ({}));
+            moduleManager.startup("", Colours.mode === ColoursImpl.Light ? "light" : "dark", ({}));
             // Reset Hyprland visual profile if a previous run switched live and restarted plain.
             Hypr.extras.message('eval local ok, p = pcall(require, "hyprland.profiles"); if ok and p.current() ~= "default" then p.reset() end');
             // Reset GTK/Qt/icon/cursor theme only if theme-state.json names a non-default active profile.

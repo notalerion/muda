@@ -75,11 +75,10 @@ Flow {
     }
 
     // All as high as the one with the most words
-    readonly property real tallest: {
-        let most = 76;
-        for (let i = 0; i < cards.count; i++)
-            most = Math.max(most, (cards.itemAt(i)?.needs ?? 0));
-        return most;
+    property real tallest: 76
+
+    function measure(): void {
+        root.tallest = Math.max(76, ...root.ways.map((_, i) => cards.itemAt(i)?.needs ?? 0));
     }
 
     spacing: 8
@@ -100,6 +99,8 @@ Flow {
             width: (root.width - (root.columns - 1) * root.spacing) / root.columns
             height: root.tallest
             readonly property real needs: words.implicitHeight + 24
+            onNeedsChanged: Qt.callLater(root.measure)
+            Component.onCompleted: Qt.callLater(root.measure)
             activeFocusOnTab: true
             Keys.onSpacePressed: root.picked(card.modelData.value)
             Keys.onReturnPressed: event => card.enter(event)

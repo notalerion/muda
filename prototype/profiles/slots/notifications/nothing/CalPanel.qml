@@ -131,6 +131,7 @@ PanelWindow {
         id: stage
 
         readonly property real s: Math.max(1, Theme.scaleOf(root.screen))
+        readonly property bool low: stage.height < 840
         readonly property Item seen: root.activeFocusItem ?? null
 
         width: parent.width / stage.s
@@ -205,7 +206,7 @@ PanelWindow {
 
                     x: 6
                     width: parent.width - 12
-                    spacing: 18
+                    spacing: stage.low ? 14 : 18
 
                     Item {
                         width: parent.width
@@ -284,14 +285,14 @@ PanelWindow {
                                 readonly property bool now: day.d.toDateString() === root.today.toDateString()
 
                                 width: col.width / 7
-                                height: 46
+                                height: stage.low ? 30 : 46
 
                                 Rectangle {
                                     anchors.centerIn: parent
                                     visible: day.now
-                                    width: 38
-                                    height: 38
-                                    radius: 19
+                                    width: Math.min(38, parent.height)
+                                    height: width
+                                    radius: width / 2
                                     color: Theme.fg
                                 }
 
@@ -315,8 +316,8 @@ PanelWindow {
                         spacing: 24
 
                         Item {
-                            width: 164
-                            height: 164
+                            width: stage.low ? 120 : 164
+                            height: width
 
                             Ring {
                                 anchors.fill: parent
@@ -331,7 +332,7 @@ PanelWindow {
                                 Num {
                                     anchors.horizontalCenter: parent.horizontalCenter
                                     text: root.clockOf(root.rest)
-                                    font.pixelSize: text.length > 5 ? 32 : 38
+                                    font.pixelSize: (text.length > 5 ? 32 : 38) - (stage.low ? 10 : 0)
                                 }
 
                                 Lb {
@@ -346,7 +347,7 @@ PanelWindow {
 
                         Column {
                             anchors.verticalCenter: parent.verticalCenter
-                            spacing: 16
+                            spacing: stage.low ? 8 : 16
 
                             Lb {
                                 text: `${root.tr("focus")} · ${root.tr("min")}`

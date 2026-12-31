@@ -183,7 +183,7 @@ WMouseAreaButton {
 
                 sourceComponent: ScreencopyView {
                     captureSource: winCard.waylandToplevel
-                    live: winCard.panelVisible && winCard.visible
+                    live: Boolean(winCard.services?.wm?.liveWindows) && winCard.panelVisible && winCard.visible
                     constraintSize: Qt.size(Math.max(1, Math.round(previewArea.width)), Math.max(1, Math.round(previewArea.height)))
                 }
             }

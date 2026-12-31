@@ -390,19 +390,10 @@ PanelWindow {
                 }
             }
 
-            Row {
+            KeyHints {
                 anchors { horizontalCenter: parent.horizontalCenter; top: parent.bottom; topMargin: 28 }
-                spacing: 34
-
-                Repeater {
-                    model: [`↑↓ ${root.tr("select")}`, `↵ ${root.tr("paste")}`, `tab ${root.tr("filter")}`, `^p ${root.tr("pin")}`, `del ${root.tr("delete")}`, `^m ${root.tr("more")}`, `esc ${root.tr("close")}`]
-
-                    Lb {
-                        required property string modelData
-
-                        text: modelData
-                    }
-                }
+                plated: (root.screen?.height ?? 0) > (root.screen?.width ?? 0)
+                words: [`↑↓ ${root.tr("select")}`, `↵ ${root.tr("paste")}`, `tab ${root.tr("filter")}`, `^p ${root.tr("pin")}`, `del ${root.tr("delete")}`, `^m ${root.tr("more")}`, `esc ${root.tr("close")}`]
             }
         }
     }

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Words written by hand with a wet brush, on a dark coat that keeps them readable on any ground (shaders/paint-tag.frag)
 import QtQuick
-import "../kit"
 
 Ink {
     id: root
@@ -11,7 +10,7 @@ Ink {
     FontLoader {
         id: letters
 
-        source: Qt.resolvedUrl("../kit/fonts/SedgwickAveDisplay-Regular.ttf")
+        source: Qt.resolvedUrl("fonts/SedgwickAveDisplay-Regular.ttf")
     }
 
     height: Math.ceil(root.px * 1.3) + 6

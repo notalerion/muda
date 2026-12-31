@@ -3,7 +3,7 @@
 // (QT_QPA_GENERIC_PLUGINS=muda-see); nothing of it is in Muda.
 // New: GammaRay and Qt's QML debugger look into items too, but need a client with a window and private headers of one Qt.
 //
-// A connection to $XDG_RUNTIME_DIR/see-PID gets one JSON: { texts: [{ window, text, x, y, w, h, files }], faults: [{ kind, text, over, x, y, files }], covered: [{ text, by, files }], parts: [FILE], pictures: [SOURCE] }
+// A connection to $XDG_RUNTIME_DIR/see-PID gets one JSON: { texts: [{ window, text, x, y, w, h, files }], faults: [{ kind, text, over, x, y, files }], covered: [{ text, by, files }], parts: ["FILE < ITS MAKER < ..."], pictures: [SOURCE] }
 // parts: the files of all that is painted, pictures: what the painted items show (wallpaper, icons).
 // files: where the text was written, then who uses that piece, inside to outside.
 #include <QGenericPlugin>
@@ -45,6 +45,14 @@ struct Walk {
                     out.append(f);
             }
         return out;
+    }
+
+    static QString makers(QQuickItem* item) {
+        QStringList out;
+        for (const auto* c = qmlContext(item); c; c = c->parentContext())
+            if (const auto f = c->baseUrl().toString(); !f.isEmpty() && !out.contains(f))
+                out.append(f);
+        return out.join(" < ");
     }
 
     void fault(const char* kind, const Seen& s, const QString& over = {}) {
@@ -100,9 +108,8 @@ struct Walk {
             clip &= i->mapRectToScene(QRectF(0, 0, i->width(), i->height()));
         const auto place = i->mapRectToScene(QRectF(0, 0, i->width(), i->height())) & clip;
         if (place.width() > 1 && place.height() > 1 && !i->inherits("QQuickLoader")) {
-            const auto* c = qmlContext(i);
-            if (c && i->flags() & QQuickItem::ItemHasContents)
-                parts.insert(c->baseUrl().toString());
+            if (i->flags() & QQuickItem::ItemHasContents)
+                parts.insert(makers(i));
             const auto source = i->property("source");
             if (source.canConvert<QString>() && !source.toString().isEmpty())
                 pictures.insert(source.toString());

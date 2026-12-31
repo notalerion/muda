@@ -35,6 +35,14 @@ Scope {
 
     function setGraphsActive(on) {}
 
+    readonly property var load: ({
+            cores: [0.02, 0.05, 0.1, 0.04, 0.3, 0.12, 0.08, 0.22, 0.03, 0.06, 0.18, 0.4, 0.05, 0.09, 0.14, 0.02].map(c => c * 100),
+            speed: 1.8e9,
+            top: [{ name: "Firefox", cpu: 14 }, { name: "Quickshell", cpu: 11 }, { name: "mpv", cpu: 7 }, { name: "Hyprland", cpu: 3 }]
+        })
+
+    function setLoadActive(on) {}
+
     Timer {
         running: root.statsHolders > 0
         interval: 1000

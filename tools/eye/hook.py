@@ -1,13 +1,18 @@
 #!/usr/bin/python3 -I
 """What Claude Code runs around each step of an agent (.agents-out/hooks.json). Keeps AGENTS.md where words did not.
 
-before a command   one that only waits is refused, with what to do instead. `# why: REASON` in it lets it through
+before a command   one that would hit the desktop of the owner is refused (tools/eye/outside.py), nothing lets it through;
+                   one that only waits is refused, with what to do instead. `# why: REASON` in it lets it through
 after a change     notes whose file it is, and hands over what the eye (tools/eye/eye) found in that agent's files and what
                    the bus (tools/eye/bus) found when it used what a note of that agent names; new comments in code, once for each file
 when it is over    its copy of the tree (tools/tree) goes away if nothing is left in it
 at the end         not over while the eye still sees a fault in its files (asks once, and not while something of its own runs in the background)
 """
 import glob, json, os, re, subprocess, sys, time
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+sys.dont_write_bytecode = True
+import outside
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
 DIR = f"{ROOT}/build/eye"
@@ -23,7 +28,7 @@ BEFORE = re.compile(r"^(?:(?:do|then|else|if|while|until|!|time|exec|nohup|setsi
 def runs(cmd):
     """(the command without the texts in it, the programs it starts with their arguments)"""
     bare = re.sub(r"<<-?\s*['\"]?(\w+)['\"]?(.*?)$.*?^\s*\1$", r"\2", cmd, flags=re.S | re.M)  # not the text of a file
-    bare = re.sub(r"(-\w*c\s+)?(\"(?:\\.|[^\"\\])*\"|'[^']*')", lambda m: m[1] + "\n" + m[2][1:-1] + "\n" if m[1] else "_", bare, flags=re.S)
+    bare = re.sub(r"(\b(?:(?:ba|z|da)?sh|su)\b[^;&|\n\"']*?\s-\w*c\s+)?(\"(?:\\.|[^\"\\])*\"|'[^']*')", lambda m: m[1] + "\n" + m[2][1:-1] + "\n" if m[1] else "_", bare, flags=re.S)
     return bare, [BEFORE.sub("", p.strip(), count=1) for p in re.split(r"[;&|\n(){}`]+", bare)]
 
 
@@ -40,20 +45,46 @@ def endless(program, cwd):
     return any(re.match(re.escape(ROOT) + r"/build(/iso[^/]*(/|$)|$)", os.path.realpath(p)) or m[1] != "rg" and p == ROOT for p in whole)
 
 
+def wide(program, cwd):
+    """a search that walks through build/ and upstream/: from the main tree, or from a copy when it follows links"""
+    m = re.match(r"(?:\S*/)?(find|e?grep)\s+(.*)", program, re.S)
+    if not m or re.search(r"-maxdepth\s+[1-3]\b|-prune\b|--exclude-dir", m[2]):
+        return False
+    words = m[2].split()
+    if m[1] == "find":
+        follows = "-L" in words
+        start = next((i for i, w in enumerate(words) if w not in ("-L", "-H", "-P")), len(words))
+        end = next((i for i, w in enumerate(words[start:], start) if w[0] in "-!"), len(words))
+        paths = words[start:end] or ["."]
+    else:
+        follows = bool(re.search(r"(^|\s)-\w*R|--dereference-recursive", m[2]))
+        if not follows and not re.search(r"(^|\s)-\w*r|--recursive", m[2]):
+            return False
+        paths = [w for w in words if not w.startswith("-") and not re.match(r"\d*>", w)][1:] or ["."]
+    trees = re.escape(ROOT) + (r"(/build/trees/[^/]+)?$" if follows else "$")
+    return any(re.match(trees, os.path.normpath(os.path.join(cwd, p))) for p in paths)
+
+
 def refusal(cmd, later, cwd=ROOT):
     if "# why:" in cmd:
         return ""
     bare, programs = runs(cmd)
-    heavy = False
+    heavy = far = False
     for p in programs:
         heavy = heavy or endless(p, cwd)
-        if m := re.match(r"cd\s+(\S+)$", p):
+        far = far or wide(p, cwd)
+        if m := re.match(r"cd\s+(\S+)(?:\s+\d?>\S+)?$", p):
             cwd = os.path.join(cwd, m[1])
     if heavy:  # in the background too: it once took 20 GB and the desktop with it
         return ("A search through build/ reads disk images of 1.1 TB as one line and fills the memory. Name the log file, or the kind: "
                 "`grep -r --include='*.log' WORD build/eye`, `rg -g '*.txt' WORD build/iso-disks`.")
+    if "command ls" not in bare and any(re.match(r"ls\s+(?:-\S+\s+)*-(?!-)\w*t(?!=)", p) and "--time" not in p for p in programs):
+        return "`ls` is eza here and its -t wants a field, so this fails and gives nothing: `command ls -t FOLDER`."
     if later:
         return ""
+    if far:
+        return ("This search walks through build/ and upstream/ too, up to two minutes; `-not -path` hides them, it still goes in. "
+                "Name the folders: `grep -rn WORD shell prototype modules hypr os tools docs`, `find shell prototype -name ...`.")
 
     def starts(what):
         return any(re.match(what, p) for p in programs)
@@ -67,6 +98,9 @@ def refusal(cmd, later, cwd=ROOT):
     if pause >= LONG:
         return (f"{pause:.0f} s of fixed pause. In the sandbox: `drawn` (all stands still) or `until-ok SECONDS CMD`, "
                 "they go on at the right moment. For something long: run_in_background: true. A message wakes you by itself: end your turn.")
+    if re.search(r"\btail\b[^;\n]*-f\s+/dev/null", re.sub(r"read\s+-t\s*[012]\s*<\s*<\([^)]*\)", "", bare)) and not re.search(r"\bdocker\s+run\s[^;\n]*-\w*d\b", bare):
+        return ("`tail -f /dev/null` is a pause by another name. Send the whole walk with run_in_background: true, pauses, pictures and all, "
+                "and look at one sheet at its end; meanwhile the next point.")
     if starts(r"\S*os/iso/vm\s+(save|installer)\b|\S*os/test/[\w-]+\.sh\b") or any(float(n) > 20 for p in programs for n in re.findall(r"^\S*until-ok\s+(\d+)", p)):
         return ("Half a minute and more. Send it with run_in_background: true, together with all that comes after it (the picture, the log): "
                 "you are called when it ends, meanwhile the next point.")
@@ -284,7 +318,8 @@ def main():
 
     if event == "PreToolUse":
         why = from_nothing(given) if d.get("tool_name") == "Write" else \
-            refusal(given.get("command", ""), given.get("run_in_background"), cwd)
+            outside.refusal(given.get("command", ""), cwd) or \
+            refusal(given.get("command", ""), given.get("run_in_background") or d.get("tool_name") == "Monitor", cwd)
         if why:
             with open(f"{DIR}/refused.log", "a", encoding="utf-8") as f:
                 f.write(f"{time.strftime('%H:%M:%S')} {who[:8]} {why[:40]} | {(given.get('command') or given.get('file_path', ''))[:600]!r}\n")

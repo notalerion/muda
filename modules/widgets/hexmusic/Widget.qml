@@ -98,6 +98,11 @@ Item {
         height: 30
         verticalAlignment: Text.AlignVCenter
         font: ({ family: letters.font.family, pixelSize: 23 })
+        fontSizeMode: Text.Fit
+        minimumPixelSize: 12
+        wrapMode: Text.Wrap
+        maximumLineCount: 2
+        lineHeight: 0.9
         tone: "#fff0c4"
         style: Text.Raised
         styleColor: "#050a18"
@@ -110,6 +115,8 @@ Item {
         height: 22
         verticalAlignment: Text.AlignVCenter
         font: ({ family: letters.font.family, pixelSize: 15, letterSpacing: 0.8 })
+        fontSizeMode: Text.HorizontalFit
+        minimumPixelSize: 10
         tone: "#e0bd74"
         style: Text.Raised
         styleColor: "#050a18"

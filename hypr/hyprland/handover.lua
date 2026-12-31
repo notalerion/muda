@@ -8,7 +8,7 @@
 
 local minimize = require("hyprland.minimize")
 
-local BOTTOM, TOP, OVERLAY = 1, 2, 3
+local BACKGROUND, BOTTOM, TOP, OVERLAY = 0, 1, 2, 3
 local SETTLE_MS   = 60
 local TRIES       = 10
 
@@ -29,7 +29,7 @@ end
 
 for _, button in ipairs({ "mouse:272", "mouse:273" }) do
     hl.bind(button, function()
-        if not may_take_keyboard(BOTTOM, BOTTOM) then
+        if not may_take_keyboard(BACKGROUND, BOTTOM) then
             return
         end
         local win = minimize.window_at_cursor()
@@ -42,14 +42,14 @@ end
 local function give_until_kept(win, tries)
     give(win)
     hl.timer(function()
-        if tries > 1 and win.active and may_take_keyboard(BOTTOM, BOTTOM) then
+        if tries > 1 and win.active and may_take_keyboard(BACKGROUND, BOTTOM) then
             give_until_kept(win, tries - 1)
         end
     end, { timeout = SETTLE_MS, type = "oneshot" })
 end
 
 hl.on("window.open", function(win)
-    if win and may_take_keyboard(BOTTOM, BOTTOM) then
+    if win and may_take_keyboard(BACKGROUND, BOTTOM) then
         hl.timer(function()
             give_until_kept(win, TRIES)
         end, { timeout = SETTLE_MS, type = "oneshot" })
@@ -64,7 +64,7 @@ hl.on("layer.closed", function(layer)
     local name = screen.name
     hl.timer(function()
         local win = hl.get_active_window()
-        if win and win.monitor and win.monitor.name ~= name and not may_take_keyboard(BOTTOM, OVERLAY) then
+        if win and win.monitor and win.monitor.name ~= name and not may_take_keyboard(BACKGROUND, OVERLAY) then
             give(win)
         end
     end, { timeout = SETTLE_MS, type = "oneshot" })

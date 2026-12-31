@@ -6,11 +6,16 @@
   computer.py [--json]   { format, made, version, lines: [{ part, name, state, text }] }
                          state: fact, works, fault (does not work), unknown (cannot say)
   computer.py keep       the same list, and it stays for the ones below
+  computer.py list       the one that stayed; looks when there is none
   computer.py heard yes|no   what the person says of the test sound goes into the list
   computer.py sound      the test sound: left, then right
   computer.py sticks     [{ path, name, size }] of the USB sticks a file can go to, never a disk inside or the Muda USB
   computer.py save home|PATH   the list as a text file there; { ok, path }
   computer.py send       the list to the address of the reports; { ok, id }
+  computer.py fault      stdin { log, names }: the list and the log of the installer without what is private in them; { ok, text }
+                         names: what was typed or belongs to the disks. The text stays for the two below, so what is shown is what goes
+  computer.py save home|PATH fault
+  computer.py send fault
   computer.py drawing    the name of the driver that draws, on its own because a broken driver ends the program that asks
 """
 import array
@@ -22,6 +27,7 @@ import os
 import re
 import sys
 import time
+import unicodedata
 import wave
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
@@ -40,6 +46,9 @@ ERRORS = 5000
 KERNEL_TELLS = r"error, dev \w+|remapped NVMe devices|Direct firmware load for"
 SHOWN = 12
 KEPT = d.STORE / "computer.json"
+FAULT = d.STORE / "installer-fault.txt"
+FAULT_BYTES = 48000
+DISK_ID = re.compile(r"(?<![0-9A-Za-z-])[0-9A-F]{4}-[0-9A-F]{4}(?![0-9A-Za-z-])|(?<=\"id\": \")0x[0-9a-fA-F]+|(?<=\"id\":\")0x[0-9a-fA-F]+|(?<=identifier: )0x[0-9a-fA-F]+")
 TONE = d.RUNTIME / "muda-test-sound.wav"
 RATE = 48000
 STICK_FORMATS = ("vfat", "exfat", "ntfs", "ext4", "btrfs")
@@ -488,7 +497,51 @@ def send(text):
     return {"id": ident}
 
 
+def plain(name):
+    return unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode()
+
+
+def spellings(names):
+    """Also in a longer word that _ or - holds together, as a serial number in the name of a disk, and as muda-install makes a user of it"""
+    found = {piece for name in names for whole in (name, plain(name), *name.replace("_", " ").split("/")) for piece in (whole, whole.replace(" ", ""), *re.split(r"[\s/]+", whole))}
+    found |= {re.sub(r"[^a-z0-9]", "", plain(piece).lower())[:31] for piece in found}
+    return [re.compile(rf"(?<![^\W_]){re.escape(piece)}1?(?![^\W_])", re.I) for piece in sorted(found, key=len, reverse=True) if len(piece) > 1]
+
+
+def without_names(log, names, more):
+    typed = spellings(names)
+    for entry in log.splitlines():
+        for name in typed:
+            entry = name.sub("…", entry)
+        yield d.hide(DISK_ID.sub("…", entry), more)[:300]
+
+
+def newest(lines, room):
+    kept_lines = []
+    for entry in reversed(lines):
+        room -= len(entry.encode()) + 1
+        if room < 0:
+            break
+        kept_lines.append(entry)
+    return kept_lines[::-1]
+
+
+def fault(asked):
+    names = [str(name).strip() for name in asked.get("names", []) if name]
+    head = as_text(kept()) + "\n\nThe log of the installer\n"
+    lines = list(without_names(str(asked.get("log") or "There is none"), names, d.private()))
+    text = head + "\n".join(newest(lines, FAULT_BYTES - len(head.encode()))) + "\n"
+    FAULT.parent.mkdir(parents=True, exist_ok=True)
+    FAULT.unlink(missing_ok=True)
+    with open(os.open(FAULT, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as file:
+        file.write(text)
+    return {"text": text}
+
+
 ACTIONS = {
+    ("list",): kept,
+    ("fault",): lambda: fault(json.load(sys.stdin)),
+    ("send", "fault"): lambda: send(FAULT.read_text(encoding="utf-8")),
     ("keep",): lambda: keep(look()),
     ("heard", "yes"): lambda: heard(True),
     ("heard", "no"): lambda: heard(False),
@@ -509,7 +562,11 @@ def main(args):
     if args == ["--json"]:
         print(json.dumps(look(), ensure_ascii=False))
         return 0
-    action = ACTIONS.get(tuple(args)) or (len(args) == 2 and args[0] == "save" and (lambda: save(args[1], as_text(kept()) + "\n")))
+    action = ACTIONS.get(tuple(args))
+    if args[0] == "save" and len(args) == 2:
+        action = lambda: save(args[1], as_text(kept()) + "\n")
+    elif args[0] == "save" and args[2:] == ["fault"]:
+        action = lambda: save(args[1], FAULT.read_text(encoding="utf-8"))
     if not action:
         print(__doc__, file=sys.stderr)
         return 2

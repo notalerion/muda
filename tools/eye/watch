@@ -140,6 +140,8 @@ class Agent:
                     self.back.pop(i, None)
         if not t or kind not in ("user", "assistant"):
             return
+        if self.over and any(str(b.get("text")).startswith("This session is being continued") for b in blocks):
+            return  # a summary asks for nothing: who rested still rests
         if kind == "user" and (self.over or not self.woke):
             self.woke = t
         self.last, self.over = t, t if kind == "assistant" and e["message"].get("stop_reason") == "end_turn" else 0
@@ -154,6 +156,8 @@ class Agent:
                         self.steps[i] = o._replace(start=t)
                 a = a if isinstance(a, str) else " ".join(x.get("text", "") for x in a or [] if isinstance(x, dict))
                 self.steps[b["tool_use_id"]] = s._replace(end=t, error=a[:4000] if b.get("is_error") else "")
+                if s.tool == "SubagentHandback" and not b.get("is_error"):
+                    self.over = t
                 m = re.search(r"running in background with ID: (\w+)|^agentId: (\w+)", a[:3000], re.M)
                 if m:
                     self.back[m[1] or m[2]] = (t, short(s.text))
@@ -185,9 +189,13 @@ def stuck(a, now):
         elif not a.sub and not a.heir:
             n, waits = rules(a)
             back = "; ".join(f"{c} ({(now - t) / MIN:.0f} min)" for t, c in a.back.values())
-            if n and quiet > (10 if waits or back else 4) * MIN:  # something wakes it, or it said for whom it waits
+            asks = "bigboss" in waits.lower()  # its question stands until the one who reads this answers
+            if n and not waits.lower().startswith("nobody") and quiet > (5 if asks else 30 if waits or back else 4) * MIN:  # something wakes it, or it said for whom it waits
                 yield f"rests {a.last}", f"rests {quiet / MIN:.0f} min, {n} rules open in {a.tickets[0]}, " + \
                     (f"waits: {waits}; " if waits else "") + f"in the background: {back or 'nothing'}"
+            loops = [c for t, c in a.back.values() if now - t > 10 * MIN and re.search(r"\b(until|while)\b", c)]
+            if loops and not n and quiet > 10 * MIN:
+                yield f"loop {loops[0][:60]}", f"rests {quiet / MIN:.0f} min before a loop that may never end: {loops[0]}"
         return
     if a.over:
         return
@@ -217,7 +225,7 @@ def stuck(a, now):
         if w > 4 * MIN:
             yield f"waits {key[:60]}", f"{w / MIN:.0f} of the last 10 min in the foreground of: {key}"
     made = max([s.end for s in a.steps.values() if s.end and (s.writes or s.commit)] + [a.woke])
-    if a.tickets and now - made > 15 * MIN and done:
+    if a.tickets and "critic" not in a.tickets[0] and now - made > 15 * MIN and done:
         yield f"nothing {made}", f"{(now - made) / MIN:.0f} min without a commit or a file of the tree, {len(done)} steps, now: {short(done[-1].text)}"
     # six parts of a file read in one go are one time, and a commit is an end: what comes after it is new work
     since = max([now - 10 * MIN] + [s.end for s in done if s.commit])
@@ -279,7 +287,7 @@ def memory(listed, now, all_=False):
             near = near or os.readlink(f"/proc/{p}/cwd").startswith(MAIN)
         except OSError:
             pass
-        if (near or "muda" in cmd.lower()) and gb > (MACHINE if name.startswith("qemu") else BIG):
+        if (near or "muda" in cmd.lower()) and gb > (MACHINE if name.startswith(("qemu", "mksquashfs")) else BIG):
             yield starter(p, listed), f"process {p}", f"process {p} holds {gb:.1f} GB: {short(cmd)}"
     free = int(re.search(r"MemAvailable:\s*(\d+)", open("/proc/meminfo").read())[1]) / (1 << 20)
     if free < FREE or all_:

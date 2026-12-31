@@ -10,7 +10,6 @@ Text {
     property real px: 12
 
     Component.onCompleted: GlyphFontStore.retain()
-    Component.onDestruction: GlyphFontStore.release()
 
     textFormat: Text.PlainText
     color: "#8c8c8c"

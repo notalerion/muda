@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Shared reference-counted FontLoader store for the Nothing style.
-// Ensures bundled SIL OFL 1.1 fonts are loaded once while Nothing items exist, and unloaded when inactive.
+// The bundled SIL OFL 1.1 fonts of the Nothing style: loaded when the first item asks and then kept.
 pragma Singleton
 pragma ComponentBehavior: Bound
 
@@ -10,19 +9,14 @@ import Quickshell
 QtObject {
     id: root
 
-    property int users: 0
-    readonly property bool active: root.users > 0
+    property bool asked: false
 
     function retain(): void {
-        root.users += 1;
-    }
-
-    function release(): void {
-        root.users = Math.max(0, root.users - 1);
+        root.asked = true;
     }
 
     readonly property LazyLoader dotoLoader: LazyLoader {
-        active: root.active
+        active: root.asked
 
         FontLoader {
             source: Qt.resolvedUrl("fonts/Doto[ROND,wght].ttf")
@@ -30,7 +24,7 @@ QtObject {
     }
 
     readonly property LazyLoader groteskRegularLoader: LazyLoader {
-        active: root.active
+        active: root.asked
 
         FontLoader {
             source: Qt.resolvedUrl("fonts/SpaceGrotesk-Regular.otf")
@@ -38,7 +32,7 @@ QtObject {
     }
 
     readonly property LazyLoader groteskMediumLoader: LazyLoader {
-        active: root.active
+        active: root.asked
 
         FontLoader {
             source: Qt.resolvedUrl("fonts/SpaceGrotesk-Medium.otf")
@@ -46,7 +40,7 @@ QtObject {
     }
 
     readonly property LazyLoader monoRegularLoader: LazyLoader {
-        active: root.active
+        active: root.asked
 
         FontLoader {
             source: Qt.resolvedUrl("fonts/SpaceMono-Regular.ttf")
@@ -54,7 +48,7 @@ QtObject {
     }
 
     readonly property LazyLoader groteskLightLoader: LazyLoader {
-        active: root.active
+        active: root.asked
 
         FontLoader {
             source: Qt.resolvedUrl("fonts/SpaceGrotesk-Light.otf")
@@ -62,7 +56,7 @@ QtObject {
     }
 
     readonly property LazyLoader groteskSemiBoldLoader: LazyLoader {
-        active: root.active
+        active: root.asked
 
         FontLoader {
             source: Qt.resolvedUrl("fonts/SpaceGrotesk-SemiBold.otf")
@@ -70,7 +64,7 @@ QtObject {
     }
 
     readonly property LazyLoader iconsLoader: LazyLoader {
-        active: root.active
+        active: root.asked
 
         FontLoader {
             source: Qt.resolvedUrl("fonts/GlyphIcons.ttf")

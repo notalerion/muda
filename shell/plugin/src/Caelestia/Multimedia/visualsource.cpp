@@ -3,6 +3,7 @@
 #include <qcoreevent.h>
 #include <qhash.h>
 #include <qmimedatabase.h>
+#include <qqmlengine.h>
 #include <qquickwindow.h>
 #include <qscopeguard.h>
 #include <qset.h>
@@ -19,6 +20,7 @@
 #include "imagecache.hpp"
 #include "ktxencoder.hpp"
 #include "remotecache.hpp"
+#include "storedpicture.hpp"
 
 namespace caelestia::shell::multimedia {
 
@@ -553,7 +555,7 @@ void VisualSource::refresh() {
 void VisualSource::loadBucket(const QSize& bucket) {
     auto* const cache = ImageCache::instance();
     const auto& path = m_localPath;
-    const auto cached = cache->lookupSync(m_key);
+    const auto cached = storedPicture(qmlEngine(this), cache->lookupSync(m_key));
 
     m_textureSize = bucket;
 
@@ -591,7 +593,7 @@ void VisualSource::loadBucket(const QSize& bucket) {
 
 // Qt keeps a decoded picture in memory for as long as it shows: 8 MB for a full screen. The stored one goes to the graphics card
 void VisualSource::onPictureStored() {
-    const auto cached = ImageCache::instance()->lookupSync(m_key);
+    const auto cached = storedPicture(qmlEngine(this), ImageCache::instance()->lookupSync(m_key));
     if (cached.isEmpty())
         return;
     m_textureSize = m_bucket;
@@ -600,7 +602,7 @@ void VisualSource::onPictureStored() {
 }
 
 void VisualSource::onPreviewStored() {
-    m_preview = ImageCache::instance()->lookupSync(m_key);
+    m_preview = storedPicture(qmlEngine(this), ImageCache::instance()->lookupSync(m_key));
     if (!m_videoReady)
         setImagePath(m_preview);
 }

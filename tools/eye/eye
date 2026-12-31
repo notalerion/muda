@@ -205,8 +205,9 @@ OF = ((r"prototype/profiles/(?:styles|slots/\w+)/(windows|nothing)/", None, "she
 
 def strangers(saw, tree, **more):
     """what belongs to another style than the one that is worn: its parts (the bar), wallpaper, icons, widgets"""
-    said = {}
-    for shown in [*saw.get("parts", ()), *saw.get("pictures", ())] if saw else ():
+    said, mine = {}, re.compile(rf"/(?:styles|slots/\w+)/{more['style']}/")
+    parts = [p.split(" < ")[0] for p in saw.get("parts", ()) if not mine.search(p)] if saw else []  # what the style takes from another is its own
+    for shown in [*parts, *saw.get("pictures", ())] if saw else ():
         for pattern, of, file in OF:
             m = re.search(pattern, shown)
             if m and more["style"] not in (of or m[1]):
@@ -270,7 +271,7 @@ def look(tree, looks, windows, changed, stop=lambda: False):
         eyes = ""
     ask = f'echo "@@$({SEE} --json)"; ' if eyes else ""
     inside(f"{eyes}{tree}/tools/nested/lab fresh")
-    up, seen, total = inside("q profile status")[0] == 0, 0, 0
+    up, seen, total = inside("""hyprctl eval "hl.dispatch(hl.dsp.dpms({ action = 'enable' }))"; q lock unlock; q idleInhibitor enable; q profile status""")[0] == 0, 0, 0  # after idling the screen is off, locked and refuses every style
     pic = f"{DIR}/{name(tree) + '-' if name(tree) else ''}"
 
     def gather(style, panel):

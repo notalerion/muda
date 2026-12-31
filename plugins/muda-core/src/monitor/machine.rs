@@ -23,6 +23,12 @@ fn name_of(path: &Path) -> String {
     path.file_name().unwrap_or_default().to_string_lossy().into_owned()
 }
 
+/// Hertz, the mean of all processors; 0 where the system does not tell
+pub fn speed() -> i64 {
+    let speeds: Vec<i64> = numbered("/sys/devices/system/cpu", "cpu").iter().map(|c| c.join("cpufreq/scaling_cur_freq")).filter(|f| f.exists()).map(number).collect();
+    (speeds.iter().sum::<i64>() as f64 / speeds.len().max(1) as f64 * 1000.0).round() as i64
+}
+
 /// Those in a folder that are `start` and a number
 fn numbered(folder: &str, start: &str) -> Vec<PathBuf> {
     let mut found = sorted(folder);
@@ -455,14 +461,15 @@ impl Machine {
         }
     }
 
+    pub fn cores(&mut self) -> Vec<f64> {
+        self.cpu().into_iter().skip(1).collect()
+    }
+
     pub fn sample(&mut self, device: &str) -> Now {
         let seconds = self.step();
         let mut cores = self.cpu();
         let cpu = if cores.is_empty() { 0.0 } else { cores.remove(0) };
-        let mut speeds: Vec<i64> = numbered("/sys/devices/system/cpu", "cpu").iter().map(|c| c.join("cpufreq/scaling_cur_freq")).filter(|f| f.exists()).map(number).collect();
-        let many = speeds.len().max(1) as f64;
-        let speed = (speeds.drain(..).sum::<i64>() as f64 / many * 1000.0).round() as i64;
-        let mut more = More { cores, speed, processes: 0, threads: 0, handles: 0, uptime: 0 };
+        let mut more = More { cores, speed: speed(), processes: 0, threads: 0, handles: 0, uptime: 0 };
         if device == "cpu" {
             let first = |path: &str, at: usize| first_line(path).split_ascii_whitespace().nth(at).unwrap_or("").to_owned();
             more.threads = first("/proc/loadavg", 3).split_once('/').and_then(|(_, n)| n.parse().ok()).unwrap_or(0);

@@ -21,45 +21,57 @@ MaterialIcon {
 
     readonly property var services: SettingsKit.services
     readonly property var past: root.services?.clipboard ?? null
+    property Component part: null
     property var panel: null
 
     function open(menu: bool): void {
         const screen = root.QsWindow.window?.screen;
-        if (root.panel || !screen)
+        if (!screen || bus.isOpen("clipboard", screen.name))
             return;
-        const dir = Quickshell.env("MUDA_PROFILES_ROOT") || Quickshell.shellPath("../prototype/profiles");
-        const part = Qt.createComponent(`file://${dir}/slots/clipboard/nothing/Plain.qml`);
-        const c = Colours.palette;
-        root.panel = part.createObject(root, {
-            screen: screen,
-            committed: true,
-            bus: bus,
-            services: {
-                clipboard: root.past,
-                i18n: root.services.i18n,
-                session: root.services.session,
-                profile: { mode: Colours.light ? "light" : "dark" }
-            },
-            tokens: {
-                plain: true,
-                fontFamily: Tokens.font.body.small.family,
-                mode: Colours.light ? "light" : "dark",
-                bg: String(c.surface),
-                surface: String(c.surfaceContainer),
-                raised: String(c.surfaceContainerHigh),
-                fg: String(c.onSurface),
-                muted: String(c.onSurfaceVariant),
-                accent: String(c.primary),
-                border: String(c.surfaceContainerHighest)
-            }
-        });
         if (!root.panel) {
-            console.warn(`Clipboard panel: ${part.errorString()}`);
-            return;
+            const dir = Quickshell.env("MUDA_PROFILES_ROOT") || Quickshell.shellPath("../prototype/profiles");
+            root.part = root.part ?? Qt.createComponent(`file://${dir}/slots/clipboard/nothing/Plain.qml`, Component.PreferSynchronous, root);
+            const c = Colours.palette;
+            root.panel = root.part.createObject(root, {
+                screen: screen,
+                committed: true,
+                bus: bus,
+                services: {
+                    clipboard: root.past,
+                    i18n: root.services.i18n,
+                    session: root.services.session,
+                    profile: { mode: Colours.mode === ColoursImpl.Light ? "light" : "dark" }
+                },
+                tokens: {
+                    plain: true,
+                    fontFamily: Tokens.font.body.small.family,
+                    mode: Colours.mode === ColoursImpl.Light ? "light" : "dark",
+                    bg: String(c.surface),
+                    surface: String(c.surfaceContainer),
+                    raised: String(c.surfaceContainerHigh),
+                    fg: String(c.onSurface),
+                    muted: String(c.onSurfaceVariant),
+                    accent: String(c.primary),
+                    border: String(c.surfaceContainerHighest)
+                }
+            });
+            if (!root.panel) {
+                console.warn(`Clipboard panel: ${root.part.errorString()}`);
+                return;
+            }
         }
         const at = root.mapToItem(null, root.width / 2, root.height / 2);
         root.past.place = { x: Tokens.sizes.bar.innerWidth + 24, y: at.y, side: "left", menu: menu };
         bus.open("clipboard", screen.name);
+    }
+
+    function drop(): void {
+        const old = root.panel;
+        if (!old)
+            return;
+        root.panel = null;
+        old.committed = false;
+        old.destroy();
     }
 
     visible: Boolean(root.past?.available) && Boolean(root.services?.taskbar.get("clipboard"))
@@ -71,14 +83,14 @@ MaterialIcon {
         id: bus
 
         onSlotOpenChanged: (slot, screenName, isOpen) => {
-            if (isOpen || !root.panel)
-                return;
-            root.panel.destroy();
-            root.panel = null;
+            if (!isOpen && root.panel)
+                Qt.callLater(() => {
+                    if (root.panel && !root.panel.open)
+                        root.drop();
+                });
         }
     }
 
-    // Windows + V
     Connections {
         target: Hyprland
 
@@ -86,7 +98,7 @@ MaterialIcon {
             const screen = root.QsWindow.window?.screen;
             if (event.name !== "custom" || String(event.data).trim() !== "muda-shell>>toggle>>clipboard" || Hypr.focusedMonitor?.name !== screen?.name)
                 return;
-            if (root.panel)
+            if (bus.isOpen("clipboard", screen.name))
                 bus.close("clipboard", screen.name);
             else if (root.past?.available)
                 root.open(false);

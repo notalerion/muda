@@ -2,14 +2,17 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The part of the updates that needs the administrator. Asked for through pkexec, one password per call.
 
-  muda-update start install ID [no-point]   restore point, then pacman -Syu
+  muda-update start install ID [no-point] [COMMIT]
+                                            with COMMIT first the copy of Muda for root, then a restore point and pacman -Syu
+  muda-update start renew ID COMMIT         only that copy, from the published repository
   muda-update start point ID                only a restore point
   muda-update start back ID POINT           the system as it was at that point, from the next start on
   muda-update start undo ID                 the packages of the last update, back from the cache; all or none
   muda-update points                        the restore points there are
   muda-update pacnew show|keep|take FILE    a new version of a settings file under /etc
   muda-update bootmenu                      restore points in the menu of GRUB, by grub-btrfs
-  muda-update protect                       kernels stay in /boot during an update; start install and start undo do it too
+  muda-update protect                       puts the parts of Muda for root that are missing; start install and start undo do it too
+  muda-update settle                        puts also those that differ: only right after the copy for root was renewed
   muda-update prepare                       snapper for a btrfs system that has no restore points yet
 
 `start` copies this file to /run/muda-update and goes on as a service of the system: an update replaces parts of
@@ -33,8 +36,14 @@ from pathlib import Path
 RUN, KEPT = Path("/run/muda-update"), Path("/var/lib/muda-update")
 STATUS, POINTS, LOG = RUN / "status.json", KEPT / "points.json", Path("/var/log/muda-update.log")
 CUT = KEPT / "cut.json"  # what an installation that was cut off had touched, until it is whole again
+MENDED = KEPT / "mended"  # its time is when that last was so: the desktop then tries everything again (session in bin/muda)
 SYNC, LOCK, PACLOG = Path("/var/lib/pacman/sync"), Path("/var/lib/pacman/db.lck"), Path("/var/log/pacman.log")
 TITLE = "Muda: before the update"
+MUDA = Path("/usr/lib/muda/current")  # the copy for root, there on a computer that was installed with Muda
+OWN, HOOKS = Path("/usr/local/lib/muda"), Path("/etc/pacman.d/hooks")
+KERNEL_HOOK = HOOKS / "90-mkinitcpio-install.hook"
+COMMIT = re.compile(r"[0-9a-f]{40}")
+POINT = re.compile(r"\d+|\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d")
 # A wrong one of these locks everybody out or stops the start: only by hand
 NEVER = {"passwd", "shadow", "group", "gshadow", "subuid", "subgid", "fstab", "crypttab", "sudoers", "nsswitch.conf", "login.defs", "shells",
          "mkinitcpio.conf", "grub"}
@@ -438,35 +447,96 @@ def upgrade(*more, env=None):
 
 
 def installed_by_muda():
-    return Path("/usr/lib/muda/current").exists()
+    return MUDA.exists()
+
+
+def kernel_hook():
+    """mkinitcpio's own hook with all its reasons to run; only its script runs inside of ours. None: it works in another way now"""
+    theirs, command = Path("/usr/share/libalpm/hooks") / KERNEL_HOOK.name, "Exec = /usr/share/libalpm/scripts/mkinitcpio install\n"
+    text = theirs.read_text() if theirs.is_file() else ""
+    return text.replace(command, f"Exec = {OWN}/muda-kernels make\n").encode() if command in text else None
+
+
+def foreign_kernel_hook():
+    return KERNEL_HOOK.is_symlink() or KERNEL_HOOK.is_file() and "muda-kernels" not in KERNEL_HOOK.read_text()
+
+
+def parts():
+    """[[(content, its place, mode)]] of what belongs to this computer, from the copy for root; what works together is one group"""
+    updates, power, generators = MUDA / "modules/updates/system", MUDA / "modules/devices/system", Path("etc/systemd/system-generators")
+    groups = [[(updates / "muda-kernels", OWN / "muda-kernels", 0o755), *((hook, HOOKS / hook.name, 0o644) for hook in sorted((updates / "hooks").glob("*.hook")))],
+              [(file, Path("/") / generators / file.name, 0o755) for file in (MUDA / "os/iso/system" / generators).glob("*")]]
+    if glob.glob("/sys/class/power_supply/BAT*"):
+        groups.append([(power / "org.muda.low.policy", Path("/usr/share/polkit-1/actions/org.muda.low.policy"), 0o644), (power / "muda-low", OWN / "muda-low", 0o755)])
+    found = [[(source.read_bytes(), place, mode) for source, place, mode in group if source.is_file()] for group in groups]
+    if (making := kernel_hook()) and not foreign_kernel_hook():
+        found[0].append((making, KERNEL_HOOK, 0o644))
+    return found
+
+
+def outdated(group):
+    """A link is somebody's wish to have it off"""
+    return [part for part in group if not part[1].is_symlink() and (not part[1].is_file() or part[1].read_bytes() != part[0])]
+
+
+def missing(group):
+    """A group that is not complete is put whole: a hook must never meet a program that does not know it"""
+    return outdated(group) if any(not os.path.lexists(place) for _, place, _ in group) else []
+
+
+def put(files):
+    for content, place, mode in files:
+        place.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
+        ready = place.with_name(f".{place.name}.new")
+        with open(ready, "wb") as f:
+            f.write(content)
+            os.fchmod(f.fileno(), mode)
+            f.flush()
+            os.fsync(f.fileno())
+        ready.replace(place)
+
+
+def settle(wanted):
+    """On a computer that Muda installed, a power cut during an update always leaves one kernel that starts"""
+    if foreign_kernel_hook():
+        print(f"{KERNEL_HOOK} is not ours and stays: a power cut during an update can leave no kernel that starts", file=sys.stderr)
+    elif not kernel_hook():
+        KERNEL_HOOK.unlink(missing_ok=True)
+    for group in parts():
+        put(wanted(group))
+    deleting = HOOKS / "60-mkinitcpio-remove.hook"
+    if not os.path.lexists(deleting):
+        deleting.symlink_to("/dev/null")
 
 
 def protect():
-    """On a computer that Muda installed, a power cut during an update leaves the kernels in /boot"""
-    if not installed_by_muda():
+    if installed_by_muda():
+        settle(missing)
+
+
+def renew(commit):
+    """The copy of Muda for root becomes this commit. It knows itself what it has outside its folder"""
+    must("parts", "bash", str(RUN / "muda"), "renew", "--root", commit, env={"MUDA_SHARE": str(MUDA.parent)})
+    answer = json.loads(must("parts", str(MUDA / "modules/updates/system/muda-update"), "settle"))
+    if not answer["ok"]:
+        raise Problem("parts", answer.get("detail") or answer["error"])
+
+
+def renew_first(verb, ident, rest):
+    """The update itself is done by the renewed program. Without one that could be checked, this one goes on"""
+    commit = next((a for a in rest if COMMIT.fullmatch(a)), "")
+    if not commit or not installed_by_muda():
         return
-    source, hooks = Path(__file__).resolve().parent, Path("/etc/pacman.d/hooks")
-    files = {Path("/usr/local/lib/muda/muda-kernels"): ((source / "muda-kernels").read_text(), 0o755),
-             **{hooks / h.name: (h.read_text(), 0o644) for h in (source / "hooks").glob("*.hook")}}
-    # mkinitcpio's own hook with all its reasons to run; only its script runs inside of ours
-    theirs = Path("/usr/share/libalpm/hooks/90-mkinitcpio-install.hook")
-    making, text, command = hooks / theirs.name, theirs.read_text() if theirs.is_file() else "", "Exec = /usr/share/libalpm/scripts/mkinitcpio install\n"
-    if os.path.lexists(making) and (making.is_symlink() or "muda-kernels" not in making.read_text()):
-        print(f"{making} is not ours and stays: a power cut during an update can leave no kernel that starts", file=sys.stderr)
-    elif command in text:
-        files[making] = (text.replace(command, "Exec = /usr/local/lib/muda/muda-kernels make\n"), 0o644)
-    else:
-        making.unlink(missing_ok=True)  # mkinitcpio does it in another way now
-    for place, (text, mode) in files.items():
-        place.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
-        if not place.is_file() or place.read_text() != text:
-            ready = place.with_name(f".{place.name}.new")
-            ready.write_text(text)
-            ready.chmod(mode)
-            ready.replace(place)
-    deleting = hooks / "60-mkinitcpio-remove.hook"
-    if not os.path.lexists(deleting):
-        deleting.symlink_to("/dev/null")
+    tell(step="parts")
+    try:
+        renew(commit)
+        shutil.copyfile(MUDA / "modules/updates/system/muda-update", RUN / "new")
+    except (Problem, OSError, ValueError) as e:
+        tell(old=getattr(e, "detail", "") or str(e))
+        return
+    (RUN / "new").chmod(0o755)
+    (RUN / "new").replace(RUN / "muda-update")
+    os.execv(RUN / "muda-update", [str(RUN / "muda-update"), "work", verb, ident, *(a for a in rest if a != commit)])
 
 
 def held():
@@ -502,7 +572,7 @@ def mend():
         LOCK.unlink(missing_ok=True)
     elif not CUT.exists():
         return False
-    tell(step="start")
+    tell(step="start", mending=True)
     known = lambda names: [n for n in names if not run("pacman", "-Si", "--", n)[0]]
     # Over what is there, but this package alone: pacman began to write it only after it had seen that none of its files
     # belongs to somebody else, so what lies there now is its own. Settings files that were changed stay (.pacnew)
@@ -516,7 +586,9 @@ def mend():
         code, text, _ = upgrade("--", *names)
     if code:
         raise trouble(text)
+    MENDED.touch()
     CUT.unlink()
+    tell(step="start", name="", done=0, total=0, mending=False)
     return True
 
 
@@ -603,9 +675,19 @@ def prepare():
 
 # --- Ways in ---
 
+def known(verb, rest):
+    match verb, rest:
+        case ("install", [] | ["no-point"]) | ("point" | "undo", []):
+            return True
+        case ("install", [commit] | ["no-point", commit]) | ("renew", [commit]):
+            return bool(COMMIT.fullmatch(commit))
+        case "back", [ident]:
+            return bool(POINT.fullmatch(ident))
+    return False
+
+
 def start(verb, ident, rest):
-    shape = {"install": r"(no-point)?", "point": "", "undo": "", "back": r"\d+|\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d"}
-    if verb not in shape or not re.fullmatch(r"[0-9]{1,20}", ident) or len(rest) > 1 or not re.fullmatch(shape[verb], "".join(rest)):
+    if not re.fullmatch(r"[0-9]{1,20}", ident) or not known(verb, rest):
         raise Problem("verb")
     RUN.mkdir(mode=0o755, exist_ok=True)
     with lock_file() as lock:
@@ -616,9 +698,11 @@ def start(verb, ident, rest):
     if verb in ("install", "undo"):
         protect()
     mine = RUN / "muda-update"
-    shutil.copyfile(__file__, RUN / "new")
-    (RUN / "new").chmod(0o755)
-    (RUN / "new").replace(mine)
+    here = Path(__file__).resolve()
+    for source, place in ((here, mine), (here.parents[3] / "bin/muda", RUN / "muda")):
+        shutil.copyfile(source, RUN / "new")
+        (RUN / "new").chmod(0o755)
+        (RUN / "new").replace(place)
     said.clear()
     tell(id=ident, verb=verb, state="working", step="start", done=0, total=0, name="")
     order = [str(mine), "work", verb, ident, *rest]
@@ -641,7 +725,11 @@ def work(verb, ident, rest):
         said.update(id=ident, verb=verb, state="working", step="start", done=0, total=0, name="")
         try:
             if verb == "install":
-                install(rest != ["no-point"])
+                renew_first(verb, ident, rest)
+                install("no-point" not in rest)
+            elif verb == "renew":
+                tell(step="parts")
+                renew(rest[0])
             elif verb == "point":
                 tell(step="point")
                 tell(point=point())
@@ -667,6 +755,9 @@ def main(args):
     match args:
         case ["protect"]:
             protect()
+            return {}
+        case ["settle"] if installed_by_muda():
+            settle(outdated)
             return {}
         case ["start", verb, ident, *rest]:
             return start(verb, ident, rest)

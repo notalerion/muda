@@ -183,6 +183,9 @@ Scope {
         { name: "Dots", stage: [1920, 1080], items: [["dotclock", "", 182, 150, "bare", 1], ["dothello", "", 188, 560, "bare", 1],
             ["dotweather", "", -560, 150, "bare", 1], ["dotdate", "", -320, 150, "bare", 1], ["dotring", "", -80, 150, "bare", 1],
             ["dotmusic", "", -320, 390, "bare", 1], ["dotsystem", "", -80, 630, "bare", 1]],
+          low: { stage: [1920, 1080], items: [["dotclock", "", 182, 80, "bare", 1], ["dothello", "", 188, 490, "bare", 1],
+            ["dotweather", "", -560, 80, "bare", 1], ["dotdate", "", -320, 80, "bare", 1], ["dotring", "", -80, 80, "bare", 1],
+            ["dotmusic", "", -320, 314, "bare", 1], ["dotsystem", "", -80, 548, "bare", 1]] },
           upright: { stage: [1080, 1920], items: [["dotclock", "", 130, 150, "bare", 1], ["dothello", "", 136, 560, "bare", 1],
             ["dotweather", "", 136, 830, "bare", 1], ["dotdate", "", 376, 830, "bare", 1], ["dotring", "", 616, 830, "bare", 1],
             ["dotmusic", "", 136, 1070, "bare", 1], ["dotsystem", "", 136, 1310, "bare", 1]] } },
@@ -200,9 +203,15 @@ Scope {
         return Math.round(place < 0 ? room - length + place : place <= 1 ? (room - length) * place : place);
     }
 
+    function planFor(layout: var, room: size): var {
+        if (room.height > room.width)
+            return layout.upright ?? layout;
+        return room.height / room.width < 0.6 ? layout.low ?? layout : layout;
+    }
+
     // Where each widget of a layout goes on a screen of this size: [{ id, size, x, y, dress, zoom }]
     function spread(layout: var, room: size): var {
-        const plan = room.height > room.width && layout.upright ? layout.upright : layout;
+        const plan = root.planFor(layout, room);
         if (plan.stage) {
             const s = Math.min(room.width / plan.stage[0], room.height / plan.stage[1]);
             return plan.items.map(([id, size, x, y, dress, zoom]) => ({ id, size, dress, zoom: zoom * s,
@@ -253,8 +262,12 @@ Scope {
         const room = root.rooms[d.screen];
         const home = d.home ?? { x: d.x, y: d.y, zoom: d.zoom ?? 1, room: d.room ?? root.roomsBefore[d.screen] ?? room };
         const now = d.home ? d.room : home.room;
-        if (!room || now.join() === room.join())
+        if (!room)
             return d;
+        if (now.join() === room.join()) {
+            const plan = untouched && !d.home ? root.planned(d.plan, room) : null;
+            return plan && (plan.x !== d.x || plan.y !== d.y || plan.zoom !== d.zoom) ? Object.assign({}, d, { x: plan.x, y: plan.y, zoom: plan.zoom }) : d;
+        }
         if (home.room.join() === room.join())
             return Object.assign({}, d, home, { home: undefined });
         const s = Math.min(room[0] / home.room[0], room[1] / home.room[1]);

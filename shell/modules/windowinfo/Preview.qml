@@ -71,7 +71,7 @@ Item {
             anchors.centerIn: parent
 
             captureSource: root.client?.wayland ?? null
-            live: true
+            live: Hypr.liveWindows
 
             constraintSize.width: root.client ? parent.height * Math.min(root.screen.width / root.screen.height, Hypr.ipc(root.client)?.size[0] / Hypr.ipc(root.client)?.size[1]) : parent.height
             constraintSize.height: parent.height

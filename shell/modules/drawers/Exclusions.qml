@@ -23,6 +23,7 @@ Scope {
     Edge {
         edge: Qt.LeftEdge
         zone: root.bar.exclusiveZone
+        onZoneChanged: Hypr.roomChanged()
     }
 
     Edge {

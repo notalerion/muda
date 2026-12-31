@@ -17,6 +17,9 @@ if [[ ${MUDA_DEV:-} != 1 && -e $local/qs/start/Main.qml ]]; then
 fi
 # Hyprland runs since before these folders were set: its title bars look for the icon list of this shell there
 hyprctl eval "_G.MUDA_APP_ICONS = '${XDG_CACHE_HOME:-$HOME/.cache}/muda/app-icons.json'" >/dev/null || true
+# As the real session starts it (hypr/hyprland/env.lua, bin/muda): without these two it holds 100 MB more than on a computer
+export QT_WAYLAND_DISABLE_WINDOWDECORATION=1
+export MALLOC_CONF=${MALLOC_CONF:-$(sed -n 's/.*MALLOC_CONF:-\([^}]*\)}.*/\1/p' "$root/bin/muda")}
 log=${MUDA_SHELL_LOG:-$root/build/nested/shell.log}
 qs -p "$MUDA_SHELL" >"$log" 2>&1 &
 pid=$!

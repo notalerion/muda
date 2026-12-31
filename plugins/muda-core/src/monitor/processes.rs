@@ -531,6 +531,24 @@ pub fn grouped<'a>(rows: &'a [Row], windows: &'a [Window]) -> Vec<Task<'a>> {
     tasks
 }
 
+#[derive(Serialize)]
+pub struct Busy {
+    name: String,
+    cpu: f64,
+}
+
+/// The programs that work most, the first one most
+pub fn busiest(tasks: &[Task], many: usize) -> Vec<Busy> {
+    let mut sums: HashMap<&str, f64> = HashMap::new();
+    for task in tasks {
+        *sums.entry(task.name).or_default() += task.cpu;
+    }
+    let mut out: Vec<Busy> = sums.into_iter().map(|(name, cpu)| Busy { name: name.to_owned(), cpu: round(cpu, 2) }).collect();
+    out.sort_by(|a, b| b.cpu.total_cmp(&a.cpu).then_with(|| a.name.cmp(&b.name)));
+    out.truncate(many);
+    out
+}
+
 /// How many programs run, those of the kernel too
 pub fn count() -> usize {
     pids().len()

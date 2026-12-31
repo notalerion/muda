@@ -143,7 +143,8 @@ def hide(text, more=(), sentence=False):
         text = re.sub(r"~/[^:\"'\s]*", folder, text)
     text = re.sub(r"\b(?!file|qrc|qs)\w+://\S+|[\w.+-]+@[\w-]+\.[\w.]+|\b\d{1,3}(?:\.\d{1,3}){3}\b|\b(?:[0-9a-fA-F]{2}[:-]){5}[0-9a-fA-F]{2}\b"
                   r"|(?i:(?<![\w:])[0-9a-f]{1,4}(?:::?[0-9a-f]{1,4}){4,7}(?![\w:])|(?<![\w:])[0-9a-f]{0,4}::[0-9a-f:]{2,}(?!\w))|\+\d[\d ()-]{7,}\d", "(address)", text)
-    text = re.sub(r"(?i)\b(b?ssid[=:] ?)(?![\"'\s])[^\n]+|(uuid[=:/] ?)[\w-]+|\b(serial ?(?:number|no)?\W{1,3})(?=\w*\d)\w+", lambda m: f"{m[1] or m[2] or m[3]}…", text)
+    text = re.sub(r"(?i)\b(b?ssid[\"']?\s*[=:]\s*)([\"'])(?:\\.|(?!\2).)*(?:\2|$)", r"\1\2…\2", text, flags=re.M)
+    text = re.sub(r"(?i)\b(b?ssid[=:] ?)(?![\"'\s])[^\n]+|(uuid[=:/] ?[\"']?)[\w-]+|\b(serial ?(?:number|no)?\W{1,3})(?=\w*\d)\w+", lambda m: f"{m[1] or m[2] or m[3]}…", text)
     text = re.sub(r"(?<![A-Za-z\d])(?:[0-9a-fA-F]{2}_){5}[0-9a-fA-F]{2}(?![A-Za-z\d])", "(address)", text)
     text = re.sub(r"(?:(?<![A-Za-z\d])|(?<=enx)|(?<=wlx))(?:(?i:(?:0x)?[0-9a-f]{12,}|[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})|(?=[A-Z]*\d)(?=\d*[A-Z])[A-Z\d]{8,})(?![A-Za-z\d])", "…", text)
     for name in (*NAMES, *more):
@@ -788,6 +789,9 @@ def main(argv):
         if "--last" in argv:
             print(last_error())
             return 0
+        if at_install := load("/var/lib/muda/computer.json", {}):
+            import computer
+            print(f"What the USB found before Muda was installed. {computer.as_text(at_install)}\n")
         print(as_text(list(reversed(gathered()[0]))))  # the newest is the one above the prompt
         return 0
     else:

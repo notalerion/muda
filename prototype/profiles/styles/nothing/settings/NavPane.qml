@@ -117,7 +117,7 @@ Item {
                 font.capitalization: Font.AllUppercase
                 transformOrigin: Item.Left
                 scale: word.on ? word.big : word.small
-                color: (word.on || hover.hovered ? root.kit?.fg : root.kit?.quiet) ?? "#8c8c8c"
+                color: (word.on || hover.hovered ? root.kit?.fg : root.kit?.subfg) ?? "#8c8c8c"
 
                 Behavior on scale {
                     NumberAnimation {

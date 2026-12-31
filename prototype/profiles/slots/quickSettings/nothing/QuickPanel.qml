@@ -304,7 +304,7 @@ PanelWindow {
                     id: col
 
                     width: parent.width
-                    spacing: 16
+                    spacing: stage.height < 840 ? 11 : 16
 
                     Column {
                         id: netSection

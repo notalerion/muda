@@ -128,10 +128,15 @@ Item {
     Hand {
         visible: Boolean(root.w.services.weather?.temp)
         x: 24
-        y: 246
+        y: 243
         width: 244
-        px: 27
+        px: text.length > 24 ? 17 : 27
         rotation: 1.5
+        fontSizeMode: Text.Fit
+        wrapMode: Text.Wrap
+        maximumLineCount: 2
+        lineHeight: 0.8
+        minimumPixelSize: 13
         tone: "#4cc8ff"
         text: `${root.w.services.weather?.temp ?? ""} ${root.w.services.weather?.description ?? ""}`
     }

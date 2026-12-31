@@ -2,8 +2,9 @@
 //! Data source of the task manager window. Reads /proc and /sys.
 //!
 //! Writes one JSON object per line. Reads commands from stdin, one JSON object per line:
-//!   {"do": "view", "page": "processes"|"performance"|"startup"|"services"|"settings"|"", "device": "cpu", "interval": 1.0}
-//!                                           what to sample; "" or unseen window samples nothing
+//!   {"do": "view", "page": "processes"|"performance"|"startup"|"services"|"settings"|"load"|"", "device": "cpu", "interval": 1.0}
+//!                                           what to sample; "" or unseen window samples nothing.
+//!                                           "load" is for the shell: each processor and the busiest programs, no window needed
 //!   {"do": "end", "tasks": [[pid, start], ...]}   end these processes, never a reused pid
 //!   {"do": "startup", "id": "x.desktop", "on": true}
 //!   {"do": "service", "name": "x.service", "user": true, "verb": "start"|"stop"|"restart"}
@@ -118,6 +119,9 @@ impl Program {
     }
 
     fn active_page(&self) -> &str {
+        if self.page == "load" {
+            return "load";
+        }
         if !self.hypr.seen || matches!(self.page.as_str(), "startup" | "settings") {
             return "";
         }
@@ -201,6 +205,11 @@ impl Program {
                 Self::say(&mut self.out, "machine", self.machine.totals())?;
                 let rows = self.processes.sample(self.machine.has_gpu());
                 Self::say(&mut self.out, "tasks", Items { items: processes::grouped(&rows, self.hypr.windows()) })?;
+            }
+            "load" => {
+                let rows = self.processes.sample(false);
+                let top = processes::busiest(&processes::grouped(&rows, self.hypr.windows()), 4);
+                Self::say(&mut self.out, "load", json!({ "cores": self.machine.cores(), "speed": machine::speed(), "top": top }))?;
             }
             "performance" => {
                 if !self.facts_sent {

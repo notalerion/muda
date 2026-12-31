@@ -235,6 +235,8 @@ void NotifStore::track(NotifData* notif) {
     QObject::connect(notif, &NotifData::changed, this, [this, notif] {
         markDirty(notif);
     });
+    QObject::connect(notif, &NotifData::changed, this, &NotifStore::notifEdited);
+    QObject::connect(notif, &NotifData::timeStrChanged, this, &NotifStore::notifEdited);
     QObject::connect(notif, &NotifData::closed, this, [this, notif] {
         remove(notif);
     });

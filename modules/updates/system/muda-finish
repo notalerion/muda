@@ -23,6 +23,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 JOB, STATE = Path("/var/lib/muda/finish.json"), Path("/run/muda/finish.json")
 LISTS = HERE.parents[2] / "os/packages"
+AGAIN = 75  # muda-finish.service starts this once more after a pause that grows
 
 sys.dont_write_bytecode = True
 _loader = importlib.machinery.SourceFileLoader("muda_update", str(HERE / "muda-update"))
@@ -85,7 +86,7 @@ def drivers(job):
     with open(update.LOG, "a") as log:
         log.write(f"{out}\n{err}\n")
     if code:
-        raise Problem("offline" if not online() else "drivers", (err or out)[-600:])
+        raise Problem("offline" if not online() or update.trouble(out + err).word == "offline" else "drivers", (err or out)[-600:])
     job["restart"] = True
 
 
@@ -103,14 +104,6 @@ def groups(job):
         if first:
             update.must("groups", "usermod", "-aG", group, "--", first)
         job["restart"] = True
-
-
-def battery():
-    """The backup power of computers with a battery has a part that belongs to root (modules/devices/system)"""
-    parts = HERE.parents[1] / "devices/system"
-    here, there = parts / "muda-low", Path("/usr/local/lib/muda/muda-low")
-    if glob.glob("/sys/class/power_supply/BAT*") and here.is_file() and not (there.is_file() and there.read_bytes() == here.read_bytes()):
-        update.run(str(parts / "setup"), "install")
 
 
 def save(job):
@@ -155,15 +148,13 @@ def main():
         folder.mkdir(mode=0o755, exist_ok=True)
     with update.lock_file() as lock:  # the updates of the desktop hold the same one
         fcntl.flock(lock, fcntl.LOCK_EX)
-        battery()
         try:
-            # This is the copy the computer was installed with; what an update of Muda has put there since is newer
-            if not os.path.lexists("/etc/pacman.d/hooks/90-mkinitcpio-install.hook"):
-                update.protect()
+            update.protect()
         except OSError as e:
-            print(f"the kernels are not protected: {e}")
+            print(f"the parts of Muda for root are not all there: {e}")
         try:
-            # At the start nobody else installs, so a lock is one that was left behind
+            if update.held():
+                raise Problem("locked")
             if update.LOCK.exists() or update.CUT.exists():
                 tell(state="working", step="start", name="", done=0, total=0, error="", detail="", choices=[], drivers=False, missing=[], restart=False, point="")
                 on_screen("The power went away during an update. Muda is repairing it, this takes some minutes. Please leave the computer on.")
@@ -174,8 +165,11 @@ def main():
                 finish()
         except Problem as e:
             # The connection went away, or it is a page to sign in: the next one starts this again
-            tell(state="waiting" if e.word == "offline" else "failed", error=e.word, detail=e.detail)
+            tell(state="waiting" if e.word in ("offline", "locked") else "failed", error=e.word, detail=e.detail)
             print(f"{e.word}: {e.detail}")
+            # On a slow line pacman gives up a file after ten seconds without a byte. What came is kept, the next try goes on from there
+            if e.word == "locked" or e.word == "offline" and online():
+                sys.exit(AGAIN)
         except Exception as e:
             tell(state="failed", error="other", detail=f"{type(e).__name__}: {e}")
             raise

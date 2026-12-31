@@ -23,6 +23,11 @@ Singleton {
         return isSpecialWorkspace(t?.workspace ?? null) || focusedWorkspace?.toplevels.values.length > 0 ? t : null;
     }
 
+    // Hyprland 0.57.2 ends the shell when a frame of a closed window is asked for, and a live picture asks at every redraw:
+    // https://github.com/quickshell-mirror/quickshell/issues/1481. True again with the release that has
+    // https://github.com/hyprwm/Hyprland/pull/17205
+    readonly property bool liveWindows: false
+
     readonly property HyprKeyboard keyboard: extras.devices.keyboards.find(kb => kb.main) ?? null
     readonly property bool capsLock: keyboard?.capsLock ?? false
     readonly property bool numLock: keyboard?.numLock ?? false
@@ -329,7 +334,10 @@ Singleton {
         if (focusedSpecialWorkspace && !isMinimizedWorkspace(focusedSpecialWorkspace))
             lastSpecialWorkspace = focusedSpecialWorkspace;
     }
-    Component.onCompleted: reloadDynamicConfs()
+    Component.onCompleted: {
+        reloadDynamicConfs();
+        _learnLeaveTime();
+    }
 
     property bool _refreshQueued: false
     property var _wanted: ({ toplevels: false, workspaces: false, monitors: false })
@@ -355,7 +363,7 @@ Singleton {
         _wanted.toplevels = _wanted.toplevels || top;
         _wanted.workspaces = _wanted.workspaces || ws;
         _wanted.monitors = _wanted.monitors || mon;
-        if (leaving.running && !moves)
+        if (windowLeaving && !moves && !mon)
             return;
         if (moves || settled.running || Date.now() - _asked < 300) {
             settled.round = 0;
@@ -370,12 +378,39 @@ Singleton {
         });
     }
 
-    // A closed window leaves the lists by the event alone. The rest (order of use, counts) waits until it has faded
+    function roomChanged(): void {
+        _queueRefresh(false, false, true, true);
+    }
+
+    property bool windowLeaving: false
+
+    function _windowLeaves(): void {
+        windowLeaving = true;
+        leaving.restart();
+    }
+
+    function _learnLeaveTime(): void {
+        extras.batchRequest(["j/animations"], said => {
+            const all = {};
+            for (const a of said?.[0] ?? [])
+                all[a.name] = a;
+            const time = names => {
+                const own = names.map(n => all[n]).find(a => a?.overridden);
+                return own?.enabled ? own.speed * 100 : 0;
+            };
+            leaving.interval = Math.max(50, Math.min(3000, 50 + Math.max(time(["windowsOut", "windows", "global"]), time(["fadeOut", "fade", "global"]))));
+        });
+    }
+
     Timer {
         id: leaving
 
         interval: 250
-        onTriggered: root._queueRefresh(true, true, false)
+        onTriggered: {
+            root.windowLeaving = false;
+            root._queueRefresh(true, true, false);
+            root._learnLeaveTime();
+        }
     }
 
     Timer {
@@ -392,6 +427,15 @@ Singleton {
                 restart();
             }
         }
+    }
+
+    // closewindow arrives after the lists have changed: https://github.com/quickshell-mirror/quickshell/blob/master/src/wayland/hyprland/ipc/connection.cpp
+    Connections {
+        function onObjectRemovedPre(): void {
+            root._windowLeaves();
+        }
+
+        target: Hyprland.toplevels
     }
 
     Connections {
@@ -411,9 +455,12 @@ Singleton {
                 root.reloadDynamicConfs();
             } else if (["workspace", "moveworkspace", "activespecial", "focusedmon"].includes(n)) {
                 root._queueRefresh(false, true, true);
+            } else if (n === "openlayer" || n === "closelayer") {
+                const ownPanel = /^(muda|caelestia)-/.test(event.data) && !/-bar-|exclusion/.test(event.data);
+                if (!ownPanel)
+                    root.roomChanged();
             } else if (n === "closewindow") {
-                if (!leaving.running)
-                    leaving.start();
+                root._windowLeaves();
             } else if (n === "openwindow" || n === "movewindow") {
                 root._queueRefresh(true, true, false, true);
             } else if (n.includes("mon")) {

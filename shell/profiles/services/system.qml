@@ -47,6 +47,7 @@ Scope {
             uptimeHolders = 0;
             statsHolders = 0;
             graphHolders = 0;
+            loadHolders = 0;
         }
     }
 
@@ -77,6 +78,27 @@ Scope {
 
     function setGraphsActive(on) {
         graphHolders = Math.max(0, graphHolders + (on ? 1 : -1));
+    }
+
+    property int loadHolders: 0
+    property var load: ({ cores: [], speed: 0, top: [] })
+
+    function setLoadActive(on) {
+        loadHolders = Math.max(0, loadHolders + (on ? 1 : -1));
+    }
+
+    Process {
+        running: root.active && root.loadHolders > 0
+        command: [`${Quickshell.env("MUDA_MODULES_ROOT") || Quickshell.shellPath("../modules")}/../build/plugins/muda-core`, "task-monitor"]
+        stdinEnabled: true
+        onStarted: write(JSON.stringify({ do: "view", page: "load", interval: 2 }) + "\n")
+        stdout: SplitParser {
+            onRead: line => {
+                const said = JSON.parse(line);
+                if (said.kind === "load")
+                    root.load = said;
+            }
+        }
     }
 
     readonly property bool hasGpu: root.graphs && Gpu.type !== GpuType.None

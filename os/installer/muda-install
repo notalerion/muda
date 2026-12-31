@@ -8,6 +8,7 @@ live system of the USB, which has the file /run/muda-live.
   muda-install check PLAN.json              { ok, erased, stays, muda } in sentences, or { ok: false, why }
   muda-install steps FILE                   the advanced way: what a list of steps would do (PLAN.md, advanced.py)
   muda-install room SERIAL ID               how far a partition can be resized
+  muda-install log                          the log of the last run: { log }
   muda-install hardware                     this computer in words: { name, laptop, known, parts: [{ name, what, how }] }
   muda-install key                          a new recovery key; the window shows it and has it confirmed
   muda-install run PLAN.json --image FILE   does it. FILE is a squashfs of the system, with FILE.sha512 (or airootfs.sha512) beside it
@@ -59,6 +60,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 OS, REPO = HERE.parent, HERE.parent.parent
 LIVE = pathlib.Path("/run/muda-live")
 WORK = pathlib.Path("/run/muda-install")
+COMPUTER = pathlib.Path("/home/live/.local/state/muda/diagnostics/computer.json")
 ROOT, DATA, LOOK = WORK / "root", WORK / "data", WORK / "look"
 MIB, GIB = 1 << 20, 1 << 30
 EFI_SIZE, BOOT_SIZE, SMALLEST = GIB, 4 * GIB, 60 * 10**9
@@ -1158,6 +1160,12 @@ class Install:
 
     # All of it
 
+    def computer_list(self):
+        """What "Test this computer" found, for `muda errors`. An installation does not fail for it"""
+        with contextlib.suppress(OSError):
+            if COMPUTER.stat().st_size < 1 << 20:
+                self.write("var/lib/muda/computer.json", COMPUTER.read_bytes(), 0o644)
+
     def leave(self):
         """Closes everything that is open in the new system"""
         for pid in filter(str.isdigit, os.listdir("/proc")):  # pacman leaves gpg-agent behind
@@ -1228,6 +1236,7 @@ class Install:
         if getattr(self, "resolv", None):
             (ROOT / "etc/resolv.conf").symlink_to(self.resolv)
         self.write("var/log/muda-install.log", (WORK / "log").read_bytes(), 0o600)
+        self.computer_list()
         self.restore_point()
         self.guard.look()
         os.sync()
@@ -1340,6 +1349,9 @@ def main(args):
         if args == ["key"]:
             letters = "cbdefghijklnrtuv"  # on the same keys of nearly all keyboards
             print(json.dumps({"key": "-".join("".join(secrets.choice(letters) for _ in range(8)) for _ in range(8))}))
+        elif args == ["log"]:
+            log = WORK / "log"
+            print(json.dumps({"log": log.read_text(encoding="utf-8", errors="replace") if log.is_file() else ""}, ensure_ascii=False))
         elif args == ["hardware"]:
             print(json.dumps(hardware(), ensure_ascii=False))
         elif args == ["disks"]:

@@ -10,6 +10,7 @@ layout(std140, binding = 0) uniform buf {
     vec2 size;
     float pitch;
     float circ;
+    float paper;
 };
 layout(binding = 1) uniform sampler2D source;
 
@@ -26,5 +27,6 @@ void main() {
     if (m <= 0.001) discard;
     vec4 t = texture(source, c / size);
     float l = dot(t.rgb, vec3(0.299, 0.587, 0.114));
+    if (paper > 0.5) l = min(pow(l, 2.4), 0.72);
     fragColor = vec4(vec3(l), t.a) * m * qt_Opacity;
 }

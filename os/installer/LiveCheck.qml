@@ -48,7 +48,7 @@ Check {
     }
 
     Component.onCompleted: {
-        T.lang = Qt.locale().name.match(/^(es|pt|de)/)?.[1] ?? "en";
+        T.lang = (Quickshell.env("MUDA_LANG") || Qt.locale().name).match(/^(es|pt|de)/)?.[1] ?? "en";
         root.look();
     }
     onLook: {

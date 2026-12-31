@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The shell of the pendant (kit/shaders/alerion-shell.frag). A rib is an hour: pale while only the computer was on, dyed as far as
+// The shell of the pendant (shaders/alerion-shell.frag). A rib is an hour: pale while only the computer was on, dyed as far as
 // you committed in it; hours to come are still a drawing. A click shows the days before
 pragma ComponentBehavior: Bound
 
@@ -105,6 +105,41 @@ Item {
         layer.textureSize: Qt.size(Math.max(1, Math.ceil(width * (root.w.pixelScale || 1))), Math.max(1, Math.ceil(height * (root.w.pixelScale || 1))))
     }
 
+    ShaderEffect {
+        property real drawing: boil.step
+        property real awake: root.past ? 0.25 : 1
+        property real reach: 128
+        property color signal: "#c8284f"
+        property vector2d mid: Qt.vector2d(150, 142)
+        property vector2d size: Qt.vector2d(width, height)
+
+        width: 300
+        height: 290
+        fragmentShader: Qt.resolvedUrl("../kit/shaders/alerion-ground.frag.qsb")
+        layer.enabled: visible && width > 0 && height > 0
+        layer.smooth: true
+        layer.textureSize: Qt.size(Math.max(1, Math.ceil(width * (root.w.pixelScale || 1))), Math.max(1, Math.ceil(height * (root.w.pixelScale || 1))))
+    }
+    Repeater {
+        model: root.past ? [] : [[0, 56, 108], [6, 60, 204], [12, 150, 243], [18, 240, 204]]
+
+        Ink {
+            required property var modelData
+
+            x: modelData[1] - 20
+            y: modelData[2] - 10
+            width: 40
+            height: 20
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+            font: ({ family: letters.font.family, pixelSize: 16 })
+            tone: modelData[0] === Math.floor(now.date.getHours() / 6) * 6 ? "#a9f4ff" : "#f3e6df"
+            style: Text.Outline
+            styleColor: "#160d20"
+            text: modelData[0]
+        }
+    }
+
     Shell {
         visible: !root.past
         now: now.date.getHours()
@@ -152,16 +187,13 @@ Item {
         }
     }
 
-    Ink {
-        y: 268
-        width: parent.width
-        horizontalAlignment: Text.AlignHCenter
-        font: ({ family: letters.font.family, pixelSize: 21, letterSpacing: 0.6 })
-        fontSizeMode: Text.HorizontalFit
-        minimumPixelSize: 13
-        tone: "#fbeee4"
-        style: Text.Outline
-        styleColor: "#160d20"
+    Brushed {
+        w: root.w
+        y: 256
+        width: 300
+        height: 54
+        boil: boil.step
+        signal_: "#ff2f92"
         text: root.error !== "" ? root.w.tr(root.error) : root.words(root.past && root.over ? root.over : root.today)
     }
     MouseArea {

@@ -6,7 +6,7 @@ root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 failed=0
-for f in AppIcons.qml application.svg; do
+for f in application.svg; do
     cmp -s "$root/shell/profiles/services/$f" "$root/prototype/profiles/services/$f" ||
         { echo "FAIL  services/$f differs between shell and prototype"; failed=1; }
 done

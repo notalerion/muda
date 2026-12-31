@@ -122,7 +122,7 @@ void numeral(inout vec4 c, vec2 p, vec2 at, float n, float done, float seed, flo
         if (s.x > TALL * 5.0)
             break;
         float curve = bow(n, s);
-        float now = clamp(done * 5.0 - float(k), 0.0, 1.0);
+        float now = clamp(done * 7.0 - float(k), 0.0, 1.0);
         if (now <= 0.0)
             break;
         s.zw = mix(s.xy, s.zw, now);

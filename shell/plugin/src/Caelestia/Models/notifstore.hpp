@@ -37,6 +37,7 @@ public:
 signals:
     void notifsChanged();
     void groupsChanged();
+    void notifEdited();
 
 private:
     QString m_connectionName;

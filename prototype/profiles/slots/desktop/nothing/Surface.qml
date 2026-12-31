@@ -3,8 +3,6 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import Quickshell
-import Quickshell.Wayland
 import "../../../styles/nothing"
 import "../../../styles/nothing/glyph" as Glyph
 import "../windows" as Engine
@@ -26,24 +24,15 @@ Engine.Surface {
     readonly property bool dotted: root.picture !== "" && root.services?.taskbar?.get("wallLook") !== "color"
         && !root.services.wallpaper.isShipped(root.picture)
 
-    readonly property LazyLoader wall: LazyLoader {
-        active: root.committed && root.dotted
-
-        component: PanelWindow {
-            screen: root.screen
-            anchors { left: true; right: true; top: true; bottom: true }
-            color: "transparent"
-            exclusionMode: ExclusionMode.Ignore
-            mask: Region {}
-            WlrLayershell.layer: WlrLayer.Background
-            WlrLayershell.namespace: "muda-wallpaper-dots"
-
-            Glyph.Wall {
-                anchors.fill: parent
-                path: root.services.wallpaper.stillOf(root.picture)
-            }
+    readonly property Component wall: Component {
+        Glyph.Wall {
+            path: root.services.wallpaper.stillOf(root.picture)
         }
     }
+    readonly property bool covering: root.committed && root.dotted
+
+    onCoveringChanged: root.services?.wallpaper?.cover?.(root.screenName, root.covering ? root.wall : null)
+    Component.onDestruction: root.services?.wallpaper?.cover?.(root.screenName, null)
 
     tileSkin: ({ font: root.fonts.mono, capitals: true, radius: 14, mark: root.pal.accent, ink: root.pal.light ? root.pal.fg : undefined, plate: root.pal.s1, line: root.pal.s3, arrow: root.pal.fg })
     menuSkin: ({

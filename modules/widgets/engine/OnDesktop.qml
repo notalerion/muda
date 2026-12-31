@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The widgets on the desktop: all of a screen in one window under every other window, which takes the pointer only where a widget
-// is. Each window costs threads, a GL context and some 15 to 30 MB, whatever its size: one for each widget was half of the shell
+// The widgets on the desktop: all of a screen in the window of its wallpaper. Those of glass, and what lies on them, have one of
+// their own under every other window, which takes the pointer only where a widget is. Each window costs threads, a GL context and
+// some 15 to 30 MB, whatever its size: one for each widget was half of the shell
 pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
 import Quickshell.Wayland
 
-Variants {
+Scope {
     id: root
 
     required property var engine
@@ -58,140 +59,119 @@ Variants {
         return false;
     }
 
-    model: root.engine.ready && !root.engine.locked && !root.engine.arranging ? [...new Set(Object.values(root.homes))] : []
+    readonly property var shown: root.engine.ready && !root.engine.locked && !root.engine.arranging ? [...new Set(Object.values(root.homes))] : []
 
-    delegate: PanelWindow {
-        id: win
+    function screenNameOf(home: string): string {
+        return home.split(" ").slice(2).join(" ");
+    }
 
-        required property string modelData
-        readonly property string screenName: win.modelData.split(" ").slice(2).join(" ")
-        readonly property var own: Quickshell.screens.find(s => s.name === win.screenName) ?? Quickshell.screens[0]
+    function roomOf(home: string): Item {
+        return home.startsWith("plain 0 ") ? root.engine.services?.wallpaper?.roomsByScreen?.[root.screenNameOf(home)]?.above ?? null : null;
+    }
 
+    component Cards: Item {
+        id: cards
+
+        required property var board
+        required property string home
+        readonly property var own: Quickshell.screens.find(s => s.name === cards.board.screenNameOf(cards.home)) ?? Quickshell.screens[0]
         property bool asking: false
-        readonly property bool writing: cards.Window.active && root.isText(cards.Window.activeFocusItem)
+        readonly property bool writing: cards.Window.active && cards.board.isText(cards.Window.activeFocusItem)
+        readonly property int keyboard: cards.writing ? WlrKeyboardFocus.OnDemand : cards.asking ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
 
-        onWritingChanged: win.asking = false
+        onWritingChanged: cards.asking = false
 
         Timer {
-            running: win.asking
+            running: cards.asking
             interval: 500
-            onTriggered: win.asking = false
+            onTriggered: cards.asking = false
         }
 
-        screen: win.own
-        color: "transparent"
-        anchors {
-            left: true
-            right: true
-            top: true
-            bottom: true
-        }
-        exclusionMode: ExclusionMode.Ignore
-        mask: Region {
-            regions: places.instances
-        }
-        // Blurred: hypr/hyprland/rules.lua
-        WlrLayershell.namespace: win.modelData.startsWith("glass") ? "muda-widget-glass" : "muda-widget"
-        WlrLayershell.layer: WlrLayer.Bottom
-        WlrLayershell.keyboardFocus: win.writing ? WlrKeyboardFocus.OnDemand : win.asking ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
-
-        Variants {
-            id: places
-
-            model: [...cards.children].filter(c => c.isPlace)
-
-            delegate: Region {
-                required property var modelData
-
-                x: modelData.x
-                y: modelData.y
-                width: modelData.width
-                height: modelData.height
+        Repeater {
+            model: ScriptModel {
+                values: cards.board.engine.desktopKeys.filter(k => cards.board.homes[k] === cards.home)
             }
-        }
 
-        Item {
-            id: cards
+            delegate: Item {
+                id: place
 
-            anchors.fill: parent
-
-            Repeater {
-                model: ScriptModel {
-                    values: root.engine.desktopKeys.filter(k => root.homes[k] === win.modelData)
+                required property string modelData
+                readonly property bool isPlace: true
+                readonly property var spot: cards.board.engine.item(place.modelData)?.desktop ?? ({ screen: "", x: 0, y: 0 })
+                readonly property point rest: cards.board.engine.spot(place.spot, card.shownWidth, card.shownHeight, Qt.size(cards.own?.width ?? 1920, cards.own?.height ?? 1080))
+                property point to
+                property point from
+                property bool held: false
+                // A window that hides all of it, or a full-screen one on its screen: then it rests
+                property bool hidden: false
+                readonly property bool belowAWindow: {
+                    const wm = cards.board.engine.services?.wm;
+                    const monName = cards.own?.name ?? "";
+                    const at = wm?.activeWorkspaceFor?.(monName);
+                    const sx = cards.own?.x ?? 0, sy = cards.own?.y ?? 0;
+                    return (wm?.toplevels ?? []).some(t => !t.isMinimized
+                        && (t.workspaceId === at || (t.pinned && t.monitor === monName))
+                        && ((t.wayland?.fullscreen && (t.monitor === "" || t.monitor === monName))
+                            || (t.x <= sx + place.x && t.y <= sy + place.y
+                                && t.x + t.width >= sx + place.x + place.width && t.y + t.height >= sy + place.y + place.height)));
                 }
 
-                delegate: Item {
-                    id: place
+                Binding {
+                    target: place
+                    property: "hidden"
+                    value: place.belowAWindow
+                    when: !cards.board.engine.services?.wm?.windowLeaving
+                    restoreMode: Binding.RestoreNone
+                }
 
-                    required property string modelData
-                    readonly property bool isPlace: true
-                    readonly property var spot: root.engine.item(place.modelData)?.desktop ?? ({ screen: "", x: 0, y: 0 })
-                    readonly property point rest: root.engine.spot(place.spot, card.shownWidth, card.shownHeight, Qt.size(win.own?.width ?? 1920, win.own?.height ?? 1080))
-                    property point to
-                    property point from
-                    property bool held: false
-                    // A window that hides all of it, or a full-screen one on its screen: then it rests
-                    readonly property bool hidden: {
-                        const wm = root.engine.services?.wm;
-                        const monName = win.own?.name ?? "";
-                        const at = wm?.activeWorkspaceFor?.(monName);
-                        const sx = win.own?.x ?? 0, sy = win.own?.y ?? 0;
-                        return (wm?.toplevels ?? []).some(t => !t.isMinimized
-                            && (t.workspaceId === at || (t.pinned && t.monitor === monName))
-                            && ((t.wayland?.fullscreen && (t.monitor === "" || t.monitor === monName))
-                                || (t.x <= sx + place.x && t.y <= sy + place.y
-                                    && t.x + t.width >= sx + place.x + place.width && t.y + t.height >= sy + place.y + place.height)));
-                    }
+                x: place.held ? place.to.x : place.rest.x
+                y: place.held ? place.to.y : place.rest.y
+                z: place.held ? 1e9 : place.spot.order ?? 0
+                width: card.shownWidth
+                height: card.shownHeight
+                clip: !place.held
 
-                    x: place.held ? place.to.x : place.rest.x
-                    y: place.held ? place.to.y : place.rest.y
-                    z: place.held ? 1e9 : place.spot.order ?? 0
-                    width: card.shownWidth
-                    height: card.shownHeight
-                    clip: !place.held
+                Card {
+                    id: card
 
-                    Card {
-                        id: card
+                    engine: cards.board.engine
+                    key: place.modelData
+                    screen: cards.own?.name ?? ""
+                    onDesktop: true
+                    live: !place.hidden && (!cards.board.engine.still || cards.board.engine.item(place.modelData)?.id === "clock") // a clock that stands would lie
+                    dress: place.spot.dress ?? "card"
+                    wears: place.spot.effect
+                    zoom: place.spot.zoom ?? 1
 
-                        engine: root.engine
-                        key: place.modelData
-                        screen: win.own?.name ?? ""
-                        onDesktop: true
-                        live: !place.hidden && (!root.engine.still || root.engine.item(place.modelData)?.id === "clock") // a clock that stands would lie
-                        dress: place.spot.dress ?? "card"
-                        wears: place.spot.effect
-                        zoom: place.spot.zoom ?? 1
+                    Connections {
+                        target: card.grip
 
-                        Connections {
-                            target: card.grip
+                        function onPressed(event: var): void {
+                            place.from = card.grip.mapToItem(place, event.x, event.y);
+                            card.grip.forceActiveFocus(); // a text field elsewhere lets go of the keyboard
+                        }
 
-                            function onPressed(event: var): void {
-                                place.from = card.grip.mapToItem(place, event.x, event.y);
-                                card.grip.forceActiveFocus(); // a text field elsewhere lets go of the keyboard
-                            }
+                        // Measured against the window, which keeps still
+                        function onPositionChanged(event: var): void {
+                            if (!card.grip.pressed || !(event.buttons & Qt.LeftButton))
+                                return;
+                            const p = card.grip.mapToItem(cards, event.x, event.y);
+                            const x = p.x - place.from.x, y = p.y - place.from.y;
+                            if (!place.held && Math.hypot(x - place.x, y - place.y) < 8)
+                                return;
+                            place.to = Qt.point(Math.max(0, Math.min(x, cards.width - place.width)), Math.max(0, Math.min(y, cards.height - place.height)));
+                            place.held = true;
+                        }
 
-                            // Measured against the window, which keeps still
-                            function onPositionChanged(event: var): void {
-                                if (!card.grip.pressed || !(event.buttons & Qt.LeftButton))
-                                    return;
-                                const p = card.grip.mapToItem(cards, event.x, event.y);
-                                const x = p.x - place.from.x, y = p.y - place.from.y;
-                                if (!place.held && Math.hypot(x - place.x, y - place.y) < 8)
-                                    return;
-                                place.to = Qt.point(Math.max(0, Math.min(x, cards.width - place.width)), Math.max(0, Math.min(y, cards.height - place.height)));
-                                place.held = true;
-                            }
+                        function onReleased(): void {
+                            if (!place.held)
+                                return;
+                            cards.board.engine.place(place.modelData, place.to.x, place.to.y);
+                            place.held = false;
+                        }
 
-                            function onReleased(): void {
-                                if (!place.held)
-                                    return;
-                                root.engine.place(place.modelData, place.to.x, place.to.y);
-                                place.held = false;
-                            }
-
-                            function onCanceled(): void {
-                                place.held = false;
-                            }
+                        function onCanceled(): void {
+                            place.held = false;
                         }
                     }
                 }
@@ -204,9 +184,72 @@ Variants {
 
             PointHandler {
                 onActiveChanged: {
-                    if (active && !win.writing)
-                        win.asking = root.textAt(cards, point.position.x, point.position.y);
+                    if (active && !cards.writing)
+                        cards.asking = cards.board.textAt(cards, point.position.x, point.position.y);
                 }
+            }
+        }
+    }
+
+    Variants {
+        model: root.shown.filter(h => root.roomOf(h))
+
+        delegate: Cards {
+            required property string modelData
+
+            board: root
+            home: modelData
+            parent: root.roomOf(home)
+            anchors.fill: parent
+        }
+    }
+
+    Variants {
+        model: root.shown.filter(h => !root.roomOf(h))
+
+        delegate: PanelWindow {
+            id: win
+
+            required property string modelData
+
+            screen: cards.own
+            color: "transparent"
+            anchors {
+                left: true
+                right: true
+                top: true
+                bottom: true
+            }
+            exclusionMode: ExclusionMode.Ignore
+            mask: Region {
+                regions: places.instances
+            }
+            // Blurred: hypr/hyprland/rules.lua
+            WlrLayershell.namespace: win.modelData.startsWith("glass") ? "muda-widget-glass" : "muda-widget"
+            WlrLayershell.layer: WlrLayer.Bottom
+            WlrLayershell.keyboardFocus: cards.keyboard
+
+            Variants {
+                id: places
+
+                model: [...cards.children].filter(c => c.isPlace)
+
+                delegate: Region {
+                    required property var modelData
+
+                    x: modelData.x
+                    y: modelData.y
+                    width: modelData.width
+                    height: modelData.height
+                }
+            }
+
+            Cards {
+                id: cards
+
+                board: root
+                home: win.modelData
+                anchors.fill: parent
             }
         }
     }

@@ -139,6 +139,20 @@ PanelWindow {
         }
         return { rows: rows, flat: flat, rowAt: rowAt, allTop: allTop, height: height };
     }
+
+    function wholeRows(room: real): real {
+        if (root.plan.height <= room)
+            return root.plan.height;
+        let top = 0, whole = 0;
+        for (const row of root.plan.rows) {
+            top += row.cells ? 140 : row.pad + 44;
+            if (top > room)
+                break;
+            if (row.cells)
+                whole = top;
+        }
+        return whole;
+    }
     readonly property var flat: root.plan.flat
     readonly property var cur: root.flat[root.sel] ?? null
     readonly property var all: root.mode === "apps" && !root.words ? root.flat.slice(root.flat.length - root.apps.length) : []
@@ -344,10 +358,10 @@ PanelWindow {
         id: stage
 
         readonly property real s: Math.max(1, Theme.scaleOf(root.screen))
-        readonly property real edge: Math.min(140, stage.height * 0.13)
+        readonly property real edge: Math.min(140, stage.height * (stage.height < 800 ? 0.06 : 0.13))
 
-        width: parent.width / stage.s
-        height: parent.height / stage.s
+        width: (root.screen?.width ?? parent.width) / stage.s
+        height: (root.screen?.height ?? parent.height) / stage.s
         scale: stage.s
         transformOrigin: Item.TopLeft
         focus: true
@@ -359,7 +373,7 @@ PanelWindow {
             x: (stage.width - width) / 2
             y: stage.edge + 24 * (1 - root.t)
             width: Math.min(860, stage.width - 32)
-            height: Math.min(stage.height - 2 * stage.edge, 30 + 66 + 20 + 34 + (root.mode === "calc" ? 200 : root.mode === "files" ? 620 : Math.max(180, root.plan.height)))
+            height: Math.min(stage.height - 2 * stage.edge, 30 + 66 + 20 + 34 + (root.mode === "calc" ? 200 : root.mode === "files" ? 620 : Math.max(180, root.wholeRows(stage.height - 2 * stage.edge - 150))))
             opacity: motion.fade
             radius: Theme.corner(44)
             color: Theme.surf("panels")

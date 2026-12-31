@@ -1,5 +1,7 @@
 #pragma once
 
+#include <qfuture.h>
+#include <qimage.h>
 #include <qobject.h>
 #include <qqmlintegration.h>
 
@@ -144,6 +146,7 @@ private:
 
     void cacheIcon();
     void cacheImage();
+    void storeSmall(QFuture<QImage> image);
     void storeImage(QString& target, const QString& key, utils::Cache::Producer producer);
 
     friend class NotifStore;

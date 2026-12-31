@@ -20,7 +20,7 @@ Singleton {
     readonly property string style: root.neutral ? "windows" : !root.kit ? "default" : root.kit.dotFont !== undefined ? "nothing" : "windows"
     readonly property bool nothing: root.style === "nothing"
     readonly property bool windows: root.style === "windows"
-    readonly property bool dark: SettingsKit.kit?.dark ?? !Colours.light
+    readonly property bool dark: SettingsKit.kit?.dark ?? Colours.mode !== ColoursImpl.Light
 
     function plain(dark: string, light: string, other: color): color {
         return root.neutral ? (root.dark ? dark : light) : other;

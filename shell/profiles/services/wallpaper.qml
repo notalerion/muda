@@ -44,6 +44,31 @@ QtObject {
     // The picture of the style itself, where it has one
     readonly property string shipped: `${root.shippedFolder}/${root.activeProfile}-${root.mode}-landscape.webp`
 
+    // What a style draws over the picture, in the window of the wallpaper: { screen name: Component }
+    property var covers: ({})
+
+    function cover(screenName: string, drawing: var): void {
+        const next = Object.assign({}, root.covers);
+        if (drawing)
+            next[screenName] = drawing;
+        else
+            delete next[screenName];
+        root.covers = next;
+    }
+
+    property var roomsByScreen: ({})
+
+    function lendRoom(screenName: string, place: Item, there: bool): void {
+        if (!there && root.roomsByScreen[screenName] !== place)
+            return;
+        const next = Object.assign({}, root.roomsByScreen);
+        if (there)
+            next[screenName] = place;
+        else
+            delete next[screenName];
+        root.roomsByScreen = next;
+    }
+
     function isShipped(path: string): bool {
         return String(path ?? "").startsWith(`${root.shippedFolder}/`);
     }

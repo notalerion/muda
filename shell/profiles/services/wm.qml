@@ -8,6 +8,7 @@ QtObject {
 
     property bool active: false
     property var appsHost: null
+    readonly property bool liveWindows: Hypr.liveWindows
     // How the compositor blurs behind the bar: "on", "low" (also behind very clear parts) or "off". See hypr/profiles/windows.lua
     property string barBlur: "on"
     readonly property Connections barBlurAgain: Connections {
@@ -124,6 +125,8 @@ QtObject {
 
     readonly property int activeWorkspaceId: root.active && Hypr.activeWsNumber > 0 ? Hypr.activeWsNumber : 1
     readonly property string focusedMonitor: root.active ? (Hypr.focusedMonitor?.name ?? "") : ""
+
+    readonly property bool windowLeaving: root.active && Hypr.windowLeaving
 
     property var toplevels: []
     property bool _topQueued: false

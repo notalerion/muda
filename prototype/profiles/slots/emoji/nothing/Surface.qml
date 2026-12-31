@@ -166,19 +166,10 @@ KeyPanel {
             color: Theme.fg
         }
 
-        Row {
+        KeyHints {
             anchors { horizontalCenter: parent.horizontalCenter; top: parent.bottom; topMargin: 28 }
-            spacing: 34
-
-            Repeater {
-                model: [`←↑↓→ ${root.tr("select")}`, `↵ ${root.tr("write")}`, `tab ${root.tr("filter")}`, `esc ${root.tr("close")}`]
-
-                Lb {
-                    required property string modelData
-
-                    text: modelData
-                }
-            }
+            plated: (root.screen?.height ?? 0) > (root.screen?.width ?? 0)
+            words: [`←↑↓→ ${root.tr("select")}`, `↵ ${root.tr("write")}`, `tab ${root.tr("filter")}`, `esc ${root.tr("close")}`]
         }
     }
 }

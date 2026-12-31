@@ -20,8 +20,9 @@ Rectangle {
     readonly property var spoken: Qt.locale(root.services.i18n.locale)
     readonly property bool measures: root.open && (root.parts.includes("perf") || root.parts.includes("net"))
 
-    readonly property int samples: 30
-    property var load: []
+    readonly property bool works: root.open && root.parts.includes("perf")
+    readonly property var busiest: root.system.load.top.length > 0 ? root.system.load.top : Array(4).fill({ name: "--", cpu: 0 })
+    readonly property var columns: root.paired(root.system.load.cores, 20)
     property var traffic: []
     property real position: 0
 
@@ -69,8 +70,11 @@ Rectangle {
         const s = Math.max(0, Math.floor(seconds));
         return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
     }
+    function paired(values: var, most: int): var {
+        const each = Math.max(1, Math.ceil(values.length / most));
+        return Array.from({ length: Math.ceil(values.length / each) }, (_, i) => Math.max(...values.slice(i * each, (i + 1) * each)));
+    }
     function sample(): void {
-        root.load = root.load.concat([root.system.cpuPercent]).slice(-root.samples);
         root.traffic = root.traffic.concat([[root.system.netDown, root.system.netUp]]).slice(-20);
     }
 
@@ -78,7 +82,10 @@ Rectangle {
         root.system.setStatsActive(root.measures);
         root.system.setGraphsActive(root.measures);
     }
+    onWorksChanged: root.system.setLoadActive(root.works)
     Component.onDestruction: {
+        if (root.works)
+            root.system.setLoadActive(false);
         if (root.measures) {
             root.system.setStatsActive(false);
             root.system.setGraphsActive(false);
@@ -169,7 +176,7 @@ Rectangle {
                 }
                 Num { anchors.verticalCenter: parent.verticalCenter; text: root.degrees(root.weather.temp); font.pixelSize: 54 }
             }
-            Lb { topPadding: 8; width: parent.width; elide: Text.ElideRight; visible: root.sky; text: `${root.tr("Feels like %1").arg(root.degrees(root.weather.feelsLike))} · ${Math.round(root.weather.windSpeed)} km/h`; px: 11 }
+            Lb { topPadding: 8; width: parent.width; elide: Text.ElideRight; visible: root.sky; text: `${root.tr("Feels like %1").arg(root.degrees(root.weather.feelsLike))} · ${Math.round(root.weather.windSpeed / 3.6)} m/s`; px: 11 }
             Item { width: 1; height: 18 }
             Row {
                 spacing: 8
@@ -178,7 +185,7 @@ Rectangle {
                     Column {
                         required property var modelData
                         width: 41
-                        Lb { anchors.horizontalCenter: parent.horizontalCenter; text: root.spoken.dayName(new Date(modelData.date + "T12:00").getDay(), Locale.ShortFormat); px: 10 }
+                        Lb { anchors.horizontalCenter: parent.horizontalCenter; text: root.spoken.dayName(new Date(modelData.date.replace(/\//g, "-") + "T12:00").getDay(), Locale.ShortFormat); px: 10 }
                         Icon {
                             anchors.horizontalCenter: parent.horizontalCenter
                             topPadding: lead + 6
@@ -212,28 +219,55 @@ Rectangle {
                 }
             }
             Item { width: 1; height: 18 }
-            Lb { bottomPadding: 6; text: "cpu · 60 s"; px: 10 }
             Row {
-                id: history
-                readonly property real d: (width - (root.samples - 1) * spacing) / root.samples
-                width: parent.width
-                spacing: 3
-                Repeater {
-                    model: root.samples
-                    Column {
-                        id: moment
-                        required property int index
-                        readonly property int lvl: Math.round(1 + 7 * (root.load[index - root.samples + root.load.length] ?? 0))
+                spacing: 14
+                Column {
+                    id: programs
+                    readonly property real room: root.bodyHeight + 8 - gauges.height - 18 - heading.height
+                    width: 160
+                    spacing: 4
+                    Lb { id: heading; bottomPadding: 2; text: root.tr("Processes"); px: 10 }
+                    Repeater {
+                        model: root.busiest.slice(0, Math.floor(programs.room / (heading.contentHeight + programs.spacing)))
+                        Row {
+                            id: program
+                            required property var modelData
+                            spacing: 6
+                            Lb { width: 78; elide: Text.ElideRight; text: program.modelData.name; px: 10; color: Theme.fg }
+                            Lb { width: 34; horizontalAlignment: Text.AlignRight; text: Math.round(program.modelData.cpu) + "%"; px: 10 }
+                            Seg { anchors.verticalCenter: parent.verticalCenter; width: 36; height: 5; n: 6; spacing: 3; f: program.modelData.cpu / 100 }
+                        }
+                    }
+                }
+                Column {
+                    width: 126
+                    spacing: 6
+                    Lb { text: [root.tr("Cores"), root.system.load.speed > 0 ? `${(root.system.load.speed / 1e9).toFixed(1)} ghz` : ""].filter(Boolean).join(" · "); px: 10 }
+                    Row {
+                        id: cores
+                        readonly property int n: Math.max(1, root.columns.length)
+                        readonly property real d: Math.min((126 - (n - 1) * spacing) / n, (86 - 7 * spacing) / 8)
+                        width: n * d + (n - 1) * spacing
+                        anchors.horizontalCenter: parent.horizontalCenter
                         spacing: 3
                         Repeater {
-                            model: 8
-                            Rectangle {
+                            model: cores.n
+                            Column {
+                                id: core
                                 required property int index
-                                readonly property int up: 8 - index
-                                width: history.d
-                                height: history.d
-                                radius: history.d / 2
-                                color: up === moment.lvl ? Theme.fg : up < moment.lvl ? Theme.grey : Theme.s2
+                                readonly property int lvl: Math.round(1 + 7 * (root.columns[index] ?? 0) / 100)
+                                spacing: 3
+                                Repeater {
+                                    model: 8
+                                    Rectangle {
+                                        required property int index
+                                        readonly property int up: 8 - index
+                                        width: cores.d
+                                        height: cores.d
+                                        radius: cores.d / 2
+                                        color: up === core.lvl ? Theme.fg : up < core.lvl ? Theme.grey : Theme.s2
+                                    }
+                                }
                             }
                         }
                     }

@@ -157,7 +157,7 @@ Item {
 
                                     sourceComponent: ScreencopyView {
                                         captureSource: miniWin.modelData.wayland
-                                        live: wsCard.panelVisible && wsCard.visible
+                                        live: Boolean(wsCard.services?.wm?.liveWindows) && wsCard.panelVisible && wsCard.visible
                                         constraintSize: Qt.size(Math.max(1, miniWin.width), Math.max(1, miniWin.height))
                                     }
                                 }

@@ -85,6 +85,18 @@ function M.step(by)
     end
 end
 
+function M.escape()
+    if listed then
+        listed = false
+        tell("cancel")
+    elseif steps then
+        stop_waiting()
+        steps = nil
+    else
+        hl.dispatch(hl.dsp.window.cycle_next())
+    end
+end
+
 function M.release()
     listed = false
     if not steps then

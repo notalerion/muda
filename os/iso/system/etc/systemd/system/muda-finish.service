@@ -1,6 +1,6 @@
 [Unit]
 Description=What the installation of Muda could not do without internet
-# With a battery at each start: its part for root comes along, and is renewed after an update of Muda
+# With a battery at each start: its part for root is put there when it is missing
 ConditionPathExists=|/var/lib/muda/finish.json
 # An installation of packages was cut off, by a power cut for example
 ConditionPathExists=|/var/lib/pacman/db.lck
@@ -14,6 +14,12 @@ Type=exec
 Environment=HOME=/root
 ExecStart=/usr/lib/muda/current/bin/muda finish --root
 Nice=10
+# A slow line broke off, or somebody else installs: again after 1 minute, in the end every 15. Nothing runs in between
+SuccessExitStatus=75
+RestartForceExitStatus=75
+RestartSec=60
+RestartSteps=4
+RestartMaxDelaySec=900
 
 [Install]
 WantedBy=graphical.target

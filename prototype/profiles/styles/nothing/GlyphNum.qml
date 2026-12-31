@@ -11,7 +11,6 @@ Text {
     readonly property real lead: -0.175 * root.px
 
     Component.onCompleted: GlyphFontStore.retain()
-    Component.onDestruction: GlyphFontStore.release()
 
     textFormat: Text.PlainText
     color: "#f2f2f2"

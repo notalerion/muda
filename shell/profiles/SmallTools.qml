@@ -50,7 +50,7 @@ Scope {
         const dir = Quickshell.env("MUDA_PROFILES_ROOT") || Quickshell.shellPath("../prototype/profiles");
         const part = Qt.createComponent(`file://${dir}/slots/${slot}/nothing/${slot === "emoji" ? "Plain" : "Surface"}.qml`);
         const c = Colours.palette;
-        const mode = Colours.light ? "light" : "dark";
+        const mode = Colours.mode === ColoursImpl.Light ? "light" : "dark";
         root.panel = part.createObject(root, {
             screen: screen,
             committed: true,

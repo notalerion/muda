@@ -83,7 +83,6 @@ QtObject {
     // Typography: Doto (dot-matrix headings), Space Grotesk (UI), Space Mono (metadata/readouts)
     // The style's own files, held while this kit lives. A list of the installed families, taken once, missed them
     Component.onCompleted: GlyphFontStore.retain()
-    Component.onDestruction: GlyphFontStore.release()
     readonly property string dotFont: GlyphFontStore.dot
     readonly property string fontFamily: GlyphFontStore.ui
     readonly property string monoFont: GlyphFontStore.mono

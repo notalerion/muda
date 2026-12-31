@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Windows 11 Desktop surface: Recycle Bin + Desktop folder icons on WlrLayer.Bottom,
+// Windows 11 Desktop surface: Recycle Bin + Desktop folder icons in the window of the wallpaper,
 // select (click, Ctrl/Shift, rubber-band marquee), drag and drop between screens and programs,
 // inline rename (F2), open (double-click/Enter), and WinUI 3 right-click context menu on WlrLayer.Overlay.
 // Zero polling timers, zero cost at rest (context menu PanelWindow unmapped when closed).
@@ -148,7 +148,7 @@ Scope {
     property var emptyPrompt: null
 
     readonly property bool visible: root.committed
-    readonly property bool backingWindowVisible: desktopWin.backingWindowVisible
+    readonly property bool backingWindowVisible: canvas.visible && canvas.parent !== null
 
     function syncTheme(): void {
         // Dialogs and the name field take the font of the other style too
@@ -652,35 +652,48 @@ Scope {
         root.focusedId = chosen.id;
     }
 
-    // Main desktop canvas window (WlrLayer.Bottom: above wallpaper, below normal windows and taskbar)
-    // qmllint disable uncreatable-type
-    PanelWindow {
-        // qmllint enable uncreatable-type
-        id: desktopWin
+    readonly property Item wallpaperRoom: root.services?.wallpaper?.roomsByScreen?.[root.screenName] ?? null
+
+    LazyLoader {
+        id: ownWindow
+
+        active: root.committed && !root.wallpaperRoom
+
+        // qmllint disable uncreatable-type
+        PanelWindow {
+            // qmllint enable uncreatable-type
+            screen: root.screen
+            color: "transparent"
+
+            anchors {
+                top: true
+                bottom: true
+                left: true
+                right: true
+            }
+
+            WlrLayershell.namespace: "muda-proto-desktop-windows"
+            WlrLayershell.layer: WlrLayer.Bottom
+            WlrLayershell.exclusionMode: ExclusionMode.Normal
+            WlrLayershell.exclusiveZone: 0
+            WlrLayershell.keyboardFocus: canvas.keyboard
+        }
+    }
+
+    Item {
+        id: canvas
 
         property bool asking: false
+        readonly property int keyboard: !root.committed ? WlrKeyboardFocus.None : desktopFocusScope.Window.active ? WlrKeyboardFocus.OnDemand : canvas.asking ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
 
-        screen: root.screen
+        parent: root.wallpaperRoom ?? ownWindow.item?.contentItem ?? null
+        anchors.fill: parent
         visible: root.committed
-        color: "transparent"
-
-        anchors {
-            top: true
-            bottom: true
-            left: true
-            right: true
-        }
-
-        WlrLayershell.namespace: "muda-proto-desktop-windows"
-        WlrLayershell.layer: WlrLayer.Bottom
-        WlrLayershell.exclusionMode: ExclusionMode.Normal
-        WlrLayershell.exclusiveZone: 0
-        WlrLayershell.keyboardFocus: desktopFocusScope.Window.active ? WlrKeyboardFocus.OnDemand : desktopWin.asking ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
 
         Timer {
-            running: desktopWin.asking
+            running: canvas.asking
             interval: 500
-            onTriggered: desktopWin.asking = false
+            onTriggered: canvas.asking = false
         }
 
         FocusScope {
@@ -689,7 +702,7 @@ Scope {
             anchors.fill: parent
             onActiveFocusChanged: root.desktopFocused = activeFocus
 
-            Window.onActiveChanged: desktopWin.asking = false
+            Window.onActiveChanged: canvas.asking = false
 
             onWidthChanged: root.files?.setCanvas?.(root.screenName, width, height)
             onHeightChanged: root.files?.setCanvas?.(root.screenName, width, height)
@@ -1054,7 +1067,7 @@ Scope {
                 acceptedButtons: Qt.LeftButton
                 onActiveChanged: {
                     if (active && !desktopFocusScope.Window.active)
-                        desktopWin.asking = true;
+                        canvas.asking = true;
                 }
             }
         }

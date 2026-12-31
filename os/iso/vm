@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 # The ISO in a virtual computer without screen or disk. Its card draws in software.
-#   os/iso/vm start            boot it with UEFI
+#   os/iso/vm start            boot it with UEFI; the newest image, or ISO=build/iso/OTHER.iso
 #   os/iso/vm shot NAME        picture in build/shots/iso-NAME.png
 #   os/iso/vm key KEY...       such as down, ret, meta_l-ret
 #   os/iso/vm type TEXT        and Enter
@@ -103,7 +103,7 @@ case ${1:-} in
     start)
         docker image inspect $image >/dev/null 2>&1 ||
             printf '%s\n' "FROM archlinux" "RUN pacman -Syu --noconfirm qemu-base qemu-hw-display-virtio-vga qemu-hw-display-virtio-gpu edk2-ovmf socat && rm -rf /var/cache/pacman/pkg/*" | docker build -q -t $image - >/dev/null
-        iso=$(ls -t "$main"/build/iso/muda-*.iso | head -n1)
+        iso=${ISO:-$(command ls -t "$main"/build/iso/muda-*.iso | head -n1)}
         docker rm -f $name >/dev/null 2>&1 || true
         rm -rf "$live"; mkdir -p "$live"
         ln "$iso" "$live/iso" # a new image does not take it away

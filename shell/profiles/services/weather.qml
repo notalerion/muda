@@ -14,6 +14,13 @@ QtObject {
             reload();
     }
 
+    function isStale(): bool {
+        if (!Weather.loc)
+            return true;
+        const latest = Math.max(root.lastReloadMs, Weather.readAt);
+        return latest <= 0 || Date.now() - latest >= 900000;
+    }
+
     function reload() {
         if (!root.active)
             return;

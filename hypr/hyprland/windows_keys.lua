@@ -70,7 +70,7 @@ function M.windows(snap, floating)
     add("SUPER + Comma", function() tools.peek(true) end, nil, "Desktops|Look at the desktop while held")
     add("SUPER + Comma", function() tools.peek(false) end, { release = true, ignore_mods = true, non_consuming = true }) -- else no comma can be written
 
-    add("ALT + Escape", hl.dsp.window.cycle_next(), repeating, "Windows|Through the windows in order")
+    add("ALT + Escape", switcher.escape, repeating, "Windows|Through the windows in order")
     add("ALT + Space", function() menu.open_active() end, nil, "Windows|Menu of the window")
     add("ALT + F4", function()
         -- On the bare desktop Windows asks whether to shut down

@@ -4,6 +4,7 @@ qml_module(caelestia-core
     SOURCES
         cutils.cpp
         qalculator.cpp
+        programicons.cpp
         requests.cpp
         toaster.cpp
         circularbuffer.cpp

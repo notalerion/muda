@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The one icon lookup of all styles. plugins/muda-core reads the disk, this answers from its list.
-// Same file in shell/profiles/services and prototype/profiles/services (tests/offscreen/app-icons).
 pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Caelestia
 import qs.utils
 
 Scope {
@@ -17,7 +17,7 @@ Scope {
     readonly property string program: `${Quickshell.env("MUDA_MODULES_ROOT") || Quickshell.shellPath("../modules")}/../build/plugins/muda-core`
     // The very first start has no list for some seconds: until then Qt's own lookup answers
     property bool ready: false
-    property var index: ({ style: "", classes: {}, icons: {}, apps: {}, ids: {}, generic: "" })
+    property var index: ({ style: "", generic: "" })
     // Set by apps.qml with the style. The list says in "classes" which picture each window has
     property string style: ""
     property string mode: "dark"
@@ -33,8 +33,12 @@ Scope {
         return path ? `file://${path.split("/").map(encodeURIComponent).join("/")}` : "";
     }
 
-    function has(map: var, key: string): string {
-        return Object.prototype.hasOwnProperty.call(map, key) ? map[key] : "";
+    ProgramIcons {
+        id: list
+    }
+
+    function has(section: string, key: string): string {
+        return root.index ? list.find(section, key) : "";
     }
 
     // The ways to write one name, the exact one first
@@ -58,9 +62,9 @@ Scope {
         if (!themed && /^(image|file|qrc|qs|data):/.test(raw))
             return raw;
         if (raw.startsWith("/"))
-            return address(has(index.icons, raw) || raw);
+            return address(has("icons", raw) || raw);
         for (const key of spellings(themed ? decodeURIComponent(themed[1]) : raw)) {
-            const hit = has(index.icons, key);
+            const hit = has("icons", key);
             if (hit)
                 return address(hit);
         }
@@ -69,10 +73,10 @@ Scope {
 
     // The picture of a window class or desktop id in this style. "" while the list is of another style
     function classIcon(name: string): string {
-        if (index.style !== style || !index.classes || /[/:]/.test(String(name ?? ""))) // an address is no class
+        if (index.style !== style || /[/:]/.test(String(name ?? ""))) // an address is no class
             return "";
         for (const key of spellings(String(name ?? ""))) {
-            const hit = has(index.classes, key);
+            const hit = has("classes", key);
             if (hit)
                 return address(hit);
         }
@@ -92,22 +96,17 @@ Scope {
         }
     }
 
-    function take(raw: string): void {
-        try {
-            const data = JSON.parse(raw);
-            if (data.icons && data.apps && data.ids) {
-                index = data;
-                ready = true;
-            }
-        } catch (e) {
-            console.warn(`[icons] unreadable list: ${e}`);
-        }
+    function load(): void {
+        if (!list.load(root.file))
+            return;
+        index = { style: list.find("", "style"), generic: list.find("", "generic") };
+        ready = true;
     }
 
     // The .desktop id of a window class, "" when unknown
     function idOf(windowClass: string): string {
         for (const key of spellings(String(windowClass ?? ""))) {
-            const hit = has(index.ids, key);
+            const hit = has("ids", key);
             if (hit)
                 return hit;
         }
@@ -120,7 +119,7 @@ Scope {
         if (/^(\/|[a-z]+:\/)/i.test(raw))
             return icon(raw);
         for (const key of spellings(raw)) {
-            const hit = has(index.apps, key);
+            const hit = has("apps", key);
             if (hit)
                 return address(hit);
         }
@@ -183,7 +182,7 @@ Scope {
         stdout: StdioCollector {
             onStreamFinished: {
                 if (text.trim() === "changed")
-                    list.reload();
+                    root.load();
             }
         }
         stderr: StdioCollector {
@@ -195,16 +194,7 @@ Scope {
     }
 
     // Now, not in a moment: the taskbar comes next, and would ask Qt's own lookup for every picture and then ask again
-    Component.onCompleted: list.text()
-
-    FileView {
-        id: list
-
-        path: root.file
-        blockLoading: true
-        printErrors: false
-        onLoaded: root.take(text())
-    }
+    Component.onCompleted: root.load()
 
     // Another style brings another icon theme
     FileView {

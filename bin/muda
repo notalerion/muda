@@ -32,6 +32,7 @@
 #   muda facts              what is installed and whether it fits, as JSON
 #   muda rebuild            build the current release again for the updated system
 #   muda build-system DIR   build this tree for all users: DIR/releases/ID, DIR/current (os/iso/setup)
+#   muda renew --root COMMIT   the copy for root in /usr/lib/muda, from the published repository (muda-update)
 #   muda finish --root      what the installation could not do without internet (muda-finish.service)
 #   muda twindesk build|remove   the program behind Settings > Shared desk (118 MB of downloads)
 set -euo pipefail
@@ -55,6 +56,7 @@ keep=3 # current and the two before it
 [[ ! -x $share/quickshell/bin/qs ]] || export PATH=$share/quickshell/bin:$PATH
 need_gb=6
 system=${MUDA_SYSTEM:-/usr/lib/muda} # there on a computer that was installed with Muda
+mended=/var/lib/muda-update/mended # modules/updates/system/muda-update
 
 say() { echo "muda: $*"; }
 die() { echo "muda: $*" >&2; exit 1; }
@@ -427,6 +429,52 @@ fetch() { # sets `wanted` to the newest commit of the channel
     fi
 }
 
+# Root asks the public repository itself: nothing of a user's folder is believed
+published() { # commit
+    local home branch
+    git init -q --bare "$share/repo"
+    git -C "$share/repo" config fetch.fsckObjects true
+    for home in "${homes[@]}"; do
+        GIT_TERMINAL_PROMPT=0 timeout 600 git -C "$share/repo" -c credential.helper= -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=30 \
+            fetch -q --prune "$home" '+refs/heads/*:refs/heads/*' '+refs/tags/*:refs/tags/*' 9>&- || continue
+        for branch in stable main; do
+            ! git -C "$share/repo" merge-base --is-ancestor "$1" "refs/heads/$branch" 2>/dev/null || return 0
+        done
+    done
+    return 1
+}
+
+renew() { # commit. Its source alone: what root runs is not compiled
+    local wanted=$1 old was dir each
+    [[ $EUID == 0 && $share == "$system" ]] || die "renew is for the copy that belongs to root"
+    [[ $wanted =~ ^[0-9a-f]{40}$ ]] || die "renew needs a whole commit"
+    umask 022
+    old=$(current) || die "there is no copy for root"
+    was=$(commit_of "$old")
+    [[ $was != "$wanted" ]] || return 0
+    lock
+    published "$wanted" || { rm -rf "$share/repo"; die "${wanted:0:10} was not found in the published repository"; }
+    ! newer "$wanted" "$was" || return 0
+    newer "$was" "$wanted" || die "${wanted:0:10} does not contain ${was:0:10}, which is here"
+    [[ $(signed "$wanted") != no ]] || die "${wanted:0:10} is not signed by who made the one before it"
+    dir=$releases/${wanted:0:10}-root
+    if [[ ! -d $dir ]]; then
+        rm -rf "$dir.new"
+        git clone -q --no-checkout "$share/repo" "$dir.new"
+        git -C "$dir.new" checkout -q --detach "$wanted"
+        sync -f "$dir.new"
+        mv -T "$dir.new" "$dir"
+        sync -f "$releases"
+    fi
+    ln -sfn "releases/${dir##*/}" "$share/current.new"
+    mv -T "$share/current.new" "$share/current"
+    sync -f "$share"
+    # The release of the image stays: the users have links to it
+    for each in "$releases"/*-root "$releases"/*-root.new; do
+        [[ ! -d $each || $each == "$dir" || $each == "$old" ]] || rm -rf "$each"
+    done
+}
+
 # Who may sign releases is said by the release that is installed, never by the new one.
 # Without that file there is nothing to compare with: https and git's checksums are all there is
 signed() { # commit; prints yes, no or none
@@ -468,11 +516,11 @@ facts() {
     release=$(current) || { echo '{"release": ""}'; return; }
     [[ $(built_for "$release") == "$(versions)" ]] || stale=true
     previous=$( (tac "$share/history" 2>/dev/null || true) | tail -n +2 | while read -r id; do ! is_ok "$releases/$id" || echo "$id"; done)
-    jq -cn --arg release "${release##*/}" --arg version "$(version_of "$(commit_of "$release")")" --arg channel "$(cat "$share/channel" 2>/dev/null)" \
+    jq -cn --arg release "${release##*/}" --arg path "$release" --arg commit "$(commit_of "$release")" --arg version "$(version_of "$(commit_of "$release")")" --arg channel "$(cat "$share/channel" 2>/dev/null)" \
         --arg previous "$previous" --arg libs "$(missing_libs "$release")" --argjson stale "$stale" --argjson safe "$(safe_level "$release")" \
         --arg reason "$(tail -n 1 "$state/safe" 2>/dev/null)" \
         'def list: split("\n") | map(select(. != ""));
-        {release: $release, version: $version, channel: $channel, stale: $stale, safe: $safe, reason: $reason, previous: ($previous | list), libs: ($libs | list)}'
+        {release: $release, path: $path, commit: $commit, version: $version, channel: $channel, stale: $stale, safe: $safe, reason: $reason, previous: ($previous | list), libs: ($libs | list)}'
 }
 
 update() { # both install and update
@@ -640,6 +688,8 @@ uninstall() {
 # $state/safe: level, release, reason. It stays until `muda shell retry`, another release or the try below.
 # $state/again: the release that held for 20 s with less; the next login tries everything, once: it becomes $state/tried,
 # and there is no second try until a session with everything has ended in order, or `muda shell retry`.
+# What failed before a cut-off update was mended ($mended is newer) does not count any more. Once for each mending:
+# $state/mended has the time of the last one seen, for a clock that was ahead would make it newer for ever.
 #   1 no compositor plugins, no modules or styles of the user's own
 #   2 the default style without modules
 #   3 only a bar with a way out (shell/rescue)
@@ -759,6 +809,11 @@ session() {
     if [[ $id ]]; then
         # Hyprland ended by itself (os/system/usr/local/lib/muda/hyprland): the first time without its plugins, then with less
         crashes=$(cat "$runtime/muda-crashed" 2>/dev/null) || crashes=0
+        if ((crashes == 0)) && [[ -e $mended ]] && [[ $mended -nt $state/mended || $state/mended -nt $mended ]] &&
+            mkdir -p "$state" && touch -r "$mended" "$state/mended" 2>/dev/null &&
+            [[ $mended -nt $state/starting && $mended -nt $state/safe ]]; then
+            rm -f "$state"/{starting,safe,again} || true
+        fi
         if names starting "$release" || ((crashes > 1)); then
             if [[ $(safe_level "$release") != 0 ]] && ! worked "$release" && back=$(go_back "$release"); then
                 release=$back
@@ -831,7 +886,6 @@ run_shell() { # folder release
     MALLOC_CONF=${MALLOC_CONF:-background_thread:true,narenas:2,dirty_decay_ms:2000,muzzy_decay_ms:0} qs -p "$1" &
     pid=$!
     echo "$pid" >"$runtime/muda-shell.pid"
-    trap 'ended; exit' TERM # a shutdown: Hyprland gets the same signal and tells nobody
     [[ $1 == */shell/rescue ]] || own_notices "$pid" & # the rescue shell shows no messages itself
     ( # on the screen for long enough: this start was a good one
         sleep "${MUDA_SETTLE:-20}"
@@ -956,6 +1010,8 @@ shell() {
     # Called from a shell in safe mode: its style is ours, not what the user asked for
     [[ $action == run || ! ${MUDA_SAFE+set} ]] || export MUDA_PROFILE=${MUDA_PROFILE_ASKED:-}
     [[ $action == run ]] || export MUDA_PROFILE_ASKED=${MUDA_PROFILE:-}
+    # A shutdown: Hyprland gets the same signal and tells nobody. From the first moment on, not only once the shell runs
+    [[ $action != start && $action != run ]] || trap 'ended; exit' TERM
     case $action in
         start) ;;
         run) run_shell "$2" "$3"; return ;;
@@ -1195,6 +1251,7 @@ case $action in
         ;;
     rollback | rebuild | session | ended | facts) "$action" ;;
     build-system) build_system "${1:?build-system needs a folder}" ;;
+    renew) [[ ${1:-} == --root ]] || die "renew --root COMMIT; muda-update does it by itself"; renew "${2:-}" ;;
     finish) [[ ${1:-} == --root ]] || die "finish --root; muda-finish.service does it by itself"; exec python3 -I "$tree/modules/updates/system/muda-finish" ;;
     shell) shell "$@" ;;
     awake) awake "$@" ;;

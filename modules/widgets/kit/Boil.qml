@@ -10,7 +10,7 @@ Timer {
 
     running: moves
     repeat: true
-    interval: left > 0 ? 130 : 9000
+    interval: left > 0 ? 130 : 16000
     onTriggered: {
         left = left > 0 ? left - 1 : 6;
         step = left % 3;

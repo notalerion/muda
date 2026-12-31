@@ -178,6 +178,8 @@ Scope {
             return Tr.tr("Install updates");
         case "updateNoPoint":
             return Tr.tr("Install updates, without a restore point");
+        case "renew":
+            return Tr.tr("Renew Muda's part for the system");
         case "point":
             return Tr.tr("Make a restore point");
         case "back":

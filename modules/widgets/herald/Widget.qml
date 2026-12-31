@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// One matter at a time, the most urgent of the whole computer; with none it sleeps (kit/shaders/alerion-herald.frag).
+// One matter at a time, the most urgent of the whole computer; with none it sleeps (shaders/alerion-herald.frag).
 // A click goes there, a right click puts it off until tomorrow
 pragma ComponentBehavior: Bound
 
@@ -78,6 +78,21 @@ Item {
     }
 
     ShaderEffect {
+        property real drawing: boil.step
+        property real awake: root.one ? 1 : 0
+        property real reach: 148
+        property color signal: root.one?.tone ?? "#c8284f"
+        property vector2d mid: Qt.vector2d(150, 158)
+        property vector2d size: Qt.vector2d(width, height)
+
+        width: 300
+        height: 330
+        fragmentShader: Qt.resolvedUrl("../kit/shaders/alerion-ground.frag.qsb")
+        layer.enabled: visible && width > 0 && height > 0
+        layer.smooth: true
+        layer.textureSize: Qt.size(Math.max(1, Math.ceil(width * (root.w.pixelScale || 1))), Math.max(1, Math.ceil(height * (root.w.pixelScale || 1))))
+    }
+    ShaderEffect {
         id: mask
 
         property real awake: root.one ? 1 : 0
@@ -93,37 +108,14 @@ Item {
         layer.textureSize: Qt.size(Math.max(1, Math.ceil(width * (root.w.pixelScale || 1))), Math.max(1, Math.ceil(height * (root.w.pixelScale || 1))))
     }
 
-    // What it says, on a stroke of the brush
-    ShaderEffect {
-        property real drawing: boil.step
-        property color signal: root.one?.tone ?? "#8a6bff"
-        property vector2d size: Qt.vector2d(300, 74)
-
+    Brushed {
         visible: root.one !== null
+        w: root.w
         y: 318
         width: 300
-        height: 74
-        fragmentShader: Qt.resolvedUrl("shaders/alerion-stroke.frag.qsb")
-        layer.enabled: visible
-        layer.smooth: true
-        layer.textureSize: Qt.size(Math.max(1, Math.ceil(width * (root.w.pixelScale || 1))), Math.max(1, Math.ceil(height * (root.w.pixelScale || 1))))
-    }
-    Ink {
-        visible: root.one !== null
-        x: 26
-        y: 326
-        width: 248
-        height: 56
-        face: "tech"
-        px: 21
-        lineHeight: 0.86
-        horizontalAlignment: Text.AlignHCenter
-        verticalAlignment: Text.AlignVCenter
-        wrapMode: Text.Wrap
-        maximumLineCount: 2
-        fontSizeMode: Text.Fit
-        minimumPixelSize: 15
-        tone: "#fff4e4"
+        height: 78
+        boil: boil.step
+        signal_: root.one?.tone ?? "#8a6bff"
         text: root.one?.words ?? ""
     }
 

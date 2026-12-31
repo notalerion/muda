@@ -23,6 +23,15 @@ Variants {
         id: win
 
         required property ShellScreen modelData
+        property bool covered: false
+
+        Binding {
+            target: win
+            property: "covered"
+            value: Hypr.isCovered(Hypr.monitorFor(win.screen))
+            when: !Hypr.windowLeaving
+            restoreMode: Binding.RestoreNone
+        }
 
         screen: modelData
         name: "background"
@@ -30,6 +39,7 @@ Variants {
         WlrLayershell.layer: contentItem.Config.background.wallpaperEnabled ? WlrLayer.Background : WlrLayer.Bottom
         color: contentItem.Config.background.wallpaperEnabled ? "black" : "transparent"
         surfaceFormat.opaque: contentItem.Config.background.wallpaperEnabled
+        WlrLayershell.keyboardFocus: widgetRoom.keyboard || styleRoom.keyboard
 
         anchors.top: true
         anchors.bottom: true
@@ -83,9 +93,14 @@ Variants {
                         if (SessionManager.locked || nobody.isIdle || Power.onBattery)
                             return false;
 
-                        return !Hypr.isCovered(Hypr.monitorFor(win.screen));
+                        return !win.covered;
                     }
                 }
+            }
+
+            Loader {
+                anchors.fill: parent
+                sourceComponent: SettingsKit.services?.wallpaper?.covers?.[win.modelData.name] ?? null
             }
 
             Loader {
@@ -203,6 +218,36 @@ Variants {
                 absX: clockLoader.x
                 absY: clockLoader.y
             }
+        }
+
+        Item {
+            id: styleRoom
+
+            readonly property var service: SettingsKit.services?.wallpaper ?? null
+            readonly property string screenName: win.modelData.name
+            readonly property Item above: widgetRoom
+            readonly property var taken: Hypr.monitorFor(win.screen)?.lastIpcObject?.reserved ?? [0, 0, 0, 0]
+            readonly property int keyboard: styleRoom.children[styleRoom.children.length - 1]?.keyboard ?? WlrKeyboardFocus.None
+
+            anchors {
+                fill: parent
+                leftMargin: styleRoom.taken[0]
+                topMargin: styleRoom.taken[1]
+                rightMargin: styleRoom.taken[2]
+                bottomMargin: styleRoom.taken[3]
+            }
+
+            onServiceChanged: styleRoom.service?.lendRoom(styleRoom.screenName, styleRoom, true)
+            Component.onCompleted: styleRoom.service?.lendRoom(styleRoom.screenName, styleRoom, true)
+            Component.onDestruction: styleRoom.service?.lendRoom(styleRoom.screenName, styleRoom, false)
+        }
+
+        Item {
+            id: widgetRoom
+
+            readonly property int keyboard: widgetRoom.children[widgetRoom.children.length - 1]?.keyboard ?? WlrKeyboardFocus.None
+
+            anchors.fill: parent
         }
     }
 }

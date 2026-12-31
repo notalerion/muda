@@ -8,7 +8,7 @@ Rectangle {
     property var sticks: []
     property string said
     property bool busy
-    property string asking
+    property bool asked
     readonly property var lines: root.told?.lines ?? []
     readonly property var groups: [
         { state: "fault", title: "Does not work" },
@@ -27,18 +27,12 @@ Rectangle {
 
     function played(told: var): void {
         root.said = told.ok ? "" : T.tr(told.error);
-        root.asking = told.ok ? "heard" : "";
-    }
-    function choose(what: string): void {
-        root.said = "";
-        root.asking = root.asking === what ? "" : what;
-        if (root.asking === "save")
-            root.findSticks();
+        root.asked = told.ok;
     }
 
     color: "#1c1c1d"
     focus: true
-    Keys.onEscapePressed: root.asking ? root.asking = "" : root.leave()
+    Keys.onEscapePressed: hand.asking ? hand.asking = "" : root.leave()
     Keys.onUpPressed: list.flick(0, 900)
     Keys.onDownPressed: list.flick(0, -900)
 
@@ -165,42 +159,31 @@ Rectangle {
 
         Words {
             width: parent.width
-            visible: text !== ""
-            text: root.asking === "heard" ? T.tr("Two tones, left and then right. Did you hear them?") : root.asking === "send" ? T.tr("The list above goes to a public box on the internet that forgets it after some hours. Nothing else is sent.") : root.asking === "save" ? T.tr("The memory of the USB forgets at the restart: another stick keeps the file.") : root.said
-            wrapMode: Text.Wrap
-        }
-        Flow {
-            width: parent.width
-            visible: root.asking !== ""
-            spacing: 10
-
-            Small { visible: root.asking === "heard"; text: T.tr("Yes"); onClicked: { root.asking = ""; root.heard(true); } }
-            Small { visible: root.asking === "heard"; text: T.tr("No"); onClicked: { root.asking = ""; root.heard(false); } }
-            Small { visible: root.asking === "send"; strong: true; text: T.tr("Send"); onClicked: { root.asking = ""; root.send(); } }
-            Repeater {
-                model: root.asking === "save" ? root.sticks : []
-
-                Small {
-                    required property var modelData
-
-                    strong: true
-                    text: `${modelData.name} (${modelData.size})`
-                    onClicked: { const path = modelData.path; root.save(path); root.asking = ""; }
-                }
-            }
-            Small { visible: root.asking === "save"; text: T.tr("Look for a stick again"); onClicked: root.findSticks() }
-            Small { visible: root.asking === "save"; text: T.tr("Only until the restart"); onClicked: { root.asking = ""; root.save("home"); } }
-            Small { visible: root.asking === "send" || root.asking === "save"; text: T.tr("Cancel"); onClicked: root.asking = "" }
+            visible: root.asked
+            text: T.tr("Two tones, left and then right. Did you hear them?")
         }
         Row {
+            visible: root.asked
             spacing: 10
 
-            readonly property string wait: root.busy || !root.told?.ok ? T.tr("One moment") : ""
+            Small { text: T.tr("Yes"); onClicked: { root.asked = false; root.heard(true); } }
+            Small { text: T.tr("No"); onClicked: { root.asked = false; root.heard(false); } }
+        }
+        HandOut {
+            id: hand
 
-            Small { text: T.tr("Test sound"); why: parent.wait; onClicked: { root.asking = ""; root.said = T.tr("Listen…"); root.sound(); } }
-            Small { text: T.tr("Save…"); why: parent.wait; onClicked: root.choose("save") }
-            Small { text: T.tr("Send…"); why: parent.wait; onClicked: root.choose("send") }
-            Small { text: T.tr("Look again"); why: root.told && !root.busy ? "" : T.tr("One moment"); onClicked: { root.asking = ""; root.said = ""; root.look(); } }
+            width: parent.width
+            wait: root.busy || !root.told?.ok ? T.tr("One moment") : ""
+            warning: T.tr("The list above goes to a public box on the internet that forgets it after some hours. Nothing else is sent.")
+            said: root.said
+            sticks: root.sticks
+            onAskingChanged: if (hand.asking) root.asked = false
+            onFindSticks: root.findSticks()
+            onSave: where => root.save(where)
+            onSend: root.send()
+
+            Small { text: T.tr("Test sound"); why: hand.wait; onClicked: { hand.asking = ""; root.asked = false; root.said = T.tr("Listen…"); root.sound(); } }
+            Small { text: T.tr("Look again"); why: root.told && !root.busy ? "" : T.tr("One moment"); onClicked: { hand.asking = ""; root.asked = false; root.said = ""; root.look(); } }
             Small { text: T.tr("Close"); onClicked: root.leave() }
         }
     }

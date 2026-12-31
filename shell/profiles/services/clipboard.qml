@@ -70,6 +70,9 @@ Scope {
     }
 
     function run(action: string, key: string): void {
+        const last = root.queue[root.queue.length - 1];
+        if (action === "list" && last?.[0] === "list")
+            return;
         root.queue = [...root.queue, key === "" ? [action] : [action, key]];
         root.next();
     }

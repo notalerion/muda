@@ -21,7 +21,7 @@ layout(std140, binding = 0) uniform buf {
 };
 layout(binding = 1) uniform sampler2D source;
 
-#include "../../kit/shaders/paint-lib.frag"
+#include "paint-lib.frag"
 
 float ink(vec2 p) {
     return texture(source, clamp(p / size, 0.0, 1.0)).a;

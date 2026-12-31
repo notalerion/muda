@@ -163,6 +163,10 @@ Scope {
         function onNotifsChanged(): void {
             root._scheduleList();
         }
+
+        function onNotifEdited(): void {
+            root._scheduleList();
+        }
     }
 
     Connections {
@@ -170,26 +174,6 @@ Scope {
 
         function onGroupsChanged(): void {
             root._schedulePopups();
-        }
-    }
-
-    Instantiator {
-        model: root.active ? Notifs.list : []
-        delegate: QtObject {
-            id: notifDel
-
-            required property var modelData
-
-            readonly property Connections notifConn: Connections {
-                target: notifDel.modelData
-
-                function onChanged(): void {
-                    root._scheduleList();
-                }
-                function onTimeStrChanged(): void {
-                    root._scheduleList();
-                }
-            }
         }
     }
 

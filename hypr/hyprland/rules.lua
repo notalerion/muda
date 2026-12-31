@@ -233,5 +233,4 @@ hl.layer_rule({ match = { namespace = "wayfreeze" }, animation = "fade" })      
 hl.layer_rule({ match = { namespace = "muda-widget-glass" }, blur = true, ignore_alpha = 0.2 })    -- Widgets of glass
 -- The icons of the desktop fill the screen: always under the widgets, or they take every click of them
 hl.layer_rule({ match = { namespace = "muda-proto-desktop-(windows|nothing|default)" }, order = 1 })
-hl.layer_rule({ match = { namespace = "muda-wallpaper-dots" }, order = -1 })
 hl.layer_rule({ match = { namespace = "launcher" }, animation = "popin 80%", blur = true }) -- Fuzzel

@@ -163,12 +163,15 @@ Scope {
         id: profileService
     }
 
+    // Without a style the shell has a light switch of its own
+    readonly property string programMode: root.active ? profileService.mode : Colours.mode === ColoursImpl.Light ? "light" : "dark"
+
     TerminalService {
         id: terminalService
 
         modules: root.modules
         style: root.active ? profileService.name : "default"
-        mode: profileService.mode
+        mode: root.programMode
         tokens: root.tokens
     }
 

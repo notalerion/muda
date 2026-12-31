@@ -54,6 +54,6 @@ Item {
         services: Theme.services
         names: root.picture ? [root.picture, ...root.names] : root.names
         layer.enabled: visible
-        layer.effect: Dm { step: root.width / 17.6 }
+        layer.effect: Dm { step: root.width / 17.6; paper: Theme.light ? 1 : 0 }
     }
 }

@@ -118,9 +118,11 @@ Scope {
     // The parts of the run in their order. weight: about how much of the time it takes
     readonly property var stages: {
         const install = [["point", 4], ["lists", 3], ["download", 40], ["install", 30], ["finish", 6]];
-        const system = { install, rest: install, undo: [["install", 30], ["finish", 6]], point: [["point", 1]], back: [["back", 1]] }[run.kind] ?? [];
-        const weights = { aur: 12, flatpak: 6, fit: 20, check: 3 };
+        const system = { install, muda: [["parts", 1]], rest: install, undo: [["install", 30], ["finish", 6]], point: [["point", 1]], back: [["back", 1]] }[run.kind] ?? [];
+        const weights = { muda: 60, aur: 12, flatpak: 6, fit: 20, check: 3 };
         const list = [];
+        if (run.mended)
+            system.unshift(["mend", 8]);
         for (const step of run.steps ?? []) {
             const now = step.name === run.step && root.running;
             const parts = step.name === "system" ? system.filter(p => p[0] !== "point" || run.kind === "point" || root.settings.point !== false && root.hasPoints) : [[step.name, weights[step.name] ?? 3]];
@@ -134,12 +136,20 @@ Scope {
         }
         return list;
     }
-    // Of all of it, 0 to 1
-    readonly property real progress: {
+    // Of all of it, 0 to 1. A step that turns up in the middle or begins anew never takes it back
+    property real progress: 0
+    property var progressOf: null
+    readonly property real counted: {
         if (!root.running)
             return 0;
         const all = root.stages.reduce((sum, s) => sum + s.weight, 0);
         return all > 0 ? root.stages.reduce((sum, s) => sum + (s.state === "done" ? s.weight : s.state === "now" ? s.weight * Math.max(0, root.stepProgress) : 0), 0) / all : 0;
+    }
+    onCountedChanged: Qt.callLater(root.keepProgress)
+    // Later, when run and stages belong together: a new run beside the done stages of the last one counted as all of it
+    function keepProgress(): void {
+        root.progress = root.running && root.progressOf === root.run.id ? Math.max(root.progress, root.counted) : root.counted;
+        root.progressOf = root.run.id;
     }
     // [when, bytes] at the start of the download, for the time that is left
     property var loadedFrom: null
@@ -158,6 +168,9 @@ Scope {
 
     function stageText(key: string): string {
         return ({
+                muda: root.tr("Muda"),
+                parts: root.tr("Muda's part for the system"),
+                mend: root.tr("Repairing the last update"),
                 point: root.tr("Restore point"),
                 lists: root.tr("Reading the lists"),
                 download: root.tr("Download"),
@@ -173,6 +186,8 @@ Scope {
 
     readonly property string stepText: ({
             password: root.tr("Waiting for your password"),
+            parts: root.tr("Renewing Muda's part for the system"),
+            mend: root.tr("Repairing the last update, it was cut off"),
             point: root.tr("Making a restore point"),
             lists: root.tr("Reading the lists"),
             keys: root.tr("Renewing the keys"),
@@ -182,6 +197,7 @@ Scope {
             back: root.tr("Bringing the old state back"),
             build: root.tr("Building")
         })[run.phase] ?? ({
+            muda: root.tr("Updating Muda first. This takes some minutes"),
             aur: root.tr("Programs from the AUR"),
             flatpak: root.tr("Flatpak programs"),
             fit: root.tr("Fitting Muda to the new system"),
@@ -189,7 +205,7 @@ Scope {
         })[run.step] ?? root.tr("Starting")
 
     // What did not work in a run that went on: [text]
-    readonly property var leftovers: run.kind === "rest" ? (run.missing ?? []).length > 0 ? [root.tr("Not available any more: %1.").arg(run.missing.join(", "))] : [] : run.state !== "done" ? [] : [...(run.steps ?? []).filter(s => s.state === "failed").map(s => `${({ aur: root.tr("AUR"), flatpak: root.tr("Flatpak"), fit: "Muda", check: "Muda" })[s.name] ?? s.name}: ${root.explain(s.error, s.detail)}`)]
+    readonly property var leftovers: run.kind === "rest" ? (run.missing ?? []).length > 0 ? [root.tr("Not available any more: %1.").arg(run.missing.join(", "))] : [] : run.state !== "done" ? [] : [...(run.old ? [root.tr("Muda's part for the system stayed as it was: %1").arg(run.old)] : []), ...(run.steps ?? []).filter(s => s.state === "failed").map(s => `${({ muda: "Muda", system: "Muda", aur: root.tr("AUR"), flatpak: root.tr("Flatpak"), fit: "Muda", check: "Muda" })[s.name] ?? s.name}: ${root.explain(s.error, s.detail)}`)]
 
     // --- Restore points ---
     readonly property var points: ways.known ?? []
@@ -274,6 +290,7 @@ Scope {
                 missing: root.tr("These packages of before are gone: %1").arg(detail),
                 nothing: root.tr("There is no update to undo."),
                 byhand: root.tr("This file can lock you out. Change it by hand."),
+                parts: root.tr("Muda's part for the system could not be renewed; the one of now stays. %1").arg(detail),
                 rebuild: root.tr("Muda could not be fitted to the new system; the old build stays. %1").arg(detail),
                 muda: root.tr("Muda could not be updated; the version of now stays. %1").arg(detail)
             })[word] ?? (detail || word || "");
@@ -377,7 +394,7 @@ Scope {
     }
 
     function updateMuda(): void {
-        root.askSlow(["muda"]);
+        root.start(["muda"]);
     }
 
     function mudaBack(): void {
@@ -429,7 +446,7 @@ Scope {
     function followRest(now: var): void {
         const before = root.rest.state ?? "";
         root.rest = now;
-        waiting.running = now.state === "waiting";
+        waiting.running = now.state === "waiting" && now.error !== "locked";
         if (now.state === "working")
             root.run = { kind: "rest", state: "working", step: "system", phase: now.step, steps: [{ name: "system", state: "now" }], name: now.name, done: now.done, total: now.total, point: now.point };
         else if (before === "working")
@@ -569,7 +586,7 @@ Scope {
         // The desktop started again in the middle of it
         if (working && root.stateBefore === "")
             root.showing = true;
-        if (root.stateBefore === "working" && !working && !root.showing)
+        if (root.stateBefore === "working" && root.run.state && !working && !root.showing)
             notice.tell(root.run.state === "done" ? root.tr("The update is done") : root.tr("That did not work"), "", root.tr("Show"), "show");
         if (root.run.state)
             root.stateBefore = root.run.state;

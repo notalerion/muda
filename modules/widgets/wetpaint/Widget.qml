@@ -59,10 +59,28 @@ Item {
         source: Qt.resolvedUrl("../kit/fonts/SedgwickAveDisplay-Regular.ttf")
     }
 
+    ShaderEffect {
+        property real boil: boil.step
+        property real shelf: 0
+        property real count: 0
+        property real wide: 1
+        property color coat: "#130d1c"
+        property color main_: "#ff2f92"
+        property color scribble: "#19b2ff"
+        property color chalk: "#c8ff35"
+        property vector2d size: Qt.vector2d(width, height)
+
+        anchors.fill: parent
+        fragmentShader: Qt.resolvedUrl("../kit/shaders/paint-board.frag.qsb")
+        layer.enabled: visible && width > 0 && height > 0
+        layer.smooth: true
+        layer.textureSize: Qt.size(Math.max(1, Math.ceil(width * (root.w.pixelScale || 1))), Math.max(1, Math.ceil(height * (root.w.pixelScale || 1))))
+    }
+
     Flow {
         id: wall
 
-        readonly property real room: root.height - 44
+        readonly property real room: root.height - 58
         readonly property int hidden: {
             let n = 0;
             for (let i = 0; i < tags.count; i++) {
@@ -73,9 +91,9 @@ Item {
             return n;
         }
 
-        x: 14
-        y: 8
-        width: root.width - 20
+        x: 30
+        y: 18 + Math.max(0, (wall.room - wall.height) / 2.5)
+        width: root.width - 50
         spacing: 8
 
         Repeater {
@@ -90,10 +108,10 @@ Item {
                 required property int index
                 readonly property real much: Math.min(1, Math.log(1 + tag.modelData.files) / Math.log(200))
                 readonly property real days: tag.modelData.since > 0 ? (Date.now() - tag.modelData.since) / 86400000 : 0
-                readonly property int px: (30 + 24 * tag.much) * (root.list.length < 3 ? 1.6 : root.list.length < 6 ? 1.3 : 1)
+                readonly property int px: (30 + 24 * tag.much) * (root.list.length < 3 ? 1.6 : root.list.length < 5 ? 1.25 : root.list.length < 7 ? 1.06 : root.list.length < 10 ? 0.92 : 0.8)
                 readonly property real run: Math.min(74, 6 + 13 * Math.sqrt(Math.max(0, tag.days) * 2))
 
-                width: Math.min(root.width - 24, Math.ceil(word.implicitWidth))
+                width: Math.min(wall.width, Math.ceil(word.implicitWidth))
                 height: Math.ceil(tag.px * 1.35) + 12
                 z: -tag.index
                 // Only whole names: one without room below counts among "more"
@@ -102,7 +120,9 @@ Item {
                 Text {
                     id: word
 
-                    width: Math.min(implicitWidth, root.width - 24)
+                    width: tag.width
+                    fontSizeMode: Text.HorizontalFit
+                    minimumPixelSize: 14
                     height: tag.height + 78 // room to run
                     leftPadding: 15
                     rightPadding: 16
@@ -128,7 +148,7 @@ Item {
                         property color main_: ["#ff2f92", "#19b2ff", "#c8ff35", "#ff6a2b", "#a259ff", "#ffd23f", "#12d6a0"][tag.index % 7]
                         property vector2d size: Qt.vector2d(word.width, word.height)
 
-                        fragmentShader: Qt.resolvedUrl("shaders/paint-tag.frag.qsb")
+                        fragmentShader: Qt.resolvedUrl("../kit/shaders/paint-tag.frag.qsb")
                     }
                 }
                 MouseArea {
@@ -146,8 +166,10 @@ Item {
     Scrawl {
         visible: root.clean || root.list === null
         anchors.centerIn: parent
-        width: parent.width - 40
+        width: parent.width - 60
         horizontalAlignment: Text.AlignHCenter
+        fontSizeMode: Text.HorizontalFit
+        minimumPixelSize: 14
         px: root.clean ? 46 : 28
         rotation: -3
         boil: boil.step
@@ -155,9 +177,11 @@ Item {
         text: root.clean ? root.w.tr("All saved") : root.error !== "" ? root.w.tr(root.error) : root.w.tr("Looking…")
     }
     Scrawl {
-        x: 16
-        y: parent.height - height
-        width: parent.width - 32
+        x: 46
+        y: parent.height - height - 22
+        width: parent.width - 170
+        fontSizeMode: Text.HorizontalFit
+        minimumPixelSize: 13
         px: 23
         rotation: -1
         boil: boil.step

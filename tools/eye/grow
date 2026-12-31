@@ -64,7 +64,7 @@ INFRA_COMMS = {
     "kwin_wayland", "Hyprland", "lab", "bash", "sh",
 }
 
-Sample = collections.namedtuple("Sample", "count qs hypr helpers procs files")
+Sample = collections.namedtuple("Sample", "count anon swap hypr helpers procs files")
 
 
 class Wayland:
@@ -201,6 +201,9 @@ class Desktop:
     def event(self, data):
         self.ask(f'eval hl.dispatch(hl.dsp.event("{data}"))')
 
+    def shortcut(self, name):
+        self.ask(f'eval hl.dispatch(hl.dsp.global("{name}"))')
+
     def close_active(self):
         self.ask("eval hl.dispatch(hl.dsp.window.close())")
 
@@ -259,12 +262,20 @@ def ancestors_of(pid):
     return out
 
 
-def read_pss_kb(pid):
+def read_mem_kb(pid):
+    anon = swap = 0
     with open(f"/proc/{pid}/smaps_rollup", encoding="ascii", errors="replace") as f:
         for line in f:
-            if line.startswith("Pss:"):
-                return int(line.split()[1])
-    return 0
+            if line.startswith("Pss_Anon:"):
+                anon = int(line.split()[1])
+            elif line.startswith("SwapPss:"):
+                swap = int(line.split()[1])
+    return anon, swap
+
+
+def read_private_kb(pid):
+    anon, swap = read_mem_kb(pid)
+    return anon + swap
 
 
 def files_map():
@@ -298,8 +309,8 @@ def measure(count, qs_pid, hypr_pid):
     if not os.path.exists(f"/proc/{qs_pid}") or pid_of("qs") != qs_pid:
         return None
     own = ancestors_of(os.getpid())
-    qs_kb = read_pss_kb(qs_pid)
-    hypr_kb = read_pss_kb(hypr_pid) if hypr_pid and os.path.exists(f"/proc/{hypr_pid}") else 0
+    qs_anon, qs_swap = read_mem_kb(qs_pid)
+    hypr_kb = read_private_kb(hypr_pid) if hypr_pid and os.path.exists(f"/proc/{hypr_pid}") else 0
     helpers_kb = 0
     procs = collections.Counter()
     for entry in os.listdir("/proc"):
@@ -313,11 +324,11 @@ def measure(count, qs_pid, hypr_pid):
                 comm = f.read().strip()
             if comm in INFRA_COMMS:
                 continue
-            helpers_kb += read_pss_kb(pid)
+            helpers_kb += read_private_kb(pid)
             procs[comm] += 1
         except OSError:
             pass
-    return Sample(count, qs_kb, hypr_kb, helpers_kb, procs, files_map())
+    return Sample(count, qs_anon, qs_swap, hypr_kb, helpers_kb, procs, files_map())
 
 
 def qs_call(qs_pid, target, method, *args, timeout=10):
@@ -355,8 +366,23 @@ def ensure_shell(tree, fresh):
     return pid_of("qs")
 
 
-def switch_style(qs_pid, style):
-    qs_call(qs_pid, "profile", "switchTo", style)
+def fresh_shell_in(tree, style):
+    home = os.environ.get("HOME", "/home/user")
+    choice_dir = f"{home}/muda-run/config/muda"
+    os.makedirs(choice_dir, exist_ok=True)
+    with open(f"{choice_dir}/profile", "w") as f:
+        f.write("" if style == "default" else f"{style}\n")
+    qs_pid = ensure_shell(tree, True)
+    if not qs_pid:
+        sys.exit("grow: quickshell did not start")
+    qs_call(qs_pid, "lock", "unlock")
+    qs_call(qs_pid, "idleInhibitor", "enable")
+    if not wait_style(qs_pid, style):
+        sys.exit(f"grow: fresh shell did not reach {style}")
+    return qs_pid
+
+
+def wait_style(qs_pid, style):
     want_state = "idle" if style == "default" else "ready"
     want_prof = "" if style == "default" else style
     deadline = time.monotonic() + 12.0
@@ -371,6 +397,38 @@ def switch_style(qs_pid, style):
                 pass
         time.sleep(0.1)
     return False
+
+
+def switch_style(qs_pid, style):
+    qs_call(qs_pid, "lock", "unlock")
+    qs_call(qs_pid, "profile", "switchTo", style)
+    return wait_style(qs_pid, style)
+
+
+def run_styles_idle(args):
+    rest = args.rest
+    print(f"{'step':34} {'anon+swap':>11} {'anon MB':>10} {'swap MB':>10} {'hypr MB':>10}", flush=True)
+    print("-" * 79, flush=True)
+
+    def show(label, pid):
+        time.sleep(rest)
+        anon, swap = read_mem_kb(pid)
+        hypr = read_private_kb(pid_of("Hyprland"))
+        print(f"{label:34} {(anon + swap) / 1024:11.1f} {anon / 1024:10.1f} {swap / 1024:10.1f} {hypr / 1024:10.1f}", flush=True)
+
+    pid = fresh_shell_in(args.tree, "nothing")
+    show("(a) fresh nothing, idle", pid)
+
+    pid = fresh_shell_in(args.tree, "windows")
+    show("(b) fresh windows, idle", pid)
+
+    pid = fresh_shell_in(args.tree, "windows")
+    time.sleep(rest)
+    switch_style(pid, "nothing")
+    show("(c) fresh windows -> nothing", pid)
+
+    switch_style(pid, "windows")
+    show("(d) -> back to windows", pid)
 
 
 def close_leftovers(qs_pid, desktop, style, action, base_clients):
@@ -441,10 +499,31 @@ def do_step(tree, qs_pid, desktop, way_box, style, action, index, base_clients):
         return
     slot = "wallpaper" if action == "wallpaper-panel" else action
     if style == "default" and action in DRAWERS:
-        qs_call(qs_pid, "drawers", "toggle", action)
-        time.sleep(0.035)
-        qs_call(qs_pid, "drawers", "toggle", action)
-        time.sleep(0.025)
+        if action == "launcher":
+            if index == 0:
+                desktop.shortcut("caelestia:launcher")
+                time.sleep(0.05)
+                _, flag = qs_call(qs_pid, "drawers", "isOpen", "launcher")
+                way_box[1] = flag == "1"
+                if way_box[1]:
+                    desktop.shortcut("caelestia:launcher")
+                    time.sleep(0.03)
+                    return
+            if way_box[1]:
+                desktop.shortcut("caelestia:launcher")
+                time.sleep(0.04)
+                desktop.shortcut("caelestia:launcher")
+                time.sleep(0.03)
+            else:
+                qs_call(qs_pid, "drawers", "toggle", action)
+                time.sleep(0.035)
+                qs_call(qs_pid, "drawers", "toggle", action)
+                time.sleep(0.025)
+        else:
+            desktop.shortcut(f"caelestia:{action}")
+            time.sleep(0.04)
+            desktop.shortcut(f"caelestia:{action}")
+            time.sleep(0.03)
     else:
         desktop.event(f"muda-shell>>toggle>>{slot}")
         time.sleep(0.04)
@@ -452,8 +531,12 @@ def do_step(tree, qs_pid, desktop, way_box, style, action, index, base_clients):
         time.sleep(0.03)
 
 
+def qs_kb(sample):
+    return sample.anon + sample.swap
+
+
 def total_kb(sample):
-    return sample.qs + sample.helpers
+    return qs_kb(sample) + sample.helpers
 
 
 def same_rate(r1, r2, floor):
@@ -490,7 +573,7 @@ def judge(samples, limit_kb):
         r1 = (total_kb(s2) - total_kb(s1)) / n1
         r2 = (total_kb(s3) - total_kb(s2)) / n2
         if same_rate(r1, r2, max(0.5, limit_kb * 0.5)) and slope >= limit_kb:
-            who = "helpers" if (s3.helpers - s1.helpers) > (s3.qs - s1.qs) else "qs"
+            who = "helpers" if (s3.helpers - s1.helpers) > (qs_kb(s3) - qs_kb(s1)) else "qs"
             reasons.append(who)
         hr1, hr2 = (s2.hypr - s1.hypr) / n1, (s3.hypr - s2.hypr) / n2
         h_slope = (s3.hypr - s1.hypr) / span
@@ -525,25 +608,37 @@ def actions_for(style):
 
 def print_header(lots):
     marks = "/".join(str(x) for x in (0, *lots))
-    print(f"{'style':8} {'action':16} {marks + ' MB':>27} {'KB/time':>9}  verdict", flush=True)
-    print("-" * 76, flush=True)
+    print(
+        f"{'style':8} {'action':14} {marks + ' MB':>23} {'anon MB':>19} {'swap MB':>19} {'KB/time':>8}  verdict",
+        flush=True,
+    )
+    print("-" * 104, flush=True)
 
 
-def print_row(style, action, samples, slope, verdict, verbose=False):
+def print_row(style, action, samples, slope, verdict, verbose=False, cleared=None):
     if any(s is None for s in samples):
-        mbs = "crashed"
+        mbs = anons = swaps = "crashed"
     else:
         mbs = "/".join(f"{total_kb(s) / 1024:.1f}" for s in samples)
-    print(f"{style:8} {action:16} {mbs:>27} {slope:>+9.1f}  {verdict}", flush=True)
+        anons = "/".join(f"{s.anon / 1024:.0f}" for s in samples)
+        swaps = "/".join(f"{s.swap / 1024:.0f}" for s in samples)
+    extra = ""
+    if cleared is not None and samples[0] is not None:
+        kept_mb = total_kb(cleared) / 1024
+        kept_swap = cleared.swap / 1024
+        kept_rate = (total_kb(cleared) - total_kb(samples[0])) / max(1, cleared.count)
+        extra = f"  [cleared: {kept_mb:.1f} MB (swap {kept_swap:.0f}), {kept_rate:+.1f} KB/time]"
+    print(f"{style:8} {action:14} {mbs:>23} {anons:>19} {swaps:>19} {slope:>+8.1f}  {verdict}{extra}", flush=True)
     if verbose and not any(s is None for s in samples):
-        qs_s = "/".join(f"{s.qs / 1024:.1f}" for s in samples)
-        hy_s = "/".join(f"{s.hypr / 1024:.1f}" for s in samples)
-        pr_s = "/".join(str(sum(s.procs.values())) for s in samples)
+        all_s = (*samples, cleared) if cleared is not None else samples
+        qs_s = "/".join(f"{qs_kb(s) / 1024:.1f}" for s in all_s)
+        hy_s = "/".join(f"{s.hypr / 1024:.1f}" for s in all_s)
+        pr_s = "/".join(str(sum(s.procs.values())) for s in all_s)
         wal_s = "/".join(
             f"{max((sz for p, sz in s.files.items() if p.endswith('-wal')), default=0) / 1024:.0f}"
-            for s in samples
+            for s in all_s
         )
-        print(f"{'':8} {'  detail':16} qs={qs_s}MB hypr={hy_s}MB procs={pr_s} wal={wal_s}KB", flush=True)
+        print(f"{'':8} {'  detail':14} qs={qs_s}MB hypr={hy_s}MB procs={pr_s} wal={wal_s}KB", flush=True)
 
 
 def run_inside(args):
@@ -554,14 +649,18 @@ def run_inside(args):
     if not set(styles) <= set(STYLES):
         sys.exit(f"grow: styles are {', '.join(STYLES)}")
 
-    qs_pid = ensure_shell(args.tree, args.fresh)
-    if not qs_pid:
-        sys.exit("grow: quickshell did not start")
-    hypr_pid = pid_of("Hyprland")
     desktop = Desktop()
-    way_box = [None]
+    way_box = [None, False]
     wanted = set(args.actions)
     failed = False
+    qs_pid = 0
+    if not args.fresh:
+        qs_pid = ensure_shell(args.tree, False)
+        if not qs_pid:
+            sys.exit("grow: quickshell did not start")
+        qs_call(qs_pid, "lock", "unlock")
+        qs_call(qs_pid, "idleInhibitor", "enable")
+    hypr_pid = pid_of("Hyprland")
 
     print_header(lots)
     try:
@@ -570,8 +669,10 @@ def run_inside(args):
             chosen = [a for a in actions_for(style) if not style_wanted or a in style_wanted]
             if not chosen:
                 continue
-            if not switch_style(qs_pid, style):
-                print(f"{style:8} {'switch':16} {'-':>27} {0.0:>+9.1f}  FAIL (style not ready)", flush=True)
+            if args.fresh:
+                qs_pid = fresh_shell_in(args.tree, style)
+            elif not switch_style(qs_pid, style):
+                print(f"{style:8} {'switch':14} {'-':>23} {'-':>19} {'-':>19} {0.0:>+8.1f}  FAIL (style not ready)", flush=True)
                 failed = True
                 continue
             time.sleep(min(args.rest, 2.0))
@@ -589,10 +690,14 @@ def run_inside(args):
                     close_leftovers(qs_pid, desktop, style, action, base_clients)
                     time.sleep(args.rest)
                     samples.append(measure(target, qs_pid, hypr_pid))
+                cleared = None
                 if action == "notify" and samples[-1] is not None:
                     qs_call(qs_pid, "notifs", "clear")
+                    if args.clear_rest > 0:
+                        time.sleep(args.clear_rest)
+                        cleared = measure(done, qs_pid, hypr_pid)
                 slope, verdict = judge(samples, args.limit)
-                print_row(style, action, samples, slope, verdict, args.verbose)
+                print_row(style, action, samples, slope, verdict, args.verbose, cleared)
                 if verdict.startswith("LEAK") or verdict == "CRASH":
                     failed = True
                 if samples[-1] is None:
@@ -601,6 +706,8 @@ def run_inside(args):
 
         if not wanted or "style" in wanted:
             if not args.style or len(styles) > 1 or wanted == {"style"}:
+                if not qs_pid:
+                    qs_pid = fresh_shell_in(args.tree, styles[0])
                 base_clients = len(desktop.clients())
                 samples = [measure(0, qs_pid, hypr_pid)]
                 done = 0
@@ -644,7 +751,8 @@ def run_outside(args):
             sys.exit(r.returncode)
     forwarded = [
         lab_bin, "do", lab_name, "python3", f"{args.tree}/tools/eye/grow",
-        "--inside", "--tree", args.tree, "--lots", args.lots, "--rest", str(args.rest), "--limit", str(args.limit),
+        "--inside", "--tree", args.tree, "--lots", args.lots, "--rest", str(args.rest),
+        "--clear-rest", str(args.clear_rest), "--limit", str(args.limit),
     ]
     if args.style:
         forwarded += ["--style", args.style]
@@ -656,6 +764,8 @@ def run_outside(args):
         forwarded.append("--verbose")
     if args.release:
         forwarded.append("--release")
+    if args.styles_idle:
+        forwarded.append("--styles-idle")
     forwarded += args.actions
     sys.exit(subprocess.run(forwarded).returncode)
 
@@ -666,6 +776,8 @@ def apply_release_defaults(args):
         args.lots = "20,40,80"
     if args.rest == 10.0:
         args.rest = 3.0
+    if args.clear_rest == 0.0:
+        args.clear_rest = 3.0
     if args.limit == 2.0:
         args.limit = 4.0
     if not args.actions:
@@ -680,12 +792,14 @@ def main():
     parser.add_argument("--style", default="")
     parser.add_argument("--lots", default="50,100,200")
     parser.add_argument("--rest", type=float, default=10.0)
+    parser.add_argument("--clear-rest", type=float, default=0.0)
     parser.add_argument("--limit", type=float, default=2.0)
     parser.add_argument("--lab", default="")
     parser.add_argument("--tree", default=TREE)
     parser.add_argument("--fresh", action="store_true")
     parser.add_argument("--check", action="store_true")
     parser.add_argument("--release", action="store_true")
+    parser.add_argument("--styles-idle", action="store_true")
     parser.add_argument("--verbose", action="store_true")
     parser.add_argument("--list", action="store_true")
     parser.add_argument("--stop", action="store_true")
@@ -705,7 +819,10 @@ def main():
     if args.release:
         apply_release_defaults(args)
     if args.inside or os.environ.get("MUDA_NESTED") == "1":
-        run_inside(args)
+        if args.styles_idle:
+            run_styles_idle(args)
+        else:
+            run_inside(args)
     else:
         run_outside(args)
 

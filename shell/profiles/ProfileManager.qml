@@ -56,6 +56,7 @@ Scope {
 
     signal profileCommitted(name: string, fallback: string)
     signal profileUnloaded
+    signal roomChanged
 
     Scope {
         id: surfaceHost
@@ -909,6 +910,8 @@ Scope {
             const where = screen ? screen.name : "global";
             return { ok: false, error: `failed to create ${slot}/${slotSpec.impl} on ${where}` };
         }
+        if (obj.reportedExclusiveZoneChanged)
+            obj.reportedExclusiveZoneChanged.connect(root.roomChanged);
         return { ok: true, obj: obj };
     }
 

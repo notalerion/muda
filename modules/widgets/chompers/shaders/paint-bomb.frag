@@ -57,10 +57,16 @@ vec4 paint(vec2 at_) {
     tone = mix(tone, mix(m, vec3(1.0, 0.90, 0.80), 0.55), smoothstep(0.76, 0.80, v));
     // Light of the street on the edge that looks away
     tone = mix(tone, vec3(0.16, 0.62, 0.92), smoothstep(0.55, 0.62, dot(q, vec2(0.62, 0.72)) + 0.22 * (dab - 0.5)) * smoothstep(0.80, 0.86, r + 0.05 * h));
-    lay(c, tone * (0.92 + 0.14 * h), smoothstep(1.0, 0.975, r + 0.035 * h));
+    lay(c, tone * (0.92 + 0.14 * h), smoothstep(1.0, 0.975, r + 0.035 * h + 0.05 * step(0.62, dab) * noise(vec2(turn_ * 14.0, seed))));
+    vec2 x_ = vec2(dot(p, vec2(0.80, 0.60)), dot(p, vec2(-0.60, 0.80)));
+    x_.y += 1.4 * noise(vec2(x_.x * 0.05, floor(x_.y / 5.0) + boil));
+    lay(c, coat.rgb, 0.75 * smoothstep(0.34, 0.20, abs(fract(x_.y / 5.0) - 0.5)) * smoothstep(0.34, 0.24, v) * step(r, 0.96) * step(0.34, noise(vec2(x_.x * 0.06, floor(x_.y / 5.0) * 3.0))));
     // A band of another colour someone dragged over it
     vec2 band = stroke(p, vec2(24.0, 64.0), vec2(108.0, 74.0), 6.0, 0.55, seed + 4.0, -5.0);
     lay(c, mix(vec3(0.78, 1.0, 0.21), vec3(0.42, 0.72, 0.10), smoothstep(0.42, 0.48, band.y)) * (0.55 + 0.5 * smoothstep(0.3, 0.5, v)), band.x * step(r, 0.99));
+
+    lay(c, vec3(0.62, 0.90, 0.16), max(drip(p, vec2(33.0, 66.0), 17.0, 2.8), drip(p, vec2(92.0, 74.0), 11.0, 2.4)));
+    lay(c, vec3(1.0, 0.97, 0.99), 0.95 * max(loop_(p, MID + vec2(-1.5, -1.0), R + 1.5, 1.2, seed + 3.0 + boil) * step(0.30, noise(vec2(turn_ * 1.7 + 9.0, seed + boil))), 0.8 * loop_(p, MID + vec2(1.5, -2.0), R + 4.0, 0.8, seed + 8.0) * step(0.55, noise(vec2(turn_ * 1.3 + 9.0, seed + 4.0)))));
 
     // Mouth: wider than it should be
     vec2 g = p - MID - vec2(-1.0, 15.0);

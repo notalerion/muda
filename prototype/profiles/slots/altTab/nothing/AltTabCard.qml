@@ -205,7 +205,7 @@ Item {
 
                     sourceComponent: ScreencopyView {
                         captureSource: card.waylandToplevel
-                        live: card.panelVisible && card.visible
+                        live: Boolean(card.services?.wm?.liveWindows) && card.panelVisible && card.visible
                         constraintSize: Qt.size(previewViewport.fittedWidth, previewViewport.fittedHeight)
                     }
                 }

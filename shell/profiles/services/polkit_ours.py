@@ -21,6 +21,7 @@ from pathlib import Path
 
 RELEASES = Path("/usr/lib/muda/releases")
 PACKAGE = r"[a-z0-9@_+][a-z0-9@._+-]{0,127}"
+COMMIT = r"[0-9a-f]{40}"
 SHOWN, WIDE, LONGEST = 5, 40, 4000
 
 
@@ -116,8 +117,10 @@ def store(args):
 
 def update(args):
     match args:
-        case ["start", "install", ident] | ["start", "install", ident, "no-point"] if ident.isdigit():
-            return {"what": "update" if len(args) == 3 else "updateNoPoint"}
+        case ["start", "install", ident, *rest] if ident.isdigit() and [a for a in rest if not re.fullmatch(COMMIT, a)] in ([], ["no-point"]) and len(rest) < 3:
+            return {"what": "updateNoPoint" if "no-point" in rest else "update"}
+        case ["start", "renew", ident, commit] if ident.isdigit() and re.fullmatch(COMMIT, commit):
+            return {"what": "renew"}
         case ["start", "point", ident] if ident.isdigit():
             return {"what": "point"}
         case ["start", "back", ident, point] if ident.isdigit() and re.fullmatch(r"[\w.:-]+", point, re.A):
@@ -146,7 +149,7 @@ def setup(word):
 
 OURS = {
     "modules/store/system/muda-store-root": ("Muda Store", store),
-    "modules/updates/system/muda-update": ("Muda", update),
+    "modules/updates/system/muda-update": ("Muda Update", update),
     "modules/accounts/system/accounts-root": ("Muda", accounts),
     "modules/security/system/setup": ("Muda", setup("security")),
     "modules/devices/system/setup": ("Muda", setup("battery")),

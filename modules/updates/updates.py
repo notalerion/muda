@@ -4,7 +4,7 @@
 
   updates.py status                 what is known now, without the network
   updates.py look                   asks everybody for new versions; writes found.json
-  updates.py run [undo | back ID | point]   does it, in the background of the caller; how far: run.json
+  updates.py run [undo | back ID | point | muda]   does it, in the background of the caller; how far: run.json
   updates.py follow                 goes on with a run whose program ended
   updates.py set KEY VALUE          one setting (JSON)
   updates.py read ID...             these news were read
@@ -12,7 +12,7 @@
   updates.py points                 looks for restore points (password)
   updates.py pacnew show|keep|take FILE | bootmenu | prepare
   updates.py history                the last updates of the system
-  updates.py muda                   installs the newest Muda; `muda-back` goes back to the one before
+  updates.py muda                   installs the newest Muda without a password, so without its copy for root; `muda-back` goes back to the one before
   updates.py check                  whether every part of Muda loads
   updates.py checked                the same after an update, once
 
@@ -40,6 +40,7 @@ STATE = Path(os.environ.get("XDG_STATE_HOME") or HOME / ".local/state") / "muda"
 CACHE = Path(os.environ.get("XDG_CACHE_HOME") or HOME / ".cache") / "muda" / "updates"
 FOUND, RUN, AFTER = STATE / "found.json", STATE / "run.json", STATE / "after"
 SYSTEM = HERE / "system" / "muda-update"
+OF_ROOT = Path("/usr/lib/muda/current/modules/updates/system/muda-update")
 NEWS = "https://archlinux.org/feeds/news/"
 START = {"format": 1, "every": 0, "quiet": False, "quietFrom": 9, "quietTo": 18, "pausedUntil": 0, "aur": True, "flatpak": True,
          "point": True, "autoMuda": True, "read": []}
@@ -87,10 +88,18 @@ def settings():
     return {**START, **{k: v for k, v in mine.items() if k not in START or type(v) is type(START[k])}}
 
 
+def for_root():
+    """The program of the copy that only root can change. The first images have one that cannot renew itself yet"""
+    try:
+        return OF_ROOT if "def renew(" in OF_ROOT.read_text() else SYSTEM
+    except OSError:
+        return SYSTEM
+
+
 def root(*args):
     if not shutil.which("pkexec"):
         raise Problem("polkit")
-    code, out, err = run("pkexec", str(SYSTEM), *args, wait=600)
+    code, out, err = run("pkexec", str(for_root()), *args, wait=600)
     if code in (126, 127) and not out:
         raise Problem("cancelled" if code == 126 or "dismissed" in err else "refused", err)
     try:
@@ -360,7 +369,9 @@ def follow_root(r, verb, *args):
     quiet = 0
     while True:
         said = read(system.STATUS)
-        r.tell(phase=said.get("step", ""), done=said.get("done", 0), total=said.get("total", 0), name=said.get("name", ""), point=said.get("point", ""))
+        if said.get("mending"):
+            r.data["mended"] = True
+        r.tell(phase="mend" if said.get("mending") else said.get("step", ""), done=said.get("done", 0), total=said.get("total", 0), name=said.get("name", ""), point=said.get("point", ""))
         if said.get("state") != "working":
             break
         # A service that ended without a last word
@@ -368,7 +379,7 @@ def follow_root(r, verb, *args):
         if quiet > 5:
             raise Problem("interrupted")
         time.sleep(0.7)
-    r.tell(changed=bool(said.get("changed")), kept=said.get("kept", ""))
+    r.tell(changed=bool(said.get("changed")), kept=said.get("kept", ""), old=said.get("old", ""))
     if said.get("state") != "done":
         raise Problem(said.get("error", "other"), said.get("detail", ""))
 
@@ -395,6 +406,21 @@ def do_aur(r):
     logged(r, which, "-Sua", "--noconfirm", "--sudo", "pkexec", *extra)
 
 
+def do_muda(r):
+    code, out, err = muda("update", wait=3600)
+    if code:
+        raise Problem("muda", (err or out)[-600:])
+
+
+def hand_over(facts):
+    """The steps that are left belong to the release that was just made"""
+    now = Path(facts.get("path") or TREE)
+    if TREE.parent.name != "releases" or now == TREE:
+        return
+    env = {k: v.replace(str(TREE), str(now)) for k, v in os.environ.items()}
+    os.execve(sys.executable, [sys.executable, str(now / "modules/updates/updates.py"), "follow"], env)
+
+
 def do_fit(r):
     """Muda is built for one Hyprland and one Qt"""
     facts = read_line(muda("facts")[1])
@@ -405,8 +431,7 @@ def do_fit(r):
 
 
 def blocked(s, found):
-    if system.LOCK.exists():
-        return "locked"
+    """A lock of pacman is not looked at here: only root sees whether somebody holds it or a power cut left it, and mends that"""
     if battery_low():
         return "battery"
     if any(n["hand"] and n["id"] not in s["read"] for n in found.get("news", [])):
@@ -415,8 +440,11 @@ def blocked(s, found):
 
 
 def steps_for(kind, s, found):
+    if kind == "muda":
+        return ["muda", *(["system"] if OF_ROOT.exists() else [])]
     if kind == "install":
-        names = ["system"]
+        new = found.get("muda", {})
+        names = [*(["muda"] if new.get("new") and new.get("signed") != "no" else []), "system"]
         names += ["aur"] if s["aur"] and helper() and found.get("aur") else []
         names += ["flatpak"] if s["flatpak"] and found.get("flatpak") else []
         return names + ["fit", "check"]
@@ -439,7 +467,7 @@ def start(kind="install", ident=""):
 
 def follow():
     data = read(RUN)
-    if data.get("state") == "working" and not alive(data):
+    if data.get("state") == "working" and (data.get("pid") == os.getpid() or not alive(data)):
         data["pid"] = os.getpid()
         go(Run(data))
 
@@ -447,8 +475,11 @@ def follow():
 def go(r):
     s = settings()
     kind = r.data["kind"]
-    order = {"install": ["install", *([] if s["point"] else ["no-point"])], "undo": ["undo"], "back": ["back", r.data["back"]], "point": ["point"]}[kind]
-    todo = {"system": lambda: follow_root(r, *order), "aur": lambda: do_aur(r), "flatpak": lambda: logged(r, "flatpak", "update", "-y", "--noninteractive"),
+    facts = read_line(muda("facts")[1])
+    commit = [facts["commit"]] if OF_ROOT.exists() and facts.get("commit") else []
+    order = {"install": ["install", *([] if s["point"] else ["no-point"]), *commit], "undo": ["undo"], "back": ["back", r.data["back"]], "point": ["point"],
+             "muda": ["renew", *commit]}[kind]
+    todo = {"muda": lambda: do_muda(r), "system": lambda: follow_root(r, *order), "aur": lambda: do_aur(r), "flatpak": lambda: logged(r, "flatpak", "update", "-y", "--noninteractive"),
             "fit": lambda: do_fit(r), "check": lambda: r.tell(broken=check()["broken"])}
     for step in list(r.data["steps"]):
         if step["state"] in ("done", "failed"):
@@ -460,17 +491,21 @@ def go(r):
             r.step(step["name"], state="done")
         except Problem as e:
             r.step(step["name"], state="failed", error=e.word, detail=e.detail)
-            if step["name"] == "system":
+            if step["name"] == ("muda" if kind == "muda" else "system"):
                 if r.data.get("changed"):
                     mark("system")
                 r.tell(state="failed", error=e.word, detail=e.detail, ended=int(time.time()))
                 return
-    if kind in ("install", "undo"):
-        mark("system")
+        if step["name"] in ("muda", "fit"):
+            hand_over(read_line(muda("facts")[1]))
+    if kind in ("install", "undo", "muda"):
+        mark("muda" if kind == "muda" else "system")
         found = read(FOUND)
         for s_ in r.data["steps"]:
             if s_["state"] == "done" and s_["name"] in ("system", "aur", "flatpak"):
                 found[s_["name"]] = []
+            elif s_["state"] == "done" and s_["name"] == "muda":
+                found["muda"] = {**found.get("muda", {}), "new": False}
         if found:
             write(FOUND, {**found, "trouble": ""})
     r.tell(state="done", step="", phase="", name="", ended=int(time.time()))
@@ -546,7 +581,7 @@ def main(args):
             return status()
         case ["look"]:
             return look()
-        case ["run", *rest] if rest in ([], ["undo"], ["point"]) or rest[:1] == ["back"] and len(rest) == 2:
+        case ["run", *rest] if rest in ([], ["undo"], ["point"], ["muda"]) or rest[:1] == ["back"] and len(rest) == 2:
             return start(*(rest or ["install"]))
         case ["follow"]:
             return follow()

@@ -9,6 +9,7 @@ QtObject {
     // Canonical item shape: { address, title, appId, displayName, workspaceId, monitor,
     // isMinimized, activated, focusHistoryId, floating, pinned, x, y, width, height, wayland }
     property var toplevels: []
+    property bool windowLeaving: false
 
     property var desktopNames: ({})
 

@@ -6,6 +6,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Wayland
+import Caelestia.Components
 import "../../../styles/nothing/glyph"
 
 Scope {
@@ -32,6 +33,12 @@ Scope {
     readonly property bool fullscreen: Hyprland.monitorFor(root.screen)?.activeWorkspace?.hasFullscreen ?? false
     readonly property bool wantsPointer: root.committed && !root.open && !root.fullscreen && root.parts.length > 0
         && root.services?.taskbar?.get("deckHover") === true && root.services?.session?.locked !== true
+
+    readonly property int barWidth: {
+        const options = root.services?.taskbar;
+        const thickness = { small: 52, large: 76 }[options?.get("height")] ?? 64;
+        return ["left", "right"].includes(Theme.barAt) ? thickness + (options?.get("margin") ?? 14) : 0;
+    }
 
     function close(): void {
         root.bus.close("deck", root.screenName);
@@ -75,24 +82,16 @@ Scope {
     LazyLoader {
         active: root.wantsPointer
 
-        component: PanelWindow {
-            screen: root.screen
-            anchors.bottom: true
-            implicitWidth: Math.round((root.screen?.width ?? 1920) * 0.6)
-            implicitHeight: 2
-            exclusionMode: ExclusionMode.Ignore
-            color: "transparent"
-            WlrLayershell.layer: WlrLayer.Top
-            WlrLayershell.namespace: "muda-deck-edge"
+        component: ExclusionZone {
+            screen: root.screenName
+            name: "muda-deck-edge"
+            edge: Qt.BottomEdge
+            zone: -1
+            size: Qt.size(Math.round((root.screen?.width ?? 1920) * 0.6), 2)
+            sensitive: true
+            onHoveredChanged: hovered ? dwell.restart() : dwell.stop()
 
-            HoverHandler {
-                id: edge
-
-                onHoveredChanged: hovered ? dwell.restart() : dwell.stop()
-            }
-            Timer {
-                id: dwell
-
+            property Timer dwell: Timer {
                 interval: 150
                 onTriggered: {
                     root.byPointer = true;
@@ -109,7 +108,12 @@ Scope {
             id: win
 
             property real shown: 0
-            readonly property real fit: Math.min(Theme.scaleOf(root.screen), ((root.screen?.width ?? 1920) - 24) / deck.width)
+            readonly property real across: root.screen?.width ?? 1920
+            readonly property real wide: Theme.scaleOf(root.screen)
+            readonly property bool beside: root.barWidth > 0 && (win.across - deck.width * win.wide) / 2 < root.barWidth * win.wide + 12
+            readonly property real taken: win.beside ? root.barWidth * win.wide : 0
+            readonly property real fit: Math.min(win.wide, (win.across - win.taken - 24) / deck.width)
+            readonly property int gap: Math.round((win.across - win.taken - deck.width * win.fit) / 2)
 
             Component.onCompleted: win.shown = Qt.binding(() => root.open ? 1 : 0)
             onShownChanged: {
@@ -126,7 +130,15 @@ Scope {
             }
 
             screen: root.screen
-            anchors.bottom: true
+            anchors {
+                bottom: true
+                left: win.beside && Theme.barAt === "left"
+                right: win.beside && Theme.barAt === "right"
+            }
+            margins {
+                left: win.beside ? win.taken + win.gap : 0
+                right: win.beside ? win.taken + win.gap : 0
+            }
             implicitWidth: Math.ceil(deck.width * win.fit)
             implicitHeight: Math.ceil((deck.height + 14) * win.fit)
             exclusionMode: ExclusionMode.Ignore

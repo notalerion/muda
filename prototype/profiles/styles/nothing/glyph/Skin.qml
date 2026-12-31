@@ -23,5 +23,4 @@ QtObject {
         GlyphFontStore.retain();
         root.give();
     }
-    Component.onDestruction: GlyphFontStore.release()
 }

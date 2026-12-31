@@ -91,7 +91,7 @@ Item {
                 id: preview
 
                 captureSource: Hypr.activeToplevel?.wayland ?? null
-                live: visible
+                live: visible && Hypr.liveWindows
 
                 constraintSize.width: Tokens.sizes.bar.windowPreviewSize
                 constraintSize.height: Tokens.sizes.bar.windowPreviewSize

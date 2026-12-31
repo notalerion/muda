@@ -126,7 +126,7 @@ Button {
                 active: root.showing && !root.compact && Boolean(root.toplevel?.wayland)
                 sourceComponent: ScreencopyView {
                     captureSource: root.toplevel.wayland
-                    live: true
+                    live: Boolean(root.services?.wm?.liveWindows)
                     paintCursor: false
                     constraintSize: Qt.size(root.previewWidthConstraint, root.previewHeightConstraint)
                 }

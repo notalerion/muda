@@ -33,12 +33,13 @@ QtObject {
         if (!root.menu) {
             const made = Qt.createComponent(`file://${root.dir}/styles/nothing/GlyphMenu.qml`);
             root.menu = made.createObject(root.bar, { pal: root.pal, side: "left" });
-            // A library of functions can only be imported by its place
-            root.entries = Qt.createQmlObject(`import QtQml; import "file://${root.dir}/slots/bar/menu.js" as Menu; QtObject { function items(p, s, n, a) { return Menu.items(p, s, n, a); } }`, root.bar);
             if (!root.menu) {
                 console.warn(`Bar menu: ${made.errorString()}`);
+                made.destroy();
                 return;
             }
+            made.destroy();
+            root.entries = Qt.createQmlObject(`import QtQml; import "file://${root.dir}/slots/bar/menu.js" as Menu; QtObject { function items(p, s, n, a) { return Menu.items(p, s, n, a); } }`, root.bar);
         }
         root.menu.open(root.bar, root.bar.width + 6, y, root.entries.items(part, SettingsKit.services, root.screenName, null));
     }
