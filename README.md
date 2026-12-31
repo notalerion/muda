@@ -62,8 +62,8 @@ Eight loops, day, dusk, night and last light, wide and upright: choose "Follows 
 For a computer without Linux, or beside Windows. It installs without internet, encrypted if you want, and asks one password.
 
 1. Download all parts of the image from [Releases](https://github.com/notalerion/muda/releases) into one folder.
-2. Put them together. Linux: `cat muda-1.iso.part* > muda-1.iso`, then `sha256sum -c muda-1.iso.sha256`. Windows, in the Command Prompt: `copy /b muda-1.iso.part0+muda-1.iso.part1+muda-1.iso.part2+muda-1.iso.part3 muda-1.iso`
-3. Write `muda-1.iso` to a stick of 8 GB or more, with [Rufus](https://rufus.ie) in DD mode or [ISO Image Writer](https://apps.kde.org/isoimagewriter/).
+2. Put them together with the one command that stands on the page of the release, for Linux or Windows. It also checks that nothing is missing.
+3. Write the image to a stick of 8 GB or more, with [Rufus](https://rufus.ie) in DD mode or [ISO Image Writer](https://apps.kde.org/isoimagewriter/).
 4. Switch Secure Boot off, start from the stick, and open "Test this computer" before you install.
 
 Copy what you want to keep to another disk first: "Whole disk" erases the disk you choose.
