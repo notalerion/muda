@@ -1,23 +1,38 @@
 <h1 align="center">Muda</h1>
 
-<p align="center"><b>One Hyprland desktop, several looks.</b><br>
-Change the whole desktop live: bar, Start or launcher, notifications, lock screen, settings, window frames, icons and programs.</p>
+<p align="center"><b>One Linux desktop that changes its whole look while you use it.</b></p>
 
-<p align="center">
-<a href="#styles">Styles</a> · <a href="#what-is-in-it">What is in it</a> · <a href="#install">Install</a> · <a href="#make-it-yours">Make it yours</a>
-</p>
+<p align="center"><img src="pictures/muda.jpg" width="100%" alt="One desktop in three looks, side by side: windows, nothing and default"></p>
 
-![The windows style, with widgets on the desktop](pictures/windows.jpg)
+<table align="center">
+<tr>
+<td align="center" width="33%"><img src="pictures/download.svg" width="56" alt=""><br><b>1. Download</b><br>All parts of the image, from <a href="https://github.com/notalerion/muda/releases">Releases</a></td>
+<td align="center" width="33%"><img src="pictures/stick.svg" width="56" alt=""><br><b>2. Write to the stick</b><br>8 GB or more, with <a href="https://rufus.ie">Rufus</a></td>
+<td align="center" width="33%"><img src="pictures/start.svg" width="56" alt=""><br><b>3. Start</b><br>From the stick: try it, then install</td>
+</tr>
+</table>
 
-> **In development.** It runs as the daily session of one PC with two screens. On a laptop (ASUS ROG G513) it builds, passes its checks and reaches the lights, fans, power modes and charge limit, but nobody has worked in it there yet, so keep another session to log in to.
+<p align="center"><a href="#the-whole-system-on-a-usb-stick">Each step in detail</a> · <a href="#install-the-desktop-only">Only the desktop, on Arch Linux</a></p>
+
+> **In development.** The system on the stick was seen in virtual machines, not yet installed on a real computer.
 
 ## Styles
-The system below stays the same, only its look changes. Each style keeps its own widgets, wallpaper, colors and pointer. You can also mix parts of them into a style of your own.
+The system below stays the same, only its look changes: bar, Start or launcher, notifications, lock screen, settings, window frames, icons and programs. You can also mix parts of them into a style of your own.
 
-| `windows` | `default` | `nothing` |
-|---|---|---|
-| ![The windows style](pictures/windows.jpg) | ![The default style](pictures/default.jpg) | ![The nothing style](pictures/nothing.jpg) |
-| Works and looks like Windows 11 | Caelestia, as its authors ship it | Black, white and dots |
+### `windows`
+Works and looks like Windows 11, with blur if you like it.
+
+![The windows style: Start is open, Notepad and the calculator let the desktop shine through](pictures/windows.jpg)
+
+### `nothing`
+Black, white and dots, with one red.
+
+![The nothing style: a large clock of dots, and cards for weather, date, music and system](pictures/nothing.jpg)
+
+### `default`
+Caelestia, as its authors ship it. Its colors come from the wallpaper.
+
+![The default style: its dashboard with weather, calendar, system and music](pictures/default.jpg)
 
 ## What is in it
 | | |
@@ -35,9 +50,6 @@ See the desktop through every window, choose how much, and the shape of windows 
 | Windows | The options |
 |---|---|
 | ![Notepad and the calculator with the desktop blurred behind them](pictures/blur.jpg) | ![Personalization, Colors](pictures/colors.jpg) |
-
-### A dashboard in the default style
-![The dashboard with calendar, weather and system](pictures/dashboard.jpg)
 
 ## A wallpaper that follows the sun
 ![The same city by day, at sunset, at night and in the last light](pictures/wallpaper.jpg)
@@ -66,6 +78,8 @@ bin/muda install         # only shows what it would do
 bin/muda install --yes   # does it
 ```
 
+It runs as the daily session of one PC with two screens. On a laptop (ASUS ROG G513) it builds, passes its checks and reaches the lights, fans, power modes and charge limit, but nobody has worked in it there yet, so keep another session to log in to.
+
 The first start asks a few questions, and every answer counts at once.
 
 ![The first start, choosing a style](pictures/first-start.jpg)
@@ -92,7 +106,7 @@ How versions and updates work: [`docs/LTS.md`](docs/LTS.md).
 No file of Microsoft or Nothing is in here. The icons are free ones; genuine Windows icons can be imported from your own Windows ISO (`modules/windows-icons/import`) and stay on your PC. Windows is a trademark of Microsoft, Nothing of Nothing Technology. This project belongs to neither.
 
 ## Thanks and licence
-Built on [Caelestia](https://github.com/caelestia-dots/shell) (GPL-3.0) and [Quickshell](https://quickshell.org), with parts adapted from [end-4/dots-hyprland](https://github.com/end-4/dots-hyprland) (GPL-3.0). Icon sources: `modules/icons/CREDITS.md`; other notices lie next to the files. Written with the help of AI agents.
+Built on [Caelestia](https://github.com/caelestia-dots/shell) (GPL-3.0) and [Quickshell](https://quickshell.org), with parts adapted from [end-4/dots-hyprland](https://github.com/end-4/dots-hyprland) (GPL-3.0). Icon sources: `modules/icons/CREDITS.md`; the three signs at the top are from [Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons) (MIT); other notices lie next to the files. Written with the help of AI agents.
 
 GPL-3.0. See `LICENSE`.
 
