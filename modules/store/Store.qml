@@ -81,6 +81,7 @@ Scope {
         root.tr("It cannot be together with another program that is installed."), root.tr("Files of another program are in its place."), root.tr("The signature of the download is not right, so it was not installed."),
         root.tr("The download failed."), root.tr("It could not be built on this computer."), root.tr("Its build file changed. Look at it again."), root.tr("Look at its build file first."),
         root.tr("The system or Muda needs it, so it stays."), root.tr("This program is no longer offered."), root.tr("A part that is needed for this is not installed."), root.tr("There already is a file with this name."), root.tr("Other programs need it, so it stays."),
+        root.tr("It was put there by hand, so the store does not know its files."),
         root.tr("The battery is too low. Plug it in first."), root.tr("There is news to read first, in Settings, Updates."),
         root.tr("This file cannot be read."), root.tr("This is already being done."), root.tr("It did not work."),
         root.tr("Talk"), root.tr("Create"), root.tr("Work"), root.tr("Code"), root.tr("Listen and watch"), root.tr("Tools")
@@ -473,9 +474,13 @@ Scope {
     }
 
     function remove(id: string): void {
+        root.askRemove(id, root.appById[id]?.name ?? id, []);
+    }
+
+    // along: names of other programs that are in the same package
+    function askRemove(id: string, name: string, along: var): void {
         if (root.asked[id] || root.jobByApp[id])
             return;
-        const name = root.appById[id]?.name ?? id;
         root.wait(id, true);
         root.request("plan", { key: id, verb: "remove" }, a => {
             root.wait(id, false);
@@ -484,9 +489,70 @@ Scope {
             if (a.refuse)
                 return root.fault({ error: a.error, text: a.refuse });
             const flat = root.appById[id]?.source === "flathub";
-            const body = a.removes.length ? root.tr("These go with it, nothing else needs them: %1").arg(a.removes.join(", ")) : flat ? "" : root.tr("Your own files stay.");
-            root.ask(root.tr("Remove %1?").arg(name), body, root.tr("Remove"), data => root.start("remove", id, flat ? { data: data } : {}), flat ? root.tr("Also delete what it saved: settings and its own files") : "", true);
+            const body = [
+                along.length ? root.tr("These programs are part of it and go too: %1").arg(along.join(", ")) : "",
+                a.removes.length ? root.tr("These go with it, nothing else needs them: %1").arg(a.removes.join(", ")) : "",
+                flat ? "" : root.tr("Your own files stay.")
+            ].filter(Boolean).join("\n");
+            root.ask(root.tr("Remove %1?").arg(name), body, root.tr("Remove"), data => {
+                root.start("remove", id, flat ? { data: data } : {});
+                if (!root.installed.some(p => p.id === id))
+                    root.visit("downloads", "");
+            }, flat ? root.tr("Also delete what it saved: settings and its own files") : "", true);
         });
+    }
+
+    property string toRemove: ""
+    // Quickshell reads the menu entries only after their first use, and a moment later
+    readonly property bool namesKnown: DesktopEntries.applications.values.length > 0
+    readonly property bool canAskRemove: root.toRemove !== "" && root.ready && root.namesKnown
+
+    onCanAskRemoveChanged: {
+        if (root.canAskRemove)
+            owner.running = true;
+    }
+
+    // entry: the id of a program in the menu
+    function uninstall(entry: string): void {
+        root.visit("library", "");
+        root.toRemove = entry;
+    }
+
+    function removeOwned(entry: string, found: var): void {
+        const nameOf = id => DesktopEntries.byId(id)?.name ?? "";
+        const name = nameOf(entry) || entry;
+        if (!found.key)
+            return root.fault({ text: "It was put there by hand, so the store does not know its files." });
+        const along = found.along.filter(id => DesktopEntries.byId(id)?.noDisplay === false).map(nameOf).filter(Boolean);
+        root.request("app", { key: found.key }, a => {
+            if (a.ok) {
+                root.remember([a]);
+                const anotherCopy = (a.source === "flathub") !== (found.source === "flathub");
+                return anotherCopy ? root.visit("app", a.key) : root.askRemove(a.key, name, along);
+            }
+            if (found.source !== "aur")
+                return root.fault(a);
+            root.request("library", {}, all => {
+                const same = all.ok ? all.apps.filter(c => c.name === name && !["system", "flathub"].includes(c.source)) : [];
+                if (same.length !== 1)
+                    return root.fault(a);
+                root.remember(same);
+                root.askRemove(same[0].key, name, along);
+            });
+        });
+    }
+
+    Process {
+        id: owner
+
+        command: [Quickshell.shellPath("owner"), root.toRemove]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const entry = root.toRemove;
+                root.toRemove = "";
+                root.removeOwned(entry, JSON.parse(this.text || '{"key": "", "along": []}'));
+            }
+        }
     }
 
     function start(verb: string, id: string, extra: var): void {

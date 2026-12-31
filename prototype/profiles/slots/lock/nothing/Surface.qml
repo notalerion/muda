@@ -64,11 +64,14 @@ Item {
             const wLabel = desc !== "" ? `${temp} ${desc}` : (city !== "" ? `${temp} ${city}` : temp);
             parts.push(wLabel);
         }
-        const title = String(root.services?.media?.title ?? "").trim();
-        const artist = String(root.services?.media?.artist ?? "").trim();
-        if (title !== "")
-            parts.push(artist !== "" ? `${title} — ${artist}` : title);
         return parts.join(" · ");
+    }
+
+    readonly property string song: String(root.services?.media?.title ?? "").trim()
+
+    readonly property string localCover: {
+        const url = String(root.services?.media?.artUrl ?? "");
+        return url.startsWith("file:///") ? url : "";
     }
 
     readonly property bool canSleep: root.services?.session?.canSuspend === true
@@ -599,6 +602,64 @@ Item {
             Small {
                 px: 11
                 text: root.tr("locked")
+            }
+        }
+
+        Rectangle {
+            x: 44
+            y: 112
+            width: 400
+            height: 124
+            radius: Theme.corner(30)
+            color: Theme.s1
+            visible: root.song !== ""
+            enabled: root.asks
+            opacity: root.face
+
+            Art {
+                id: cover
+
+                x: 14
+                anchors.verticalCenter: parent.verticalCenter
+                width: 96
+                height: 96
+                step: 4
+                url: root.localCover
+            }
+
+            Column {
+                anchors { left: cover.right; leftMargin: 18; right: parent.right; rightMargin: 20; verticalCenter: parent.verticalCenter }
+
+                Text {
+                    width: parent.width
+                    textFormat: Text.PlainText
+                    maximumLineCount: 1
+                    elide: Text.ElideRight
+                    text: root.song
+                    font { family: Theme.ui; pixelSize: 17; weight: Font.DemiBold }
+                    color: Theme.fg
+                }
+
+                Text {
+                    width: parent.width
+                    visible: text !== ""
+                    textFormat: Text.PlainText
+                    maximumLineCount: 1
+                    elide: Text.ElideRight
+                    text: String(root.services?.media?.artist ?? "").trim()
+                    font { family: Theme.ui; pixelSize: 13 }
+                    color: Theme.grey
+                }
+
+                Item {
+                    width: 1
+                    height: 8
+                }
+
+                Controls {
+                    size: 22
+                    play: 42
+                }
             }
         }
 

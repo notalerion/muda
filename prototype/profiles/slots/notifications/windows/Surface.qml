@@ -65,7 +65,7 @@ Scope {
     property bool popupsKept: false
     readonly property bool popupsVisible: root.committed && root.isFocusedScreen && !root.centerOpen
         && !(root.services?.session?.locked ?? false)
-        && !(root.services?.notifications?.dnd ?? false)
+        && !(root.services?.notifications?.muted ?? false)
         && root.popupsKept
 
     readonly property bool visible: root.committed && (root.centerActive || root.popupsVisible)

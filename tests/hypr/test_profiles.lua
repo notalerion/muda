@@ -737,7 +737,7 @@ return {
 
                 -- XDG_DATA_DIRS and XDG_CONFIG_DIRS prepend without duplicating
                 t.eq(env.env_vars.XDG_DATA_DIRS, "/tmp/muda-data/muda/apps/current:/tmp/muda-data/muda/current/modules/apps/own:/usr/local/share:/usr/share")
-                t.eq(env.env_vars.XDG_CONFIG_DIRS, "/tmp/muda-data/muda/apps/current/xdg-config:/etc/xdg")
+                t.eq(env.env_vars.XDG_CONFIG_DIRS, "/tmp/muda-data/muda/apps/current/xdg-config:/tmp/muda-data/muda/current/themes:/etc/xdg")
                 t.eq(env_mod.prepend_xdg_dir("/a", "/b:/a:/c", "/d"), "/a:/b:/c")
                 t.eq(env_mod.prepend_xdg_dir("/a", "", "/usr/share"), "/a:/usr/share")
                 local menus = function(...)

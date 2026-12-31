@@ -13,6 +13,8 @@ Item {
     required property DesktopEntry modelData
     required property ScreenState screenState
 
+    signal menuAsked(x: real, y: real)
+
     implicitHeight: Tokens.sizes.launcher.itemHeight
 
     anchors.left: parent?.left
@@ -20,7 +22,10 @@ Item {
 
     StateLayer {
         radius: Tokens.rounding.large
-        onClicked: {
+        acceptedButtons: Qt.LeftButton | Qt.RightButton
+        onClicked: event => {
+            if (event?.button === Qt.RightButton)
+                return root.menuAsked(event.x, event.y);
             Apps.launch(root.modelData);
             root.screenState.launcher = false;
         }

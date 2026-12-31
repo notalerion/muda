@@ -344,6 +344,20 @@ StyledListView {
         }
     }
 
+    function openMenu(): void {
+        const program = root.currentItem?.item as AppItem;
+        if (program)
+            appMenu.popup(program.modelData.id, program, program.width / 2, program.height / 2);
+    }
+
+    AppMenu {
+        id: appMenu
+
+        parent: root
+        search: root.search
+        screenState: root.screenState
+    }
+
     Component {
         id: appItem
 
@@ -351,6 +365,7 @@ StyledListView {
             id: entry
 
             required property var modelData
+            required property int index
 
             anchors.left: parent?.left
             anchors.right: parent?.right
@@ -369,8 +384,14 @@ StyledListView {
                 id: appEntry
 
                 AppItem {
+                    id: program
+
                     modelData: entry.modelData
                     screenState: root.screenState
+                    onMenuAsked: (x, y) => {
+                        root.currentIndex = entry.index;
+                        appMenu.popup(program.modelData.id, program, x, y);
+                    }
                 }
             }
 

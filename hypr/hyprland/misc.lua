@@ -21,6 +21,11 @@ hl.config({
         background_color             = "rgb(" .. scheme.surfaceContainer .. ")",
     },
 
+    ecosystem = {
+        no_update_news  = true,
+        no_donation_nag = true,
+    },
+
     debug = {
         error_position = 1
     }

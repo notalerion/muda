@@ -72,6 +72,6 @@ Scope {
         screen: root.screen
         tokens: root.tokens
         services: root.services
-        allowed: root.committed && !root.open && !root.quick && !root.services.session?.locked && !root.services.notifications?.dnd && (root.services.displays?.shows(root.screenName) ?? true)
+        allowed: root.committed && !root.open && !root.quick && !root.services.session?.locked && !root.services.notifications?.muted && (root.services.displays?.shows(root.screenName) ?? true)
     }
 }

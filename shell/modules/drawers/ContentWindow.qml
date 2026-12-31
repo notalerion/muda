@@ -40,6 +40,8 @@ StyledWindow {
     readonly property real borderLayoutThickness: hasFullscreen ? 0 : contentItem.Config.border.thickness
     readonly property bool panelsAboveToplevels: !hasFullscreen || WlrLayershell.layer === WlrLayer.Overlay
 
+    property Item openMenu: null
+
     property color surfaceColour: Colours.tPalette.surface
 
     readonly property int dragMaskPadding: {
@@ -68,7 +70,7 @@ StyledWindow {
     WlrLayershell.layer: (fsTransitionProg > 0 && contentItem.Config.general.showOverFullscreen) || (specialWs && hasFullscreenOnNormalWs) ? WlrLayer.Overlay : WlrLayer.Top
     WlrLayershell.keyboardFocus: screenState.launcher || screenState.session || screenState.sidebar || interactions.utilitiesKeys || (screenState.dashboard && screenState.dashboardTyping) ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
 
-    mask: hasFullscreen ? emptyRegion : regions
+    mask: hasFullscreen ? emptyRegion : openMenu ? null : regions
 
     anchors.top: true
     anchors.bottom: true

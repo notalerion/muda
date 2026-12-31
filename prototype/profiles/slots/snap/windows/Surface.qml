@@ -42,6 +42,7 @@ Scope {
     property real previewH: 0
 
     property SnapLayoutPicker dragCard: null
+    property var rest: null // { x, y, address } while the pointer rests on a maximize button
     property var assist: null // { x, y, w, h, windows } while the free part offers the other windows
 
     readonly property string activeWindowTitle: {
@@ -182,6 +183,7 @@ Scope {
             root.pickerOpen = false;
             root.previewActive = false;
             root.assist = null;
+            root.rest = null;
             root.draggedWindow = "";
         }
     }
@@ -213,6 +215,7 @@ Scope {
                 root.pickerOpen = false;
                 root.previewActive = false;
                 root.assist = null;
+                root.rest = null;
                 root.closePicker();
             }
         }
@@ -256,6 +259,13 @@ Scope {
                     root.dragOver(payload);
                 else if (root.dragging)
                     root.dragDone(Boolean(payload.drop));
+                return;
+            }
+            if (topic === "snap.rest") {
+                if (payload.address)
+                    root.rest = screenName === root.screenName ? payload : null;
+                else
+                    (restLoader.item as SnapRest)?.leave(payload.now);
                 return;
             }
             if (topic === "snap.assist") {
@@ -326,6 +336,19 @@ Scope {
             screen: root.screen
             services: root.services
             place: root.assist
+        }
+    }
+
+    Loader {
+        id: restLoader
+
+        active: root.committed && root.rest !== null
+
+        sourceComponent: SnapRest {
+            screen: root.screen
+            services: root.services
+            place: root.rest
+            onDone: root.rest = null
         }
     }
 

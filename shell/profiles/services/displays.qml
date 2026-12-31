@@ -68,6 +68,7 @@ Scope {
 
     // Connector -> checksum of the EDID, only for screens without a serial of their own (ticket 34 fills it)
     property var sums: ({})
+    onSumsChanged: Qt.callLater(root.restore)
 
     // desc:TEXT, with #SUM if there is one, and @CONNECTOR for the same screen twice. displays.lua has the same rule
     function keyOf(m: var, all: var): string {
@@ -84,7 +85,8 @@ Scope {
     // What was kept for a screen: under its key, else as it was before sums and connectors were in it
     function keptFor(kept: var, s: var): var {
         const plain = s.key.replace(/@[\w-]+$/, "").replace(/#[0-9a-f]+$/i, "");
-        return kept?.[s.key] ?? kept?.[plain];
+        const withSum = s.key === plain ? Object.keys(kept ?? {}).filter(k => k.replace(/#[0-9a-f]+$/i, "") === plain && k !== plain) : [];
+        return kept?.[s.key] ?? (withSum.length === 1 ? kept[withSum[0]] : kept?.[plain]);
     }
 
     function has(key: string): bool {

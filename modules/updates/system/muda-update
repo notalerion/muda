@@ -508,6 +508,14 @@ def settle(wanted):
     deleting = HOOKS / "60-mkinitcpio-remove.hook"
     if not os.path.lexists(deleting):
         deleting.symlink_to("/dev/null")
+    keep_name()
+
+
+def keep_name():
+    """The package filesystem brings the name of Arch again; from then on hooks/50-muda-name.hook does this"""
+    ours, theirs = Path("/etc/os-release"), Path("/usr/lib/os-release")
+    if ours.is_file() and not ours.is_symlink() and re.search(r"^ID=muda$", ours.read_text(), re.M) and (not theirs.is_file() or theirs.read_bytes() != ours.read_bytes()):
+        put([(ours.read_bytes(), theirs, 0o644)])
 
 
 def protect():

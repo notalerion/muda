@@ -37,6 +37,7 @@ import re
 import shlex
 import shutil
 import stat
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -67,6 +68,7 @@ MIME_BACKUP_FILENAME = "files-mime-backup.json"
 USER_NOTE_FILENAME = "files-user-note.json"
 # Dolphin reads these two only from the user's own data folder
 PLACES_REL = "user-places.xbel"
+FILE_MANAGER_BUS = "org.freedesktop.FileManager1"
 VIEW_REL = "dolphin/view_properties/global/.directory"
 HIDDEN_PLACE_GROUPS = ("Remote", "RecentlySaved", "SearchFor", "Tags")
 SMALL_PLACES = {
@@ -1772,6 +1774,27 @@ def undo_style(
     }
 
 
+def show_in_folder_with(launch: Path | None) -> None:
+    """Who answers "Show in folder" of other programs, for this session: the window of the style, or without `launch` plain Dolphin.
+
+    https://dbus.freedesktop.org/doc/dbus-daemon.1.html, standard_session_servicedirs: the runtime folder comes before /usr/share
+    """
+    runtime = os.environ.get("XDG_RUNTIME_DIR", "")
+    if not runtime.startswith("/"):
+        return
+    service = Path(runtime) / "dbus-1/services" / f"{FILE_MANAGER_BUS}.service"
+    wanted = f"[D-BUS Service]\nName={FILE_MANAGER_BUS}\nExec={shlex.quote(str(launch))} --daemon\n" if launch else ""
+    if (service.read_text() if service.is_file() else "") == wanted:
+        return
+    if wanted:
+        atomic_write_text(service, wanted)
+    else:
+        service.unlink()
+    with contextlib.suppress(OSError, subprocess.SubprocessError):
+        subprocess.run(["busctl", "--user", "call", "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "ReloadConfig"],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+
+
 def check_module() -> tuple[bool, str]:
     missing = [cmd for cmd in ("dolphin", "python3") if shutil.which(cmd) is None]
     if missing:
@@ -1849,6 +1872,7 @@ def handle_module_hook(action: str) -> int:
 
     if action == "hook-undo":
         res = undo_style(config_dir=cdir, data_dir=ddir, state_dir=sdir)
+        show_in_folder_with(None)
         print(json.dumps(res))
         return 0
 
@@ -1870,6 +1894,7 @@ def handle_module_hook(action: str) -> int:
             consent_granted=has_consent(payload, cdir / "mimeapps.list", cdir, ddir),
             user_data_consent={rel for rel in (PLACES_REL, VIEW_REL) if has_consent(payload, ddir / rel, cdir, ddir)},
         )
+        show_in_folder_with(Path(res["launch"]) if res.get("launch") else None)
         print(json.dumps(res))
         return 0
 

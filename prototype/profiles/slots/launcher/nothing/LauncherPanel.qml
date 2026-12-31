@@ -24,6 +24,7 @@ PanelWindow {
     property Item hotCell: null
     property var peek: null
     property bool menuOpen: false
+    readonly property bool appMenuOpen: root.menuOpen && Boolean(root.peek?.entries)
 
     readonly property bool surfaceReady: true
     readonly property bool mustMap: false
@@ -280,6 +281,35 @@ PanelWindow {
         it.run();
     }
 
+    function openAppMenu(item: var): void {
+        const row = item?.id ? list.itemAtIndex(root.plan.rowAt[item.row]) : null;
+        if (!row)
+            return;
+        const at = row.mapToItem(stage, (item.col + 0.5) * list.width / root.cols, 0);
+        root.sel = item.k;
+        root.peek = {
+            x: at.x,
+            top: at.y,
+            y: at.y + 118,
+            entries: root.services.apps.menu(item.id, ["favourite"]).map(e => ({ text: e.text, enabled: true, stays: !e.leaves, triggered: e.run }))
+        };
+        root.menuOpen = true;
+    }
+
+    function menuKey(key: int): bool {
+        if (!root.appMenuOpen)
+            return false;
+        if (key === Qt.Key_Down || key === Qt.Key_Tab)
+            cellMenu.step(1);
+        else if (key === Qt.Key_Up || key === Qt.Key_Backtab)
+            cellMenu.step(-1);
+        else if ((key === Qt.Key_Return || key === Qt.Key_Enter) && cellMenu.current >= 0)
+            cellMenu.press(cellMenu.entries[cellMenu.current]);
+        else
+            root.menuOpen = false;
+        return true;
+    }
+
     function jump(letter: string): void {
         const app = root.all.find(a => root.letter(a) >= letter);
         if (!app)
@@ -422,7 +452,11 @@ PanelWindow {
                 input.Keys.onPressed: event => {
                     const text = search.input;
                     const key = event.key;
-                    if (key === Qt.Key_Escape && root.menuOpen)
+                    if (root.menuKey(key))
+                        return event.accepted = true;
+                    if (key === Qt.Key_Menu)
+                        root.openAppMenu(root.cur);
+                    else if (key === Qt.Key_Escape && root.menuOpen)
                         root.menuOpen = false;
                     else if (key === Qt.Key_Escape)
                         root.close();
@@ -563,10 +597,18 @@ PanelWindow {
             }
         }
 
+        MouseArea {
+            anchors.fill: parent
+            enabled: root.appMenuOpen
+            visible: enabled
+            acceptedButtons: Qt.LeftButton | Qt.RightButton
+            onPressed: root.menuOpen = false
+        }
+
         TrayMenu {
             id: cellMenu
 
-            shown: root.menuOpen && root.mode === "tray"
+            shown: root.menuOpen && (root.mode === "tray" || root.appMenuOpen)
             peek: root.peek
             hot: root.hotCell !== null
             stageWidth: stage.width
@@ -676,7 +718,10 @@ PanelWindow {
             anchors.fill: parent
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
-            onClicked: {
+            acceptedButtons: Qt.LeftButton | Qt.RightButton
+            onClicked: event => {
+                if (event.button === Qt.RightButton && !cell.modelData.tray)
+                    return root.openAppMenu(cell.modelData);
                 root.sel = cell.modelData.k;
                 root.launch();
             }

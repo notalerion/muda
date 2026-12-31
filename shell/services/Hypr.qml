@@ -344,6 +344,10 @@ Singleton {
         extras.batchMessage(keys.map(key => `eval hl.bind(${luaString(key)}, hl.dsp.global("caelestia:refreshDevices"), ${flags})`));
     }
 
+    // A bar that changes its size while it is open: Hyprland tells its own scripts nothing of it
+    readonly property string reserved: monitors.values.map(m => `${m.name} ${m.lastIpcObject?.reserved ?? ""}`).join()
+    onReservedChanged: extras.message('eval local ok, d = pcall(require, "hyprland.displays") if ok then d.gather() end')
+
     onFocusedSpecialWorkspaceChanged: {
         if (focusedSpecialWorkspace && !isMinimizedWorkspace(focusedSpecialWorkspace))
             lastSpecialWorkspace = focusedSpecialWorkspace;

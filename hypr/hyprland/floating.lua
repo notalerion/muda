@@ -18,8 +18,6 @@ local PROFILE_FLOAT_TAG  = "muda-profile-floated"
 local CASCADE_STEP       = 28
 local OVERSIZE_RATIO     = 0.90
 local SCHEMA_VERSION     = 1
-local BAR_ARRANGED_MS    = 50
-local SETTLING_MS        = 10000
 
 local BASE_FLOAT_TAGS = {
     ["float"]       = true,
@@ -37,7 +35,6 @@ local state = {
     floated_by_profile = {},    -- window_key -> true (persisted across reload)
     placed_pos         = {},    -- window_key -> { x, y, ws } for rapid sibling opens
     left               = nil,
-    settling           = nil,
     foreign_version    = false, -- true when disk file has unknown/newer schema; never overwrite
     dirty              = false,
 }
@@ -327,6 +324,7 @@ local function save_desktop_state()
         parked  = state.desktop_parked,
         floated = floated_list,
         left    = left_places(),
+        snapped = snap.entries(),
     })
 end
 
@@ -560,7 +558,7 @@ function M.get_saved_position(cls)
     return state.positions[cls:lower()]
 end
 
--- Place a newly opened floating window:
+-- Place a newly opened floating window, on the screen that displays.lua chose:
 -- 1. Saved last position for this app
 -- 2. App's requested position if it is valid and fully inside the monitor workarea
 -- 3. Centred inside the monitor workarea (never spans two screens)
@@ -855,11 +853,6 @@ end
 
 -- ── Profile Lifecycle ─────────────────────────────────────────
 
-local function area_of(win)
-    local mon_rect = win.monitor and snap.monitor_rect(win.monitor) or nil
-    return mon_rect and snap.usable_area(mon_rect, 0, snap.titlebar_inset_for(win)) or nil
-end
-
 function M.keep_places()
     M.restore_desktop()
     local left = {}
@@ -870,6 +863,7 @@ function M.keep_places()
         local r = mon and snap.restore_geometry_for(win) or nil
         if r then
             local entry = snap.get_entry(win)
+            local snapped = entry and entry.mode == "snapped" and entry or {}
             left[key] = {
                 x            = round(r.x - mon.x),
                 y            = round(r.y - mon.y),
@@ -877,6 +871,8 @@ function M.keep_places()
                 h            = round(r.h),
                 zone         = entry and entry.zone or snap.is_maximized(win) and "maximize" or nil,
                 from_snapped = entry and entry.from_snapped or nil,
+                target       = snapped.target,
+                area         = snapped.area,
             }
         end
     end
@@ -885,47 +881,19 @@ end
 
 local function put_back(win, was)
     local mon = win.monitor and snap.monitor_rect(win.monitor) or nil
-    local area = mon and area_of(win) or nil
-    if not area then
-        return nil
+    if not mon then
+        return
     end
+    local bar = snap.titlebar_inset_for(win)
     local free = { x = mon.x + was.x, y = mon.y + was.y, w = was.w, h = was.h }
-    if not snap.may_stay(free, snap.titlebar_inset_for(win), mon) then
-        free = M.fit_single_screen(free, area)
+    if not snap.may_stay(free, bar, mon) then
+        free = M.fit_single_screen(free, snap.usable_area(mon, 0, bar))
     end
-    snap.put_back(win, free, was.zone, was.from_snapped)
-    local entry = snap.get_entry(win)
-    return entry and entry.target or free
-end
-
-local function is_untouched(win, item)
-    if item.was.zone == "maximize" then
-        return snap.is_maximized(win)
-    end
-    local at, sz = read_vec2(win.at), read_vec2(win.size)
-    return at ~= nil and sz ~= nil and snap.rects_match({ x = at.x, y = at.y, w = sz.x, h = sz.y }, item.put)
-end
-
-local function fit_to_new_bar()
-    for key, item in pairs(state.settling or {}) do
-        local win = find_window_by_key(key)
-        local put = win and is_untouched(win, item) and put_back(win, item.was) or nil
-        if put then
-            item.put = put
-        else
-            state.settling[key] = nil
-        end
-    end
-end
-
-local function bar_may_have_changed()
-    if state.settling and hl.timer then
-        hl.timer(fit_to_new_bar, { timeout = BAR_ARRANGED_MS, type = "oneshot" })
-    end
+    snap.put_back(win, free, was.zone, was.from_snapped, was.target, was.area)
 end
 
 function M.settle()
-    local left, settling = left_places(), {}
+    local left = left_places()
     for _, win in ipairs(hl.get_windows and hl.get_windows() or {}) do
         local key = window_key(win)
         local was = key and win.mapped ~= false and left[key] or nil
@@ -934,8 +902,7 @@ function M.settle()
                 state.floated_by_profile[key] = true
                 set_profile_float_tag(win, true)
             end
-            local put = put_back(win, was)
-            settling[key] = put and { was = was, put = put } or nil
+            put_back(win, was)
         elseif key and not win.floating and not state.floated_by_profile[key] then
             snap.unmaximize(win)
             M.place_new_window(win, true)
@@ -947,14 +914,6 @@ function M.settle()
     end
     state.left = {}
     save_desktop_state()
-    if next(settling) and hl.timer then
-        state.settling = settling
-        hl.timer(function()
-            if state.settling == settling then
-                state.settling = nil
-            end
-        end, { timeout = SETTLING_MS, type = "oneshot" })
-    end
 end
 
 function M.enable(ctx)
@@ -962,6 +921,7 @@ function M.enable(ctx)
     flush()
     load_positions()
     load_desktop_state()
+    snap.take_entries(read_desktop_state().snapped)
 
     if ctx and ctx.add_window_rule then
         state.float_rule = ctx.add_window_rule({
@@ -987,9 +947,6 @@ function M.enable(ctx)
 
     local on_fn = (ctx and ctx.on) or hl.on
     if on_fn then
-        local s1 = on_fn("window.open", function(win)
-            M.place_new_window(win)
-        end)
         local s2 = on_fn("window.close", function(win)
             M.remember_position(win)
             local k = window_key(win)
@@ -1002,14 +959,12 @@ function M.enable(ctx)
             end
         end)
         -- A reload forgets what is still owed
-        local s3 = hl.timer and on_fn("config.unload", flush)
-        local s4 = on_fn("layer.opened", bar_may_have_changed)
-        local s5 = on_fn("layer.closed", bar_may_have_changed)
+        local s3 = on_fn("config.unload", function()
+            owed[save_desktop_state] = true
+            flush()
+        end)
         if not (ctx and ctx.on) then
-            if s4 then state.subscriptions[#state.subscriptions + 1] = s4 end
-            if s5 then state.subscriptions[#state.subscriptions + 1] = s5 end
             if s3 then state.subscriptions[#state.subscriptions + 1] = s3 end
-            if s1 then state.subscriptions[#state.subscriptions + 1] = s1 end
             if s2 then state.subscriptions[#state.subscriptions + 1] = s2 end
         end
     end
@@ -1018,7 +973,6 @@ end
 function M.disable()
     M.restore_desktop()
     state.enabled = false
-    state.settling = nil
     snap.set_free_move_hook(nil)
     if state.float_rule and state.float_rule.set_enabled then
         pcall(state.float_rule.set_enabled, state.float_rule, false)

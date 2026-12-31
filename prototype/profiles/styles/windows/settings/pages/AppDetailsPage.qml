@@ -171,12 +171,6 @@ Page {
         icon: "delete"
         title: root.tr("Uninstall this app")
         sub: enabled ? root.tr("Removes the app and what only this app needs") : root.fact ? root.tr("Added by you, not by the package manager") : ""
-        onOpened: gone.ask(root.app)
-    }
-
-    UninstallDialog {
-        id: gone
-
-        page: root
+        onOpened: root.sys.uninstall(root.appId)
     }
 }

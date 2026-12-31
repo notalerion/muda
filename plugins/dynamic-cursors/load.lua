@@ -69,8 +69,9 @@ local ok, err = pcall(function()
     hl.plugin.load(base .. ".so")
     hl.config({ plugin = { dynamic_cursors = {
         mode = "none", -- no tilt, rotate or stretch
+        ignore_warps = false,
         shake = {
-            threshold = setting("threshold", 6),  -- lower: needs less shaking
+            threshold = setting("threshold", 4),  -- lower: needs less shaking
             base = setting("base", 4),       -- size at once
             speed = setting("speed", 4),      -- growth per second while shaking goes on
             limit = setting("limit", 8),      -- largest size

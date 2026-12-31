@@ -419,6 +419,9 @@ Scope {
             } else if (data.startsWith("muda-snap>>layouts>>")) {
                 const [screen, x, y, address] = data.slice("muda-snap>>layouts>>".length).split(",");
                 shellBus.emit("snap.layouts", address ? screen : "", address ? { x: Number(x), y: Number(y), address: address } : { drop: screen === "drop" });
+            } else if (data.startsWith("muda-snap>>rest>>")) {
+                const [screen, x, y, address] = data.slice("muda-snap>>rest>>".length).split(",");
+                shellBus.emit("snap.rest", address ? screen : "", address ? { x: Number(x), y: Number(y), address: address } : { now: screen === "clear" });
             } else if (data.startsWith("muda-shell>>toggle>>")) {
                 const slot = data.slice("muda-shell>>toggle>>".length).trim();
                 if (slot !== "" && manager.providesSlot(slot))

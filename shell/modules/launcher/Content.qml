@@ -87,6 +87,7 @@ Item {
         Keys.onDownPressed: list.currentList?.incrementCurrentIndex()
 
         Keys.onEscapePressed: root.screenState.launcher = false
+        Keys.onMenuPressed: list.currentList?.openMenu?.()
 
         Keys.onPressed: event => {
             if (!GlobalConfig.launcher.vimKeybinds)

@@ -400,6 +400,14 @@ Item {
             barAtBottom: root.barAtBottom
         }
 
+        FocusButton {
+            visible: root.mainBar && Boolean(root.services.notifications.focusText)
+            services: root.services
+            bus: root.bus
+            screenName: root.screenName
+            barAtBottom: root.barAtBottom
+        }
+
         LayoutButton {
             visible: root.mainBar && root.services.layouts.list.length > 1
             services: root.services

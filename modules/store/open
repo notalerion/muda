@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Opens the store, or brings the open one to the front.
-#   open [WHAT]    home, search:WORDS, library, downloads, mine, or the id of a program
+#   open [WHAT]    home, search:WORDS, library, downloads, mine, the id of a program,
+#                   or remove:ENTRY, which asks before it removes the program of that entry of the menu
 set -euo pipefail
 here=$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)
 what=${1:-}

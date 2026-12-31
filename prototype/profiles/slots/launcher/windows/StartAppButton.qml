@@ -24,6 +24,8 @@ WButton {
     readonly property bool pinnedTaskbar: root.pins.isBarPinned(root.appId)
     readonly property bool menuOpen: Boolean((menuLoader.item as WMenu)?.visible)
 
+    Keys.onMenuPressed: root.altAction()
+
     implicitWidth: 96
     implicitHeight: root.inRow ? 40 : 84
     horizontalPadding: root.inRow ? 10 : 4
@@ -112,40 +114,12 @@ WButton {
 
         active: false
 
-        sourceComponent: WMenu {
-            downDirection: true
-            hasIcons: true
-
-            WMenuItem {
-                icon.name: "open"
-                text: root.services.i18n.tr("Open")
-                onTriggered: {
-                    root.services.apps.launch(root.appId);
-                    root.bus.close("launcher", root.screenName);
-                }
-            }
-
-            WMenuItem {
-                icon.name: root.pinnedStart ? "pin-off" : "pin"
-                text: root.pinnedStart
-                    ? root.services.i18n.tr("Unpin from Start")
-                    : root.services.i18n.tr("Pin to Start")
-                onTriggered: root.pins.toggle(root.appId)
-            }
-
-            WMenuItem {
-                icon.name: root.pinnedTaskbar ? "pin-off" : "pin"
-                text: root.pinnedTaskbar
-                    ? root.services.i18n.tr("Unpin from taskbar")
-                    : root.services.i18n.tr("Pin to taskbar")
-                onTriggered: root.services.apps.toggleBarPin(root.appId)
-            }
-
-            WMenuItem {
-                icon.name: "wrench"
-                text: root.services.i18n.tr("Properties")
-                onTriggered: root.services.apps.showProperties?.(root.appId)
-            }
+        sourceComponent: AppMenu {
+            appId: root.appId
+            services: root.services
+            pins: root.pins
+            onClosed: Qt.callLater(() => menuLoader.active = false)
+            onLeft: root.bus.close("launcher", root.screenName)
         }
     }
 }

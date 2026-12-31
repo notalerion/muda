@@ -471,29 +471,12 @@ local function free(win)
         and not (win.workspace and win.workspace.special)
 end
 
-local resting
-local function rest_later()
-    if resting then resting:set_enabled(false) end
-    resting = hl.timer(function()
-        resting = nil
-        for address, kept in pairs(state.places) do
-            local win = hl.get_window("address:" .. address)
-            if not win then
-                state.places[address] = nil
-            elseif not kept.rest and free(win) then
-                kept.rest = rect_on(win, win.monitor)
-            end
-        end
-        save()
-    end, { timeout = 1000, type = "oneshot" })
-end
-
 local function leave(ws)
     local home = owner_name(ws.id)
     if not ws.monitor or not home or home == ws.monitor.name then return end
     local into = ws.monitor.name == "FALLBACK" and state.places or leaving
     for _, win in ipairs(windows_of(ws.id)) do
-        if free(win) then
+        if free(win) and not require("hyprland.snap").get_entry(win) then
             local now, kept = rect_on(win, win.monitor), state.places[win.address]
             if not kept then
                 now.home = home
@@ -505,7 +488,6 @@ local function leave(ws)
             end
         end
     end
-    if next(state.places) then rest_later() end
 end
 
 local function gone(name)
@@ -513,21 +495,30 @@ local function gone(name)
         if kept.home == name then state.places[address] = kept end
     end
     leaving = {}
-    if next(state.places) then rest_later() end
 end
 
-local function bring_back()
+local function stand(desktops_are_home)
+    local displays, waiting = require("hyprland.displays"), {}
     for address, kept in pairs(state.places) do
-        local home = named(kept.home)
-        if home then
-            local win = hl.get_window("address:" .. address)
-            if win and free(win) and win.monitor.name == home.name
-                and (not kept.rest or same(kept.rest, rect_on(win, home))) then
-                hl.dispatch(hl.dsp.window.resize({ window = win, x = kept.w, y = kept.h, relative = false }))
-                hl.dispatch(hl.dsp.window.move({ window = win, x = home.x + kept.x, y = home.y + kept.y, relative = false }))
-                require("hyprland.displays").placed(win)
-            end
+        local win = hl.get_window("address:" .. address)
+        local seen = win and free(win)
+        if not win or seen and kept.rest and not same(kept.rest, rect_on(win, win.monitor))
+            or desktops_are_home and named(kept.home) and not (seen and win.monitor.name == kept.home) then
             state.places[address] = nil
+        elseif seen then
+            waiting[address] = win
+        end
+    end
+    displays.gather()
+    for address, win in pairs(waiting) do
+        local kept, mon = state.places[address], win.monitor
+        local back = { x = mon.x + kept.x, y = mon.y + kept.y, w = kept.w, h = kept.h }
+        if mon.name == kept.home and displays.stands(win, back) then
+            hl.dispatch(hl.dsp.window.resize({ window = win, x = back.w, y = back.h, relative = false }))
+            hl.dispatch(hl.dsp.window.move({ window = win, x = back.x, y = back.y, relative = false }))
+            state.places[address] = nil
+        else
+            kept.rest = rect_on(win, mon)
         end
     end
 end
@@ -619,8 +610,8 @@ local function settle(arrived)
             state.homes[address] = nil
         end
     end
-    bring_back()
     join_orphans()
+    stand(true)
 end
 
 function M.start() quietly(settle) end
@@ -663,9 +654,11 @@ end
 
 load()
 M.read_options()
-if next(state.places) then rest_later() end
 
 hl.on("monitor.added", function(mon) quietly(function() settle(mon.name) end) end)
+-- Hyprland sends it also in the middle of a new screen, before the desktops are back on it:
+-- https://github.com/hyprwm/Hyprland/blob/v0.57.2/src/output/Monitor.cpp#L336
+hl.on("monitor.layout_changed", function() quietly(stand) end)
 hl.on("monitor.removed", function(mon)
     gone(mon and mon.name)
     M.start()

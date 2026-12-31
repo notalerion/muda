@@ -7,6 +7,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Quickshell.Wayland
+import qs.pieces
 
 Scope {
     id: root
@@ -75,16 +76,13 @@ Scope {
         required property var board
         required property string home
         readonly property var own: Quickshell.screens.find(s => s.name === cards.board.screenNameOf(cards.home)) ?? Quickshell.screens[0]
-        property bool asking: false
         readonly property bool writing: cards.Window.active && cards.board.isText(cards.Window.activeFocusItem)
-        readonly property int keyboard: cards.writing ? WlrKeyboardFocus.OnDemand : cards.asking ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+        readonly property int keyboard: asker.focus
 
-        onWritingChanged: cards.asking = false
+        KeyboardAsk {
+            id: asker
 
-        Timer {
-            running: cards.asking
-            interval: 500
-            onTriggered: cards.asking = false
+            held: cards.writing
         }
 
         Repeater {
@@ -181,11 +179,12 @@ Scope {
         // Sees each press before the widgets do and leaves it to them
         Item {
             anchors.fill: parent
+            z: Infinity
 
             PointHandler {
                 onActiveChanged: {
                     if (active && !cards.writing)
-                        cards.asking = cards.board.textAt(cards, point.position.x, point.position.y);
+                        asker.asking = cards.board.textAt(cards, point.position.x, point.position.y);
                 }
             }
         }

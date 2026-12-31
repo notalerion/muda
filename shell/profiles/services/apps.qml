@@ -13,6 +13,7 @@ Scope {
 
     property bool active: false
     property var sessionHost: null
+    property var tr: text => text
     readonly property var firstBarRoles: ["web-browser", "files", "store"]
     property var pinnedBar: root.active ? root.firstBarRoles.map(root.installedForRole).filter(id => id !== "") : []
     property int identityRevision: 0
@@ -596,6 +597,37 @@ Scope {
                     a.execute();
             }
         }));
+    }
+
+    function isOwn(entry) {
+        return !entry || normalizeKey(entry.id).startsWith("muda") || root.isFiles(entry);
+    }
+
+    function uninstall(appId) {
+        const entry = entryOf(appId);
+        if (!root.isOwn(entry))
+            Quickshell.execDetached([`${Quickshell.env("MUDA_MODULES_ROOT") || Quickshell.shellPath("../modules")}/store/open`, `remove:${entry.id}`]);
+    }
+
+    // The menu of a program: { id: open | action | favourite | bar | properties | uninstall, text, icon, on, leaves, run }
+    // places: which of "favourite" and "bar" the caller has. leaves: the launcher closes with it
+    function menu(appId, places) {
+        const entry = entryOf(appId);
+        const id = String(appId ?? "");
+        const favourite = favourites.includes(id);
+        const inBar = pinnedBar.includes(id);
+        return [
+            { id: "open", text: root.tr("Open"), leaves: true, run: () => root.launch(id) },
+            ...actions(id).map(a => ({ id: "action", text: a.name, icon: a.icon, leaves: true, run: a.run })),
+            { id: "favourite", text: favourite ? root.tr("Unpin") : root.tr("Pin to the top"), on: favourite, run: () => root.toggleFavourite(id) },
+            { id: "bar", text: inBar ? root.tr("Unpin from taskbar") : root.tr("Pin to taskbar"), on: inBar, run: () => root.toggleBarPin(id) },
+            { id: "properties", text: root.tr("Properties"), leaves: true, run: () => root.showProperties(id) },
+            { id: "uninstall", text: root.tr("Uninstall"), leaves: true, run: () => root.uninstall(id) }
+        ].filter(e => {
+            if (["favourite", "bar"].includes(e.id))
+                return places.includes(e.id);
+            return e.id === "properties" ? entry !== null : e.id !== "uninstall" || !root.isOwn(entry);
+        });
     }
 
     // One file in this program. No shell: the path is one argument

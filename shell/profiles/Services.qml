@@ -7,7 +7,6 @@ import Caelestia.I18n
 import Caelestia.Models
 import Caelestia.Scheme
 import Caelestia.Services
-import Caelestia.State
 import qs.services as Live
 import qs.components.filedialog
 import qs.utils
@@ -206,6 +205,7 @@ Scope {
     AppsService {
         id: appsService
 
+        tr: Tr.tr
         mode: profileService.mode
         active: root.active
         sessionHost: sessionService
@@ -278,7 +278,6 @@ Scope {
 
         tr: Tr.tr
         system: systemService
-        notifications: notificationsService
         power: powerService
         start: (command, folder) => AppRun.start(command, folder)
     }
@@ -331,6 +330,9 @@ Scope {
         id: notificationsService
 
         active: root.active
+        recording: captureService.recording
+        sharing: privacyService.using.some(u => u.kind === "screen")
+        playing: gamesService.playing && gamesService.during.quiet
     }
 
     MediaService {
@@ -462,7 +464,7 @@ Scope {
         sets: root.tokens?.sounds ?? ["ocean"]
         folder: Quickshell.shellPath("assets/sounds")
         hasOutput: Boolean(Live.Audio.sink)
-        quiet: () => PersistentState.doNotDisturb || Live.Notifs.hasFullscreen() || privacyService.using.some(u => u.kind === "microphone")
+        quiet: () => Live.Notifs.quiet || Live.Notifs.hasFullscreen() || privacyService.using.some(u => u.kind === "microphone")
     }
 
     Connections {

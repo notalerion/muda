@@ -187,11 +187,12 @@ PanelWindow {
         root.toggle("clipboard");
     }
 
-    readonly property list<string> signs: ["widgets", "record", "awake", "eject", "clipboard", "layout", "network", "bluetooth", "sound", "notes", "battery", "mode", "power"]
+    readonly property list<string> signs: ["widgets", "record", "awake", "focus", "eject", "clipboard", "layout", "network", "bluetooth", "sound", "notes", "battery", "mode", "power"]
     readonly property var hidden: ({
         widgets: !root.services?.widgets?.engine,
         record: !root.recording,
         awake: !root.services?.power?.awake,
+        focus: !root.services?.notifications?.focusText,
         eject: !root.services?.devices?.drives?.length,
         clipboard: !root.options?.get("clipboard") || !root.services?.clipboard?.available,
         layout: !((root.services?.layouts?.list?.length ?? 0) > 1),
@@ -200,14 +201,15 @@ PanelWindow {
         mode: !root.services?.power?.hasProfiles
     })
     readonly property var pictures: ({
-        widgets: widgetsC, record: recordC, awake: awakeC, eject: ejectC, clipboard: clipboardC, layout: layoutC, network: networkC,
+        widgets: widgetsC, record: recordC, awake: awakeC, focus: focusC, eject: ejectC, clipboard: clipboardC, layout: layoutC, network: networkC,
         bluetooth: bluetoothC, sound: soundC, notes: notesC, battery: batteryC, mode: modeC, power: powerC
     })
     readonly property var menus: ({ layout: "language", network: "network", sound: "sound", notes: "bell", battery: "battery", mode: "battery" })
-    readonly property var opens: ({ widgets: "widgets", network: "quickSettings", bluetooth: "quickSettings", sound: "quickSettings", power: "power" })
+    readonly property var opens: ({ widgets: "widgets", focus: "notifications", network: "quickSettings", bluetooth: "quickSettings", sound: "quickSettings", power: "power" })
     readonly property var presses: ({
         widgets: () => root.toggle("widgets"),
         record: () => root.services.capture.stopMark(),
+        focus: () => root.toggle("notifications"),
         eject: sign => {
             const at = sign.mapToItem(pill, 0, 0);
             barMenu.open(pill, root.vert ? pill.width + 6 : at.x, root.vert ? at.y : pill.height + 6, root.driveRows());
@@ -225,6 +227,7 @@ PanelWindow {
         widgets: () => root.tr("Widgets"),
         record: () => `${root.tr("Stop recording")} · ${root.services.capture.marksText}`,
         awake: () => root.services.power.awakeLeft ? `${root.tr("Stays awake")} · ${root.services.power.awakeLeft}` : root.tr("Stays awake"),
+        focus: () => root.tr(root.services.notifications.onBreak ? "Break" : "Focus session"),
         eject: () => root.services.devices.drives.map(d => d.name).join(" · "),
         clipboard: () => root.tr(root.services.clipboard.paused ? "Clipboard history (paused)" : "Clipboard history"),
         layout: () => root.services.layouts.active?.name ?? root.tr("Keyboard layout"),
@@ -733,6 +736,14 @@ PanelWindow {
                 acceptedButtons: Qt.LeftButton | Qt.RightButton
                 onClicked: mouse => mouse.button === Qt.RightButton ? root.services.session.openSettings("power") : root.services.power.keepAwake(-1)
             }
+        }
+    }
+    Component {
+        id: focusC
+        Pile {
+            spacing: 4
+            Sign { part: "focus"; text: root.services.notifications.onBreak ? "\u{F03E4}" : "\u{F051B}"; lit: true }
+            Lb { text: root.services.notifications.focusText; color: colours.fg; px: 10 }
         }
     }
     Component {

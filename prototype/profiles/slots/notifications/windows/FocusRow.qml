@@ -2,7 +2,6 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import Quickshell
 import "../../../styles/windows"
 
 // Under the calendar: how long to focus, and the button that starts it. While it runs: what is left
@@ -15,7 +14,7 @@ FooterRectangle {
     readonly property var notifs: root.services?.notifications ?? null
     readonly property real until: Number(root.notifs?.focusUntil) || 0
     readonly property bool running: root.until > 0
-    readonly property int minutesLeft: Math.max(1, Math.ceil((root.until - clock.date.getTime()) / 60000))
+    readonly property int minutesLeft: Math.max(1, Math.ceil((root.notifs?.focusLeft ?? 0) / 60000))
 
     // Five minutes at a time up to half an hour, then fifteen, as in Windows
     function change(up: bool): void {
@@ -28,13 +27,6 @@ FooterRectangle {
     }
 
     implicitHeight: 53
-
-    SystemClock {
-        id: clock
-
-        enabled: root.running
-        precision: SystemClock.Seconds
-    }
 
     SmallBorderedIconButton {
         id: less

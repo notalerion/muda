@@ -17,12 +17,19 @@ QtObject {
     }
 
     function clearAll() {}
+    readonly property bool muted: dnd
     function toggleDnd() {
         dnd = !dnd;
     }
 
     // Focus session: end in ms since 1970, 0 is none
     property real focusUntil: 0
+    property real focusLeft: 0
+    property int focusMinutes: 25
+    property bool onBreak: false
+    property string focusText: ""
+
+    function startBreak(minutes) {}
 
     function startFocus(minutes) {
         focusUntil = Date.now() + minutes * 60000;

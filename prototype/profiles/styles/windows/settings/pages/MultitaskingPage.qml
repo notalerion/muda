@@ -51,7 +51,7 @@ Page {
         }
         Option {
             key: "snapLayouts"
-            title: root.tr("Show snap layouts when I press Win + Z")
+            title: root.tr("Show snap layouts when I press Win + Z or rest on the maximize button")
         }
         Option {
             key: "snapBar"

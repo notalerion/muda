@@ -352,6 +352,26 @@ BodyRectangle {
                     verticalPadding: 6
 
                     onClicked: root.launchEntry(root.filteredResults[resultRow.index])
+                    altAction: () => {
+                        if (resultRow.entryGroup !== "apps")
+                            return;
+                        root.currentIndex = resultRow.index;
+                        rowMenu.active = true;
+                        (rowMenu.item as AppMenu)?.popup();
+                    }
+
+                    Loader {
+                        id: rowMenu
+
+                        active: false
+                        sourceComponent: AppMenu {
+                            appId: resultRow.entryId
+                            services: root.services
+                            pins: root.pins
+                            onClosed: Qt.callLater(() => rowMenu.active = false)
+                            onLeft: root.bus.close("launcher", root.screenName)
+                        }
+                    }
 
                     contentItem: RowLayout {
                         spacing: 10

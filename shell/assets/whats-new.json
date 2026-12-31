@@ -1,26 +1,26 @@
 {
-  "number": 4,
+  "number": 5,
   "points": [
     {
-      "icon": "devices",
-      "title": "Arrange your computers as they stand",
-      "text": "Drag each computer to where its screens really are, in their real size; the mouse goes over where they touch.",
-      "button": "Open shared desk",
-      "open": "page:shared-desk"
-    },
-    {
-      "icon": "open_with",
-      "title": "Windows stay where you let them go",
-      "text": "In the style Windows nothing pulls them any more, also over two screens; places are offered only at the very edge and can be switched off.",
+      "icon": "dashboard",
+      "title": "Layouts under the maximize button",
+      "text": "In the style Windows, rest the pointer on the maximize button and choose where the window goes; what you snapped stays so.",
       "button": "Open multitasking",
       "open": "page:multitasking"
     },
     {
-      "icon": "update",
-      "title": "New versions are told at once",
-      "text": "The first page of the updates shows a new Muda before the packages have answered, and says who it still waits for.",
-      "button": "Open updates",
-      "open": "page:updates"
+      "icon": "delete",
+      "title": "Right click on a program",
+      "text": "Open it, pin it or uninstall it from the menu of programs, in every style; it always asks before something goes.",
+      "button": "Open apps",
+      "open": "page:apps"
+    },
+    {
+      "icon": "schedule",
+      "title": "Focus with a count down",
+      "text": "The bar shows how much of your focus session is left, and at the end offers another one or a break of 5 minutes.",
+      "button": "Open notifications",
+      "open": "page:notifications"
     }
   ]
 }

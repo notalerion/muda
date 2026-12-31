@@ -25,7 +25,7 @@ title bar) when the `windows` or `nothing` profile is active.
   start and run normally with zero errors; SSD windows simply have no title bar
   buttons.
 
-## Our patch: `patches/fluent.patch`
+## Our part: `fluent.cpp`, tied in by `patches/muda.patch`
 
 Upstream draws round buttons with a text character and one shadow for all. The
 patch adds, only while `fluent = true`:
@@ -39,7 +39,8 @@ patch adds, only while `fluent = true`:
 - `hl.plugin.hyprbars.has_bar(window)`
 - `hl.plugin.hyprbars.set_drag_hook(function(what, window))`: `"press"` when the mouse takes
   hold of the bar or the edge above it, `"release"` when it lets go. Binds never see these
-  presses. Gone after a config reload, so set it again
+  presses. Gone after a config reload, so set it again. The same function hears `"over"` when the
+  pointer comes onto a maximize button, `"left"` when it goes and `"clear"` when the button is pressed
 
 - with `dots` too: 24 px buttons on round plates, no app icon. The shapes are window-close,
   window-minimize and view-fullscreen of the dotware set (GPL-3.0, `modules/icons/CREDITS.md`)
@@ -48,16 +49,17 @@ patch adds, only while `fluent = true`:
 New options: `fluent`, `dots`, `on_right_click`, `bar_color_inactive`, `col.text_inactive`,
 `col.button_hover`, `col.close_hover`, `col.shadow`, `col.shadow_inactive`.
 
-**Cost of keeping it**: about 1000 lines, most of them in a new file `fluent.cpp`;
-the rest touches the drawing and mouse code of `barDeco.cpp`. Every Hyprland update needs a
+**Cost of keeping it**: `fluent.cpp` is ours (796 lines), `muda.patch` (720) ties it into the
+drawing and mouse code of `barDeco.cpp`. Every Hyprland update needs a
 new pinned commit and probably a repaired patch. It reads private members of
 Hyprland's two decoration protocols, which have no promise at all. If the patch does
 not apply, the build stops and the old `.so` is not loaded by the new Hyprland. A
 `.so` without the patch is ignored by the profile: no bars rather than round buttons.
 
-Work on it in a copy of the sources, then write the patch again with `git diff`.
+Work on it in a copy of the sources, then copy `fluent.cpp` back and write the patch again with
+`git diff -- . ':!hyprbars/fluent.cpp'`. One patch, never a second one on top.
 
-## Our patch: `patches/pointer.patch`
+## Edges and pointer
 
 All of it off unless the profile asks; only `windows` does.
 

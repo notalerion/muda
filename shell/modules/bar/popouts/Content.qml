@@ -113,7 +113,7 @@ Item {
 
         // What the icons without a panel of their own are
         Repeater {
-            model: ["logo", "clock", "power"]
+            model: ["logo", "clock", "power", "focus"]
 
             Popout {
                 id: hint
@@ -122,7 +122,7 @@ Item {
 
                 name: `hint-${modelData}`
                 sourceComponent: StyledText {
-                    text: hint.modelData === "clock" ? Time.format("dddd, d MMMM") : hint.modelData === "power" ? Tr.tr("Power") : Tr.tr("Programs")
+                    text: hint.modelData === "focus" ? (SettingsKit.services?.notifications?.onBreak ? Tr.tr("Break") : Tr.tr("Focus session")) : hint.modelData === "clock" ? Time.format("dddd, d MMMM") : hint.modelData === "power" ? Tr.tr("Power") : Tr.tr("Programs")
                 }
             }
         }

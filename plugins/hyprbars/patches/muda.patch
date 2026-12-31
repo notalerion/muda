@@ -1,0 +1,726 @@
+diff --git a/hyprbars/BarPassElement.cpp b/hyprbars/BarPassElement.cpp
+index 8871609..9e6ebb8 100644
+--- a/hyprbars/BarPassElement.cpp
++++ b/hyprbars/BarPassElement.cpp
+@@ -17,7 +17,7 @@ std::vector<UP<IPassElement>> CBarPassElement::draw(Render::CRenderContext& ctx)
+ bool CBarPassElement::needsLiveBlur(Render::CRenderContext&) {
+     static auto PENABLEBLURGLOBAL = CConfigValue<Config::BOOL>("decoration:blur:enabled");
+ 
+-    CHyprColor  color = data.deco->m_bForcedBarColor.value_or(CHyprColor{static_cast<uint64_t>(g_pGlobalState->config.barColor->value())});
++    CHyprColor  color = data.deco->m_bForcedBarColor.value_or(data.deco->m_cRealBarColor->value());
+     color.a *= data.a;
+     const bool SHOULDBLUR = g_pGlobalState->config.barBlur->value() && *PENABLEBLURGLOBAL && color.a < 1.F;
+ 
+diff --git a/hyprbars/Makefile b/hyprbars/Makefile
+index 59c7a93..5b2376e 100644
+--- a/hyprbars/Makefile
++++ b/hyprbars/Makefile
+@@ -7,16 +7,21 @@ endif
+ 
+ CXXFLAGS ?= -O2
+ CXXFLAGS += -shared -fPIC -std=c++2b -Wno-c++11-narrowing
+-INCLUDES = `pkg-config --cflags pixman-1 libdrm hyprland libinput libudev wayland-server xkbcommon`
++INCLUDES = `pkg-config --cflags pixman-1 libdrm hyprland libinput libudev wayland-server xkbcommon cairo hyprgraphics`
+ LIBS =
+ 
+-SRC = main.cpp barDeco.cpp BarPassElement.cpp
++SRC = main.cpp barDeco.cpp fluent.cpp BarPassElement.cpp
+ TARGET = hyprbars.so
+ 
+ all: $(TARGET)
+ 
+-$(TARGET): $(SRC)
+-	$(CXX) $(CXXFLAGS) $(LDFLAGS) $(EXTRA_FLAGS) $(INCLUDES) $^ $> -o $@ $(LIBS)
++OBJ = $(SRC:.cpp=.o)
++
++%.o: %.cpp *.hpp
++	$(CXX) $(CXXFLAGS) $(EXTRA_FLAGS) $(INCLUDES) -c $< -o $@
++
++$(TARGET): $(OBJ)
++	$(CXX) $(CXXFLAGS) $(LDFLAGS) $(EXTRA_FLAGS) $^ -o $@ $(LIBS)
+ 
+ clean:
+ 	rm ./$(TARGET)
+diff --git a/hyprbars/barDeco.cpp b/hyprbars/barDeco.cpp
+index 218b809..b0b8335 100644
+--- a/hyprbars/barDeco.cpp
++++ b/hyprbars/barDeco.cpp
+@@ -30,6 +30,7 @@
+ #include "BarPassElement.hpp"
+ 
+ #include <climits>
++#include <linux/input-event-codes.h>
+ 
+ using namespace Render::GL;
+ 
+@@ -40,8 +41,8 @@ static CHyprColor configColor(Config::INTEGER color) {
+ CHyprBar::CHyprBar(PHLWINDOW pWindow) : IHyprWindowDecoration(pWindow) {
+     m_pWindow = pWindow;
+ 
+-    const auto PMONITOR         = pWindow->m_monitor.lock();
+-    PMONITOR->m_scheduledRecalc = true;
++    if (const auto PMONITOR = pWindow->m_monitor.lock())
++        PMONITOR->m_scheduledRecalc = true;
+ 
+     // button events
+     m_pMouseButtonCallback = Event::bus()->m_events.input.mouse.button.listen([&](IPointer::SButtonEvent e, Event::SCallbackInfo& info) { onMouseButton(info, e); });
+@@ -52,12 +53,28 @@ CHyprBar::CHyprBar(PHLWINDOW pWindow) : IHyprWindowDecoration(pWindow) {
+     m_pTouchMoveCallback = Event::bus()->m_events.input.touch.motion.listen([&](ITouch::SMotionEvent e, Event::SCallbackInfo& info) { onTouchMove(info, e); });
+     m_pMouseMoveCallback = Event::bus()->m_events.input.mouse.move.listen([&](Vector2D c, Event::SCallbackInfo& info) { onMouseMove(c); });
+ 
++    m_pActiveCallback = Event::bus()->m_events.window.active.listen([&](PHLWINDOW w, Desktop::eFocusReason) {
++        if (!g_pGlobalState->config.fluent->value() || !validMapped(m_pWindow) || (w == m_pWindow) == m_bFluentFocused)
++            return;
++        m_bFluentFocused = w == m_pWindow;
++        updateRules();
++        damageEntire();
++    });
++
++    m_pCloseCallback = Event::bus()->m_events.window.close.listen([&](PHLWINDOW w) {
++        if (w == m_pWindow) {
++            m_bClosing = true;
++            leaveEdge();
++        }
++    });
++
+     Animation::mgr()->createAnimation(configColor(g_pGlobalState->config.barColor->value()), m_cRealBarColor, Config::animationTree()->getAnimationPropertyConfig("border"),
+                                       pWindow, AVARDAMAGE_NONE);
+     m_cRealBarColor->setUpdateCallback([&](auto) { damageEntire(); });
+ }
+ 
+ CHyprBar::~CHyprBar() {
++    leaveEdge();
+     std::erase(g_pGlobalState->bars, m_self);
+ }
+ 
+@@ -86,8 +103,8 @@ std::string CHyprBar::getDisplayName() {
+     return "Hyprbar";
+ }
+ 
+-bool CHyprBar::inputIsValid() {
+-    if (!g_pGlobalState->config.enabled->value() || m_hidden)
++bool CHyprBar::inputIsValid(bool wholeFrame) {
++    if (!g_pGlobalState->config.enabled->value() || (m_hidden && !wholeFrame) || m_bClosing || !validMapped(m_pWindow))
+         return false;
+ 
+     if (g_pSeatManager->m_seatGrab && !g_pSeatManager->m_seatGrab->accepts(m_pWindow->wlSurface()->resource()))
+@@ -108,7 +125,7 @@ bool CHyprBar::inputIsValid() {
+ 
+     // The focused window's bar can sit under another window, and a press there
+     // belongs to that window.
+-    if (WINDOWATCURSOR != m_pWindow && (m_pWindow != window || WINDOWATCURSOR))
++    if (WINDOWATCURSOR != m_pWindow && ((m_pWindow != window && !wholeFrame) || WINDOWATCURSOR))
+         return false;
+ 
+     PHLLS    foundSurface = nullptr;
+@@ -128,6 +145,39 @@ bool CHyprBar::inputIsValid() {
+ }
+ 
+ void CHyprBar::onMouseButton(Event::SCallbackInfo& info, IPointer::SButtonEvent e) {
++    if (g_pGlobalState->config.fluent->value() && e.button != BTN_LEFT) {
++        fluentOtherButton(info, e);
++        return;
++    }
++
++    if (m_ownButtonsHeight > 0) {
++        m_ownPressed = e.state == WL_POINTER_BUTTON_STATE_PRESSED ? m_iFluentHovered : -1;
++        if (m_ownPressed >= 0)
++            tellMaximize("clear");
++        damageButtons();
++    }
++
++    if (e.state == WL_POINTER_BUTTON_STATE_PRESSED)
++        m_pressedAt = g_pInputManager->getMouseCoordsInternal();
++    else if (m_hidden)
++        m_bDragPending = false;
++
++    if (e.state == WL_POINTER_BUTTON_STATE_PRESSED && startEdgeResize(info))
++        return;
++
++    if (m_iFluentPressed >= 0 && e.state != WL_POINTER_BUTTON_STATE_PRESSED) {
++        fluentRelease();
++        handleUpEvent(info);
++        return;
++    }
++
++    // The bar that took the press gets the release, also over a panel or another window:
++    // otherwise the drag would never end
++    if (m_bCancelledDown && e.state != WL_POINTER_BUTTON_STATE_PRESSED) {
++        handleUpEvent(info);
++        return;
++    }
++
+     if (!inputIsValid())
+         return;
+ 
+@@ -158,6 +208,12 @@ void CHyprBar::onTouchUp(Event::SCallbackInfo& info, ITouch::SUpEvent e) {
+ }
+ 
+ void CHyprBar::onMouseMove(Vector2D coords) {
++    if (g_pGlobalState->config.fluent->value() && g_pGlobalState->config.enabled->value() && validMapped(m_pWindow)) {
++        if (!m_hidden || m_ownButtonsHeight > 0)
++            fluentHover();
++        fluentEdge();
++    }
++
+     // ensure proper redraws of button icons on hover when using hardware cursors
+     if (g_pGlobalState->config.iconOnHover->value())
+         damageOnButtonHover();
+@@ -177,8 +233,15 @@ void CHyprBar::onMouseMove(Vector2D coords) {
+     if (!m_bDragPending || m_bTouchEv || !validMapped(m_pWindow) || m_touchId != 0)
+         return;
+ 
++    // A click with an unsteady hand is no pull: it would tear a maximized window loose
++    if (g_pGlobalState->config.edges->value() && coords.distance(m_pressedAt) < 4)
++        return;
++
+     m_bDragPending = false;
+-    handleMovement();
++    if (m_hidden) // Hyprland sees the release and ends it
++        g_layoutManager->beginDragTarget(m_pWindow->layoutTarget(), MBIND_MOVE);
++    else
++        handleMovement();
+ }
+ 
+ void CHyprBar::onTouchMove(Event::SCallbackInfo& info, ITouch::SMotionEvent e) {
+@@ -264,11 +327,12 @@ void CHyprBar::handleDownEvent(Event::SCallbackInfo& info, std::optional<ITouch:
+ 
+     if (!ON_DOUBLE_CLICK.empty() &&
+         std::chrono::duration_cast<std::chrono::milliseconds>(Time::steadyNow() - m_lastMouseDown).count() < 400 /* Arbitrary delay I found suitable */) {
+-        Config::Supplementary::executor()->spawn(ON_DOUBLE_CLICK);
++        Config::Supplementary::executor()->spawn(forThisWindow(ON_DOUBLE_CLICK));
+         m_bDragPending = false;
+     } else {
+         m_lastMouseDown = Time::steadyNow();
+         m_bDragPending  = true;
++        callDragHook("press");
+     }
+ }
+ 
+@@ -298,6 +362,7 @@ bool CHyprBar::startTopEdgeResize(Event::SCallbackInfo& info, PHLWINDOW window,
+     m_bCancelledDown = true;
+     m_bDraggingThis  = true;
+     m_bDragPending   = false;
++    callDragHook("press");
+     return true;
+ }
+ 
+@@ -323,6 +388,8 @@ void CHyprBar::handleUpEvent(Event::SCallbackInfo& info) {
+     m_bDragPending = false;
+     m_bTouchEv     = false;
+     m_touchId      = 0;
++    fluentEdge();
++    callDragHook("release"); // last: it may move the window
+ }
+ 
+ void CHyprBar::handleMovement() {
+@@ -333,6 +400,18 @@ void CHyprBar::handleMovement() {
+ }
+ 
+ bool CHyprBar::doButtonPress(Config::INTEGER barPadding, Config::INTEGER barButtonPadding, Config::INTEGER barHeight, Vector2D COORDS, const bool BUTTONSRIGHT) {
++    if (g_pGlobalState->config.fluent->value()) {
++        const int INDEX = fluentButtonAt(COORDS);
++        if (INDEX >= 0 && m_bTouchEv)
++            Config::Supplementary::executor()->spawn(forThisWindow(g_pGlobalState->buttons[INDEX].cmd));
++        else if (INDEX >= 0) { // the mouse acts on release, and only over the same button
++            m_iFluentPressed = INDEX;
++            tellMaximize("clear");
++            damageEntire();
++        }
++        return INDEX >= 0;
++    }
++
+     //check if on a button
+     float offset = barPadding;
+ 
+@@ -517,6 +596,8 @@ void CHyprBar::draw(Render::CRenderContext& ctx, PHLMONITOR monitor, const float
+ 
+ void CHyprBar::renderPass(Render::CRenderContext& ctx, PHLMONITOR pMonitor, const float& a) {
+     const auto  PWINDOW = m_pWindow.lock();
++    if (!PWINDOW || !pMonitor)
++        return;
+ 
+     static auto PENABLEBLURGLOBAL = CConfigValue<Config::BOOL>("decoration:blur:enabled");
+     const auto  BARCOLOR          = g_pGlobalState->config.barColor->value();
+@@ -535,7 +616,7 @@ void CHyprBar::renderPass(Render::CRenderContext& ctx, PHLMONITOR pMonitor, cons
+         }
+     }
+ 
+-    const CHyprColor DEST_COLOR = m_bForcedBarColor.value_or(configColor(BARCOLOR));
++    const CHyprColor DEST_COLOR = m_bForcedBarColor.value_or(g_pGlobalState->config.fluent->value() ? fluentBarColor() : configColor(BARCOLOR));
+     if (DEST_COLOR != m_cRealBarColor->goal())
+         *m_cRealBarColor = DEST_COLOR;
+ 
+@@ -615,7 +696,7 @@ void CHyprBar::renderPass(Render::CRenderContext& ctx, PHLMONITOR pMonitor, cons
+     // render title
+     const int  SCALEDTEXTSIZE = std::round(g_pGlobalState->config.barTextSize->value() * pMonitor->m_scale);
+     const auto TITLE          = m_forcedTitle.value_or(PWINDOW->metadata().title());
+-    if (ENABLETITLE &&
++    if (ENABLETITLE && !g_pGlobalState->config.fluent->value() &&
+         (m_szLastTitle != TITLE || m_bWindowSizeChanged || !m_pTextTex || m_pTextTex->m_texID == 0 || m_bTitleColorChanged || m_iLastScaledTextSize != SCALEDTEXTSIZE)) {
+         m_szLastTitle = TITLE;
+         renderBarTitle(BARBUF, pMonitor->m_scale);
+@@ -632,7 +713,10 @@ void CHyprBar::renderPass(Render::CRenderContext& ctx, PHLMONITOR pMonitor, cons
+     }
+ 
+     CBox textBox = {titleBarBox.x, titleBarBox.y, BARBUF.x, BARBUF.y};
+-    if (ENABLETITLE && m_pTextTex) {
++    if (g_pGlobalState->config.fluent->value()) {
++        g_pHyprOpenGL->scissor(ctx, nullptr);
++        renderFluent(ctx, textBox, pMonitor->m_scale, a);
++    } else if (ENABLETITLE && m_pTextTex) {
+         const auto BARPADDING       = g_pGlobalState->config.barPadding->value();
+         const auto BARBUTTONPADDING = g_pGlobalState->config.barButtonPadding->value();
+         const auto ALIGN            = g_pGlobalState->config.barTextAlign->value();
+@@ -653,12 +737,14 @@ void CHyprBar::renderPass(Render::CRenderContext& ctx, PHLMONITOR pMonitor, cons
+         g_pHyprOpenGL->renderTexture(ctx, m_pTextTex, titleBox, {.a = a});
+     }
+ 
+-    renderBarButtons(ctx, &textBox, pMonitor->m_scale, a);
++    if (!g_pGlobalState->config.fluent->value())
++        renderBarButtons(ctx, &textBox, pMonitor->m_scale, a);
+     m_bButtonsDirty = false;
+ 
+     g_pHyprOpenGL->scissor(ctx, nullptr);
+ 
+-    renderBarButtonsText(ctx, &textBox, pMonitor->m_scale, a);
++    if (!g_pGlobalState->config.fluent->value())
++        renderBarButtonsText(ctx, &textBox, pMonitor->m_scale, a);
+ 
+     m_bWindowSizeChanged = false;
+     m_bTitleColorChanged = false;
+@@ -679,6 +765,9 @@ void CHyprBar::updateWindow(PHLWINDOW pWindow) {
+ }
+ 
+ void CHyprBar::onConfigReloaded() {
++    m_szFluentTitleKey.clear();
++    if (validMapped(m_pWindow))
++        updateRules();
+     m_bButtonsDirty      = true;
+     m_bTitleColorChanged = true;
+     m_pTextTex           = nullptr;
+@@ -725,17 +814,36 @@ void CHyprBar::setTitle(std::optional<std::string> title) {
+     damageEntire();
+ }
+ 
++void CHyprBar::setIcon(const std::string& path) {
++    m_szIcon = path;
++    damageEntire();
++}
++
++// Also for a window that closed and opens again: it keeps its decorations
++void CHyprBar::onOpen() {
++    m_bClosing = false;
++    updateRules();
++}
++
++// Closing makes Hyprland apply the rules once more, when the client is already gone. The bar
++// then stays as it was.
+ void CHyprBar::updateRules() {
+-    const auto PWINDOW              = m_pWindow.lock();
++    const auto PWINDOW = m_pWindow.lock();
++    if (!PWINDOW || m_bClosing)
++        return;
++
+     auto       prevHidden           = m_hidden;
+     auto       prevForcedTitleColor = m_bForcedTitleColor;
+ 
+     m_bForcedBarColor   = std::nullopt;
+     m_bForcedTitleColor = std::nullopt;
+-    m_hidden            = false;
+ 
+     if (PWINDOW->m_ruleApplicator->m_otherProps.props.contains(g_pGlobalState->nobarRuleIdx))
+         m_hidden = truthy(PWINDOW->m_ruleApplicator->m_otherProps.props.at(g_pGlobalState->nobarRuleIdx)->effect);
++    else if (g_pGlobalState->config.fluent->value())
++        m_hidden = clientDrawsFrame();
++    else
++        m_hidden = false;
+     if (PWINDOW->m_ruleApplicator->m_otherProps.props.contains(g_pGlobalState->barColorRuleIdx))
+         m_bForcedBarColor = CHyprColor(Config::ParserUtils::parseColor(PWINDOW->m_ruleApplicator->m_otherProps.props.at(g_pGlobalState->barColorRuleIdx)->effect).value_or(0));
+     if (PWINDOW->m_ruleApplicator->m_otherProps.props.contains(g_pGlobalState->titleColorRuleIdx))
+diff --git a/hyprbars/barDeco.hpp b/hyprbars/barDeco.hpp
+index 5b6a35e..a4745c7 100644
+--- a/hyprbars/barDeco.hpp
++++ b/hyprbars/barDeco.hpp
+@@ -49,8 +49,15 @@ class CHyprBar : public IHyprWindowDecoration {
+     PHLWINDOW                          getOwner();
+ 
+     void                               updateRules();
++    void                               onOpen();
+     void                               setTitle(std::optional<std::string> title);
+     void                               onConfigReloaded();
++    void                               setIcon(const std::string& path);
++    void                               setOwnButtons(double height);
++    void                               awaitMove();
++    bool                               visible() {
++        return !m_hidden && g_pGlobalState->config.enabled->value();
++    }
+ 
+     WP<CHyprBar>                       m_self;
+ 
+@@ -86,7 +93,40 @@ class CHyprBar : public IHyprWindowDecoration {
+     void renderBarButtonsText(Render::CRenderContext& ctx, CBox* barBox, const float scale, const float a);
+     void damageOnButtonHover();
+ 
+-    bool inputIsValid();
++    // fluent.cpp
++    std::string forThisWindow(std::string cmd);
++    bool        clientDrawsFrame();
++    size_t      fluentButtonCount();
++    int         fluentButtonAt(const Vector2D& coords);
++    void        fluentHover();
++    CHyprColor  fluentBarColor();
++    void        renderFluent(Render::CRenderContext& ctx, const CBox& bar, float scale, float a);
++    void        fluentRelease();
++    CBox        frameBox();
++    uint8_t     edgeUnderPointer();
++    void        fluentEdge();
++    void        leaveEdge();
++    bool        startEdgeResize(Event::SCallbackInfo& info);
++    void        damageButtons();
++    void        renderOwnButton(Render::CRenderContext& ctx, const Vector2D& topRight, float scale, float a);
++    uint8_t     m_edge             = 0;  // of Layout::eRectCorner, under the pointer
++    double      m_ownButtonsHeight = 0;  // the client draws the three buttons but hears nothing of the pointer
++    int         m_ownPressed       = -1;
++    Vector2D    m_pressedAt;
++    void        callDragHook(const char* what);
++    bool        m_bHookPressed = false;
++    void        tellLua(const char* what);
++    void        tellMaximize(const char* what);
++    bool        m_bOnMaximize = false;
++    void        fluentOtherButton(Event::SCallbackInfo& info, const IPointer::SButtonEvent& e);
++    uint32_t    m_fluentOtherPressed = 0;
++    int         m_iFluentHovered = -1, m_iFluentPressed = -1;
++    bool        m_bFluentFocused = false;
++    bool        m_bClosing       = false; // Hyprland still calls the window mapped then
++    std::string m_szIcon, m_szFluentTitleKey;
++    int         m_iFluentTitleRoom = 0; // the width the title was made for
++
++    bool inputIsValid(bool wholeFrame = false);
+     void onMouseButton(Event::SCallbackInfo& info, IPointer::SButtonEvent e);
+     void onTouchDown(Event::SCallbackInfo& info, ITouch::SDownEvent e);
+     void onTouchUp(Event::SCallbackInfo& info, ITouch::SUpEvent e);
+@@ -107,6 +147,8 @@ class CHyprBar : public IHyprWindowDecoration {
+ 
+     CHyprSignalListener m_pTouchMoveCallback;
+     CHyprSignalListener m_pMouseMoveCallback;
++    CHyprSignalListener m_pActiveCallback;
++    CHyprSignalListener m_pCloseCallback;
+ 
+     std::string         m_szLastTitle;
+     int                 m_iLastScaledTextSize = 0;
+@@ -126,4 +168,64 @@ class CHyprBar : public IHyprWindowDecoration {
+     size_t getVisibleButtonCount(Config::INTEGER barButtonPadding, Config::INTEGER barPadding, const Vector2D& bufferSize, const float scale);
+ 
+     friend class CBarPassElement;
++    friend class CCornerDeco;
++    friend class COwnButtonPassElement;
++};
++
++// fluent.cpp: keeps the content's top corners square under the bar
++class CCornerDeco : public IHyprWindowDecoration {
++  public:
++    CCornerDeco(PHLWINDOW window, SP<CHyprBar> bar);
++
++    SDecorationPositioningInfo getPositioningInfo() override;
++    void                       onPositioningReply(const SDecorationPositioningReply&) override {}
++    void                       draw(Render::CRenderContext& ctx, PHLMONITOR monitor, const float& a, const Render::SWindowRenderPresentation& presentation) override;
++    void                       updateWindow(PHLWINDOW) override {}
++    void                       damageEntire() override {}
++    eDecorationType            getDecorationType() override {
++        return DECORATION_CUSTOM;
++    }
++    eDecorationLayer getDecorationLayer() override {
++        return DECORATION_LAYER_OVER;
++    }
++    uint64_t getDecorationFlags() override {
++        return DECORATION_NON_SOLID;
++    }
++    std::string getDisplayName() override {
++        return "Hyprbar corners";
++    }
++
++  private:
++    PHLWINDOWREF m_window;
++    WP<CHyprBar> m_bar;
++};
++
++// fluent.cpp: the shadow of every window, with a bar or not
++class CFluentShadowDeco : public IHyprWindowDecoration {
++  public:
++    CFluentShadowDeco(PHLWINDOW window);
++
++    SDecorationPositioningInfo getPositioningInfo() override;
++    void                       onPositioningReply(const SDecorationPositioningReply&) override {}
++    void                       draw(Render::CRenderContext& ctx, PHLMONITOR monitor, const float& a, const Render::SWindowRenderPresentation& presentation) override;
++    void                       updateWindow(PHLWINDOW) override {}
++    void                       damageEntire() override;
++    void                       onWindowFocus() override {
++        damageEntire();
++    }
++    eDecorationType getDecorationType() override {
++        return DECORATION_CUSTOM;
++    }
++    eDecorationLayer getDecorationLayer() override {
++        return DECORATION_LAYER_BOTTOM;
++    }
++    uint64_t getDecorationFlags() override {
++        return DECORATION_NON_SOLID;
++    }
++    std::string getDisplayName() override {
++        return "Hyprbar shadow";
++    }
++
++  private:
++    PHLWINDOWREF m_window;
+ };
+diff --git a/hyprbars/globals.hpp b/hyprbars/globals.hpp
+index 2911644..2888a0a 100644
+--- a/hyprbars/globals.hpp
++++ b/hyprbars/globals.hpp
+@@ -1,5 +1,6 @@
+ #pragma once
+ 
++#include <hyprland/src/config/lua/LuaRef.hpp>
+ #include <hyprland/src/plugins/PluginAPI.hpp>
+ #include <hyprland/src/render/Texture.hpp>
+ #include <hyprland/src/config/values/types/BoolValue.hpp>
+@@ -8,6 +9,7 @@
+ #include <hyprland/src/config/values/types/ColorValue.hpp>
+ #include <hyprland/src/config/values/types/FontWeightValue.hpp>
+ 
++#include <map>
+ #include <optional>
+ 
+ inline HANDLE PHANDLE = nullptr;
+@@ -26,21 +28,27 @@ struct SHyprButton {
+ class CHyprBar;
+ 
+ struct SGlobalState {
++    Config::Lua::CLuaRef dragHook; // fn("press" | "release", window)
+     std::vector<SHyprButton>  buttons;
+     std::vector<WP<CHyprBar>> bars;
++    CHyprBar*                 edgeOwner = nullptr; // whose edge the pointer shows
++    // fluent: glyphs and app icons by name, colour and scale
++    std::map<std::string, SP<Render::ITexture>> textures;
+     uint32_t                  nobarRuleIdx      = 0;
+     uint32_t                  barColorRuleIdx   = 0;
+     uint32_t                  titleColorRuleIdx = 0;
+ 
+     struct {
+         SP<Config::Values::CColorValue>      barColor, textColor, inactiveButtonColor;
++        SP<Config::Values::CColorValue>      barColorInactive, textColorInactive, buttonHoverColor, closeHoverColor, shadowColor, shadowColorInactive;
++        SP<Config::Values::CBoolValue>       fluent, dots, edges;
+         SP<Config::Values::CIntValue>        barHeight;
+         SP<Config::Values::CIntValue>        barTextSize;
+         SP<Config::Values::CFontWeightValue> barTextWeight;
+         SP<Config::Values::CIntValue>        barPadding;
+         SP<Config::Values::CIntValue>        barButtonPadding;
+         SP<Config::Values::CBoolValue>       barBlur, barTitleEnabled, barPartOfWindow, barPrecedenceOverBorder, enabled, iconOnHover, buttonsOnHover;
+-        SP<Config::Values::CStringValue>     barTextFont, barTextAlign, barButtonsAlignment, onDoubleClick;
++        SP<Config::Values::CStringValue>     barTextFont, barTextAlign, barButtonsAlignment, onDoubleClick, onRightClick, moveCursor;
+     } config;
+ };
+ 
+diff --git a/hyprbars/main.cpp b/hyprbars/main.cpp
+index 3d88b57..a5f59d7 100644
+--- a/hyprbars/main.cpp
++++ b/hyprbars/main.cpp
+@@ -8,6 +8,7 @@
+ #include <hyprland/src/desktop/view/window/WindowPresentation.hpp>
+ #include <hyprland/src/desktop/state/WindowState.hpp>
+ #include <hyprland/src/config/ConfigManager.hpp>
++#include <hyprland/src/config/lua/ConfigManager.hpp>
+ #include <hyprland/src/render/Renderer.hpp>
+ #include <hyprland/src/event/EventBus.hpp>
+ #include <hyprland/src/desktop/rule/windowRule/WindowRuleEffectContainer.hpp>
+@@ -19,6 +20,9 @@
+ 
+ #include "barDeco.hpp"
+ #include "globals.hpp"
++#include <hyprland/src/layout/LayoutManager.hpp>
++#include <hyprland/src/layout/supplementary/DragController.hpp>
++#include <hyprland/src/pointer/cursor/CursorShapeOverrideController.hpp>
+ 
+ extern "C" {
+ #include <lua.h>
+@@ -32,21 +36,31 @@ APICALL EXPORT std::string PLUGIN_API_VERSION() {
+ 
+ static void onNewWindow(PHLWINDOW window) {
+     if (true) {
+-        if (std::ranges::any_of(window->presentation().decorations(), [](const auto& d) { return d->getDisplayName() == "Hyprbar"; }))
++        if (std::ranges::any_of(window->presentation().decorations(), [](const auto& d) { return d->getDisplayName() == "Hyprbar"; })) {
++            for (auto& b : g_pGlobalState->bars) {
++                if (b && b->getOwner() == window)
++                    b->onOpen();
++            }
+             return;
++        }
+ 
+         auto bar = Hyprutils::Memory::makeShared<CHyprBar>(window);
+         g_pGlobalState->bars.emplace_back(bar);
+         bar->m_self = bar;
++        bar->updateRules();
++        HyprlandAPI::addWindowDecoration(PHANDLE, window, Hyprutils::Memory::makeShared<CFluentShadowDeco>(window));
++        HyprlandAPI::addWindowDecoration(PHANDLE, window, Hyprutils::Memory::makeShared<CCornerDeco>(window, bar));
+         HyprlandAPI::addWindowDecoration(PHANDLE, window, std::move(bar));
+     }
+ }
+ 
+ static void onPreConfigReload() {
+     g_pGlobalState->buttons.clear();
++    g_pGlobalState->dragHook = {};
+ }
+ 
+ static void onConfigReloaded() {
++    g_pGlobalState->textures.clear();
+     for (auto& b : g_pGlobalState->bars) {
+         if (!b)
+             continue;
+@@ -56,7 +70,7 @@ static void onConfigReloaded() {
+ }
+ 
+ static void onUpdateWindowRules(PHLWINDOW window) {
+-    const auto BARIT = std::find_if(g_pGlobalState->bars.begin(), g_pGlobalState->bars.end(), [window](const auto& bar) { return bar->getOwner() == window; });
++    const auto BARIT = std::find_if(g_pGlobalState->bars.begin(), g_pGlobalState->bars.end(), [window](const auto& bar) { return bar && bar->getOwner() == window; });
+ 
+     if (BARIT == g_pGlobalState->bars.end())
+         return;
+@@ -147,12 +161,68 @@ int setLuaTitle(lua_State* L) {
+ 
+     const auto BARIT = std::ranges::find_if(g_pGlobalState->bars, [&WINDOW](const auto& bar) { return bar && bar->getOwner() == WINDOW; });
+     if (BARIT == g_pGlobalState->bars.end())
+-        return Config::Lua::Bindings::Internal::configError(L, "hl.plugin.hyprbars.set_title: the window has no bar");
++        return 0; // not open yet, or going away: an error would show on the screen
+ 
+     (*BARIT)->setTitle(lua_isnoneornil(L, 2) ? std::nullopt : std::optional<std::string>{luaL_checkstring(L, 2)});
+     return 0;
+ }
+ 
++int setLuaIcon(lua_State* L) {
++    const auto WINDOW = Config::Lua::Bindings::Internal::windowFromLuaSelectorOrObject(L, 1, "hl.plugin.hyprbars.set_icon");
++    if (!WINDOW)
++        return Config::Lua::Bindings::Internal::configError(L, "hl.plugin.hyprbars.set_icon: expected a window");
++
++    const auto BARIT = std::ranges::find_if(g_pGlobalState->bars, [&WINDOW](const auto& bar) { return bar && bar->getOwner() == WINDOW; });
++    if (BARIT != g_pGlobalState->bars.end())
++        (*BARIT)->setIcon(luaL_optstring(L, 2, ""));
++    return 0;
++}
++
++// A window that draws minimize, maximize and close itself, 46 wide and this high in its corner, but
++// is not told of the pointer (kitty): the plugin lights them. 0 or nil ends it.
++int setLuaOwnButtons(lua_State* L) {
++    const auto WINDOW = Config::Lua::Bindings::Internal::windowFromLuaSelectorOrObject(L, 1, "hl.plugin.hyprbars.set_own_buttons");
++    const auto BARIT  = std::ranges::find_if(g_pGlobalState->bars, [&WINDOW](const auto& bar) { return bar && WINDOW && bar->getOwner() == WINDOW; });
++    if (BARIT != g_pGlobalState->bars.end())
++        (*BARIT)->setOwnButtons(luaL_optnumber(L, 2, 0));
++    return 0;
++}
++
++// Whether the window has one of our bars, for code that has to know where its frame starts
++int luaHasBar(lua_State* L) {
++    const auto WINDOW = Config::Lua::Bindings::Internal::windowFromLuaSelectorOrObject(L, 1, "hl.plugin.hyprbars.has_bar");
++    const auto BARIT  = std::ranges::find_if(g_pGlobalState->bars, [&WINDOW](const auto& bar) { return bar && WINDOW && bar->getOwner() == WINDOW; });
++    lua_pushboolean(L, BARIT != g_pGlobalState->bars.end() && (*BARIT)->visible());
++    return 1;
++}
++
++// For a window that draws its own title row but cannot ask to be moved (kitty): the pointer
++// takes hold of it, as with xdg_toplevel.move. Ends with the button, so only while one is held.
++int luaStartMove(lua_State* L) {
++    const auto WINDOW = Config::Lua::Bindings::Internal::windowFromLuaSelectorOrObject(L, 1, "hl.plugin.hyprbars.start_move");
++    if (WINDOW && validMapped(WINDOW) && g_pInputManager->hasHeldButtons() && !g_layoutManager->dragController()->target()) {
++        const auto BARIT = std::ranges::find_if(g_pGlobalState->bars, [&WINDOW](const auto& bar) { return bar && bar->getOwner() == WINDOW; });
++        if (g_pGlobalState->config.edges->value() && BARIT != g_pGlobalState->bars.end())
++            (*BARIT)->awaitMove();
++        else
++            g_layoutManager->beginDragTarget(WINDOW->layoutTarget(), MBIND_MOVE);
++    }
++    return 0;
++}
++
++// The bar keeps its presses from Hyprland, so binds never see them. This tells Lua when the
++// mouse takes hold of a bar, or of the edge above it, and when it lets go. nil removes it.
++int setLuaDragHook(lua_State* L) {
++    const auto MGR = Config::Lua::mgr();
++    if (lua_isnoneornil(L, 1))
++        g_pGlobalState->dragHook = {};
++    else if (lua_isfunction(L, 1) && MGR)
++        g_pGlobalState->dragHook = Config::Lua::CLuaRef(MGR->luaStateLifetime(), L, 1);
++    else
++        return Config::Lua::Bindings::Internal::configError(L, "hl.plugin.hyprbars.set_drag_hook: expected a function or nil");
++    return 0;
++}
++
+ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
+     PHANDLE = handle;
+ 
+@@ -196,8 +266,29 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
+     g_pGlobalState->config.buttonsOnHover      = makeShared<Config::Values::CBoolValue>(
+         "plugin:hyprbars:buttons_on_hover", "Whether the buttons are only drawn while the cursor is over the bar", false);
+     g_pGlobalState->config.onDoubleClick       = makeShared<Config::Values::CStringValue>("plugin:hyprbars:on_double_click", "Action to execute on double click of the bar", "");
++    g_pGlobalState->config.onRightClick        = makeShared<Config::Values::CStringValue>("plugin:hyprbars:on_right_click", "Command to run on right click of the bar, with fluent", "");
++    g_pGlobalState->config.fluent            = makeShared<Config::Values::CBoolValue>("plugin:hyprbars:fluent", "Draw caption buttons, icon and title like Windows 11", false);
++    g_pGlobalState->config.edges             = makeShared<Config::Values::CBoolValue>("plugin:hyprbars:edges", "fluent: each edge of a loose window resizes in its own direction only, the bar counts to the frame", false);
++    g_pGlobalState->config.moveCursor        = makeShared<Config::Values::CStringValue>("plugin:hyprbars:move_cursor", "Pointer while a window is moved. Empty: Hyprland's own", "");
++    g_pGlobalState->config.dots              = makeShared<Config::Values::CBoolValue>("plugin:hyprbars:dots", "fluent: small buttons with dot-matrix glyphs, no icon", false);
++    g_pGlobalState->config.barColorInactive  = makeShared<Config::Values::CColorValue>("plugin:hyprbars:bar_color_inactive", "fluent: bar colour without focus. 0x00000000 means the same", 0x00000000);
++    g_pGlobalState->config.textColorInactive = makeShared<Config::Values::CColorValue>("plugin:hyprbars:col.text_inactive", "fluent: title and glyph colour without focus", 0xff797979);
++    g_pGlobalState->config.buttonHoverColor  = makeShared<Config::Values::CColorValue>("plugin:hyprbars:col.button_hover", "fluent: plate under the pointer", 0x0fffffff);
++    g_pGlobalState->config.closeHoverColor   = makeShared<Config::Values::CColorValue>("plugin:hyprbars:col.close_hover", "fluent: plate of the close button under the pointer", 0xffc42b1c);
++    g_pGlobalState->config.shadowColor       = makeShared<Config::Values::CColorValue>("plugin:hyprbars:col.shadow", "fluent: shadow of the focused window", 0x2a000000);
++    g_pGlobalState->config.shadowColorInactive = makeShared<Config::Values::CColorValue>("plugin:hyprbars:col.shadow_inactive", "fluent: shadow of the other windows", 0x1a000000);
+ 
+     HyprlandAPI::addConfigValueV2(PHANDLE, g_pGlobalState->config.barColor);
++    HyprlandAPI::addConfigValueV2(PHANDLE, g_pGlobalState->config.shadowColor);
++    HyprlandAPI::addConfigValueV2(PHANDLE, g_pGlobalState->config.shadowColorInactive);
++    HyprlandAPI::addConfigValueV2(PHANDLE, g_pGlobalState->config.fluent);
++    HyprlandAPI::addConfigValueV2(PHANDLE, g_pGlobalState->config.dots);
++    HyprlandAPI::addConfigValueV2(PHANDLE, g_pGlobalState->config.edges);
++    HyprlandAPI::addConfigValueV2(PHANDLE, g_pGlobalState->config.moveCursor);
++    HyprlandAPI::addConfigValueV2(PHANDLE, g_pGlobalState->config.barColorInactive);
++    HyprlandAPI::addConfigValueV2(PHANDLE, g_pGlobalState->config.textColorInactive);
++    HyprlandAPI::addConfigValueV2(PHANDLE, g_pGlobalState->config.buttonHoverColor);
++    HyprlandAPI::addConfigValueV2(PHANDLE, g_pGlobalState->config.closeHoverColor);
+     HyprlandAPI::addConfigValueV2(PHANDLE, g_pGlobalState->config.textColor);
+     HyprlandAPI::addConfigValueV2(PHANDLE, g_pGlobalState->config.inactiveButtonColor);
+     HyprlandAPI::addConfigValueV2(PHANDLE, g_pGlobalState->config.barHeight);
+@@ -216,11 +307,22 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
+     HyprlandAPI::addConfigValueV2(PHANDLE, g_pGlobalState->config.iconOnHover);
+     HyprlandAPI::addConfigValueV2(PHANDLE, g_pGlobalState->config.buttonsOnHover);
+     HyprlandAPI::addConfigValueV2(PHANDLE, g_pGlobalState->config.onDoubleClick);
++    HyprlandAPI::addConfigValueV2(PHANDLE, g_pGlobalState->config.onRightClick);
+ 
+     HyprlandAPI::addLuaFunction(PHANDLE, "hyprbars", "add_button", ::newLuaButton);
+     HyprlandAPI::addLuaFunction(PHANDLE, "hyprbars", "set_title", ::setLuaTitle);
++    HyprlandAPI::addLuaFunction(PHANDLE, "hyprbars", "set_icon", ::setLuaIcon);
++    HyprlandAPI::addLuaFunction(PHANDLE, "hyprbars", "set_own_buttons", ::setLuaOwnButtons);
++    HyprlandAPI::addLuaFunction(PHANDLE, "hyprbars", "has_bar", ::luaHasBar);
++    HyprlandAPI::addLuaFunction(PHANDLE, "hyprbars", "set_drag_hook", ::setLuaDragHook);
++    HyprlandAPI::addLuaFunction(PHANDLE, "hyprbars", "start_move", ::luaStartMove);
+ 
+     static auto P4 = Event::bus()->m_events.config.preReload.listen([&] { onPreConfigReload(); });
++    static auto PCURSOR = Pointer::Cursor::overrideController->m_events.overrideChanged.listen([&](const std::string& shape) {
++        const auto WANTED = g_pGlobalState->config.moveCursor->value();
++        if (shape == "grabbing" && !WANTED.empty() && WANTED != shape && g_layoutManager->dragController()->target())
++            Pointer::Cursor::overrideController->setOverride(WANTED, Pointer::Cursor::CURSOR_OVERRIDE_SPECIAL_ACTION);
++    });
+     static auto P5 = Event::bus()->m_events.config.reloaded.listen([&] { onConfigReloaded(); });
+ 
+     // add deco to existing windows
+@@ -237,10 +339,14 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) {
+ }
+ 
+ APICALL EXPORT void PLUGIN_EXIT() {
++    g_pGlobalState->dragHook = {};
+     for (auto& m : State::monitorState()->monitors())
+         m->m_scheduledRecalc = true;
+ 
+     g_pHyprRenderer->context().m_pass.removeAllOfType("CBarPassElement");
++    g_pHyprRenderer->context().m_pass.removeAllOfType("CCornerPassElement");
++    g_pHyprRenderer->context().m_pass.removeAllOfType("COwnButtonPassElement");
++    g_pHyprRenderer->context().m_pass.removeAllOfType("CFluentShadowPassElement");
+ 
+     Desktop::Rule::windowEffects()->unregisterEffect(g_pGlobalState->barColorRuleIdx);
+     Desktop::Rule::windowEffects()->unregisterEffect(g_pGlobalState->titleColorRuleIdx);

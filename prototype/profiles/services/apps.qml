@@ -363,6 +363,16 @@ Scope {
         console.info(`[services.apps] openWith stub: ${appId}`);
     }
 
+    function menu(appId, places) {
+        return [
+            { id: "open", text: "Open", leaves: true, run: () => root.launch(appId) },
+            ...actions(appId).map(a => ({ id: "action", text: a.name, icon: a.icon, leaves: true, run: a.run })),
+            { id: "favourite", text: "Pin to the top", on: favourites.includes(appId), run: () => root.toggleFavourite(appId) },
+            { id: "bar", text: "Pin to taskbar", on: pinnedBar.includes(appId), run: () => root.toggleBarPin(appId) },
+            { id: "uninstall", text: "Uninstall", leaves: true, run: () => console.info(`[services.apps] uninstall stub: ${appId}`) }
+        ].filter(e => !["favourite", "bar"].includes(e.id) || places.includes(e.id));
+    }
+
     function showProperties(appId) {
         console.info(`[services.apps] showProperties stub: ${appId}`);
     }

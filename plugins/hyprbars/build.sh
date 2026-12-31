@@ -25,10 +25,8 @@ if [[ $(git -C "$src" rev-parse --verify -q HEAD 2>/dev/null) != "$rev" ]]; then
     git -C "$src" fetch -q --depth 1 https://github.com/hyprwm/hyprland-plugins "$rev"
 fi
 git -C "$src" checkout -q --force --detach "$rev"
-rm -f "$src/hyprbars/fluent.cpp" # added by our patch
-for patch in "$here"/*.patch "$here"/patches/*.patch; do
-    [[ ! -e $patch ]] || git -C "$src" apply "$patch"
-done
+git -C "$src" apply "$here/patches/muda.patch"
+cp "$here/fluent.cpp" "$src/hyprbars/fluent.cpp"
 
 # Always rebuild from scratch so stale objects from older Hyprland headers
 # never get linked into the plugin.

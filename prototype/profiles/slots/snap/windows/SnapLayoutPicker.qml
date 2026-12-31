@@ -15,6 +15,7 @@ Item {
     property string hoveredZone: ""
 
     property bool dragged: false
+    property bool titled: !root.dragged
     property Item cellUnderDrag: null
 
     function dragTo(x: real, y: real): void {
@@ -168,7 +169,7 @@ Item {
 
             RowLayout {
                 Layout.fillWidth: true
-                visible: !root.dragged
+                visible: root.titled
                 spacing: 8
 
                 WText {

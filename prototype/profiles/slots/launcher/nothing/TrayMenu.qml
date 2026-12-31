@@ -17,7 +17,10 @@ Rectangle {
     property real stageHeight: 0
     property real mt: root.shown ? 1 : 0
 
+    property int current: -1
+
     readonly property var trayMenu: root.peek?.tray?.menu ?? null
+    readonly property var entries: root.peek?.entries ?? null
     readonly property real below: (root.peek?.y ?? 0) + 6
     readonly property real above: (root.peek?.top ?? 0) - 6
     readonly property bool up: rows.height + 20 > root.stageHeight - root.below - 8 && root.above > root.stageHeight - root.below
@@ -25,6 +28,18 @@ Rectangle {
 
     signal away
     signal done
+
+    function step(by: int): void {
+        root.current = (Math.max(root.current, by > 0 ? -1 : 0) + by + root.entries.length) % root.entries.length;
+    }
+
+    function press(entry: var): void {
+        entry.triggered();
+        if (entry.stays)
+            root.away();
+        else
+            root.done();
+    }
 
     Behavior on mt { enabled: Theme.moving; NumberAnimation { duration: Theme.t; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.glide } }
 
@@ -40,9 +55,10 @@ Rectangle {
     clip: true
 
     onTrayMenuChanged: root.sub = []
+    onEntriesChanged: root.current = -1
     onSubChanged: body.contentY = 0
     onHeldChanged: {
-        if (!root.held)
+        if (!root.held && !root.entries)
             leave.restart();
     }
 
@@ -51,7 +67,7 @@ Rectangle {
 
         interval: 300
         onTriggered: {
-            if (!root.held)
+            if (!root.held && !root.entries)
                 root.away();
         }
     }
@@ -100,19 +116,27 @@ Rectangle {
             }
 
             Repeater {
-                model: subOpener.menu ? subOpener.children : opener.children
+                model: root.entries ?? (subOpener.menu ? subOpener.children : opener.children)
 
                 Item {
                     id: row
 
-                    required property QsMenuEntry modelData
-                    readonly property bool line: row.modelData.isSeparator
+                    required property var modelData
+                    required property int index
+                    readonly property bool line: Boolean(row.modelData.isSeparator)
                     readonly property bool on: row.modelData.checkState === Qt.Checked
 
                     width: rows.width
                     height: row.line ? 13 : 40
 
                     Rectangle { visible: row.line; anchors.centerIn: parent; width: parent.width - 28; height: 1; color: Theme.s3 }
+
+                    Rectangle {
+                        visible: Boolean(root.entries) && root.current === row.index
+                        anchors.fill: parent
+                        radius: height / 2
+                        color: Theme.s3
+                    }
 
                     Text {
                         visible: !row.line
@@ -125,14 +149,14 @@ Rectangle {
                     }
 
                     Icon {
-                        visible: row.modelData.hasChildren
+                        visible: Boolean(row.modelData.hasChildren)
                         anchors { right: parent.right; rightMargin: 12; verticalCenter: parent.verticalCenter }
                         text: "\u{F0142}"
                         color: Theme.grey
                     }
 
                     Rectangle {
-                        visible: row.modelData.buttonType !== QsMenuButtonType.None && !row.modelData.hasChildren
+                        visible: !root.entries && row.modelData.buttonType !== QsMenuButtonType.None && !row.modelData.hasChildren
                         anchors { right: parent.right; rightMargin: 16; verticalCenter: parent.verticalCenter }
                         width: 12
                         height: 12
@@ -150,8 +174,7 @@ Rectangle {
                                 root.sub = root.sub.concat([row.modelData]);
                                 return;
                             }
-                            row.modelData.triggered();
-                            root.done();
+                            root.press(row.modelData);
                         }
                     }
                 }

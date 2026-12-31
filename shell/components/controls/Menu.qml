@@ -38,6 +38,9 @@ MouseArea {
     property Item back: null
 
     onExpandedChanged: {
+        const drawers = attachTo.QsWindow.window as ContentWindow;
+        if (drawers)
+            drawers.openMenu = expanded ? root : null;
         const at = Window.activeFocusItem;
         if (expanded) {
             for (let i = at; i; i = i.parent) {

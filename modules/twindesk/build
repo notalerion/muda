@@ -79,11 +79,21 @@ for patch in "${patches[@]}"; do
 done
 
 step "Compiling its helper"
+# Its right to read mouse and keyboard counts for this very file (Fix, linux/system.js): unchanged source, same file
+helper=$(cd "$work/src" && find linux-helper native/tdfast -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)
+before=$base/current
+helpers=(macshare-linuxhelper macshare-linuxhelper-multi)
+if [[ ! $force && $(cat "$before/helper-stamp" 2>/dev/null) == "$helper" ]]; then
+    mkdir -p "$work/src/linux-helper/bin"
+    cp "${helpers[@]/#/$before/resources/app/linux-helper/bin/}" "$work/src/linux-helper/bin/"
+else
 # Their Rust part has no dependencies to download; without cargo they use a slower way themselves
 bwrap --unshare-all --die-with-parent --ro-bind /usr /usr --symlink usr/bin /bin --symlink usr/lib /lib \
     --symlink usr/lib /lib64 --ro-bind /etc /etc --proc /proc --dev /dev --tmpfs /tmp --bind "$work" "$work" \
     --clearenv --setenv PATH /usr/bin --setenv HOME /tmp --setenv CARGO_NET_OFFLINE true \
     sh "$work/src/linux-helper/build.sh" >"$base/build.log" 2>&1 || { tail -n 15 "$base/build.log" >&2; die "the helper did not build"; }
+strip "${helpers[@]/#/$work/src/linux-helper/bin/}"
+fi
 
 step "Unpacking"
 app=$work/app
@@ -96,11 +106,11 @@ tar -xzf "$base/downloads/ws.tgz" -C "$app/resources/app/node_modules/ws" --stri
 src=$work/src
 cp -r "$src/linux" "$src/shared" "$src/LICENSE" "$src/THIRD_PARTY_NOTICES" "$app/resources/app/"
 cp "$sizes" "$app/resources/app/shared/realsize.js"
-cp "$src/linux-helper/bin/macshare-linuxhelper" "$src/linux-helper/bin/macshare-linuxhelper-multi" "$app/resources/app/linux-helper/bin/"
-strip "$app"/resources/app/linux-helper/bin/*
+cp "${helpers[@]/#/$src/linux-helper/bin/}" "$app/resources/app/linux-helper/bin/"
 (cd "$app/resources/app" && rm -rf linux/fullkvm shared/fullkvm linux/kde linux/installer linux/aur linux/scripts linux/test linux/mesh/test shared/test)
 jq '{name, productName, version, license, main: "linux/main.js"}' "$src/linux/package.json" >"$app/resources/app/package.json"
 printf '%s\n' "$stamp" >"$app/muda-stamp"
+printf '%s\n' "$helper" >"$app/helper-stamp"
 
 step "Finishing"
 rm -rf -- "$out"

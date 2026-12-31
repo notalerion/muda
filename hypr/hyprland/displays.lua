@@ -1,8 +1,8 @@
 -- SPDX-License-Identifier: GPL-3.0-or-later
 --
 -- The main screen on the side of the compositor: first focus after login, programs without a
--- place of their own, X11 programs. And programs open on the screen where they were closed;
--- hyprland/floating.lua then gives the place on it.
+-- place of their own, X11 programs. And where a window opens: on the screen where its program was
+-- closed, at the place that hyprland/floating.lua gives it there.
 --
 -- Settings > Display writes STATE/caelestia/displays.json (shell/profiles/services/displays.qml,
 -- which has the same rule for the main screen).
@@ -115,13 +115,18 @@ function M.hold_unless_chosen(on)
     apply_hold()
 end
 
+local function tell_main()
+    local mon = M.main()
+    if mon then hl.config({ cursor = { default_monitor = mon.name } }) end
+    tell_x11()
+    return mon
+end
+
 --- What Settings > Display wrote
 function M.read()
     kept = read_json(state_dir() .. "/caelestia/displays.json")
     apply_hold()
-    local mon = M.main()
-    if mon then hl.config({ cursor = { default_monitor = mon.name } }) end
-    tell_x11()
+    local mon = tell_main()
     -- "Only the main screen changes" (desktops.lua) goes by it
     local name = mon and mon.name
     if told and name ~= told then
@@ -154,12 +159,14 @@ local function opened(win)
     local before = active
     active = true
     -- Dialogs and second windows stay where the program is
-    if not plain(win) or #screens() < 2 or sibling(win) then return end
-    local want = option("remember") and closed[win.class:lower()]
-    local mon  = want and by_name(want) or not before and M.main() or nil
-    if mon and mon.name ~= win.monitor.name then
-        hl.dispatch(hl.dsp.window.move({ window = win, monitor = mon.name, follow = true }))
+    if plain(win) and #screens() > 1 and not sibling(win) then
+        local want = option("remember") and closed[win.class:lower()]
+        local mon  = want and by_name(want) or not before and M.main() or nil
+        if mon and mon.name ~= win.monitor.name then
+            hl.dispatch(hl.dsp.window.move({ window = win, monitor = mon.name, follow = true }))
+        end
     end
+    floating.place_new_window(win)
 end
 
 local writing
@@ -193,9 +200,14 @@ local function inside(r, x, y)
     return r and x >= r.x and x < r.x + r.w and y >= r.y and y < r.y + r.h
 end
 
+function M.stands(win, rect)
+    return inside(snap.monitor_rect(win.monitor), rect.x + rect.w / 2, rect.y + rect.h / 2)
+        or not style_holds and snap.may_stay(rect, snap.titlebar_inset_for(win), win.monitor)
+end
+
 local function fit(win)
     local mon = win.monitor
-    if not win.floating or not mon or win.mapped == false or (tonumber(win.fullscreen) or 0) ~= 0
+    if not win.floating or not mon or mon.name == "FALLBACK" or win.mapped == false or (tonumber(win.fullscreen) or 0) ~= 0
         or win.workspace and win.workspace.special then
         return
     end
@@ -203,8 +215,7 @@ local function fit(win)
     local rect  = { x = win.at.x, y = win.at.y, w = win.size.x, h = win.size.y }
     local moved = last[win.address] and last[win.address] ~= mon.name
     last[win.address] = mon.name
-    if inside(snap.monitor_rect(mon), rect.x + rect.w / 2, rect.y + rect.h / 2)
-        or not style_holds and snap.may_stay(rect, bar, mon) then
+    if M.stands(win, rect) then
         if not moved then return end
         -- Dragged here: it stays under the hand
         local hand = hl.get_cursor_pos()
@@ -230,11 +241,8 @@ function M.trial(seconds, back)
     end, { timeout = seconds * 1000, type = "oneshot" }) or nil
 end
 
-function M.placed(win)
-    last[win.address] = win.monitor.name
-end
-
 function M.gather()
+    snap.follow_room()
     local here = {}
     for _, win in ipairs(hl.get_windows() or {}) do
         here[win.address] = true
@@ -245,14 +253,15 @@ function M.gather()
     end
 end
 
--- Several events come together: one look, after the others have placed their windows
+-- Hyprland tells of a window that goes to another desktop before it has moved, and of nothing after:
+-- https://github.com/hyprwm/Hyprland/blob/v0.57.2/src/desktop/view/window/Window.cpp#L482
 local looking
 local function look()
     if looking then return end
     looking = hl.timer(function()
         looking = nil
         M.gather()
-    end, { timeout = 150, type = "oneshot" })
+    end, { timeout = 1, type = "oneshot" })
 end
 
 -- New: highrr takes a small picture if it is faster, highres one the panel only shrinks, https://wiki.hypr.land/Configuring/Monitors/
@@ -308,13 +317,13 @@ function M.set_up_all(outputs)
     for _, mon in ipairs(screens()) do set_up(mon) end
 end
 
+-- Xwayland learns of a screen after Hyprland's event and tells nobody when it has: xrandr has to wait for it
 local pending
 local function changed()
     if pending then pending:set_enabled(false) end
     pending = hl.timer(function()
         pending = nil
-        M.read()
-        M.gather()
+        tell_main()
     end, { timeout = 600, type = "oneshot" })
 end
 
@@ -326,15 +335,11 @@ function M.start()
     hl.on("window.open", opened)
     hl.on("window.close", closing)
     hl.on("config.unload", write_closed)
-    hl.on("window.open", look)
-    hl.on("window.active", function(win)
-        active = win ~= nil
-        look()
-    end)
-    hl.on("monitor.focused", look)
-    hl.on("window.move_to_workspace", look)
-    hl.on("workspace.move_to_monitor", look)
-    hl.on("config.reloaded", changed)
+    hl.on("window.active", function(win) active = win ~= nil end)
+    for _, event in ipairs({ "window.open", "window.active", "window.fullscreen", "window.move_to_workspace",
+        "workspace.move_to_monitor", "monitor.focused", "layer.opened" }) do
+        hl.on(event, look)
+    end
     hl.on("monitor.added", set_up)
     hl.on("monitor.added", changed)
     hl.on("monitor.removed", changed)

@@ -92,4 +92,4 @@ exec "${polite[@]}" timeout --kill-after=5 "$limit" bwrap \
     --setenv XDG_CURRENT_DESKTOP Hyprland --setenv XDG_SESSION_TYPE wayland \
     dbus-run-session --config-file="$here/bus.conf" -- \
     "$here/inner" "$config" "$root/build/nested" "$@" 3< <(echo muda) \
-    4< <(printf 'root:x:0:0::/root:/bin/bash\nuser:x:%s:%s:Test user:/home/user:/bin/bash\n' "$(id -u)" "$(id -g)")
+    4< <(printf 'root:x:0:0::/root:/bin/bash\nuser:x:%s:%s:Test user:/home/user:/bin/bash\nalpm:x:%s:%s::/:/usr/bin/nologin\n' "$(id -u)" "$(id -g)" 969 969)

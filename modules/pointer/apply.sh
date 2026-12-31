@@ -44,7 +44,7 @@ if sig:
         print("dynamic-cursors.so was built for another Hyprland version", file=sys.stderr)
         sys.exit(1)
 
-threshold = float(cfg.get("threshold", 6.0))
+threshold = float(cfg.get("threshold", 4.0))
 base = float(cfg.get("base", 4.0))
 speed = float(cfg.get("speed", 4.0))
 limit = float(cfg.get("limit", 8.0))
@@ -72,7 +72,7 @@ if sig:
     so_lua = json.dumps(str(so_path))
     lua = (
         f"pcall(hl.plugin.load, {so_lua}); "
-        "pcall(hl.config, { plugin = { dynamic_cursors = { mode = \"none\", shake = { "
+        "pcall(hl.config, { plugin = { dynamic_cursors = { mode = \"none\", ignore_warps = false, shake = { "
         f"enabled = true, threshold = {threshold}, base = {base}, speed = {speed}, "
         f"limit = {limit}, timeout = {timeout_ms} "
         "}, hyprcursor = { nearest = 0, resolution = 256, fallback = \"left_ptr\" } } } })"

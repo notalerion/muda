@@ -74,7 +74,7 @@ local MUDA_FLYOUT_NAMESPACE = "^(muda-(proto-)?(osd|notifications-popup|quickSet
 local MUDA_CARD_SPECS       = {
     { slot = "launcher",      xray = true  },
     { slot = "clipboard",     xray = false },
-    { slot = "desktop-menu",  xray = false },
+    { slot = "desktop-menu",  xray = false, ending = "" },
     { slot = "shortcuts",     xray = false },
     { slot = "emoji",         xray = false },
     { slot = "layouts",       xray = false },
@@ -456,7 +456,7 @@ return {
             local key = "card-" .. spec.slot
             local handle = ctx.add_layer_rule({
                 name         = "muda-profile-windows-" .. key,
-                match        = { namespace = "^muda-(proto-)?" .. spec.slot .. "-windows$" },
+                match        = { namespace = "^muda-(proto-)?" .. spec.slot .. (spec.ending or "-windows") .. "$" },
                 blur         = true,
                 blur_popups  = true,
                 xray         = spec.xray,

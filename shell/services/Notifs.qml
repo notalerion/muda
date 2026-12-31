@@ -29,8 +29,72 @@ Singleton {
         return false;
     }
 
-    function shouldShowPopup(): bool {
-        return !PersistentState.doNotDisturb && !ShellState.anySidebarOpen();
+    property var quietReasons: []
+    property bool quietLifted: false
+    property string lastReason: ""
+    property int missed: 0
+    readonly property bool held: root.quietReasons.length > 0 && !root.quietLifted
+    readonly property bool quiet: PersistentState.doNotDisturb || root.held
+
+    function setQuiet(on: bool): void {
+        const byItself = root.quietReasons.length > 0;
+        root.quietLifted = !on && byItself;
+        PersistentState.doNotDisturb = on && (!byItself || PersistentState.doNotDisturb);
+    }
+
+    function comesThrough(urgency: int, hints: var): bool {
+        return urgency === NotificationUrgency.Critical || String(hints?.["category"] ?? "").startsWith("call");
+    }
+
+    function shouldShowPopup(notice: var): bool {
+        if (PersistentState.doNotDisturb || ShellState.anySidebarOpen())
+            return false;
+        return !root.held || root.comesThrough(notice.urgency, notice.hints);
+    }
+
+    onQuietReasonsChanged: {
+        if (root.quietReasons.length > 0) {
+            root.lastReason = root.quietReasons[0];
+            quietOver.stop();
+        } else if (root.lastReason !== "") {
+            quietOver.restart();
+        }
+    }
+
+    readonly property int pauseBetweenShares: 3000
+
+    Timer {
+        id: quietOver
+
+        interval: root.pauseBetweenShares
+        onTriggered: {
+            const count = root.missed, reason = root.lastReason;
+            root.missed = 0;
+            root.lastReason = "";
+            root.quietLifted = false;
+            if (count > 0 && !PersistentState.doNotDisturb)
+                root.tellMissed(count, reason);
+        }
+    }
+
+    function tellMissed(count: int, reason: string): void {
+        const words = ({
+                record: count === 1 ? Tr.tr("1 notice while you were recording") : Tr.tr("%1 notices while you were recording").arg(count),
+                share: count === 1 ? Tr.tr("1 notice while you were sharing") : Tr.tr("%1 notices while you were sharing").arg(count),
+                game: count === 1 ? Tr.tr("1 notice while you were playing") : Tr.tr("%1 notices while you were playing").arg(count)
+            })[reason];
+        missedNotice.exec(["notify-send", "-a", Tr.tr("Notifications"), "-i", "preferences-desktop-notification", "-e", "-A", `default=${Tr.tr("Open")}`, "--", words]);
+    }
+
+    Process {
+        id: missedNotice
+
+        stdout: StdioCollector {
+            onStreamFinished: {
+                if (text.trim() === "default")
+                    ShellState.forActive().sidebar = true;
+            }
+        }
     }
 
     // --- Every notice gets a name people know and an icon that exists, here for all styles ---
@@ -139,7 +203,7 @@ Singleton {
         if (notif["transient"]) {
             const said = root.known(notif.appName, notif.appIcon, notif.summary, notif.body, notif.hints);
             if (said.kind !== "memory" && said.name === notif.appName && said.icon === notif.appIcon) {
-                store.add(notif, root.shouldShowPopup());
+                store.add(notif, root.shouldShowPopup(notif));
                 return;
             }
         }
@@ -159,7 +223,10 @@ Singleton {
             clean.others = before.closed;
             clean.take();
         }
-        const kept = store.add(clean, root.shouldShowPopup());
+        const shown = root.shouldShowPopup(clean);
+        if (!shown && root.held && !ShellState.anySidebarOpen())
+            root.missed++;
+        const kept = store.add(clean, shown);
         old?.dismiss();
         if (counts)
             next[key] = { id: kept.id, at: now, times: clean.times, closed: [...clean.closedNow, ...clean.others] };
@@ -361,9 +428,7 @@ Singleton {
         // qmllint enable unresolved-type
         name: "toggleDnd"
         description: "Toggle do not disturb"
-        onPressed: {
-            PersistentState.doNotDisturb = !PersistentState.doNotDisturb;
-        }
+        onPressed: root.setQuiet(!root.quiet)
     }
 
     InternalIpc.Handler {
@@ -372,19 +437,19 @@ Singleton {
         }
 
         function isDndEnabled(): bool {
-            return PersistentState.doNotDisturb;
+            return root.quiet;
         }
 
         function toggleDnd(): void {
-            PersistentState.doNotDisturb = !PersistentState.doNotDisturb;
+            root.setQuiet(!root.quiet);
         }
 
         function enableDnd(): void {
-            PersistentState.doNotDisturb = true;
+            root.setQuiet(true);
         }
 
         function disableDnd(): void {
-            PersistentState.doNotDisturb = false;
+            root.setQuiet(false);
         }
 
         target: "notifs"

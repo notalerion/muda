@@ -18,6 +18,21 @@ Page {
         on: Boolean(root.services?.notifications?.dnd)
         onMoved: root.services.notifications.toggleDnd()
     }
+    SwitchRow {
+        page: root
+        icon: "monitor"
+        title: root.tr("Do not disturb while my screen is shared")
+        sub: root.tr("Ends by itself. Alarms, calls and warnings still come")
+        on: Boolean(root.services?.notifications?.quietWhile?.share)
+        onMoved: v => root.services.notifications.setQuietWhile("share", v)
+    }
+    SwitchRow {
+        page: root
+        icon: "videocam"
+        title: root.tr("Do not disturb while I record the screen")
+        on: Boolean(root.services?.notifications?.quietWhile?.record)
+        onMoved: v => root.services.notifications.setQuietWhile("record", v)
+    }
     ComboRow {
         page: root
         icon: "schedule"

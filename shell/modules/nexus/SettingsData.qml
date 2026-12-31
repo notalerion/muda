@@ -378,18 +378,14 @@ Singleton {
         switchApp("hiddenApps", id, on);
     }
 
-    // Opens a terminal, where the package manager lists what goes, asks, and wants the password
     function canUninstall(id: string): bool {
         const facts = appInfo[id];
         return Boolean(facts) && facts.kind !== "own" && /^[A-Za-z0-9@_+][A-Za-z0-9@._+-]*$/.test(facts.package);
     }
 
     function uninstall(id: string): void {
-        if (!canUninstall(id))
-            return;
-        const facts = appInfo[id];
-        const command = facts.kind === "flatpak" ? ["flatpak", "uninstall", facts.package] : ["sudo", "pacman", "-Rs", "--", facts.package];
-        AppRun.role("terminal", ["-e", ...command]);
+        if (canUninstall(id))
+            SettingsKit.services?.apps?.uninstall(id);
     }
 
     // Jobs and the programs for them: { app, apps, kind, chosen, before, get: [{ name, package }] }

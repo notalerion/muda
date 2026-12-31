@@ -84,5 +84,10 @@ Item {
                 font: Tokens.font.clock.size(18).weight(Font.DemiBold).build()
             }
         }
+
+        Focus {
+            Layout.topMargin: Tokens.spacing.large
+            Layout.alignment: Qt.AlignHCenter
+        }
     }
 }

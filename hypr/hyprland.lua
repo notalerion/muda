@@ -252,11 +252,18 @@ local function load_kept_displays()
     if not read or type(data) ~= "table" or type(data.screens) ~= "table" then
         return
     end
+    local with_sum = {}
+    for key in pairs(data.screens) do
+        local text = key:match("^(desc:.*)#%x+$")
+        if text then with_sum[text] = (with_sum[text] or 0) + 1 end
+    end
     for key, s in pairs(data.screens) do
-        -- One of several equal screens (desc:TEXT#SUM@CONNECTOR): the shell tells them apart a moment later
-        if not key:match("^desc:.*#%x+$") and not key:match("^desc:.*@[%w-]+$") and type(s) == "table" and tonumber(s.width) and tonumber(s.height) and tonumber(s.rate) and tonumber(s.x) and tonumber(s.y) then
+        local text   = key:match("^(desc:.*)#%x+$")
+        local output = text or key
+        local alone  = text and with_sum[text] == 1 or not text and with_sum[key] ~= 1 and not key:match("^desc:.*@[%w-]+$")
+        if alone and type(s) == "table" and tonumber(s.width) and tonumber(s.height) and tonumber(s.rate) and tonumber(s.x) and tonumber(s.y) then
             pcall(hl.monitor, {
-                output    = key,
+                output    = output,
                 mode      = string.format("%dx%d@%.3f", s.width, s.height, s.rate),
                 position  = string.format("%dx%d", s.x, s.y),
                 scale     = tonumber(s.scale) or 1,

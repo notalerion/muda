@@ -31,6 +31,7 @@ local TITLEBAR_BTN_W   = 138
 local OWN_TITLE_ROW    = 48
 local LAYOUTS_REACH    = 360
 local SEEN_MS          = 160
+local REST_MS          = 400
 
 -- CSD apps draw their own title bars and do not have a hyprbars bar above at.y.
 local CSD_CLASS_PATTERNS = {
@@ -47,6 +48,8 @@ local state = {
     snap             = true, -- off: no zones at the edges and none for Super+Left and Right
     resize_together  = true,
     assist           = true,
+    layouts          = true,
+    resting          = nil,  -- { key, shown } while the pointer is on a maximize button
     offer            = nil,  -- { key, zone, rect, mon, others } while the free part shows the other windows
     entries          = {},   -- key -> { mode, zone, target, restore, monitor, workspace }
     last_free        = {},   -- key -> rect
@@ -490,6 +493,14 @@ function M.may_stay(r, bar, mon)
     return false
 end
 
+function M.title_in_reach(r, bar, area, reserved)
+    local row = bar > 0 and bar or DEFAULT_TITLEBAR
+    local top = clamp(r.y - bar, area.y, area.y + area.h - row)
+    local min_x = reserved.left > 0 and area.x + TITLEBAR_BTN_W + OWN_TITLE_ROW - r.w or -math.huge
+    local max_x = reserved.right > 0 and area.x + area.w - OWN_TITLE_ROW or math.huge
+    return make_rect(clamp(r.x, min_x, max_x), top + bar, r.w, r.h)
+end
+
 function M.snap_zone(mon_rect, cursor, monitors)
     local reserved = mon_rect.reserved or { top = 0, bottom = 0 }
     local function at(side, touches)
@@ -617,6 +628,34 @@ local function offer_layouts(mon_rect, pos, key)
     end
 end
 
+function M.over_maximize(win)
+    local rest = { key = window_key(win) }
+    state.resting = rest
+    if not (state.enabled and state.snap and state.layouts and rest.key) then
+        return
+    end
+    hl.timer(function()
+        local there = state.resting == rest and resolve_window(rest.key) or nil
+        local mon = there and there.monitor and M.monitor_rect(there.monitor)
+        if not mon then
+            return
+        end
+        local row = M.titlebar_inset_for(there) > 0 and 0 or OWN_TITLE_ROW
+        rest.shown = true
+        emit_event("muda-snap>>rest>>" .. table.concat({
+            mon.name, round(there.at.x + there.size.x - TITLEBAR_BTN_W / 2 - mon.x), round(there.at.y + row - mon.y), rest.key,
+        }, ","))
+    end, { timeout = REST_MS, type = "oneshot" })
+end
+
+function M.off_maximize(how)
+    local rest = state.resting
+    state.resting = nil
+    if rest and rest.shown then
+        emit_event("muda-snap>>rest>>" .. how)
+    end
+end
+
 -- ── Snap State & Window Manipulation ──────────────────────────
 
 local function win_rect(win)
@@ -631,6 +670,21 @@ end
 function M.get_entry(win_or_key)
     local k = type(win_or_key) == "string" and (normalize_address(win_or_key) or win_or_key) or window_key(win_or_key)
     return k and state.entries[k] or nil
+end
+
+function M.entries()
+    return state.entries
+end
+
+function M.take_entries(kept)
+    for k, e in pairs(type(kept) == "table" and kept or {}) do
+        local win = type(k) == "string" and type(e) == "table" and type(e.target) == "table" and resolve_window(k) or nil
+        local full = win and tonumber(win.fullscreen) or 0
+        local known, place = pcall(M.zone_rect, win and e.zone, win and e.area, state.gap)
+        if known and place and win.floating and not state.entries[k] and full == (e.mode == "maximized" and 1 or 0) then
+            state.entries[k] = e
+        end
+    end
 end
 
 function M.is_maximized(win)
@@ -789,6 +843,7 @@ function M.snap_zone_to_window(zone, target, mon_override)
         mode         = zone == "maximize" and "maximized" or "snapped",
         zone         = zone,
         target       = rect,
+        area         = area,
         restore      = restore,
         from_snapped = from_snapped,
         monitor      = mon_rect.name,
@@ -797,7 +852,30 @@ function M.snap_zone_to_window(zone, target, mon_override)
     return true
 end
 
-function M.put_back(win, r, zone, from_snapped)
+local function carried(zone, from, target, area)
+    local was, now, t = M.zone_rect(zone, from, state.gap), M.zone_rect(zone, area, state.gap), target
+    local x, y = now.x + t.x - was.x, now.y + t.y - was.y
+    local left, top = math.max(x, area.x), math.max(y, area.y)
+    local w = math.min(x + now.w + t.w - was.w, area.x + area.w) - left
+    local h = math.min(y + now.h + t.h - was.h, area.y + area.h) - top
+    return w >= MIN_W and h >= MIN_H and make_rect(left, top, w, h) or now
+end
+
+function M.follow_room()
+    for k, e in pairs(state.entries) do
+        local win = e.mode == "snapped" and resolve_window(k) or nil
+        local mon = win and win.monitor
+        local area = mon and mon.name ~= "FALLBACK" and win.floating and (tonumber(win.fullscreen) or 0) == 0
+            and not (win.workspace and win.workspace.special)
+            and M.usable_area(mon, state.gap, M.titlebar_inset_for(win))
+        if area and not M.rects_match(area, e.area, 0) then
+            e.target, e.area, e.monitor = carried(e.zone, e.area, e.target, area), area, mon.name
+            apply_geometry(win, e.target)
+        end
+    end
+end
+
+function M.put_back(win, r, zone, from_snapped, target, area)
     ensure_floating(win)
     apply_geometry(win, r)
     local k = window_key(win)
@@ -806,6 +884,10 @@ function M.put_back(win, r, zone, from_snapped)
         state.entries[k] = { mode = from_snapped and "snapped" or "free", restore = r }
         if not M.snap_zone_to_window(zone, win) then
             state.entries[k] = nil
+        elseif target and area then
+            local e = state.entries[k]
+            e.target = carried(zone, area, target, e.area)
+            apply_geometry(win, e.target)
         end
     end
 end
@@ -1419,12 +1501,20 @@ function M._on_button_release()
 
     local cur = win_rect(win)
     if cur then
-        local mon_rect = M.monitor_at(all_monitor_rects(), cur.x + cur.w / 2, cur.y + cur.h / 2)
-        if mon_rect and not (win.monitor and win.monitor.name == mon_rect.name) then
+        local all, was = all_monitor_rects(), cur
+        local mon_rect = M.monitor_at(all, cur.x + cur.w / 2, cur.y + cur.h / 2)
+        local bar, pos = M.titlebar_inset_for(win), cursor_pos()
+        local under_title = pos and M.monitor_at(all, clamp(pos.x, cur.x, cur.x + cur.w - 1), cur.y - bar)
+        if under_title then
+            cur = M.title_in_reach(cur, bar, M.usable_area(under_title, 0, 0), under_title.reserved)
+        end
+        local goes = mon_rect and not (win.monitor and win.monitor.name == mon_rect.name)
+        if goes then
             move_window_to_monitor_if_needed(win, mon_rect)
+        end
+        if goes or not M.rects_match(cur, was, 0) then
             apply_geometry(win, cur)
         end
-        require("hyprland.displays").placed(win)
         state.last_free[d.key] = cur
         if state.on_free_move then
             state.on_free_move(win, cur)
@@ -1489,6 +1579,7 @@ function M.read_options()
     state.top_maximizes   = chosen.snapTop ~= false
     state.resize_together = chosen.snapResize ~= false
     state.assist          = chosen.snapAssist ~= false
+    state.layouts         = chosen.snapLayouts ~= false
 end
 
 function M.enable(ctx, opts)
@@ -1517,6 +1608,10 @@ function M.enable(ctx, opts)
                 M._on_button_press(win)
             elseif phase == "release" then
                 M._on_button_release()
+            elseif phase == "over" then
+                M.over_maximize(win)
+            elseif phase == "left" or phase == "clear" then
+                M.off_maximize(phase)
             end
         end)
     end
@@ -1525,6 +1620,9 @@ function M.enable(ctx, opts)
     if on_fn then
         local sub1 = on_fn("window.close", function(win)
             M.forget(win)
+            if state.resting and state.resting.key == window_key(win) then
+                M.off_maximize("clear")
+            end
             local o = state.offer
             if o then
                 local key = window_key(win)
@@ -1580,6 +1678,7 @@ end
 
 function M.disable()
     M.end_assist()
+    M.off_maximize("clear")
     state.enabled = false
     state.button_down = false
     state.drag = nil

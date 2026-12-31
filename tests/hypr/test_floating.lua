@@ -63,7 +63,7 @@ local function run(t)
                 address = "0x401", class = "kitty", floating = false, workspace = ws1, monitor = m1,
                 at = { x = 0, y = 0 }, size = { x = 800, y = 500 },
             })
-            env:emit("window.open", w1)
+            floating.place_new_window(w1)
             t.eq(w1.floating, true)
             t.eq(w1.at.x, 560)  -- (1920 - 800) / 2
             t.eq(w1.at.y, 266)  -- (1032 - 500) / 2
@@ -73,7 +73,7 @@ local function run(t)
                 address = "0x402", class = "kwrite", floating = true, workspace = ws1, monitor = m1,
                 at = { x = 1600, y = 100 }, size = { x = 800, y = 600 },
             })
-            env:emit("window.open", w2)
+            floating.place_new_window(w2)
             local a1 = snap.usable_area(m1, 0, 0)
             t.ok(w2.at.x >= a1.x and w2.at.x + w2.size.x <= a1.x + a1.w, "w2 must not span into HDMI-1")
             t.ok(w2.at.y >= a1.y and w2.at.y + w2.size.y <= a1.y + a1.h, "w2 must stay above taskbar")
@@ -83,7 +83,7 @@ local function run(t)
                 address = "0x403", class = "gimp", floating = true, workspace = ws2, monitor = m2,
                 at = { x = 1920, y = 0 }, size = { x = 1600, y = 900 },
             })
-            env:emit("window.open", w3)
+            floating.place_new_window(w3)
             local a2 = snap.usable_area(m2, 0, 0)
             t.ok(w3.size.x <= a2.w and w3.size.y <= a2.h, "oversized window must shrink to fit rotated screen")
             t.ok(w3.at.x >= a2.x and w3.at.x + w3.size.x <= a2.x + a2.w)
@@ -93,7 +93,7 @@ local function run(t)
                 address = "0x404", class = "kcalc", floating = true, workspace = ws1, monitor = m1,
                 at = { x = 250, y = 180 }, size = { x = 360, y = 420 },
             })
-            env:emit("window.open", w4)
+            floating.place_new_window(w4)
             t.eq(w4.at.x, 250)
             t.eq(w4.at.y, 180)
 
@@ -102,7 +102,7 @@ local function run(t)
                 address = "0x405", class = "foot", floating = true, workspace = ws1, monitor = m1,
                 at = { x = 640, y = 340 }, size = { x = 640, y = 400 },
             })
-            env:emit("window.open", s1)
+            floating.place_new_window(s1)
             t.eq(s1.at.x, 640)
             t.eq(s1.at.y, 340)
 
@@ -110,7 +110,7 @@ local function run(t)
                 address = "0x406", class = "foot", floating = true, workspace = ws1, monitor = m1,
                 at = { x = 640, y = 340 }, size = { x = 640, y = 400 },
             })
-            env:emit("window.open", s2)
+            floating.place_new_window(s2)
             t.eq(s2.at.x, 668)
             t.eq(s2.at.y, 368)
 
@@ -118,7 +118,7 @@ local function run(t)
                 address = "0x407", class = "foot", floating = true, workspace = ws1, monitor = m1,
                 at = { x = 640, y = 340 }, size = { x = 640, y = 400 },
             })
-            env:emit("window.open", s3)
+            floating.place_new_window(s3)
             t.eq(s3.at.x, 696)
             t.eq(s3.at.y, 396)
 
@@ -132,7 +132,7 @@ local function run(t)
                 address = "0x409", class = "alacritty", floating = true, workspace = ws1, monitor = m1,
                 at = { x = 640, y = 340 }, size = { x = 640, y = 400 },
             })
-            env:emit("window.open", active_win)
+            floating.place_new_window(active_win)
             t.eq(active_win.at.x, 640)
             t.eq(active_win.at.y, 340)
             t.ok(m_win.workspace.special == true)
@@ -171,7 +171,7 @@ local function run(t)
                 address = "0x502", class = "org.kde.kcalc", floating = true, workspace = ws1, monitor = m1,
                 at = { x = 0, y = 0 }, size = { x = 300, y = 300 },
             })
-            env:emit("window.open", w2)
+            floating.place_new_window(w2)
             t.eq(w2.at.x, 1100)
             t.eq(w2.at.y, 140)
             t.eq(w2.size.x, 420)
@@ -182,13 +182,13 @@ local function run(t)
                 address = "0x503", class = "org.kde.kcalc", floating = true, workspace = ws1, monitor = m1,
                 at = { x = 0, y = 0 }, size = { x = 300, y = 300 },
             })
-            env:emit("window.open", w3)
+            floating.place_new_window(w3)
             -- Opening a third instance cascades again (never covers the second)
             local w4 = env:add_window({
                 address = "0x504", class = "org.kde.kcalc", floating = true, workspace = ws1, monitor = m1,
                 at = { x = 0, y = 0 }, size = { x = 300, y = 300 },
             })
-            env:emit("window.open", w4)
+            floating.place_new_window(w4)
             t.eq(w4.at.x, 1156)
             t.eq(w4.at.y, 196)
 
@@ -256,8 +256,8 @@ local function run(t)
             base_floater.tags = { "float" }
 
             floating.enable()
-            env:emit("window.open", w1)
-            env:emit("window.open", base_floater)
+            floating.place_new_window(w1)
+            floating.place_new_window(base_floater)
             t.eq(floating.show_desktop(), true)
             t.eq(w1.workspace.name, "special:muda-desktop")
 

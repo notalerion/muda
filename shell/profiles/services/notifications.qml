@@ -13,6 +13,39 @@ Scope {
     id: root
 
     property bool active: false
+    // What goes on now, from the other services
+    property bool recording: false
+    property bool sharing: false
+    property bool playing: false
+    property var quietWhile: ({ record: true, share: true })
+
+    function setQuietWhile(reason: string, on: bool): void {
+        root.quietWhile = Object.assign({}, root.quietWhile, { [reason]: on });
+        quietFile.setText(JSON.stringify(root.quietWhile));
+    }
+
+    Binding {
+        target: Notifs
+        property: "quietReasons"
+        value: [
+            root.recording && root.quietWhile.record ? "record" : "",
+            root.sharing && root.quietWhile.share ? "share" : "",
+            root.playing ? "game" : ""
+        ].filter(Boolean)
+    }
+
+    FileView {
+        id: quietFile
+
+        path: `${Paths.state}/quiet-while.json`
+        atomicWrites: true
+        printErrors: false
+        onLoaded: {
+            try {
+                root.quietWhile = Object.assign({}, root.quietWhile, JSON.parse(text()));
+            } catch (e) {}
+        }
+    }
 
     NotifPopups {
         id: notifPopups
@@ -66,7 +99,9 @@ Scope {
     }
 
     readonly property int count: root.active ? Notifs.list.length : 0
-    readonly property bool dnd: root.active ? PersistentState.doNotDisturb : false
+    readonly property bool dnd: root.active && Notifs.quiet
+    // Not even an urgent one or a call is shown
+    readonly property bool muted: root.active && PersistentState.doNotDisturb
     property var list: []
     property var countByApp: ({})
     property var popups: []
@@ -225,23 +260,40 @@ Scope {
     }
 
     function toggleDnd() {
-        PersistentState.doNotDisturb = !PersistentState.doNotDisturb;
+        Notifs.setQuiet(!Notifs.quiet);
     }
 
     // Focus session: do not disturb until focusUntil (ms since 1970, 0 is none), then as it was before
     property var focus: null
+    property real focusLeft: 0
+    property int focusMinutes: 25
     readonly property real focusUntil: Number(root.focus?.until) || 0
+    readonly property bool onBreak: root.focus?.pause === true
+    readonly property string focusText: {
+        if (root.focusLeft <= 0)
+            return "";
+        if (root.focusLeft <= 60000)
+            return `${Math.ceil(root.focusLeft / 1000)}s`;
+        const m = Math.ceil(root.focusLeft / 60000);
+        return m < 60 ? `${m}m` : `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}`;
+    }
 
     function startFocus(minutes) {
-        const until = Date.now() + Math.max(1, Number(minutes) || 0) * 60000;
-        root.saveFocus({ until: until, dnd: root.focus?.dnd ?? PersistentState.doNotDisturb });
+        root.focusMinutes = Math.max(1, Number(minutes) || 0);
+        root.saveFocus({ until: Date.now() + root.focusMinutes * 60000, minutes: root.focusMinutes, dnd: root.focus?.dnd ?? PersistentState.doNotDisturb });
         PersistentState.doNotDisturb = true;
+    }
+
+    function startBreak(minutes) {
+        root.endFocus();
+        root.saveFocus({ until: Date.now() + Math.max(1, Number(minutes) || 0) * 60000, minutes: root.focusMinutes, pause: true });
     }
 
     function endFocus() {
         if (!root.focus)
             return;
-        PersistentState.doNotDisturb = Boolean(root.focus.dnd);
+        if (root.focus.dnd !== undefined)
+            PersistentState.doNotDisturb = Boolean(root.focus.dnd);
         root.saveFocus(null);
     }
 
@@ -250,27 +302,47 @@ Scope {
         focusFile.setText(JSON.stringify(next));
     }
 
-    onFocusUntilChanged: {
-        if (root.focus !== null) {
-            focusTimer.interval = Math.max(1, Math.min(3600000, Math.round(root.focusUntil - Date.now())));
-            focusTimer.restart();
+    function countFocus(): void {
+        focusTimer.stop();
+        // focusUntil and onBreak are not new yet when this runs from onFocusChanged
+        const left = root.focus ? (Number(root.focus.until) || 0) - Date.now() : 0;
+        root.focusLeft = Math.max(0, left);
+        if (left > 0) {
+            focusTimer.interval = left % (left > 60000 ? 60000 : 1000) + 20;
+            focusTimer.start();
+        } else if (root.focus) {
+            const pause = root.focus.pause === true;
+            root.endFocus();
+            if (left > -90000)
+                root.tellFocusEnd(pause);
         }
     }
+
+    function tellFocusEnd(pause: bool): void {
+        const buttons = ["-A", `again=${pause ? Tr.tr("Focus") : Tr.tr("Again")}`, ...(pause ? [] : ["-A", `pause=${Tr.tr("Break of 5")}`])];
+        const words = pause ? [Tr.tr("The break is over")] : [Tr.tr("Focus session complete"), Tr.tr("Time for a break")];
+        focusNotice.exec(["notify-send", "-a", Tr.tr("Focus"), "-i", "clock", ...buttons, "--", ...words]);
+    }
+
+    onFocusChanged: root.countFocus()
 
     Timer {
         id: focusTimer
 
-        running: root.focus !== null
-        interval: Math.max(1, Math.min(3600000, Math.round(root.focusUntil - Date.now())))
-        repeat: false
-        onTriggered: {
-            if (Date.now() < root.focusUntil) {
-                focusTimer.interval = Math.max(1, Math.min(3600000, Math.round(root.focusUntil - Date.now())));
-                focusTimer.restart();
-                return;
+        onTriggered: root.countFocus()
+    }
+
+    Process {
+        id: focusNotice
+
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const chosen = text.trim();
+                if (chosen === "again")
+                    root.startFocus(root.focusMinutes);
+                else if (chosen === "pause")
+                    root.startBreak(5);
             }
-            root.endFocus();
-            Quickshell.execDetached(["notify-send", "-a", Tr.tr("Focus"), "-i", "clock", Tr.tr("Focus session complete"), Tr.tr("Time for a break")]);
         }
     }
 
@@ -282,7 +354,9 @@ Scope {
         printErrors: false
         onLoaded: {
             try {
-                root.focus = JSON.parse(text());
+                const kept = JSON.parse(text());
+                root.focusMinutes = Number(kept?.minutes) || 25;
+                root.focus = kept;
             } catch (e) {
                 root.focus = null;
             }

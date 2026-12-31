@@ -153,8 +153,8 @@ StyledRect {
                     roleValue: "dnd"
                     delegate: Toggle {
                         icon: "notifications_off"
-                        checked: PersistentState.doNotDisturb
-                        onClicked: PersistentState.doNotDisturb = !PersistentState.doNotDisturb
+                        checked: Notifs.quiet
+                        onClicked: Notifs.setQuiet(!Notifs.quiet)
                     }
                 }
                 DelegateChoice {

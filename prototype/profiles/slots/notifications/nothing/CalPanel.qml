@@ -338,7 +338,7 @@ PanelWindow {
                                 Lb {
                                     anchors.horizontalCenter: parent.horizontalCenter
                                     topPadding: 10
-                                    text: root.focusing ? root.tr("focus") : root.tr("ready")
+                                    text: root.service?.onBreak ? root.tr("break") : root.focusing ? root.tr("focus") : root.tr("ready")
                                     color: root.focusing ? Theme.fg : Theme.grey
                                     px: 10
                                 }

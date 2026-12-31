@@ -3,6 +3,7 @@ import QtQuick.Layouts
 import Caelestia.Config
 import Caelestia.I18n
 import qs.components.controls
+import qs.modules.nexus
 import qs.modules.nexus.common
 
 PageBase {
@@ -59,6 +60,19 @@ PageBase {
             menuItems: root.notifFullscreenItems
             active: root.notifFullscreenItems[GlobalConfig.notifs.fullscreen]
             onSelected: item => GlobalConfig.notifs.fullscreen = root.notifFullscreenItems.indexOf(item)
+        }
+
+        ToggleRow {
+            text: Tr.tr("Quiet while the screen is shared")
+            subtext: Tr.tr("Ends by itself. Alarms, calls and warnings still come")
+            checked: Boolean(SettingsKit.services?.notifications?.quietWhile?.share)
+            onToggled: SettingsKit.services?.notifications?.setQuietWhile("share", checked)
+        }
+
+        ToggleRow {
+            text: Tr.tr("Quiet while the screen is recorded")
+            checked: Boolean(SettingsKit.services?.notifications?.quietWhile?.record)
+            onToggled: SettingsKit.services?.notifications?.setQuietWhile("record", checked)
         }
 
         ToggleRow {

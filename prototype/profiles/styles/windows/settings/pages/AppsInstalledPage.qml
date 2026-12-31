@@ -101,7 +101,7 @@ Page {
                 ]
                 onPicked: v => {
                     if (v === "uninstall") {
-                        gone.ask(row.modelData);
+                        root.sys.uninstall(row.modelData.id);
                         return;
                     }
                     root.nState.selectedApp = root.sys.desktopEntry(row.modelData.id);
@@ -109,11 +109,5 @@ Page {
                 }
             }
         }
-    }
-
-    UninstallDialog {
-        id: gone
-
-        page: root
     }
 }

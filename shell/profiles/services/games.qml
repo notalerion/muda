@@ -13,7 +13,6 @@ Scope {
     id: root
 
     property var system: null
-    property var notifications: null
     property var power: null
     // Starts a program: start(command, folder)
     property var start: null
@@ -97,10 +96,6 @@ Scope {
         if (root.stored.before || !root.settled)
             return;
         const before = {};
-        if (root.during.quiet && root.notifications && !root.notifications.dnd) {
-            before.quiet = true;
-            root.notifications.toggleDnd();
-        }
         if (root.during.effects && root.system && !root.system.gameMode) {
             before.effects = true;
             root.system.toggleGameMode();
@@ -120,8 +115,6 @@ Scope {
         const before = root.stored.before;
         if (!before || !root.settled)
             return;
-        if (before.quiet && root.notifications?.dnd)
-            root.notifications.toggleDnd();
         if (before.effects && root.system?.gameMode)
             root.system.toggleGameMode();
         if (before.profile && root.power?.profile === "performance")

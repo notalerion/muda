@@ -664,23 +664,21 @@ Scope {
     Item {
         id: canvas
 
-        property bool asking: false
         property bool pressBecameDrag: false
-        readonly property int keyboard: !root.committed ? WlrKeyboardFocus.None : desktopFocusScope.Window.active ? WlrKeyboardFocus.OnDemand : canvas.asking ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+        readonly property int keyboard: root.committed ? asker.focus : WlrKeyboardFocus.None
 
         function askWithNoButtonHeld(): void {
-            if (!desktopFocusScope.Window.active)
-                canvas.asking = true;
+            asker.asking = true;
         }
 
         parent: root.wallpaperRoom ?? ownWindow.item?.contentItem ?? null
         anchors.fill: parent
         visible: root.committed
 
-        Timer {
-            running: canvas.asking
-            interval: 500
-            onTriggered: canvas.asking = false
+        KeyboardAsk {
+            id: asker
+
+            held: desktopFocusScope.Window.active
         }
 
         FocusScope {
@@ -688,8 +686,6 @@ Scope {
 
             anchors.fill: parent
             onActiveFocusChanged: root.desktopFocused = activeFocus
-
-            Window.onActiveChanged: canvas.asking = false
 
             onWidthChanged: root.files?.setCanvas?.(root.screenName, width, height)
             onHeightChanged: root.files?.setCanvas?.(root.screenName, width, height)

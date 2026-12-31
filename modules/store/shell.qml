@@ -86,7 +86,7 @@ ShellRoot {
     IpcHandler {
         target: "store"
 
-        // What ./open takes: a page, search:WORDS or the id of a program
+        // What ./open takes: a page, search:WORDS, remove:ENTRY or the id of a program
         function visit(what: string): void {
             root.show(what);
         }
@@ -97,6 +97,8 @@ ShellRoot {
             engine.visit(what, "");
         else if (what.startsWith("search:"))
             engine.search(what.slice(7));
+        else if (what.startsWith("remove:"))
+            engine.uninstall(what.slice(7));
         else if (what)
             engine.visit("app", what);
     }

@@ -18,7 +18,8 @@ To update, change the commit there and build again. `patches/` is applied on top
 A transient user unit, `muda-twindesk.service`; no unit file is written. Pairings and settings are in
 `~/.local/state/muda/twindesk`. It needs write access to `/dev/uinput` and read access to `/dev/input`; TwinDesk's own
 Fix gives that to a copy of its helper, not to the account, and asks for the password. Settings > Shared desk has a button
-that starts it (`twindesk.py access`), because TwinDesk's window shows its Setup page only while `setup.done` is not set. Nothing runs on the login or lock screen.
+that starts it (`twindesk.py access`). The right counts for that very file, so `build` keeps the helper from before while
+its source is the same (`helper-stamp`); only a changed helper, or `build --force`, asks again. The button is ours because TwinDesk's window shows its Setup page only while `setup.done` is not set. Nothing runs on the login or lock screen.
 
 Off: its updater, plugins, web access, terminal, sound, camera, Tailscale, logs to others. Its window can switch them on;
 the next change in Settings > Shared desk switches off again what `wanted()` in `twindesk.py` lists.

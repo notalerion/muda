@@ -9,7 +9,7 @@
     {
       "key": "threshold",
       "type": "real",
-      "default": 6.0,
+      "default": 4.0,
       "label": "Shake sensitivity",
       "description": "Lower values trigger with less movement",
       "min": 1.0,
